@@ -248,7 +248,7 @@ function sourceDispositionExplanation(row: CandidateDisplayRow): string {
     .replace(/^Final approval rejected:\s*APPROVAL_TARGET_BINDING_INVALID:.*$/i, 'the target information changed between the item review and the final approval check')
     .replace(/^Final approval rejected:\s*APPROVAL_REVIEW_METADATA_BINDING_INVALID:.*$/i, 'the metadata sent to visual review did not exactly match the target metadata used for final approval')
     .replace(/^Final approval rejected:\s*APPROVAL_TARGET_IMAGE_BINDING_INVALID:.*$/i, 'the target image used for visual review did not match the target image used for final approval')
-    .replace(/^Final approval rejected:\s*APPROVAL_FACTS_OR_REVIEW_INVALID:.*$/i, 'the sale record or visual review did not contain all required verified facts for approval')
+    .replace(/^Final approval rejected:\s*APPROVAL_FACTS_OR_REVIEW_INVALID:.*$/i, 'visual identity confirmation is missing, so this candidate cannot be used for valuation')
     .replace(/^Final approval rejected:\s*APPROVAL_SOURCE_UNSUPPORTED:.*$/i, 'this source is not authorized to issue a signed visual approval')
     .replace(/^Final approval rejected:\s*APPROVAL_ADAPTER_CONFLICT:.*$/i, 'the source identifier and source adapter did not agree')
     .replace(/^Final approval rejected:\s*APPROVAL_IMAGE_COUNT_MISSING:.*$/i, 'the final review did not record a submitted image')

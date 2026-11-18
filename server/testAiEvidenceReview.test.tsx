@@ -68,6 +68,17 @@ describe('Evidence Review is the complete candidate decision view', () => {
     expect(html).not.toContain('The sale date is missing, invalid, or future-dated');
     expect(html).not.toContain('No server-issued date-exception approval is attached');
   });
+  it('states explicitly when final approval is missing visual identity confirmation', () => {
+    const html = auditedReview({ sourceId: 'sold_comps', title: 'US Scott #595 1923 Unused', price: 170,
+      metadataOriginOccurrenceKey: 'sold_comps:run:occ:0', observationId: 'sold-observation-0' }, {
+      sourceAdmission: { verification: 'verified', blockerCodes: ['SOURCE_DISPOSITION_RESTRICTIVE', 'REQUIRED_APPROVAL_MISSING'],
+        reasonDetails: ['Final approval rejected: APPROVAL_FACTS_OR_REVIEW_INVALID: visual identity confirmation was not established.'] },
+      identityAdmission: { accepted: false },
+      use: { code: 'REVIEW_REQUIRED', reasonCodes: ['SOURCE_DISPOSITION_RESTRICTIVE', 'REQUIRED_APPROVAL_MISSING'] },
+    });
+    expect(html).toContain('visual identity confirmation is missing, so this candidate cannot be used for valuation');
+    expect(html).not.toContain('the sale record or visual review did not contain all required verified facts for approval');
+  });
   it('summarizes only final primary-sales rows for the run-summary prices', () => {
     expect(summarizeUsedValuationPrices([
       { price: 11, currency: 'USD', valuationUse: { use: { code: 'CURRENT_SALES_PRIMARY' } } },
