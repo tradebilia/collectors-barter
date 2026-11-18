@@ -68,6 +68,15 @@ function compact(value: unknown): string {
   return key(value).replace(/[^a-z0-9]+/g, '');
 }
 
+function stampMintComparable(value: unknown): string {
+  const normalized = key(value);
+  if (!normalized || normalized === 'unknown') return '';
+  if (['mint', 'unused', 'mint never hinged', 'never hinged', 'mnh', 'nh'].includes(normalized)) return 'unused';
+  if (['used', 'cancelled', 'canceled'].includes(normalized)) return 'used';
+  if (['cto', 'cancelled to order', 'canceled to order'].includes(normalized)) return 'cto';
+  return normalized;
+}
+
 const VIDEO_GAME_PLATFORM_ALIASES: Record<string, string[]> = {
   nes: ['nes', 'nintendo', 'nintendones', 'nintendoentertainmentsystem'],
   snes: ['snes', 'supernintendo', 'supernintendoentertainmentsystem'],
@@ -574,6 +583,9 @@ export function findMaterialMetadataConflicts(
     if (category === 'music' && field === 'artist'
       && musicArtistComparable(targetValue)
       && musicArtistComparable(targetValue) === musicArtistComparable(directCandidateValue)) continue;
+    if (category === 'stamps' && field === 'mintOrUsed'
+      && stampMintComparable(targetValue)
+      && stampMintComparable(targetValue) === stampMintComparable(directCandidateValue)) continue;
     if (category === 'video_games' && field === 'platform'
       && videoGamePlatformComparable(targetValue)
       && videoGamePlatformComparable(targetValue) === videoGamePlatformComparable(directCandidateValue)) continue;

@@ -657,6 +657,30 @@ describe("visual source filter", () => {
     expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
     expect(stampsSingleVisualScore(candidate, target).matched).toContain("year");
   });
+  it("treats Mint and Unused as comparable when stronger MNH evidence agrees", () => {
+    const target = buildVisualTargetMetadata({
+      title: "US Scott #595 1923 Washington 2c",
+      category: "stamps",
+      itemType: "single_stamp",
+      fullItemDetails: { country: "United States", scottNumber: "595", year: "1923", denomination: "2c", mintOrUsed: "Mint" },
+    });
+    const candidate = {
+      title: "US Scott #595 1923 Washington 2c Unused OG MNH",
+      itemDetails: JSON.stringify({ country: "United States", scottNumber: "595", issueYear: "1923", denomination: "2c", mintOrUsed: "Unused", gum: "Original Gum", hinged: "Never Hinged" }),
+      imageUrl: "https://example.com/stamp.jpg",
+    };
+    expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
+    expect(stampsSingleVisualScore(candidate, target).matched).toContain("mintOrUsed");
+  });
+  it("keeps Used and CTO distinct from Mint", () => {
+    const target = buildVisualTargetMetadata({ title: "US Scott #595 1923", category: "stamps", itemType: "single_stamp", fullItemDetails: { country: "United States", scottNumber: "595", year: "1923", mintOrUsed: "Mint" } });
+    const candidates = [
+      { title: "US Scott #595 1923 Used", itemDetails: JSON.stringify({ mintOrUsed: "Used" }) },
+      { title: "US Scott #595 1923 CTO", itemDetails: JSON.stringify({ mintOrUsed: "CTO" }) },
+    ];
+    expect(buildDeclaredIdentityReviews(candidates, target)).toHaveLength(2);
+    expect(buildDeclaredIdentityReviews(candidates, target).map((review) => review.rationale).join(" ")).toContain("mint/used status differs");
+  });
   it("scores Hinge Status and Gum Type independently and identifies a gum mismatch", () => {
     const target = buildVisualTargetMetadata({
       title: "United States Scott C1 24c Mint Never Hinged Original Gum",

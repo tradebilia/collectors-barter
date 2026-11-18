@@ -4985,6 +4985,16 @@ function stampGumComparable(value: unknown): string {
   if (["n a", "issued without gum", "not applicable"].includes(normalized)) return "not_applicable";
   return normalized;
 }
+function stampMintComparable(value: unknown): string {
+  const normalized = stampComparable(value);
+  if (!normalized || normalized === "unknown") return "";
+  // Marketplace terminology is broader than the inventory dropdown:
+  // Mint, Unused, MNH, and NH all describe an uncancelled/unused stamp.
+  if (["mint", "unused", "mint never hinged", "never hinged", "mnh", "nh"].includes(normalized)) return "unused";
+  if (["used", "cancelled", "canceled"].includes(normalized)) return "used";
+  if (["cto", "cancelled to order", "canceled to order"].includes(normalized)) return "cto";
+  return normalized;
+}
 function stampStatusConflict(targetValue: unknown, candidateValue: unknown, label: string, normalize: (value: unknown) => string): string | null {
   const target = normalize(targetValue);
   const candidate = normalize(candidateValue);
@@ -5025,7 +5035,13 @@ function stampsIdentityConflict(targetMetadata: string, listing: VisualSourceCan
   if (!isSet) {
     checks.push([target.scottNumber ?? target.catalogNumber ?? target.catalogNo, "Scott/catalog number", ["scottNumber", "catalogNumber", "catalogNo"], [/(?:Scott|catalog|cat\.?)\s*#?\s*([A-Z]?\d{1,8})\b/i]]);
     checks.push([target.denomination, "denomination", ["denomination"], [/\b(\$?\d+(?:\.\d+)?\s*(?:c|cent|cents|d|dollar|dollars|p|pence|pound|pounds))\b/i]]);
-    checks.push([target.mintOrUsed, "mint/used status", ["mintOrUsed", "status"], [/\b(Mint|Used|Unused|CTO)\b/i]]);
+    const mintConflict = stampStatusConflict(
+      target.mintOrUsed,
+      stampExplicitValue(listing, ["mintOrUsed", "status"], [/\b(Mint|Used|Unused|CTO)\b/i]),
+      "mint/used status",
+      stampMintComparable,
+    );
+    if (mintConflict) return mintConflict;
     const hingeConflict = stampStatusConflict(
       target.hinged ?? target.hingeStatus,
       stampExplicitValue(listing, ["hinged", "hingeStatus"], [/\b(Never Hinged|MNH|Mint Never Hinged|NH|Lightly Hinged|LH|Hinged|MH|H|Heavily Hinged|HH|Hinge Remnant|HR)\b/i]),
@@ -5046,7 +5062,13 @@ function stampsIdentityConflict(targetMetadata: string, listing: VisualSourceCan
   } else {
     checks.push([target.setNameDescription ?? target.setName ?? target.series, "set name/description", ["setNameDescription", "setName", "series"], []]);
     checks.push([target.sheetType ?? target.format, "set/sheet type", ["sheetType", "format"], [/\b(Set|Sheet|Souvenir Sheet|Block|First Day Cover)\b/i]]);
-    checks.push([target.mintOrUsed, "mint/used status", ["mintOrUsed", "status"], [/\b(Mint|Used|Mixed|Unused|CTO)\b/i]]);
+    const mintConflict = stampStatusConflict(
+      target.mintOrUsed,
+      stampExplicitValue(listing, ["mintOrUsed", "status"], [/\b(Mint|Used|Mixed|Unused|CTO)\b/i]),
+      "mint/used status",
+      stampMintComparable,
+    );
+    if (mintConflict) return mintConflict;
     const targetCount = Number(target.numberOfStamps ?? target.quantity);
     const candidateCount = Number(stampExplicitValue(listing, ["numberOfStamps", "stampCount", "quantity"], [/(?:set|sheet|contains?|includes?)\s*(\d+)\s+stamps?/i]));
     if (Number.isFinite(targetCount) && targetCount > 0 && Number.isFinite(candidateCount) && candidateCount > 0 && targetCount !== candidateCount) {
@@ -5937,7 +5959,7 @@ export function stampsSingleVisualScore(listing: VisualSourceCandidate, targetMe
   add('year', 15, stampScoreValueMatches(target.year ?? target.issueYear, listing, ['year', 'issueYear'], [/(?:^|[^0-9])((?:16|17|18|19|20)\d{2})(?:[^0-9]|$)/i]));
   add('denomination', 10, stampScoreValueMatches(target.denomination, listing, ['denomination'], [/\b(\$?\d+(?:\.\d+)?\s*(?:c|cent|cents|d|dollar|dollars|p|pence|pound|pounds))\b/i]));
   add('format', 10, stampFormatMatches(targetMetadata, listing));
-  add('mintOrUsed', 10, stampScoreValueMatches(target.mintOrUsed, listing, ['mintOrUsed', 'status'], [/\b(Mint|Used|Unused|CTO)\b/i]));
+  add('mintOrUsed', 10, stampStatusMatches(target.mintOrUsed, listing, ['mintOrUsed', 'status'], [/\b(Mint|Used|Unused|CTO)\b/i], stampMintComparable));
   add('hingeStatus', 3, stampStatusMatches(target.hinged ?? target.hingeStatus, listing, ['hinged', 'hingeStatus'], [/\b(Never Hinged|MNH|Mint Never Hinged|NH|Lightly Hinged|LH|Hinged|MH|H|Heavily Hinged|HH|Hinge Remnant|HR)\b/i], stampHingeComparable));
   add('gumType', 2, stampStatusMatches(target.gum ?? target.gumType ?? target.gumCondition, listing, ['gum', 'gumType', 'gumCondition'], [/\b(Original Gum|OG|Partial Original Gum|POG|Disturbed Gum|DG|Regummed|RG|No Gum|NG|Issued Without Gum)\b/i], stampGumComparable));
   add('perforation', 5, stampScoreValueMatches(target.perforation, listing, ['perforation'], [/\b(perforated|imperforate|imperf|perforation\s*[0-9.]+)\b/i]));
@@ -5962,7 +5984,7 @@ export function stampsSetVisualScore(listing: VisualSourceCandidate, targetMetad
   const countWitness = scoreCandidateEvidence(listing, ['numberOfStamps', 'stampCount', 'quantity'], [/(?:set|sheet|contains?|includes?)\s*(\d+)\s+stamps?/i], { captureOnly: true });
   const candidateCount = Number(countWitness?.value);
   add('numberOfStamps', 10, scoreMatch(Number.isFinite(targetCount) && targetCount > 0 ? (Number.isFinite(candidateCount) && candidateCount > 0 ? candidateCount === targetCount : null) : null, countWitness));
-  add('mintOrUsed', 8, stampScoreValueMatches(target.mintOrUsed, listing, ['mintOrUsed', 'status'], [/\b(Mint|Used|Mixed|Unused|CTO)\b/i]));
+  add('mintOrUsed', 8, stampStatusMatches(target.mintOrUsed, listing, ['mintOrUsed', 'status'], [/\b(Mint|Used|Mixed|Unused|CTO)\b/i], stampMintComparable));
   add('grade', 5, coinNumericGradeMatches(targetMetadata, candidate));
   add('gradingCompany', 4, coinGradingCompanyMatches(targetMetadata, candidate));
   add('format', 3, stampFormatMatches(targetMetadata, listing));
