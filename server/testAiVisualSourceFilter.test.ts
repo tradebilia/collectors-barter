@@ -641,6 +641,22 @@ describe("visual source filter", () => {
     expect(score.score).toBe(100);
     expect(score.matched).toEqual(expect.arrayContaining(["scottNumber", "country", "year", "denomination", "format", "mintOrUsed", "hingeStatus", "gumType"]));
   });
+  it("does not compare a marketplace sale date as the Stamp issue year", () => {
+    const target = buildVisualTargetMetadata({
+      title: "US Scott #595 1923 Washington 2c",
+      category: "stamps",
+      itemType: "single_stamp",
+      fullItemDetails: { country: "United States", scottNumber: "595", year: "1923", denomination: "2c" },
+    });
+    const candidate = {
+      title: "SCOTT #595 MINT NH 1923 WASHINGTON 2 CENT",
+      itemDetails: JSON.stringify({ country: "United States", scottNumber: "595", issueYear: "1923", denomination: "2c", date: "2026-09-23" }),
+      date: "2026-09-23",
+      imageUrl: "https://example.com/stamp.jpg",
+    };
+    expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
+    expect(stampsSingleVisualScore(candidate, target).matched).toContain("year");
+  });
   it("scores Hinge Status and Gum Type independently and identifies a gum mismatch", () => {
     const target = buildVisualTargetMetadata({
       title: "United States Scott C1 24c Mint Never Hinged Original Gum",

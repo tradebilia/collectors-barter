@@ -5019,7 +5019,8 @@ function stampsIdentityConflict(targetMetadata: string, listing: VisualSourceCan
   const isSet = isStampSetTarget(targetMetadata);
   const checks: Array<[unknown, string, string[], RegExp[]]> = [
     [target.country ?? target.issuingCountry, "country", ["country", "issuingCountry"], [/\b(United States|USA|Canada|Mexico|Australia|United Kingdom|Great Britain|France|Germany|Japan)\b/i]],
-    [target.year ?? target.date ?? target.issueYear, "year/date", ["year", "date", "issueYear"], [/(?:^|[^0-9])((?:16|17|18|19|20)\d{2})(?:[^0-9]|$)/i]],
+    // A sold-comps `date` is the transaction date, not the stamp's issue year.
+    [target.year ?? target.issueYear, "year/date", ["year", "issueYear"], [/(?:^|[^0-9])((?:16|17|18|19|20)\d{2})(?:[^0-9]|$)/i]],
   ];
   if (!isSet) {
     checks.push([target.scottNumber ?? target.catalogNumber ?? target.catalogNo, "Scott/catalog number", ["scottNumber", "catalogNumber", "catalogNo"], [/(?:Scott|catalog|cat\.?)\s*#?\s*([A-Z]?\d{1,8})\b/i]]);
@@ -5933,7 +5934,7 @@ export function stampsSingleVisualScore(listing: VisualSourceCandidate, targetMe
   const add = (field: typeof STAMPS_SINGLE_SCORE_FIELDS[number][0], points: number, result: ScorePredicate) => { if (scoreResult(result) === true) { score += points; matched.push(field); awards.push(scoreAward(field, points, result)); } else if (scoreResult(result) === null) unknown.push(field); };
   add('scottNumber', 25, stampScoreValueMatches(target.scottNumber ?? target.catalogNumber ?? target.catalogNo, listing, ['scottNumber', 'catalogNumber', 'catalogNo'], [/(?:Scott|catalog|cat\.?)\s*#?\s*([A-Z]?\d{1,8})\b/i]));
   add('country', 15, stampScoreValueMatches(target.country ?? target.issuingCountry, listing, ['country', 'issuingCountry'], [/\b(United States|USA|Canada|Mexico|Australia|United Kingdom|Great Britain|France|Germany|Japan)\b/i]));
-  add('year', 15, stampScoreValueMatches(target.year ?? target.date ?? target.issueYear, listing, ['year', 'date', 'issueYear'], [/(?:^|[^0-9])((?:16|17|18|19|20)\d{2})(?:[^0-9]|$)/i]));
+  add('year', 15, stampScoreValueMatches(target.year ?? target.issueYear, listing, ['year', 'issueYear'], [/(?:^|[^0-9])((?:16|17|18|19|20)\d{2})(?:[^0-9]|$)/i]));
   add('denomination', 10, stampScoreValueMatches(target.denomination, listing, ['denomination'], [/\b(\$?\d+(?:\.\d+)?\s*(?:c|cent|cents|d|dollar|dollars|p|pence|pound|pounds))\b/i]));
   add('format', 10, stampFormatMatches(targetMetadata, listing));
   add('mintOrUsed', 10, stampScoreValueMatches(target.mintOrUsed, listing, ['mintOrUsed', 'status'], [/\b(Mint|Used|Unused|CTO)\b/i]));
@@ -5955,7 +5956,7 @@ export function stampsSetVisualScore(listing: VisualSourceCandidate, targetMetad
   const add = (field: typeof STAMPS_SET_SCORE_FIELDS[number][0], points: number, result: ScorePredicate) => { if (scoreResult(result) === true) { score += points; matched.push(field); awards.push(scoreAward(field, points, result)); } else if (scoreResult(result) === null) unknown.push(field); };
   add('setName', 25, stampTextMatches(target.setNameDescription ?? target.setName ?? target.series, text));
   add('country', 15, stampScoreValueMatches(target.country ?? target.issuingCountry, listing, ['country', 'issuingCountry'], [/\b(United States|USA|Canada|Mexico|Australia|United Kingdom|Great Britain|France|Germany|Japan)\b/i]));
-  add('year', 15, stampScoreValueMatches(target.year ?? target.date ?? target.issueYear, listing, ['year', 'date', 'issueYear'], [/(?:^|[^0-9])((?:16|17|18|19|20)\d{2})(?:[^0-9]|$)/i]));
+  add('year', 15, stampScoreValueMatches(target.year ?? target.issueYear, listing, ['year', 'issueYear'], [/(?:^|[^0-9])((?:16|17|18|19|20)\d{2})(?:[^0-9]|$)/i]));
   add('sheetType', 15, stampScoreValueMatches(target.sheetType ?? target.format, listing, ['sheetType', 'format'], [/\b(Set|Sheet|Souvenir Sheet|Block|First Day Cover)\b/i]));
   const targetCount = Number(target.numberOfStamps ?? target.quantity);
   const countWitness = scoreCandidateEvidence(listing, ['numberOfStamps', 'stampCount', 'quantity'], [/(?:set|sheet|contains?|includes?)\s*(\d+)\s+stamps?/i], { captureOnly: true });
