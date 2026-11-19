@@ -657,6 +657,29 @@ describe("visual source filter", () => {
     expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
     expect(stampsSingleVisualScore(candidate, target).matched).toContain("year");
   });
+  it("parses common Stamp title aliases for country, Scott number, denomination, and gum", () => {
+    const target = buildVisualTargetMetadata({
+      title: "United States Scott #572 $2 1923 Stamp",
+      category: "stamps",
+      itemType: "single_stamp",
+      fullItemDetails: {
+        country: "United States", scottNumber: "572", year: "1923", denomination: "2",
+        mintOrUsed: "Unused", gum: "Original Gum", format: "single stamp",
+      },
+    });
+    const candidate = {
+      title: "US Stamp#572 $2 U.S. Capitol 1923 Unused NH OG Well Centered",
+      imageUrl: "https://example.com/stamp-572.jpg",
+    };
+    const score = stampsSingleVisualScore(candidate, target);
+    expect(score.matched).toEqual(expect.arrayContaining(["scottNumber", "country", "year", "denomination", "mintOrUsed", "gumType"]));
+    expect(score.score).toBeGreaterThanOrEqual(77);
+    const comparison = buildMetadataFieldComparisons(target, candidate);
+    expect(comparison.find((row) => row.fieldKey === "scottNumber")?.titleDerivedValue).toContain("572");
+    expect(comparison.find((row) => row.fieldKey === "denomination")?.titleDerivedValue).toContain("$2");
+    expect(comparison.find((row) => row.fieldKey === "country")?.titleDerivedValue).toContain("United States");
+    expect(comparison.find((row) => row.fieldKey === "gumType")?.titleDerivedValue).toContain("Original Gum");
+  });
   it("treats Mint and Unused as comparable when stronger MNH evidence agrees", () => {
     const target = buildVisualTargetMetadata({
       title: "US Scott #595 1923 Washington 2c",
