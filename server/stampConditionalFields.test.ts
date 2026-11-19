@@ -14,6 +14,18 @@ describe("Stamp single-stamp conditional grading fields", () => {
     expect(stampStatus?.name).toBe("mintOrUsed");
   });
 
+  it("does not offer Mint as a selectable Stamp Status for singles or sets", () => {
+    const singleStampStatus = ALL_FIELD_DEFINITIONS.stamps.single_stamp.find(
+      (field) => field.name === "mintOrUsed",
+    );
+    const stampSetStatus = ALL_FIELD_DEFINITIONS.stamps.stamp_set.find(
+      (field) => field.name === "mintOrUsed",
+    );
+
+    expect(singleStampStatus?.dropdownOptions).not.toContain("Mint");
+    expect(stampSetStatus?.dropdownOptions).not.toContain("Mint");
+  });
+
   it("only requires the philatelic Grade field when Is Graded is Yes", () => {
     const fields = ALL_FIELD_DEFINITIONS.stamps.single_stamp;
     const stampGrade = fields.find((field) => field.name === "stampGrade");

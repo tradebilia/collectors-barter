@@ -2263,7 +2263,7 @@ export const STAMPS_SINGLE_STAMP_FIELDS: FieldDefinition[] = [
     label: 'Stamp Status',
     inputType: 'dropdown',
     requirement: 'required',
-    dropdownOptions: ['Mint', 'Used', 'Unused', 'CTO', 'Unknown'],
+    dropdownOptions: ['Used', 'Unused', 'CTO', 'Unknown'],
   },
   {
     name: 'hinged',
@@ -2402,7 +2402,7 @@ export const STAMPS_STAMP_SET_SHEET_FIELDS: FieldDefinition[] = [
     label: 'Stamp Status',
     inputType: 'dropdown',
     requirement: 'recommended',
-    dropdownOptions: ['Mint', 'Used', 'Mixed', 'Unknown'],
+    dropdownOptions: ['Used', 'Mixed', 'Unknown'],
   },
   {
     name: 'isGraded',
