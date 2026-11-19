@@ -3,6 +3,17 @@ import { ALL_FIELD_DEFINITIONS } from "../client/src/lib/fieldDefinitionsComplet
 import { stampsSinglestampLayout } from "../client/src/lib/layoutConfigs/layouts/stamps_single_stamp";
 
 describe("Stamp single-stamp conditional grading fields", () => {
+  it("labels the usage-state field as Stamp Status while keeping the stable mintOrUsed key", () => {
+    const singleStampFields = ALL_FIELD_DEFINITIONS.stamps.single_stamp;
+    const stampStatus = singleStampFields.find((field) => field.name === "mintOrUsed");
+
+    expect(stampStatus).toMatchObject({
+      label: "Stamp Status",
+      notes: expect.stringContaining("Use Condition for overall physical condition."),
+    });
+    expect(stampStatus?.name).toBe("mintOrUsed");
+  });
+
   it("only requires the philatelic Grade field when Is Graded is Yes", () => {
     const fields = ALL_FIELD_DEFINITIONS.stamps.single_stamp;
     const stampGrade = fields.find((field) => field.name === "stampGrade");

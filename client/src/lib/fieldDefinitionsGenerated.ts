@@ -2260,9 +2260,10 @@ export const STAMPS_SINGLE_STAMP_FIELDS: FieldDefinition[] = [
   },
   {
     name: 'mintOrUsed',
-    label: 'Mint or Used',
+    label: 'Stamp Status',
     inputType: 'dropdown',
     requirement: 'required',
+    notes: 'Broad stamp status: Mint, Unused, Used, CTO, or Unknown. Use Condition for overall physical condition.',
     dropdownOptions: ['Mint', 'Used', 'Unused', 'CTO', 'Unknown'],
   },
   {
@@ -2399,9 +2400,10 @@ export const STAMPS_STAMP_SET_SHEET_FIELDS: FieldDefinition[] = [
   },
   {
     name: 'mintOrUsed',
-    label: 'Mint or Used',
+    label: 'Stamp Status',
     inputType: 'dropdown',
     requirement: 'recommended',
+    notes: 'Broad status of the set: Mint, Used, Mixed, or Unknown. Use Condition for overall physical condition.',
     dropdownOptions: ['Mint', 'Used', 'Mixed', 'Unknown'],
   },
   {
