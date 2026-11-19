@@ -2709,6 +2709,18 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
         const state = title.match(/\b(?:mint|used|unused|MNH|hinged)\b/i)?.[0];
         return state ? `${state} (detected in title)` : "Unknown";
       }
+      if (/^(?:hinged|hingeStatus)$/i.test(key)) {
+        const hinge = title.match(/\b(?:Never Hinged|Mint Never Hinged|MNH|NH|Lightly Hinged|LH|Hinged|MH|H|Heavily Hinged|HH|Hinge Remnant|HR)\b/i)?.[0];
+        if (!hinge) return "Unknown";
+        const normalized = stampHingeComparable(hinge);
+        const canonical = normalized === "never_hinged" ? "Never Hinged"
+          : normalized === "lightly_hinged" ? "Lightly Hinged"
+          : normalized === "hinged" ? "Hinged"
+          : normalized === "heavily_hinged" ? "Heavily Hinged"
+          : normalized === "hinge_remnant" ? "Hinge Remnant"
+          : hinge;
+        return `${canonical} (detected in title)`;
+      }
       if (/^(?:gum|gumType|gumCondition)$/i.test(key)) {
         const gum = title.match(/\b(?:Original Gum|OG|Partial Original Gum|POG|Disturbed Gum|DG|Regummed|RG|No Gum|NG|Issued Without Gum)\b/i)?.[0];
         if (!gum) return "Unknown";

@@ -664,7 +664,7 @@ describe("visual source filter", () => {
       itemType: "single_stamp",
       fullItemDetails: {
         country: "United States", scottNumber: "572", year: "1923", denomination: "2",
-        mintOrUsed: "Unused", gum: "Original Gum", format: "single stamp",
+        mintOrUsed: "Unused", hinged: "Never Hinged", gum: "Original Gum", format: "single stamp",
       },
     });
     const candidate = {
@@ -672,12 +672,13 @@ describe("visual source filter", () => {
       imageUrl: "https://example.com/stamp-572.jpg",
     };
     const score = stampsSingleVisualScore(candidate, target);
-    expect(score.matched).toEqual(expect.arrayContaining(["scottNumber", "country", "year", "denomination", "mintOrUsed", "gumType"]));
+    expect(score.matched).toEqual(expect.arrayContaining(["scottNumber", "country", "year", "denomination", "mintOrUsed", "hingeStatus", "gumType"]));
     expect(score.score).toBeGreaterThanOrEqual(77);
     const comparison = buildMetadataFieldComparisons(target, candidate);
     expect(comparison.find((row) => row.fieldKey === "scottNumber")?.titleDerivedValue).toContain("572");
     expect(comparison.find((row) => row.fieldKey === "denomination")?.titleDerivedValue).toContain("$2");
     expect(comparison.find((row) => row.fieldKey === "country")?.titleDerivedValue).toContain("United States");
+    expect(comparison.find((row) => row.fieldKey === "hinged")?.titleDerivedValue).toContain("Never Hinged");
     expect(comparison.find((row) => row.fieldKey === "gumType")?.titleDerivedValue).toContain("Original Gum");
   });
   it("treats Mint and Unused as comparable when stronger MNH evidence agrees", () => {
