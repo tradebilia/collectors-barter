@@ -9,8 +9,8 @@ describe("Stamp single-stamp conditional grading fields", () => {
 
     expect(stampStatus).toMatchObject({
       label: "Stamp Status",
-      notes: expect.stringContaining("Use Condition for overall physical condition."),
     });
+    expect(stampStatus?.notes).toBeUndefined();
     expect(stampStatus?.name).toBe("mintOrUsed");
   });
 
