@@ -2227,6 +2227,7 @@ export const STAMPS_SINGLE_STAMP_FIELDS: FieldDefinition[] = [
     label: 'Grade',
     inputType: 'dropdown',
     requirement: 'required',
+    conditionalLogic: 'Is Graded = yes',
     dropdownOptions: ['MNH', 'MH', 'MLH', 'Unused', 'Used', 'CTO', 'NG', 'F', 'VF', 'XF', 'Superb'],
   },
   {

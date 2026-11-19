@@ -1,0 +1,24 @@
+import { describe, expect, it } from "vitest";
+import { ALL_FIELD_DEFINITIONS } from "../client/src/lib/fieldDefinitionsComplete";
+import { stampsSinglestampLayout } from "../client/src/lib/layoutConfigs/layouts/stamps_single_stamp";
+
+describe("Stamp single-stamp conditional grading fields", () => {
+  it("only requires the philatelic Grade field when Is Graded is Yes", () => {
+    const fields = ALL_FIELD_DEFINITIONS.stamps.single_stamp;
+    const stampGrade = fields.find((field) => field.name === "stampGrade");
+
+    expect(stampGrade).toMatchObject({
+      label: "Grade",
+      requirement: "required",
+      conditionalLogic: "Is Graded = yes",
+    });
+  });
+
+  it("places the conditional Grade immediately after Is Graded", () => {
+    const layout = stampsSinglestampLayout.sections.required.fieldLayout;
+
+    expect(layout.isGraded?.position).toBe(8);
+    expect(layout.stampGrade?.position).toBe(9);
+    expect(layout.stampGrade?.position).toBe(layout.isGraded!.position + 1);
+  });
+});
