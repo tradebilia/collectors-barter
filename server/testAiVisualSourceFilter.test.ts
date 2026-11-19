@@ -739,17 +739,19 @@ describe("visual source filter", () => {
     expect(score.score).toBe(100);
     expect(score.matched).toEqual(expect.arrayContaining(["setName", "country", "year", "sheetType", "numberOfStamps", "mintOrUsed"]));
   });
-  it("uses the approved Stamps score-band caps", () => {
+  it("uses the approved Stamps score-band caps with a 50-point minimum", () => {
     expect(stampsSingleVisualCap(95)).toBe(8);
     expect(stampsSingleVisualCap(85)).toBe(6);
     expect(stampsSingleVisualCap(75)).toBe(4);
     expect(stampsSingleVisualCap(65)).toBe(2);
-    expect(stampsSingleVisualCap(59)).toBe(0);
+    expect(stampsSingleVisualCap(50)).toBe(2);
+    expect(stampsSingleVisualCap(49)).toBe(0);
     expect(stampsSetVisualCap(95)).toBe(8);
     expect(stampsSetVisualCap(85)).toBe(6);
     expect(stampsSetVisualCap(75)).toBe(4);
     expect(stampsSetVisualCap(65)).toBe(2);
-    expect(stampsSetVisualCap(59)).toBe(0);
+    expect(stampsSetVisualCap(50)).toBe(2);
+    expect(stampsSetVisualCap(49)).toBe(0);
   });
   it("pre-excludes wrong Scott numbers and individual stamps from set targets", () => {
     const singleTarget = buildVisualTargetMetadata({ title: "United States Scott C1 24c", category: "stamps", itemType: "single_stamp", fullItemDetails: { country: "United States", scottNumber: "C1", denomination: "24c" } });
