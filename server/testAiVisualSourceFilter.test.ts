@@ -698,6 +698,18 @@ describe("visual source filter", () => {
     expect(comparison.find((row) => row.fieldKey === "denomination")?.titleDerivedValue).toBe("Unknown");
     expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
   });
+  it.each(["11000c", "11000 USD"])("does not treat a large non-dollar value (%s) as a Stamp denomination", (largeValue) => {
+    const target = buildVisualTargetMetadata({
+      title: "US Scott #389 1911 Washington 3c",
+      category: "stamps",
+      itemType: "single_stamp",
+      fullItemDetails: { country: "United States", scottNumber: "389", year: "1911", denomination: "3c" },
+    });
+    const candidate = { title: `US Stamp #389 1911 Washington ${largeValue} Mint OG`, imageUrl: "https://example.com/stamp-389.jpg" };
+    expect(stampsSingleVisualScore(candidate, target).matched).not.toContain("denomination");
+    expect(buildMetadataFieldComparisons(target, candidate).find((row) => row.fieldKey === "denomination")?.titleDerivedValue).toBe("Unknown");
+    expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
+  });
   it("treats Mint and Unused as comparable when stronger MNH evidence agrees", () => {
     const target = buildVisualTargetMetadata({
       title: "US Scott #595 1923 Washington 2c",
