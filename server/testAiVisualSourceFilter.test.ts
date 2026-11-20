@@ -819,14 +819,14 @@ describe("visual source filter", () => {
     expect(stampsSingleVisualCap(95)).toBe(8);
     expect(stampsSingleVisualCap(85)).toBe(6);
     expect(stampsSingleVisualCap(75)).toBe(4);
-    expect(stampsSingleVisualCap(65)).toBe(2);
-    expect(stampsSingleVisualCap(50)).toBe(2);
+    expect(stampsSingleVisualCap(65)).toBe(4);
+    expect(stampsSingleVisualCap(50)).toBe(4);
     expect(stampsSingleVisualCap(49)).toBe(0);
     expect(stampsSetVisualCap(95)).toBe(8);
     expect(stampsSetVisualCap(85)).toBe(6);
     expect(stampsSetVisualCap(75)).toBe(4);
-    expect(stampsSetVisualCap(65)).toBe(2);
-    expect(stampsSetVisualCap(50)).toBe(2);
+    expect(stampsSetVisualCap(65)).toBe(4);
+    expect(stampsSetVisualCap(50)).toBe(4);
     expect(stampsSetVisualCap(49)).toBe(0);
   });
   it("pre-excludes wrong Scott numbers and individual stamps from set targets", () => {

@@ -6053,7 +6053,7 @@ export function stampsSingleVisualScore(listing: VisualSourceCandidate, targetMe
   add('overprintSurcharge', 2, stampTextMatches(target.overprintSurcharge ?? target.overprint, text));
   return { score, matched, unknown, awards };
 }
-export function stampsSingleVisualCap(score: number): number { if (score >= 90) return 8; if (score >= 80) return 6; if (score >= 70) return 4; if (score >= 50) return 2; return 0; }
+export function stampsSingleVisualCap(score: number): number { if (score >= 90) return 8; if (score >= 80) return 6; if (score >= 70) return 4; if (score >= 50) return 4; return 0; }
 const STAMPS_SET_SCORE_FIELDS = [
   ['setName', 25], ['country', 15], ['year', 15], ['sheetType', 15], ['numberOfStamps', 10], ['mintOrUsed', 8], ['grade', 5], ['gradingCompany', 4], ['format', 3],
 ] as const;
@@ -6076,7 +6076,7 @@ export function stampsSetVisualScore(listing: VisualSourceCandidate, targetMetad
   add('format', 3, stampFormatMatches(targetMetadata, listing));
   return contingentGradingScore(listing, targetMetadata, STAMPS_SET_SCORE_FIELDS, { score, matched, unknown, awards });
 }
-export function stampsSetVisualCap(score: number): number { if (score >= 90) return 8; if (score >= 80) return 6; if (score >= 70) return 4; if (score >= 50) return 2; return 0; }
+export function stampsSetVisualCap(score: number): number { if (score >= 90) return 8; if (score >= 80) return 6; if (score >= 70) return 4; if (score >= 50) return 4; return 0; }
 const COIN_SINGLE_SCORE_FIELDS = [
   ['coinTitleSeriesType', 20],
   ['yearDate', 15],
