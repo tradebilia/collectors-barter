@@ -5947,7 +5947,7 @@ export function paperMoneyVisualCap(score: number): number {
   return 0;
 }
 const STAMPS_SINGLE_SCORE_FIELDS = [
-  ['scottNumber', 30], ['country', 10], ['year', 15], ['denomination', 10], ['format', 10],
+  ['scottNumber', 35], ['country', 10], ['year', 15], ['denomination', 10], ['format', 5],
   ['mintOrUsed', 10], ['hingeStatus', 3], ['gumType', 2], ['perforation', 5], ['watermark', 3], ['overprintSurcharge', 2],
 ] as const;
 function stampScoreText(value: unknown): string {
@@ -6003,11 +6003,11 @@ export function stampsSingleVisualScore(listing: VisualSourceCandidate, targetMe
   const matched: string[] = []; const unknown: string[] = []; let score = 0;
   const awards: RankingAward[] = [];
   const add = (field: typeof STAMPS_SINGLE_SCORE_FIELDS[number][0], points: number, result: ScorePredicate) => { if (scoreResult(result) === true) { score += points; matched.push(field); awards.push(scoreAward(field, points, result)); } else if (scoreResult(result) === null) unknown.push(field); };
-  add('scottNumber', 30, stampScoreValueMatches(target.scottNumber ?? target.catalogNumber ?? target.catalogNo, listing, ['scottNumber', 'catalogNumber', 'catalogNo'], [/(?:Scott|Stamp|catalog|cat\.?)\s*#?\s*([A-Z]?\d{1,8})\b/i]));
+  add('scottNumber', 35, stampScoreValueMatches(target.scottNumber ?? target.catalogNumber ?? target.catalogNo, listing, ['scottNumber', 'catalogNumber', 'catalogNo'], [/(?:Scott|Stamp|catalog|cat\.?)\s*#?\s*([A-Z]?\d{1,8})\b/i]));
   add('country', 10, stampCountryMatches(target.country ?? target.issuingCountry, listing, ['country', 'issuingCountry'], [/(?:\b(United States|U\.?S\.?A?\.?|Canada|Mexico|Australia|United Kingdom|Great Britain|France|Germany|Japan)\b)/i]));
   add('year', 15, stampScoreValueMatches(target.year ?? target.issueYear, listing, ['year', 'issueYear'], [/(?:^|[^0-9])((?:16|17|18|19|20)\d{2})(?:[^0-9]|$)/i]));
   add('denomination', 10, stampScoreValueMatches(target.denomination, listing, ['denomination'], [STAMP_TITLE_DENOMINATION_PATTERN]));
-  add('format', 10, stampFormatMatches(targetMetadata, listing));
+  add('format', 5, stampFormatMatches(targetMetadata, listing));
   add('mintOrUsed', 10, stampStatusMatches(target.mintOrUsed, listing, ['mintOrUsed', 'status'], [/\b(Mint|Used|Unused|CTO)\b/i], stampMintComparable));
   add('hingeStatus', 3, stampStatusMatches(target.hinged ?? target.hingeStatus, listing, ['hinged', 'hingeStatus'], [/\b(Never Hinged|MNH|Mint Never Hinged|NH|Lightly Hinged|LH|Hinged|MH|H|Heavily Hinged|HH|Hinge Remnant|HR)\b/i], stampHingeComparable));
   add('gumType', 2, stampStatusMatches(target.gum ?? target.gumType ?? target.gumCondition, listing, ['gum', 'gumType', 'gumCondition'], [/\b(Original Gum|OG|Partial Original Gum|POG|Disturbed Gum|DG|Regummed|RG|No Gum|NG|Issued Without Gum)\b/i], stampGumComparable));
