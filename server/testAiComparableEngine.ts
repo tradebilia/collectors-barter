@@ -21,6 +21,7 @@ import type { MetadataRankingBinding } from '../shared/testAiRankingPopulation';
 import { comparePokemonCardNumbers, parsePokemonCardNumber, readPokemonCardNumbersFromTitle,
   type PokemonCardNumberComparison } from '../shared/testAiPokemonCardNumber';
 import { classifyDisneyPinForm, disneyPinFormsConflict } from '../shared/testAiDisneyPinForm';
+import { stampDenominationsEquivalent, normalizeStampDenomination } from '../shared/testAiStampDenomination';
 
 import { getCategoryEvidenceThresholds, type CategoryEvidenceThresholds } from '../shared/testAiSalesEvidencePolicy';
 export { getCategoryEvidenceThresholds } from '../shared/testAiSalesEvidencePolicy';
@@ -977,27 +978,19 @@ function catalogStatus(title: string, expected: string | null): { matches: boole
   return { matches: false, conflict: observed ?? null };
 }
 
-function normalizedStampDenomination(value: string | null | undefined): string | null {
-  const raw = String(value ?? '').trim().toLowerCase().replace(/\s+/g, '');
-  if (!raw) return null;
-  const cents = raw.match(/^(\d+(?:\.\d+)?)(?:c|¢|cent|cents)$/);
-  if (cents) return `${cents[1]}c`;
-  const dollars = raw.match(/^\$?(\d+(?:\.\d+)?)(?:dollar|dollars)$/) || raw.match(/^\$(\d+(?:\.\d+)?)$/);
-  if (dollars) return `$${dollars[1]}`;
-  return raw;
-}
-
 function stampDenominationsInTitle(title: string): string[] {
-  const matches = [...title.matchAll(/(?:\$\s*\d+(?:\.\d+)?|\b\d+(?:\.\d+)?\s*(?:c|¢|cents?|dollars?)\b)/gi)];
-  return [...new Set(matches.map((match) => normalizedStampDenomination(match[0])).filter((value): value is string => Boolean(value)))];
+  const matches = [...title.matchAll(/(?:\$\s*\d+(?:\.\d+)?|£\s*\d+(?:\.\d+)?|\b\d+(?:\.\d+)?\s*(?:c|¢|cents?|d|dollars?|usd|p|pence|penny|pounds?)\b)/gi)];
+  return [...new Set(matches.map((match) => normalizeStampDenomination(match[0])).filter(Boolean))];
 }
 
 function stampDenominationStatus(title: string, expected: string | null): { matches: boolean; conflict: string | null } {
-  const target = normalizedStampDenomination(expected);
+  const target = normalizeStampDenomination(expected);
   if (!target) return { matches: false, conflict: null };
-  const observed = stampDenominationsInTitle(title);
-  if (observed.includes(target)) return { matches: true, conflict: null };
-  return { matches: false, conflict: observed[0] ?? null };
+  const rawObserved = [...title.matchAll(/(?:\$\s*\d+(?:\.\d+)?|£\s*\d+(?:\.\d+)?|\b\d+(?:\.\d+)?\s*(?:c|¢|cents?|d|dollars?|usd|p|pence|penny|pounds?)\b)/gi)]
+    .map((match) => match[0].trim())
+    .filter((value) => normalizeStampDenomination(value));
+  if (rawObserved.some((value) => stampDenominationsEquivalent(value, target))) return { matches: true, conflict: null };
+  return { matches: false, conflict: rawObserved[0] ?? null };
 }
 
 type StampHingeState = 'hinged' | 'unhinged' | 'unknown';

@@ -113,6 +113,21 @@ describe('category-specific comparable identity gates', () => {
     expect(sparse.categoryIdentity.status).toBe('needs_review');
   });
 
+  it('normalizes equivalent Stamp denomination spellings at the final comparable gate', () => {
+    const target: ComparableTarget = {
+      title: 'United States Scott 352 1909 1c Unused Stamp',
+      category: 'stamps',
+      itemType: 'single_stamp',
+      condition: 'Unused',
+      itemDetails: JSON.stringify({ country: 'United States', scottNumber: '352', year: '1909', denomination: '1c', format: 'single stamp', mintOrUsed: 'Unused' }),
+    };
+    const equivalent = scoreComparable(target, completed('United States Scott 352 1909 1 Cent Unused Stamp'));
+    const dollarMismatch = scoreComparable(target, completed('United States Scott 352 1909 $1 Unused Stamp'));
+
+    expect(equivalent.categoryIdentity.conflicts).not.toContain('Denomination differs (1c)');
+    expect(dollarMismatch.categoryIdentity.conflicts).toEqual(expect.arrayContaining([expect.stringMatching(/^Denomination differs \(/)]));
+  });
+
   it('requires Video Game title and platform, while blocking an explicit wrong platform or object form', () => {
     const target: ComparableTarget = {
       title: 'The Legend of Zelda NES Factory Sealed',
