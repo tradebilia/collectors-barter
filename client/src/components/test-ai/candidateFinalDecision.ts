@@ -381,15 +381,15 @@ export function candidateFinalDecision(row: CandidateDisplayRow): CandidateFinal
     && row.evidenceDisposition !== 'pre_vision_score_excluded';
   if (activeContextMatch && pricing.code !== 'CURRENT_SALES_PRIMARY') {
     return { label: 'MATCH CONFIRMED — CURRENT MARKET CONTEXT',
-      reason: `Image match confirmed. This eBay active listing is current asking-price activity at ${activeContextPrice}, not a completed sale. It is retained for current-market context and commentary, but it is not used to set the primary sold-comps value.`,
+      reason: `Image match confirmed. This eBay active listing is current asking-price activity at ${activeContextPrice}, not a completed sale. It is retained for current-market context and commentary, but it does not set the primary sold-price value.`,
       code: 'ACTIVE_MARKET_CONTEXT_MATCH', className: green };
   }
   if (activeContextListing && pricing.code !== 'CURRENT_SALES_PRIMARY') {
     const reviewed = hasActualVisualResponse(row);
     return { label: reviewed ? 'CURRENT MARKET CONTEXT' : 'CURRENT MARKET CONTEXT — NOT VISUALLY REVIEWED',
       reason: reviewed
-        ? `This active listing shows current asking-price activity at ${activeContextPrice}, not a completed sale. It is retained as market context and is not used to set the primary sold-comps value.`
-        : `This active listing shows current asking-price activity at ${activeContextPrice}. It was not sent for image review, so it is context only and is not used to set the primary sold-comps value.`,
+        ? `This active listing shows current asking-price activity at ${activeContextPrice}, not a completed sale. It is retained as current-market context and does not set the primary sold-price value.`
+        : `This active listing shows current asking-price activity at ${activeContextPrice}. It was not sent for image review, so it is current-market context only and does not set the primary sold-price value.`,
       code: 'ACTIVE_MARKET_CONTEXT', className: reviewed ? green : amber };
   }
   if (row.valuationUse?.use?.code) {

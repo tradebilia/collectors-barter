@@ -309,7 +309,7 @@ describe('candidate final decision presentation (no filtering or pricing authori
     expect(active.label).toBe('MATCH CONFIRMED — CURRENT MARKET CONTEXT');
     expect(active.reason).toContain('current asking-price activity at USD 19.99');
     expect(active.reason).toContain('not a completed sale');
-    expect(active.reason).toContain('not used to set the primary sold-comps value');
+    expect(active.reason).toContain('does not set the primary sold-price value');
     expect(active.reason).not.toContain('PROVENANCE_UNVERIFIED');
     expect(active.reason).not.toContain('INVALID_DATE');
   });
@@ -322,6 +322,6 @@ describe('candidate final decision presentation (no filtering or pricing authori
     expect(active.label).toBe('CURRENT MARKET CONTEXT — NOT VISUALLY REVIEWED');
     expect(active.reason).toContain('current asking-price activity at USD 200');
     expect(active.reason).toContain('not sent for image review');
-    expect(active.reason).toContain('not used to set the primary sold-comps value');
+    expect(active.reason).toContain('does not set the primary sold-price value');
   });
 });
