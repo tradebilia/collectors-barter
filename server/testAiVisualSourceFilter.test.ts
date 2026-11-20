@@ -772,6 +772,83 @@ describe("visual source filter", () => {
     expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
     expect(stampsSingleVisualScore(candidate, target).matched).toContain("mintOrUsed");
   });
+  it("does not downgrade a confirmed PF-certified Stamp match for missing numeric slab evidence", () => {
+    const target = buildVisualTargetMetadata({
+      title: "US Scott #595 1923 Washington 2c Unused OG MNH PF Cert",
+      category: "stamps",
+      itemType: "single_stamp",
+      certificationCompany: "PF",
+      itemDetails: JSON.stringify({
+        country: "United States", scottNumber: "595", year: "1923", denomination: "2c",
+        mintOrUsed: "Unused", gum: "Original Gum", stampGrade: "MNH", isGraded: "Yes",
+      }),
+    });
+    const review = {
+      candidateIndex: 0,
+      verdict: "match" as const,
+      confidence: "high" as const,
+      rationale: "The Scott number, stamp design, and identifying marks match. Color and background differences are soft photographic differences.",
+      visualEvidence: { identityMatches: true, artworkMatches: true },
+    };
+    const normalized = conservativeGradedVisualReviews([review], [{ title: "US Scott #595 1923 Washington 2c Unused OG MNH PF Cert" }], target)[0];
+    expect(normalized).toMatchObject({ verdict: "match", confidence: "high" });
+    expect(shouldReviewAdditionalVisualImages({
+      imageCount: 2,
+      title: "US Scott #595 1923 Washington 2c Unused OG MNH PF Cert",
+      targetMetadata: target,
+      review,
+    })).toBe(false);
+  });
+  it("carries a PF certificate-only Scott #595 match through first-pass visual execution", async () => {
+    mockedInvokeLLM.mockResolvedValue(structuredVisualResponse({
+      reviews: [{
+        candidateIndex: 0,
+        verdict: "match",
+        confidence: "high",
+        rationale: "The Scott #595 stamp identity matches; color and framing are soft photographic differences.",
+        visualDifferences: [{ field: "color", targetObservation: "warmer", candidateObservation: "cooler", impact: "soft photographic difference" }],
+        visualEvidence: { identityMatches: true, artworkMatches: true },
+      }],
+    }) as never);
+    const target = buildVisualTargetMetadata({
+      title: "US Scott #595 1923 Washington 2c Unused OG MNH PF Cert",
+      category: "stamps",
+      itemType: "single_stamp",
+      certificationCompany: "PF",
+      itemDetails: JSON.stringify({ country: "United States", scottNumber: "595", year: "1923", denomination: "2c", mintOrUsed: "Unused", gum: "Original Gum", stampGrade: "MNH", isGraded: "Yes" }),
+    });
+    const result = await filterVisualSourceCandidates({
+      sourceRole: "ebay",
+      sourceLabel: "eBay Sold-Comps",
+      targetImageUrl: "https://example.com/stamp-target.jpg",
+      targetMetadata: target,
+      listings: [{ title: "US Scott #595 1923 Washington 2c Unused OG MNH PF Cert", imageUrl: "https://example.com/stamp-candidate.jpg" }],
+    });
+    const row = result.listings[0];
+    const prompt = JSON.stringify(mockedInvokeLLM.mock.calls[0]?.[0]?.messages ?? []);
+    expect(prompt).toContain("STAMP CERTIFICATE-ONLY TARGET");
+    expect(prompt).toContain("Do not require a readable numeric grade");
+    expect(row).toMatchObject({ visualReviewStatus: "match", visualExecution: { identity: { result: "match" } } });
+    expect(row.visualAudit).toMatchObject({ initialVerdict: "match", finalPass: "initial" });
+  });
+  it("keeps numeric-grade Stamp targets on the slab-evidence gate", () => {
+    const target = buildVisualTargetMetadata({
+      title: "US Scott #595 1923 Washington 2c PF 95",
+      category: "stamps",
+      itemType: "single_stamp",
+      grade: "95",
+      certificationCompany: "PF",
+      itemDetails: JSON.stringify({ country: "United States", scottNumber: "595", stampGrade: "MNH", isGraded: "Yes" }),
+    });
+    const review = {
+      candidateIndex: 0,
+      verdict: "match" as const,
+      confidence: "high" as const,
+      rationale: "The stamp identity matches, but the numeric grade is not clearly verified.",
+      visualEvidence: { identityMatches: true, artworkMatches: true },
+    };
+    expect(conservativeGradedVisualReviews([review], [{ title: "US Scott #595 1923 Washington 2c PF" }], target)[0]?.verdict).toBe("unreadable");
+  });
   it("keeps Used and CTO distinct from Mint", () => {
     const target = buildVisualTargetMetadata({ title: "US Scott #595 1923", category: "stamps", itemType: "single_stamp", fullItemDetails: { country: "United States", scottNumber: "595", year: "1923", mintOrUsed: "Mint" } });
     const candidates = [

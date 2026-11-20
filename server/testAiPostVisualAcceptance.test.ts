@@ -109,4 +109,34 @@ describe('visual acceptance is the final identity decision', () => {
     expect(profile.comparables[0].price).toBe(14.25);
     expect(profile.comparables[0].valuationUse?.use.code).toBe('CURRENT_SALES_PRIMARY');
   });
+  it('admits one confirmed initial visual match for an ordinary stamp Sold-Comps sale', () => {
+    const stampImage = 'https://example.test/stamps/scott-595.jpg';
+    const stampTarget = {
+      title: 'United States Scott 595 2c Washington stamp PF Cert', category: 'stamps', itemType: 'single_stamp', condition: 'excellent', certificationCompany: 'PF',
+      itemDetails: JSON.stringify({ country: 'United States', scottNumber: '595', denomination: '2c', format: 'single_stamp', isGraded: 'Yes', stampGrade: 'MNH', gradingCompany: 'PF' }),
+    };
+    const stampMetadata = buildVisualTargetMetadata(stampTarget);
+    const now = new Date('2026-11-20T17:00:00.000Z');
+    const stampSale = {
+      title: 'United States Scott 595 2c Washington stamp Unused OG MNH PF Cert', price: 12.5, currency: 'USD',
+      date: '2026-11-18T17:00:00.000Z', saleId: '176595000001', url: 'https://www.ebay.com/itm/176595000001',
+      sourceId: 'sold_comps', sourceAdapter: 'sold_comps', originMarketplace: 'ebay', saleStatus: 'completed',
+      priceBasis: 'sold', completedStatusBasis: 'Sold-Comps completed-sale endpoint', visualRequirement: 'required',
+      visualReviewStatus: 'match', visualEvidence: { identityMatches: true, artworkMatches: true, dateMatches: true, denominationMatches: true },
+      visualAudit: { imageCount: 1, initialVerdict: 'match' as const, initialConfidence: 'high' as const,
+        initialRationale: 'The stamp design and identifying marks match.', initialEvidence: { identityMatches: true, artworkMatches: true, dateMatches: true, denominationMatches: true },
+        retryStatus: 'not_needed' as const, finalPass: 'initial' as const },
+      evidenceDisposition: 'rejected_objective_conflict', evidenceReasons: ['SCOTT_NUMBER_NOT_PARSED', 'DENOMINATION_FORMAT_UNCERTAIN'],
+      saleForm: null, lotQuantity: null,
+    } as MarketSale;
+    const sealed = sealSoldCompsFinalVisualListings([stampSale], {
+      target: stampTarget, reviewedTarget: stampTarget, targetMetadata: stampMetadata,
+      targetImageReference: stampImage, expectedImageReference: stampImage, query: stampTarget.title,
+      acquiredAt: now, signingKey: 'post-visual-synthetic-key',
+    });
+    expect(sealed[0].identityApproval?.policyVersion).toBe(FINAL_VISUAL_ACCEPTANCE_POLICY);
+    expect(sealed[0].evidenceDisposition).toBe('valuation_eligible');
+    expect(sealed[0].evidenceReasons).toEqual([]);
+    expect(sealed[0].approvalFailure).toBeUndefined();
+  });
 });

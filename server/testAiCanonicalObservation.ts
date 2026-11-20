@@ -562,7 +562,17 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
   const facts = normalizedFacts(CANONICAL_ADAPTER_REGISTRY[adapterId], sale, {
     serverOwnedIdentity: adapterId === 'mercari_sold_comps',
   });
-  if (!approvalFactsAreEligible(facts, acquiredAt, adapterId) || review.verdict !== 'match' || !review.visualAudit) return reject('APPROVAL_FACTS_OR_REVIEW_INVALID: source facts failed the approval policy, or a matched visual audit is missing.');
+  if (review.verdict !== 'match') {
+    const audit = review.visualAudit;
+    const rationale = audit?.decidingRationale
+      ?? (audit?.finalPass === 'high_resolution_retry' ? audit.retryRationale : audit?.initialRationale)
+      ?? review.rationale;
+    const publicRationale = clip(rationale, 600)?.replace(/\s+/g, ' ');
+    const detail = clip(`Visual review returned ${review.verdict}.${publicRationale ? ` ${publicRationale}` : ''}`, 600);
+    return reject(`APPROVAL_VISUAL_REVIEW_NOT_MATCH: ${detail}`);
+  }
+  if (!review.visualAudit) return reject('APPROVAL_VISUAL_AUDIT_MISSING: a matched visual review did not preserve its required audit.');
+  if (!approvalFactsAreEligible(facts, acquiredAt, adapterId)) return reject('APPROVAL_FACTS_OR_REVIEW_INVALID: source facts failed the approval policy.');
   if (!visualIsFinal && !identityApprovalCandidateFieldsCompatible(canonical.fields, { saleForm: facts.saleForm ?? '' })
     || candidate && (Number(candidate.fields.lotQuantity) > 1
       || /\b(?:lot|bundle|components?|accessory[- ]only|manual[- ]only|box[- ]only)\b/i.test(candidate.fields.saleForm ?? candidate.fields.productForm ?? ''))) return reject('APPROVAL_TRANSACTION_FORM_CONFLICT: lot, bundle or partial-product form conflicts with the target.');
@@ -731,6 +741,12 @@ function authorityStillBound(sale: MarketSale, authority: VerifiedApproval): boo
   // authority-local https prefix. Never change legacy sealing normalization.
   if (sale.url === authority.facts.canonicalUrl) current.canonicalUrl = authority.facts.canonicalUrl;
   else if (typeof sale.url === 'string' && !/^[a-z][a-z\d+.-]*:/i.test(sale.url)) current.canonicalUrl = canonicalUrl(`https://${sale.url}`);
+  // Signed rationale is already bounded. clip() trims before truncation, so
+  // a cut at whitespace is not idempotent on the reconstructed 300-char text.
+  // Preserve only exact signed equality; changed rationale still fails below.
+  if (sale.visualReviewRationale === authority.facts.visualReviewRationale) {
+    current.visualReviewRationale = authority.facts.visualReviewRationale;
+  }
   const structured = (sale as MarketSale & { normalizedStructuredMetadata?: unknown }).normalizedStructuredMetadata;
   if (authority.approval.candidateIdentityFields !== undefined) {
     const candidate = canonicalizeIdentityApprovalCandidateFields(authority.approval.targetFields.category, structured as Record<string, string>);

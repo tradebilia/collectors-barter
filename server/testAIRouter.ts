@@ -45,6 +45,7 @@ import { annotatePreVisualComparableScores, applyDeclaredIdentityFilter, autogra
 import { autographReplicaReasonFromText } from '../shared/testAiAutographEvidence';
 import { findMaterialMetadataConflicts, metadataConflictReviewReason } from '../shared/testAiMetadataConflict';
 import { computeHipstampMetrics, lookupHipstampListings, lookupHipstampSoldListings } from './hipstampMarketData';
+import { isStampNumericCertificateMetadata } from './testAiVisualSourceFilter';
 import { mercariObservedCurrency, type MercariObservationReport } from '../shared/testAiMercariObservation';
 import { structuredApprovalRejection } from '../shared/testAiValuationUse';
 import { lookupPokemonPriceTracker } from './pokemonPriceTracker';
@@ -65,7 +66,7 @@ import { getMercariObservedFacts, lookupMercariSoldComps, lookupTcgplayerSoldCom
 import { retrieveItemsAttempt, retrievalIssue, unavailableRetrievalAttempt, type RetrievalAttempt, type RetrievalIssue } from '../shared/testAiRetrievalAttempt';
 import { collectionLotGuard, collectionLotNotComparable, isCollectionLotItemType } from '../shared/testAiItemType';
 import { bindMetadataRankingPopulation, freezeMetadataRankingPopulation, overlayMetadataRankingPopulation, type MetadataRankingPopulation, type MetadataScorerRole } from '../shared/testAiRankingPopulation';
-import { compareComparableGrades, hasExcludedSourceTitleGradeClaim, parseComparableGrade, readSourceGradeClaimsFromTitle, TITLE_GRADE_OBSERVATION_PATTERN, type ComparableGrade } from '../shared/testAiGradeComparison';
+import { compareComparableGrades, hasExcludedSourceTitleGradeClaim, parseComparableGrade, parseSourceGradeFromTitle, readSourceGradeClaimsFromTitle, TITLE_GRADE_OBSERVATION_PATTERN, type ComparableGrade } from '../shared/testAiGradeComparison';
 import { buildEffectiveApprovalTarget, normalizeRequiredApprovalTargetImageReference, normalizeVisualTargetImageReference } from '../shared/testAiSoldCompsTransport';
 import { applyAutographSoldCompsOfferPricePolicy } from './testAiSoldCompsOfferPrice';
 import { ENV } from './_core/env';
@@ -1606,7 +1607,13 @@ export function annotateSoldComparableCandidate(
   const reasons: string[] = [];
   const targetProvider = normalizeCertificationCompany(context.certificationCompany);
   const observedProvider = positiveCertificationProviders(title)[0] ?? null;
-  const observedGrade = extractGradeFromTitle(title);
+  const isStamp = String(context.category).toLowerCase() === 'stamps';
+  // Stamp certificates commonly put the numeric grade before the grader:
+  // “XF 90 Grade PSE Cert”. Do not mistake a catalog/price/serial for a grade.
+  const stampGrade = isStamp ? parseSourceGradeFromTitle(title, { category: 'stamps' }) : null;
+  const observedGrade = isStamp
+    ? stampGrade && !stampGrade.comparable.qualifierUncertain ? Number(stampGrade.comparable.numeric) : null
+    : extractGradeFromTitle(title);
   const lotQuantity = extractSoldCompLotQuantity(title);
   // The shared visual filter attaches a review directly to the original
   // provider record before declared-conflict rows are hidden. That carried
@@ -1638,7 +1645,10 @@ export function annotateSoldComparableCandidate(
 
   if (targetProvider && !observedProvider) reasons.push('grading or authentication company is not stated in the marketplace title');
   if (context.targetGrade && !observedGrade) reasons.push('grade is not stated or cannot be normalized from the marketplace title');
-  if (targetIsGraded && hasVisualRawCandidateConflict(reviewEvidenceItem)) {
+  // An exposed Stamp is not proof that its separate certificate is absent.
+  // Explicit grading/identity conflicts remain in the deciding visual verdict.
+  const separateStampCertificate = isStampNumericCertificateMetadata(context.targetMetadata ?? '');
+  if (targetIsGraded && !separateStampCertificate && hasVisualRawCandidateConflict(reviewEvidenceItem)) {
     reasons.push('candidate is visually raw/ungraded while the target is graded; this is a hard identity conflict');
   }
   if (targetIsGraded && carriedVisualStatus === 'match'
@@ -4129,6 +4139,7 @@ export const testAIRouter = router({
             saleForm: i.saleForm,
             lotQuantity: i.lotQuantity,
             identityApproval: i.identityApproval,
+            approvalFailure: i.approvalFailure,
             observationId: i.observationId,
             canonicalTransactionId: i.canonicalTransactionId,
             retrievalQuery: i.retrievalQuery ?? null,

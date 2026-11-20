@@ -19,6 +19,7 @@ import { canonicalVideoGameGrader, videoGameGradersEquivalent } from "../shared/
 import { normalizeVideoGameMetadata } from "../shared/videoGameMetadata";
 import { meaningfulMetadataText, readMetadataValue, extractCandidateStructuredMetadata, metadataBooleanState } from "../shared/testAiMetadataValues";
 import type { MetadataScoreResult, RankingAward, RankingAwardEvidence } from "../shared/testAiRankingAwards";
+import { STAMP_SCOTT_TITLE_PATTERN, compareStampScottNumbers, stampScottNumberFromTitle } from "../shared/stampScottNumber";
 import { rankingAwardContribution, rankingAwardFieldKey } from "../shared/testAiRankingAwards";
 import { randomUUID } from "node:crypto";
 import { freezeMetadataRankingPopulation, bindMetadataRankingPopulation, overlayMetadataRankingPopulation, type MetadataRankingPopulation, type MetadataRankingBinding } from "../shared/testAiRankingPopulation";
@@ -1223,7 +1224,10 @@ export function hasUnavailableDisneyPinsAdjudication(review: VisualSourceReview 
 export function hasTitleDeclaredGradeVisualRawConflict(args: Omit<GradingConflictArgs, "imageCount">): boolean {
   if (!args.review) return false;
   if (isDisneyPinsMetadata(args.targetMetadata)) return false;
-  const targetIsGraded = !hasExplicitlyUngradedTarget(args.targetMetadata) && /(?:^|;)\s*(?:grade|certificationCompany)=[^;]+/i.test(args.targetMetadata) && !/(?:^|;)\s*(?:grade|certificationCompany)=(?:unknown|raw|ungraded|none|n\/a)\s*(?:;|$)/i.test(args.targetMetadata);
+  const targetIsGraded = !isStampCertificateOnlyMetadata(args.targetMetadata)
+    && !hasExplicitlyUngradedTarget(args.targetMetadata)
+    && /(?:^|;)\s*(?:grade|certificationCompany)=[^;]+/i.test(args.targetMetadata)
+    && !/(?:^|;)\s*(?:grade|certificationCompany)=(?:unknown|raw|ungraded|none|n\/a)\s*(?:;|$)/i.test(args.targetMetadata);
   // A first-pass mismatch for a graded target is not final until a focused
   // high-resolution pass checks the holder, label, grader, and grade. We do
   // not rely on a marketplace title or model wording to activate this: those
@@ -1237,7 +1241,10 @@ export function shouldReviewAdditionalVisualImages(args: GradingConflictArgs): b
   if (isDisneyPinsMetadata(args.targetMetadata)) {
     return args.review.verdict === "unreadable" || args.review.confidence === "low";
   }
-  const targetIsGraded = !hasExplicitlyUngradedTarget(args.targetMetadata) && /(?:^|;)\s*(?:grade|certificationCompany)=[^;]+/i.test(args.targetMetadata) && !/(?:^|;)\s*(?:grade|certificationCompany)=(?:unknown|raw|ungraded|none|n\/a)\s*(?:;|$)/i.test(args.targetMetadata);
+  const targetIsGraded = !isStampCertificateOnlyMetadata(args.targetMetadata)
+    && !hasExplicitlyUngradedTarget(args.targetMetadata)
+    && /(?:^|;)\s*(?:grade|certificationCompany)=[^;]+/i.test(args.targetMetadata)
+    && !/(?:^|;)\s*(?:grade|certificationCompany)=(?:unknown|raw|ungraded|none|n\/a)\s*(?:;|$)/i.test(args.targetMetadata);
   const titleHasGrade = /\b(?:grade|graded|score|rating)\s*(?:is|of|:)?\s*\d{1,3}(?:\.\d+)?\b|\b(?:PSA|AFA|CGC|CBCS|BGS|SGC|PCGS|NGC|WATA|VGA)\s*\d{1,3}(?:\.\d+)?\b/i.test(String(args.title ?? ""));
   const uncertainty = /\b(?:unreadable|unclear|obscured|not visible|not readable|cannot (?:see|read|confirm)|can't (?:see|read|confirm)|unable to confirm|conflicting|low[- ]confidence|manual review)\b/i.test(args.review.rationale);
   const gradedRawConflict = hasTitleDeclaredGradeVisualRawConflict(args);
@@ -1609,6 +1616,45 @@ function normalizedGrade(value: string): string | null {
   return Number.isFinite(numeric) ? String(numeric) : match[0];
 }
 
+/**
+ * A Stamp certification such as PF Cert authenticates/references the stamp;
+ * it does not by itself declare a numeric slab grade. Keep it out of the
+ * generic numeric slab-grade gate. Numeric targets remain grade-bound; the
+ * separate PSE single-Stamp policy below allows certificate evidence.
+ */
+function isStampCertificateOnlyMetadata(targetMetadata: string): boolean {
+  if (normalizedChoice(metadataValue(targetMetadata, "category")) !== "stamps") return false;
+  const certificationCompany = metadataValue(targetMetadata, "certificationCompany");
+  if (!certificationCompany || /^(unknown|other|none|n\/a)$/i.test(certificationCompany)) return false;
+  return !normalizedGrade(metadataValue(targetMetadata, "grade"));
+}
+
+/** PSE certificate grading does not require physical encapsulation. */
+export function isStampNumericCertificateMetadata(targetMetadata: string): boolean {
+  const grade = parseComparableGrade(metadataValue(targetMetadata, "grade"), { category: "stamps", allowBareNumeric: true });
+  return normalizedChoice(metadataValue(targetMetadata, "category")) === "stamps"
+    && normalizedChoice(metadataValue(targetMetadata, "itemType")) === "single_stamp"
+    && /^PSE$/i.test(metadataValue(targetMetadata, "certificationCompany"))
+    && Boolean(grade && !grade.qualifierUncertain && Number(grade.numeric) > 0 && Number(grade.numeric) <= 100)
+    && !hasExplicitlyUngradedTarget(targetMetadata);
+}
+
+function stampNumericCertificateInstruction(targetMetadata: string, listing: VisualSourceCandidate): string {
+  if (!isStampNumericCertificateMetadata(targetMetadata)) return "";
+  const details = candidateStructuredDetails(listing);
+  // This is an evidence channel, not a first-alias winner. Preserve competing
+  // declarations so the reviewer can actually see and reject ambiguity.
+  const gradingAliases = ["grade", "numericGrade", "professionalGrade", "finalGrade", "certificationCompany", "gradingCompany", "grader"];
+  const records = [listing, details, ...["normalizedStructuredMetadata", "structuredMetadata", "soldCompsMetadata",
+    "fullItemDetails", "itemDetails", "item_details", "details", "itemSpecifics", "item_specifics", "localizedAspects",
+    "specifics", "aspects", "metadata", "rawMetadata"].filter(key => listing[key] != null)
+    .map(key => extractCandidateStructuredMetadata({ [key]: listing[key] }))];
+  const declarations = Object.fromEntries(gradingAliases.map(field => [field,
+    [...new Set(records.map(record => readMetadataValue(record, [field])).filter(Boolean))],
+  ]).filter(([, values]) => (values as string[]).length));
+  return `STAMP NUMERIC CERTIFICATE POLICY: For this single Stamp target, PSE grading may be documented by a separate certificate rather than an encapsulated slab. This category-specific rule replaces the general slab/raw classification and five-visible-grading-fields requirements above. An exposed Stamp, absent slab, or cropped/missing certificate image alone does not prove raw/ungraded or uncertified status, including for the TARGET. Independently confirm the actual visible Stamp identity and design. The target requires PSE and numeric grade ${metadataValue(targetMetadata, "grade")}; confirm the same grade and certifier from a readable certificate OR explicit, unambiguous CANDIDATE title/structured grading facts. State which evidence channel supports those facts in the rationale. A certifier name alone, PF Cert without a numeric grade, MNH/OG condition, a catalog number, year, price, or certificate serial is not numeric grading evidence. Missing, negated, ambiguous, or contradictory grade/certifier facts require unreadable/manual review; an explicit different grade, certifier, ungraded declaration, wrong Stamp identity, or lot/bundle must not be accepted. Do not infer grade from visual centering alone. Keep every visualEvidence Boolean literal to visible pixels: do not set slabVisible, gradingLabelVisible, graderVisible, numericGradeVisible, or gradeMatches true merely because the title supplies the fact. rawOrLooseVisible describes presentation only for this Stamp, not certification status. When visible identity and explicitly supported grade/certifier agree with no hard conflict, return match at the supported confidence; no second pass is required for an ordinary confirmed match. Candidate structured grading declarations (not pixel evidence; every independent value must agree, never select just the first): ${JSON.stringify(declarations)}.`;
+}
+
 function candidateGradeEvidence(title: string, rationale: string, targetGrade: string, grader: string): boolean {
   const targetNumericGrade = normalizedGrade(targetGrade);
   const candidateText = `${title} ${rationale}`;
@@ -1737,7 +1783,8 @@ export function conservativeGradedVisualReviews(
   listings: VisualSourceCandidate[],
   targetMetadata: string,
 ): VisualSourceReview[] {
-  if (isDisneyPinsMetadata(targetMetadata) || hasExplicitlyUngradedTarget(targetMetadata)) return reviews;
+  if (isDisneyPinsMetadata(targetMetadata) || hasExplicitlyUngradedTarget(targetMetadata)
+    || isStampCertificateOnlyMetadata(targetMetadata)) return reviews;
   // Coins retain their independent, crop-aware confirmation contract.
   if (isCoinMetadata(targetMetadata)) return conservativeCoinVisualReviews(reviews, listings, targetMetadata);
   const targetGrade = metadataValue(targetMetadata, "grade");
@@ -1992,6 +2039,11 @@ function extractTargetItemDetails(metadata: string): Record<string, unknown> {
 
 export function gradedIdentifierInstruction(): string {
   return " For every graded or certified item, certificate numbers, certification IDs, serial numbers, grading-holder barcodes, QR codes, and other holder tracking numbers identify the individual specimen, not the collectible type. Ignore differences in those identifiers completely: never require them to match and never mark an otherwise compatible item as a mismatch because they differ. Compare the collectible's actual identity, date/year, variety/series, visible grading company, grade, and graded-versus-raw status instead. This rule applies to every marketplace and data source using this shared visual review.";
+}
+
+function stampCertificateOnlyInstruction(metadata: string): string {
+  if (!isStampCertificateOnlyMetadata(metadata)) return "";
+  return " STAMP CERTIFICATE-ONLY TARGET: this Stamp target names a certification company but has no numeric grade (grade=unknown). A certificate-only designation such as PF Cert is not a numeric slab grade. Do not require a readable numeric grade, numericGradeVisible, or gradeMatches for this target, and do not mark the candidate unreadable merely because those fields are absent. Confirm the actual Stamp identity from the visible design/catalog identity and other available Stamp evidence; confirm the certification presentation/company when visible, while ignoring certificate IDs and other specimen tracking numbers. Preserve the graded-versus-raw/certified presentation distinction and any genuine identity conflict. If the Stamp identity is visibly the same and no hard conflict exists, return match with the confidence supported by the images.";
 }
 
 function gradedCoinInstruction(metadata: string): string {
@@ -2690,8 +2742,8 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
         const canonical = /^(?:u\.?s\.?a?\.?)$/i.test(country) ? "United States" : country;
         return `${canonical} (detected in title)`;
       }
-      if (/^(?:scottNumber|scottNo)$/i.test(key)) {
-        const scott = title.match(/\b(?:Scott|Stamp)\s*#?\s*([A-Z]?\d+[A-Z]?)\b/i)?.[1];
+      if (/^(?:scottNumber|scottNo|catalogNumber|catalogNo)$/i.test(key)) {
+        const scott = stampScottNumberFromTitle(title);
         return scott ? `${scott} (detected in title)` : "Unknown";
       }
       if (/^(?:denomination|faceValue)$/i.test(key)) {
@@ -2843,6 +2895,9 @@ function rankingContributionForField(listing: VisualSourceCandidate, key: string
       if (category === "pokemon" && /^(?:cardNumber|cardNo|number)$/i.test(rowKey)) {
         return comparePokemonCardNumbers(displayed, evidence.value) === "match";
       }
+      if (category === "stamps" && /^scottnumber$/i.test(rowKey)) {
+        return compareStampScottNumbers(displayed, evidence.value) === "match";
+      }
       if (rowKey === "isgraded") {
         const a = determineExplicitGradingState({ isGraded: displayed }).state;
         const b = determineExplicitGradingState({ isGraded: evidence.value }).state;
@@ -2953,6 +3008,10 @@ function comparisonStatus(targetValue: string, candidateValue: string, category 
   if (category === "pokemon" && /^(?:cardNumber|cardNo|number)$/i.test(key)) {
     const compared = comparePokemonCardNumbers(targetValue, candidateValue);
     return compared === "partial" ? "unknown" : compared;
+  }
+  if (category === "stamps" && /^(?:scottNumber|scottNo|catalogNumber|catalogNo)$/i.test(key)) {
+    const bare = candidateValue.replace(/\s*\((?:detected|inferred)\s+(?:in|from)\s+title\)\s*$/i, "");
+    return compareStampScottNumbers(targetValue, bare);
   }
   if (category === "vintage_toys" && /^(?:setNumber|pieceCount|numberOfPieces)$/i.test(key)) {
     const target = parseToyNumericValue(targetValue, key as ToyNumericField);
@@ -5001,6 +5060,11 @@ function stampValueConflict(targetValue: unknown, candidateValue: unknown, label
       || stampDenominationsEquivalent(targetValue, candidateValue)) return null;
     return `Stamp ${label} differs: target explicitly declares ${String(targetValue)}, but the candidate explicitly declares ${String(candidateValue)}.`;
   }
+  if (label === "Scott/catalog number") {
+    return compareStampScottNumbers(targetValue, candidateValue) === "different"
+      ? `Stamp ${label} differs: target explicitly declares ${String(targetValue)}, but the candidate explicitly declares ${String(candidateValue)}.`
+      : null;
+  }
   const target = stampComparable(targetValue);
   const candidate = stampComparable(candidateValue);
   if (!target || !candidate || target === candidate || candidate.includes(target) || target.includes(candidate)) return null;
@@ -5076,7 +5140,7 @@ function stampsIdentityConflict(targetMetadata: string, listing: VisualSourceCan
     [target.year ?? target.issueYear, "year/date", ["year", "issueYear"], [/(?:^|[^0-9])((?:16|17|18|19|20)\d{2})(?:[^0-9]|$)/i]],
   ];
   if (!isSet) {
-    checks.push([target.scottNumber ?? target.catalogNumber ?? target.catalogNo, "Scott/catalog number", ["scottNumber", "catalogNumber", "catalogNo"], [/(?:Scott|Stamp|catalog|cat\.?)\s*#?\s*([A-Z]?\d{1,8})\b/i]]);
+    checks.push([target.scottNumber ?? target.catalogNumber ?? target.catalogNo, "Scott/catalog number", ["scottNumber", "catalogNumber", "catalogNo"], [STAMP_SCOTT_TITLE_PATTERN]]);
     checks.push([target.denomination, "denomination", ["denomination"], [STAMP_TITLE_DENOMINATION_PATTERN]]);
     const mintConflict = stampStatusConflict(
       target.mintOrUsed,
@@ -5119,7 +5183,9 @@ function stampsIdentityConflict(targetMetadata: string, listing: VisualSourceCan
     }
   }
   for (const [targetValue, label, aliases, patterns] of checks) {
-    const candidateValue = stampExplicitValue(listing, aliases, patterns);
+    const candidateValue = label === "Scott/catalog number"
+      ? scoreCandidateEvidence(listing, aliases, patterns, { captureOnly: true })?.value ?? ""
+      : stampExplicitValue(listing, aliases, patterns);
     const conflict = label === "country"
       ? stampCountryConflict(targetValue, candidateValue, label)
       : stampValueConflict(targetValue, candidateValue, label);
@@ -5977,6 +6043,10 @@ function stampScoreValueMatches(targetValue: unknown, listing: VisualSourceCandi
   const target = stampScoreText(meaningfulMetadataText(targetValue));
   if (!target) return null;
   const witness = scoreCandidateEvidence(listing, aliases, patterns, { captureOnly: true });
+  if (aliases.includes('scottNumber')) {
+    const compared = compareStampScottNumbers(targetValue, witness?.value);
+    return scoreMatch(compared === 'unknown' ? null : compared === 'match', witness);
+  }
   if (aliases.includes('denomination')) {
     const targetDenomination = normalizeStampDenomination(targetValue);
     const details = candidateStructuredDetails(listing);
@@ -6040,7 +6110,7 @@ export function stampsSingleVisualScore(listing: VisualSourceCandidate, targetMe
   const matched: string[] = []; const unknown: string[] = []; let score = 0;
   const awards: RankingAward[] = [];
   const add = (field: typeof STAMPS_SINGLE_SCORE_FIELDS[number][0], points: number, result: ScorePredicate) => { if (scoreResult(result) === true) { score += points; matched.push(field); awards.push(scoreAward(field, points, result)); } else if (scoreResult(result) === null) unknown.push(field); };
-  add('scottNumber', 35, stampScoreValueMatches(target.scottNumber ?? target.catalogNumber ?? target.catalogNo, listing, ['scottNumber', 'catalogNumber', 'catalogNo'], [/(?:Scott|Stamp|catalog|cat\.?)\s*#?\s*([A-Z]?\d{1,8})\b/i]));
+  add('scottNumber', 35, stampScoreValueMatches(target.scottNumber ?? target.catalogNumber ?? target.catalogNo, listing, ['scottNumber', 'catalogNumber', 'catalogNo'], [STAMP_SCOTT_TITLE_PATTERN]));
   add('country', 10, stampCountryMatches(target.country ?? target.issuingCountry, listing, ['country', 'issuingCountry'], [/(?:\b(United States|U\.?S\.?A?\.?|Canada|Mexico|Australia|United Kingdom|Great Britain|France|Germany|Japan)\b)/i]));
   add('year', 15, stampScoreValueMatches(target.year ?? target.issueYear, listing, ['year', 'issueYear'], [/(?:^|[^0-9])((?:16|17|18|19|20)\d{2})(?:[^0-9]|$)/i]));
   add('denomination', 10, stampDenominationMatches(target.denomination, listing));
@@ -8283,7 +8353,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
       const content: Array<TextContent | ImageContent> = [
         {
           type: "text",
-          text: `You are a strict visual identity reviewer for ${args.sourceLabel}. You are reviewing exactly one candidate. First classify the TARGET and CANDIDATE as graded/slabbed or raw/ungraded from the images. A visible slab, certification label, encapsulation, or grading holder means graded; an exposed item without a slab means raw/ungraded. Graded-versus-raw status is a mandatory identity gate: if the target is graded and the candidate is visibly raw, mark mismatch with high confidence; if the target is raw and the candidate is visibly graded, mark mismatch with high confidence. Do not override this visual decision because the title, series, grade, or price looks similar. If either image is too obscured to determine graded/raw status, use unreadable or low-confidence manual review rather than accepting it. If the candidate title explicitly declares a grader or numeric grade but the primary image appears raw, loose, un-slabbed, or missing its label, this is a grading-evidence conflict: do not finalize a hard mismatch from the primary image alone. Use the additional gallery images and high-detail view to verify the slab, grader, and grade; if they remain unclear or contradictory, return unreadable/manual review. When the target is graded, the candidate numeric or descriptive grade is also mandatory: a holder or grader name alone is not enough. If the candidate grade is not clearly readable or cannot be confirmed to match the target, use unreadable/manual review and state that limitation in the rationale. Before the JSON, list every detected material difference in visualDifferences. Include image-observed differences such as artwork, silhouette, pose, color, packaging, grading holder, label, grade, item form, or readability; include an entry even when the difference is only a soft variant. Use exact observations from the target and candidate images, never vague phrases such as “looks different”. If no difference is detected, return an empty array. Return visualEvidence booleans based only on visible pixels, never on title claims: slabVisible, gradingLabelVisible, graderVisible, numericGradeVisible, gradeMatches, rawOrLooseVisible, characterMatches, artworkMatches, silhouetteMatches, backingCardMatches, setDesignMatches, identityMatches, dateMatches, varietyMatches, mintMarkMatches, and denominationMatches. A graded match requires the first five fields true and rawOrLooseVisible false; otherwise use unreadable/manual review rather than match. If structured target metadata names a grade qualifier, label designation, or comic certification label status, that is also a mandatory identity fact: confirm the same explicit label evidence in the candidate title or images, otherwise use unreadable/manual review rather than infer it. For Video Games, descriptive sealed-label suffixes such as A+, A++, and A+++ are never match criteria and must never cause mismatch or unreadable; ignore those suffixes while still enforcing numeric grade, grader/holder, game identity, platform, artwork, and sealed/CIB/loose form. After that gate, compare the TARGET cover/front image to the CANDIDATE cover/front image. For comics, the same series or character is not enough: the visible cover art, title treatment, issue number, language, edition, printing, and variant must correspond. If the candidate cover art is materially different from the target cover, mark mismatch with high confidence, even if the title, slab, grade, or series appears similar. Candidate title text is evidence: Mexican, foil, reprint, fifth printing, first appearance, variant, sketch, signed, edition, or a different issue are conflicts unless the target metadata explicitly supports them. Do not call a candidate a match merely because it is the same series, slab type, or grade. Use rough_match only when the cover is plausibly the same but cropped, obscured, or low quality. Use unreadable only when the image cannot be inspected.${gradedIdentifierInstruction()}${disneyPinsVisualInstruction(targetMetadata)}${explicitUngradedTargetInstruction(targetMetadata)}${gradedCoinInstruction(targetMetadata)}${coinVisualInstruction(targetMetadata)}${sportsCardSetInstruction(targetMetadata)}${vintageToyPackagingInstruction(targetMetadata)}${vintageToyVisualInstruction(targetMetadata)}${videoGameFormInstruction(targetMetadata)}${videoGameGraderEquivalenceInstruction(targetMetadata)} Return exactly one JSON review for candidate ${candidate.candidateIndex}: {"reviews":[{"candidateIndex":${candidate.candidateIndex},"verdict":"match|rough_match|mismatch|unreadable","confidence":"high|medium|low","rationale":"...","visualDifferences":[{"field":"artwork","targetObservation":"...","candidateObservation":"...","impact":"material identity difference"}],"visualEvidence":{"slabVisible":true,"gradingLabelVisible":true,"graderVisible":true,"numericGradeVisible":true,"gradeMatches":true,"rawOrLooseVisible":false,"characterMatches":true,"artworkMatches":true,"silhouetteMatches":true,"backingCardMatches":true,"setDesignMatches":true,"identityMatches":true,"dateMatches":true,"varietyMatches":true,"mintMarkMatches":true,"denominationMatches":true}}]}. Target metadata: ${targetMetadata}`,
+          text: `You are a strict visual identity reviewer for ${args.sourceLabel}. You are reviewing exactly one candidate. First classify the TARGET and CANDIDATE as graded/slabbed or raw/ungraded from the images. A visible slab, certification label, encapsulation, or grading holder means graded; an exposed item without a slab means raw/ungraded. Graded-versus-raw status is a mandatory identity gate: if the target is graded and the candidate is visibly raw, mark mismatch with high confidence; if the target is raw and the candidate is visibly graded, mark mismatch with high confidence. Do not override this visual decision because the title, series, grade, or price looks similar. If either image is too obscured to determine graded/raw status, use unreadable or low-confidence manual review rather than accepting it. If the candidate title explicitly declares a grader or numeric grade but the primary image appears raw, loose, un-slabbed, or missing its label, this is a grading-evidence conflict: do not finalize a hard mismatch from the primary image alone. Use the additional gallery images and high-detail view to verify the slab, grader, and grade; if they remain unclear or contradictory, return unreadable/manual review. When the target is graded, the candidate numeric or descriptive grade is also mandatory: a holder or grader name alone is not enough. If the candidate grade is not clearly readable or cannot be confirmed to match the target, use unreadable/manual review and state that limitation in the rationale. Before the JSON, list every detected material difference in visualDifferences. Include image-observed differences such as artwork, silhouette, pose, color, packaging, grading holder, label, grade, item form, or readability; include an entry even when the difference is only a soft variant. Use exact observations from the target and candidate images, never vague phrases such as “looks different”. If no difference is detected, return an empty array. Return visualEvidence booleans based only on visible pixels, never on title claims: slabVisible, gradingLabelVisible, graderVisible, numericGradeVisible, gradeMatches, rawOrLooseVisible, characterMatches, artworkMatches, silhouetteMatches, backingCardMatches, setDesignMatches, identityMatches, dateMatches, varietyMatches, mintMarkMatches, and denominationMatches. A graded match requires the first five fields true and rawOrLooseVisible false; otherwise use unreadable/manual review rather than match. If structured target metadata names a grade qualifier, label designation, or comic certification label status, that is also a mandatory identity fact: confirm the same explicit label evidence in the candidate title or images, otherwise use unreadable/manual review rather than infer it. For Video Games, descriptive sealed-label suffixes such as A+, A++, and A+++ are never match criteria and must never cause mismatch or unreadable; ignore those suffixes while still enforcing numeric grade, grader/holder, game identity, platform, artwork, and sealed/CIB/loose form. After that gate, compare the TARGET cover/front image to the CANDIDATE cover/front image. For comics, the same series or character is not enough: the visible cover art, title treatment, issue number, language, edition, printing, and variant must correspond. If the candidate cover art is materially different from the target cover, mark mismatch with high confidence, even if the title, slab, grade, or series appears similar. Candidate title text is evidence: Mexican, foil, reprint, fifth printing, first appearance, variant, sketch, signed, edition, or a different issue are conflicts unless the target metadata explicitly supports them. Do not call a candidate a match merely because it is the same series, slab type, or grade. Use rough_match only when the cover is plausibly the same but cropped, obscured, or low quality. Use unreadable only when the image cannot be inspected.${gradedIdentifierInstruction()}${stampCertificateOnlyInstruction(targetMetadata)}${disneyPinsVisualInstruction(targetMetadata)}${explicitUngradedTargetInstruction(targetMetadata)}${gradedCoinInstruction(targetMetadata)}${coinVisualInstruction(targetMetadata)}${sportsCardSetInstruction(targetMetadata)}${vintageToyPackagingInstruction(targetMetadata)}${vintageToyVisualInstruction(targetMetadata)}${videoGameFormInstruction(targetMetadata)}${videoGameGraderEquivalenceInstruction(targetMetadata)} Return exactly one JSON review for candidate ${candidate.candidateIndex}: {"reviews":[{"candidateIndex":${candidate.candidateIndex},"verdict":"match|rough_match|mismatch|unreadable","confidence":"high|medium|low","rationale":"...","visualDifferences":[{"field":"artwork","targetObservation":"...","candidateObservation":"...","impact":"material identity difference"}],"visualEvidence":{"slabVisible":true,"gradingLabelVisible":true,"graderVisible":true,"numericGradeVisible":true,"gradeMatches":true,"rawOrLooseVisible":false,"characterMatches":true,"artworkMatches":true,"silhouetteMatches":true,"backingCardMatches":true,"setDesignMatches":true,"identityMatches":true,"dateMatches":true,"varietyMatches":true,"mintMarkMatches":true,"denominationMatches":true}}]}. Target metadata: ${targetMetadata}`,
         },
         { type: "text", text: "TARGET LISTING IMAGE:" },
         { type: "image_url", image_url: { url: target, detail: "high" } },
@@ -8292,6 +8362,8 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
       if (moviesInstruction) content.splice(1, 0, { type: "text", text: moviesInstruction });
       content.push({ type: "text", text: `CANDIDATE ${candidate.candidateIndex}: title=${candidate.item.title ?? "unknown"}` });
       content.push({ type: "image_url", image_url: { url: promoteEbayImageUrl(candidate.imageUrl) ?? candidate.imageUrl, detail: "high" } });
+      const stampCertificateInstruction = stampNumericCertificateInstruction(targetMetadata, candidate.item);
+      if (stampCertificateInstruction) content.push({ type: "text", text: stampCertificateInstruction });
       let text = "";
       let candidateError: unknown;
       let initialResponseAttempt: VisualExecutionAttempt | undefined;
@@ -8437,6 +8509,10 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
       // The independent grading branch rebuilds its prompt, so retain it there too.
       if (moviesInstruction && needsFocusedGradeEscalation && !needsDisneyAdjudication && !needsCoinAdjudication) {
         galleryContent.push({ type: "text", text: moviesInstruction });
+      }
+      // Both ordinary and rebuilt retry prompts must use the same Stamp policy.
+      if (stampCertificateInstruction) {
+        galleryContent.push({ type: "text", text: `CANDIDATE ${candidate.candidateIndex}: title=${candidate.item.title ?? "unknown"}\n${stampCertificateInstruction}` });
       }
       let galleryReviews: VisualSourceReview[] = [];
       let galleryError: unknown;

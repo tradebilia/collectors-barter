@@ -315,7 +315,11 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
     priceBasis: resolvedPriceBasis,
     visualRequirement,
     visualReviewStatus,
-    visualReviewRationale: safeText(trustedInput.visualReviewRationale, 300),
+    // Verified source text is already signed and bounded. Re-trimming a
+    // truncated trailing space changes its facts and loses approval transfer.
+    visualReviewRationale: identityApproval
+      ? trustedInput.visualReviewRationale ?? null
+      : safeText(trustedInput.visualReviewRationale, 300),
     buyerPremium,
     shipping: trustedInput.shipping ?? 'unknown',
     tax: trustedInput.tax ?? 'unknown',
