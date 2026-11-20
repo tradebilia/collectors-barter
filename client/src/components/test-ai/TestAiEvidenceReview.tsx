@@ -46,15 +46,14 @@ export function isConfirmedCurrentMarketMatch(row: any): boolean {
 }
 
 function isCurrentMarketContextCandidate(row: any): boolean {
-  // eBay Active is current-market evidence, but it is not usable context until
-  // the candidate has a proper metadata score, completed visual inspection,
-  // and returned a confirmed or rough visual match. Unreviewed rows remain
-  // visible for audit, but do not inflate the current-market count or prices.
-  if (!hasActualVisualResponse(row)) return false;
+  // The card decision is authoritative for displayed current-market context.
+  // Active listings that were not sent through visual review are still valid
+  // asking-price context; the card explicitly labels them as not visually
+  // reviewed. An explicit visual mismatch remains excluded.
   const visualResult = row?.visualReviewStatus
     ?? row?.visualExecution?.identity?.result
     ?? row?.visualIdentityResult;
-  if (visualResult !== 'match' && visualResult !== 'rough_match') return false;
+  if (visualResult === 'mismatch') return false;
   const decisionCode = candidateFinalDecision(row).code;
   return decisionCode === 'ACTIVE_MARKET_CONTEXT_MATCH' || decisionCode === 'ACTIVE_MARKET_CONTEXT';
 }

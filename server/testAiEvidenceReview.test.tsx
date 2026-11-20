@@ -98,11 +98,11 @@ describe('Evidence Review is the complete candidate decision view', () => {
       { sourceId: 'ebay_active', currentPrice: { value: '19.99', currency: 'USD' }, currency: 'USD', visualReviewStatus: 'match', visualExecution: { ...receipt, identity: { origin: 'visual', result: 'match', reviewVerdict: 'match' } } },
     ])).toEqual({ count: 1, low: 19.99, high: 19.99, average: 19.99 });
   });
-  it('includes a source-stage eligible undispatched active asking price as context', () => {
+  it('includes an undispatched active asking price as context when the card labels it current-market context', () => {
     expect(summarizeCurrentMarketPrices([
       { sourceId: 'ebay_active', price: 200, currency: 'USD', saleStatus: 'active', evidenceDisposition: 'valuation_eligible', visualReviewStatus: 'not_reviewed' },
       { sourceId: 'ebay_active', price: 999, currency: 'USD', saleStatus: 'active', evidenceDisposition: 'valuation_eligible', visualReviewStatus: 'mismatch' },
-    ])).toEqual({ count: 0, low: null, high: null, average: null });
+    ])).toEqual({ count: 1, low: 200, high: 200, average: 200 });
   });
   it('counts every active listing that the final card labels as current-market context, including rough matches', () => {
     expect(summarizeCurrentMarketPrices([
