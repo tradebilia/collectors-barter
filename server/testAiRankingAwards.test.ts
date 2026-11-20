@@ -103,7 +103,7 @@ const fixtures: Fixture[] = [
   fixture({ name: "Stamp single", category: "stamps", itemType: "single_stamp", scorer: stampsSingleVisualScore,
     title: "United States Scott C1 1918 24c Airmail MNH Never Hinged Perforated 12 Single line watermark",
     details: { country: "United States", scottNumber: "C1", year: "1918", denomination: "24c", mintOrUsed: "Mint", hinged: "Never Hinged", gum: "Original Gum", perforation: "12", watermark: "Single line", overprintSurcharge: "Airmail", format: "single stamp" },
-    weights: { scottNumber: 25, country: 15, year: 15, denomination: 10, format: 10, mintOrUsed: 10, hingeStatus: 3, gumType: 2, perforation: 5, watermark: 3, overprintSurcharge: 2 } }),
+    weights: { scottNumber: 30, country: 10, year: 15, denomination: 10, format: 10, mintOrUsed: 10, hingeStatus: 3, gumType: 2, perforation: 5, watermark: 3, overprintSurcharge: 2 } }),
   fixture({ name: "Stamp set", category: "stamps", itemType: "stamp_set___sheet", scorer: stampsSetVisualScore,
     title: "1976 United States Bicentennial Mint Set 4 Stamps PSE 95", grade: "95", grader: "PSE",
     details: { country: "United States", setNameDescription: "Bicentennial", year: "1976", sheetType: "Set", numberOfStamps: "4", mintOrUsed: "Mint", format: "set" },
