@@ -2694,7 +2694,7 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
         return scott ? `${scott} (detected in title)` : "Unknown";
       }
       if (/^(?:denomination|faceValue)$/i.test(key)) {
-        const denomination = title.match(/(?:\$\s*\d+(?:\.\d+)?|\b\d+(?:\.\d+)?\s*(?:c|cent|cents|d|dollar|dollars|p|pence|pound|pounds)\b)/i)?.[0];
+        const denomination = title.match(/(?:\$\s*(?:[0-9]|[1-9][0-9]|100)(?:\.\d+)?(?!\d)|\b\d+(?:\.\d+)?\s*(?:c|cent|cents|d|dollar|dollars|p|pence|pound|pounds)\b)/i)?.[0];
         return denomination ? `${denomination} (detected in title)` : "Unknown";
       }
       if (/^(?:sheetType|setType|format)$/i.test(key)) {
@@ -4972,6 +4972,7 @@ function isStampSetTarget(targetMetadata: string): boolean {
 function stampComparable(value: unknown): string {
   return normalizedChoice(value).replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
 }
+const STAMP_DOLLAR_DENOMINATION_PATTERN = /\$\s*((?:[0-9]|[1-9][0-9]|100)(?:\.\d+)?)(?!\d)/i;
 function stampCountryComparable(value: unknown): string {
   const normalized = stampComparable(value);
   if (["us", "u s", "usa", "u s a", "united states", "united states of america"].includes(normalized)) return "united_states";
@@ -5071,7 +5072,7 @@ function stampsIdentityConflict(targetMetadata: string, listing: VisualSourceCan
   ];
   if (!isSet) {
     checks.push([target.scottNumber ?? target.catalogNumber ?? target.catalogNo, "Scott/catalog number", ["scottNumber", "catalogNumber", "catalogNo"], [/(?:Scott|Stamp|catalog|cat\.?)\s*#?\s*([A-Z]?\d{1,8})\b/i]]);
-    checks.push([target.denomination, "denomination", ["denomination"], [/\b(\$?\d+(?:\.\d+)?\s*(?:c|cent|cents|d|dollar|dollars|p|pence|pound|pounds))\b/i, /\$\s*(\d+(?:\.\d+)?)/i]]);
+    checks.push([target.denomination, "denomination", ["denomination"], [/\b(\$?\d+(?:\.\d+)?\s*(?:c|cent|cents|d|dollar|dollars|p|pence|pound|pounds))\b/i, STAMP_DOLLAR_DENOMINATION_PATTERN]]);
     const mintConflict = stampStatusConflict(
       target.mintOrUsed,
       stampExplicitValue(listing, ["mintOrUsed", "status"], [/\b(Mint|Used|Unused|CTO)\b/i]),
@@ -6005,7 +6006,7 @@ export function stampsSingleVisualScore(listing: VisualSourceCandidate, targetMe
   add('scottNumber', 25, stampScoreValueMatches(target.scottNumber ?? target.catalogNumber ?? target.catalogNo, listing, ['scottNumber', 'catalogNumber', 'catalogNo'], [/(?:Scott|Stamp|catalog|cat\.?)\s*#?\s*([A-Z]?\d{1,8})\b/i]));
   add('country', 15, stampCountryMatches(target.country ?? target.issuingCountry, listing, ['country', 'issuingCountry'], [/(?:\b(United States|U\.?S\.?A?\.?|Canada|Mexico|Australia|United Kingdom|Great Britain|France|Germany|Japan)\b)/i]));
   add('year', 15, stampScoreValueMatches(target.year ?? target.issueYear, listing, ['year', 'issueYear'], [/(?:^|[^0-9])((?:16|17|18|19|20)\d{2})(?:[^0-9]|$)/i]));
-  add('denomination', 10, stampScoreValueMatches(target.denomination, listing, ['denomination'], [/\b(\$?\d+(?:\.\d+)?\s*(?:c|cent|cents|d|dollar|dollars|p|pence|pound|pounds))\b/i, /\$\s*(\d+(?:\.\d+)?)/i]));
+  add('denomination', 10, stampScoreValueMatches(target.denomination, listing, ['denomination'], [/\b(\$?\d+(?:\.\d+)?\s*(?:c|cent|cents|d|dollar|dollars|p|pence|pound|pounds))\b/i, STAMP_DOLLAR_DENOMINATION_PATTERN]));
   add('format', 10, stampFormatMatches(targetMetadata, listing));
   add('mintOrUsed', 10, stampStatusMatches(target.mintOrUsed, listing, ['mintOrUsed', 'status'], [/\b(Mint|Used|Unused|CTO)\b/i], stampMintComparable));
   add('hingeStatus', 3, stampStatusMatches(target.hinged ?? target.hingeStatus, listing, ['hinged', 'hingeStatus'], [/\b(Never Hinged|MNH|Mint Never Hinged|NH|Lightly Hinged|LH|Hinged|MH|H|Heavily Hinged|HH|Hinge Remnant|HR)\b/i], stampHingeComparable));
