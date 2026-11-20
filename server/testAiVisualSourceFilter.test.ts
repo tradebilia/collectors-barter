@@ -698,6 +698,21 @@ describe("visual source filter", () => {
     expect(comparison.find((row) => row.fieldKey === "denomination")?.titleDerivedValue).toBe("Unknown");
     expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
   });
+  it.each(["$100", "100 USD"])("does not treat a three-digit dollar value (%s) as a Stamp denomination", (priceLikeValue) => {
+    const target = buildVisualTargetMetadata({
+      title: "US Scott #352 1909 Franklin 1c",
+      category: "stamps",
+      itemType: "single_stamp",
+      fullItemDetails: { country: "United States", scottNumber: "352", year: "1909", denomination: "1c" },
+    });
+    const candidate = {
+      title: `nystamps US Franklin Stamp #352 Mint OG H ${priceLikeValue} S4x3292`,
+      imageUrl: "https://example.com/stamp-352.jpg",
+    };
+    expect(stampsSingleVisualScore(candidate, target).matched).not.toContain("denomination");
+    expect(buildMetadataFieldComparisons(target, candidate).find((row) => row.fieldKey === "denomination")?.titleDerivedValue).toBe("Unknown");
+    expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
+  });
   it.each(["11000c", "11000 USD"])("does not treat a large non-dollar value (%s) as a Stamp denomination", (largeValue) => {
     const target = buildVisualTargetMetadata({
       title: "US Scott #389 1911 Washington 3c",

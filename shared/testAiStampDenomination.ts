@@ -1,9 +1,13 @@
-const MAX_STAMP_DENOMINATION = 100;
+// Title evidence is intentionally stricter than structured inventory data:
+// three-digit dollar amounts are much more likely to be listing prices or
+// seller typos than stamp face values. Keep the boundary below $100 so a
+// title such as "... OG $100 ..." cannot become identity evidence.
+const MAX_STAMP_DENOMINATION = 99;
 
 /**
  * Canonicalizes the common ways marketplace titles write a stamp face value.
  * Unit is preserved: one cent is not one dollar, and one pence is not one pound.
- * Values above the plausible stamp-denomination ceiling are treated as prices or
+ * Values at or above the plausible title-denomination ceiling are treated as prices or
  * listing noise rather than collectible identity evidence.
  */
 export function normalizeStampDenomination(value: unknown): string {
