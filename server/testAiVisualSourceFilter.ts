@@ -5330,7 +5330,14 @@ function candidateMultiItemReason<T extends VisualSourceCandidate>(listing: T, t
     const label = /\b(?:lot|bundle|group|collection|assortment)\b/i.test(categoryAwareText) ? "multi-item lot or collection language" : "multi-item language";
     return `Pre-visual lot filter: title or listing metadata contains ${label}; retained as context-only because the target is a single item.`;
   }
-  const years = new Set(categoryAwareText.match(/\b(?:17|18|19|20)\d{2}\b/g) ?? []);
+  // A listing price such as "$2000" contains four digits but is not a
+  // second issue year. Remove explicit currency amounts before looking for
+  // multiple years, otherwise a single-stamp listing can be misclassified as
+  // a multi-year set and held out before visual review.
+  const yearEvidenceText = categoryAwareText
+    .replace(/(?:[$£]\s*\d[\d,]*(?:\.\d+)?)/g, " ")
+    .replace(/\b\d[\d,]*(?:\.\d+)?\s*(?:usd|dollars?|pounds?)\b/gi, " ");
+  const years = new Set(yearEvidenceText.match(/\b(?:17|18|19|20)\d{2}\b/g) ?? []);
   if (years.size > 1 && /(?:\+|\/|,|\band\b|\bthrough\b|\-)/i.test(categoryAwareText)) {
     return `Pre-visual lot filter: listing names multiple issue years (${[...years].join(", ")}); retained as context-only because the target is a single item.`;
   }

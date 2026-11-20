@@ -657,6 +657,20 @@ describe("visual source filter", () => {
     expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
     expect(stampsSingleVisualScore(candidate, target).matched).toContain("year");
   });
+  it("does not treat a dollar price as a second Stamp issue year", () => {
+    const target = buildVisualTargetMetadata({
+      title: "US Scott #595 1923 Washington 2c",
+      category: "stamps",
+      itemType: "single_stamp",
+      fullItemDetails: { country: "United States", scottNumber: "595", year: "1923", denomination: "2c" },
+    });
+    const candidate = {
+      title: "US Scott #595, 2 cents Washington, Sheet Waste, 1923, XF-superb, $2000",
+      imageUrl: "https://example.com/stamp-595.jpg",
+    };
+    expect(multiItemLotReason(candidate, target)).toBeNull();
+    expect(isMultiItemLot(candidate, target)).toBe(false);
+  });
   it("parses common Stamp title aliases for country, Scott number, denomination, and gum", () => {
     const target = buildVisualTargetMetadata({
       title: "United States Scott #572 $2 1923 Stamp",
