@@ -723,6 +723,10 @@ describe("visual source filter", () => {
     });
     const candidate = { title: `US Scott #389 1911 Washington ${candidateDenomination} Mint`, imageUrl: "https://example.com/stamp-389.jpg" };
     expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
+    expect(buildDeclaredIdentityReviews([{
+      ...candidate,
+      denomination: candidateDenomination === "1 cent" ? "1 Cent" : undefined,
+    }], target)).toEqual([]);
   });
   it("treats Mint and Unused as comparable when stronger MNH evidence agrees", () => {
     const target = buildVisualTargetMetadata({

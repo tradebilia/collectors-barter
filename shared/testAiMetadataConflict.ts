@@ -5,6 +5,7 @@ import { comparePokemonCardNumbers, parsePokemonCardNumber, readPokemonCardNumbe
 import { parseToyNumericValue, extractToyNumericTitleEvidence, type ToyNumericField } from './testAiToyNumericEvidence';
 import { autographAuthenticatorsEquivalent } from './testAiAutographAuthentication';
 import { resolveVideoGameConsole, videoGameConsoleFromTitle } from './testAiVideoGameConsoleRegistry';
+import { stampDenominationsEquivalent } from './testAiStampDenomination';
 
 export type MetadataConflict = {
   field: string;
@@ -586,6 +587,8 @@ export function findMaterialMetadataConflicts(
     if (category === 'stamps' && field === 'mintOrUsed'
       && stampMintComparable(targetValue)
       && stampMintComparable(targetValue) === stampMintComparable(directCandidateValue)) continue;
+    if (category === 'stamps' && field === 'denomination'
+      && stampDenominationsEquivalent(targetValue, directCandidateValue)) continue;
     if (category === 'video_games' && field === 'platform'
       && videoGamePlatformComparable(targetValue)
       && videoGamePlatformComparable(targetValue) === videoGamePlatformComparable(directCandidateValue)) continue;
