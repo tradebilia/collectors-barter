@@ -24,6 +24,8 @@ const MOVIE = { title: 'Disney Hercules (1997) (Blu-ray) NEW', category: 'movies
   itemDetails: JSON.stringify({ title: '1997', format: 'Blu-ray' }) };
 const GAME = { title: 'The Legend of Zelda NES PSA 7.5', category: 'video_games', itemType: 'game', grade: '7.5',
   certificationCompany: 'PSA', itemDetails: JSON.stringify({ gameTitle: 'The Legend of Zelda', platform: 'NES', releaseYear: '1987', completeInBox: 'Yes', sealed: 'No' }) };
+const STAMP = { title: "KAPPY'STAMPS CANADA #14 1c ROSE UNUSED", category: 'stamps', itemType: 'single_stamp',
+  itemDetails: JSON.stringify({ year: '1895', country: 'Canada', scottNumber: '14', denomination: '1c' }) };
 const COMIC = { title: 'Daredevil #168 CGC 9.8', category: 'comics', grade: '9.8', certificationCompany: 'CGC',
   itemDetails: JSON.stringify({ comicTitle: 'Daredevil', issueNumber: '168' }) };
 type Row = Record<string, any>;
@@ -313,6 +315,15 @@ describe('Stage 6 actual ordinary eBay route retrieval union', () => {
 });
 
 describe('Stage 6 actual Mercari adapter -> actual source route handoff', () => {
+  it('adds a third Stamp query using only year and country after the existing two queries', async () => {
+    fixtures = [empty, empty, empty];
+    const result = await caller().getMercariSoldCompsData(STAMP) as unknown as Row;
+    expect(result.listings).toEqual([]);
+    expect(requests.map(({ url }) => url.searchParams.get('keyword'))).toHaveLength(3);
+    expect(requests[2]?.url.searchParams.get('keyword')).toBe('1895 Canada');
+    expect(requests.slice(0, 2).every(({ url }) => url.searchParams.get('keyword') !== '1895 Canada')).toBe(true);
+  });
+
   it('captures the Conan Movie-title award before ranking snapshots and transports it in the final ledger', async () => {
     const target = { title: 'Conan CGC 8.0 VHS Tape', category: 'movies', itemType: 'individual_movie',
       grade: '8', certificationCompany: 'CGC', condition: 'mint', itemDetails: JSON.stringify({

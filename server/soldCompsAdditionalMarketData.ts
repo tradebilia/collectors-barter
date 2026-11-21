@@ -1,4 +1,5 @@
 import { buildMarketplaceSearchDefinition } from '../shared/marketplaceSearchDefinition';
+import { parseTestAiDetails, resolveTestAiDetailValue } from '../shared/testAiCriteria';
 import { normalizeMarketplaceCandidate, type MarketplaceCandidate, type MarketplaceConditionEvidence } from '../shared/testAiMarketplaceCandidate';
 import { retrieveItemsAttempt, retrievalIssue, unavailableRetrievalAttempt, validateRetrievalRow,
   type RetrievalAttempt, type RetrievalAttemptContext, type RetrievalIssue, type RetrievalRowContract } from '../shared/testAiRetrievalAttempt';
@@ -161,9 +162,18 @@ function vintageToyMercariFallbacks(input: AdditionalSoldCompsInput): string[] {
   ];
 }
 
+function stampMercariFallbacks(input: AdditionalSoldCompsInput): string[] {
+  if (input.category.trim().toLowerCase().replace(/[- ]+/g, '_') !== 'stamps') return [];
+  const details = parseTestAiDetails(input.itemDetails);
+  const value = (...keys: string[]) => keys.map((key) => resolveTestAiDetailValue(details, key)).find(Boolean) ?? '';
+  const year = value('year', 'issueYear', 'stampYear');
+  const country = value('country', 'countryOfOrigin', 'issuingCountry');
+  return year && country ? [`${year} ${country}`] : [];
+}
+
 function queryCandidates(input: AdditionalSoldCompsInput): string[] {
   const definition = buildMarketplaceSearchDefinition(input);
-  return [definition.query, ...vintageToyMercariFallbacks(input), ...definition.fallbackQueries]
+  return [definition.query, ...vintageToyMercariFallbacks(input), ...definition.fallbackQueries, ...stampMercariFallbacks(input)]
     .filter((candidate, index, candidates) => candidate && candidates.indexOf(candidate) === index)
     .slice(0, MAX_FALLBACK_QUERIES + 1);
 }
