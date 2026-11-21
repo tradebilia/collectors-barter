@@ -9,6 +9,7 @@ import {
 import { extractCandidateStructuredMetadata, meaningfulMetadataText, readMetadataValue } from './testAiMetadataValues';
 import { compareComparableGrades } from './testAiGradeComparison';
 import { hasMercariUndatedSoldAdmission } from './testAiMercariTransport';
+import { normalizeStampDenomination } from './testAiStampDenomination';
 
 export const TEST_AI_VALUE_UNAVAILABLE_MESSAGE = 'Value cannot be established from the available data';
 
@@ -367,6 +368,11 @@ function fieldEquivalent(category: string, key: string, listingValue: string, so
     const left = normalizeCoinDenomination(listingValue);
     const right = normalizeCoinDenomination(sourceValue);
     if (left && right && left === right) return true;
+  }
+  if (category === 'stamps' && key === 'denomination') {
+    const left = normalizeStampDenomination(listingValue);
+    const right = normalizeStampDenomination(sourceValue);
+    if (left && right) return left === right;
   }
   if (category === 'coins' && key === 'year' && coinYearIncludes(sourceValue, listingValue)) return true;
   return equivalent(listingValue, sourceValue);

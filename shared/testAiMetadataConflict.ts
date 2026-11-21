@@ -588,7 +588,7 @@ export function findMaterialMetadataConflicts(
     if (category === 'stamps' && /^(?:hinged|hingeStatus)$/i.test(field)
       && normalizeStampHingeStatus(targetValue)
       && normalizeStampHingeStatus(targetValue) === normalizeStampHingeStatus(directCandidateValue)) continue;
-    if (category === 'stamps' && field === 'denomination'
+    if (category === 'stamps' && /^(?:denomination|faceValue)$/i.test(field)
       && stampDenominationsEquivalent(targetValue, directCandidateValue)) continue;
     if (category === 'video_games' && field === 'platform'
       && videoGamePlatformComparable(targetValue)
