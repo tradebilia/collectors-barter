@@ -399,7 +399,7 @@ export function candidateFinalDecision(row: CandidateDisplayRow): CandidateFinal
     && row.evidenceDisposition !== 'pre_vision_score_excluded';
   if (activeContextMatch && pricing.code !== 'CURRENT_SALES_PRIMARY') {
     return { label: 'MATCH CONFIRMED — CURRENT MARKET CONTEXT',
-      reason: `Image match confirmed. This eBay active listing is current asking-price activity at ${activeContextPrice}, not a completed sale. It is retained for current-market context and commentary, but it does not set the primary sold-price value.`,
+      reason: `Image match confirmed. This active listing is current asking-price activity at ${activeContextPrice}, not a completed sale. It is retained for current-market context and commentary, but it does not set the primary sold-price value.`,
       code: 'ACTIVE_MARKET_CONTEXT_MATCH', className: green };
   }
   if (activeContextListing && pricing.code !== 'CURRENT_SALES_PRIMARY') {

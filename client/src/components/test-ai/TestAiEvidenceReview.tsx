@@ -29,7 +29,11 @@ export function evidenceReviewCandidates(source: EvidenceReviewSource): any[] {
     array(packet?.preVisionFilter?.excludedListings), array(packet?.activeListings),
     array(packet?.data?.auctions), array(packet?.records), array(packet?.data?.records), array(packet?.data?.sales),
   ];
-  return mergeCandidateDisplayGroups([...groups, array(source.rows)], { sourceId: source.id });
+  const rows = mergeCandidateDisplayGroups([...groups, array(source.rows)], { sourceId: source.id });
+  // Merge scope binds occurrence keys but does not stamp the row's source ID.
+  // Cached HIPStamp Active rows need it before Item A audit and on Item B;
+  // never overwrite a row's explicit source or change financial authority.
+  return source.id === 'hipstamp' ? rows.map(row => ({ ...row, sourceId: row.sourceId ?? source.id })) : rows;
 }
 
 export type UsedValuationPriceSummary = { count: number; low: number | null; high: number | null; average: number | null };

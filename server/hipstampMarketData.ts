@@ -36,7 +36,10 @@ export type HipstampListing = {
   bidCount?: number;
   originalPrice?: number;
   storeUsername?: string;
-  saleStatus?: 'sold';
+  sourceId?: 'hipstamp';
+  sourceRole?: 'asking_price_context';
+  saleStatus?: 'active' | 'sold';
+  priceBasis?: 'asking';
   description?: string;
 };
 
@@ -344,7 +347,11 @@ export async function lookupHipstampListings(input: HipstampLookupInput): Promis
     const identityFiltered = filterHipstampListings(fetched, input, { ignoreFormat: true });
     const filtered = filterHipstampListings(identityFiltered, input);
     const nonUsdListings = filtered.filter((listing) => listing.currency !== 'USD').length;
-    const listings = filtered.slice(0, 20);
+    // Only this active endpoint establishes asking-price context. The common
+    // normalizer is also used by separately fetched sold records and stays neutral.
+    const listings = filtered.slice(0, 20).map((listing): HipstampListing => ({ ...listing,
+      sourceId: 'hipstamp', sourceRole: 'asking_price_context', saleStatus: 'active', priceBasis: 'asking',
+    }));
     if (listings.length > 0) rememberHipstampQuery(input, query);
     return {
       query, plannedFallbackQueries, executedQueries,

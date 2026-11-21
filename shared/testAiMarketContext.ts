@@ -12,6 +12,8 @@ export function isCurrentMarketContextSource(input: {
 }): boolean {
   return input.sourceId === 'ebay_active'
     || input.sourceId === 'ebay_active_listings'
+    // Canonical HIPStamp Active ID; hipstamp_sold is a distinct source.
+    || input.sourceId === 'hipstamp'
     || input.role === 'asking_price_context'
     || input.saleStatus === 'active'
     || input.priceBasis === 'asking';
