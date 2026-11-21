@@ -2493,7 +2493,26 @@ export const testAIRouter = router({
           const byTargetGradingState = filterListingsByTargetGradingState(bySport, targetIsGraded);
           const filteredSummaries = filterListingsByGrade(byTargetGradingState, targetGrade, input.category, cert)
             .sort((a: any, b: any) => Number(a.__tradebiliaQueryTier ?? 0) - Number(b.__tradebiliaQueryTier ?? 0));
-          return { byYear, byNumber, bySport, byTargetGradingState, filteredSummaries };
+          return { byYear, byNumber, byPlayer, bySport, byTargetGradingState, filteredSummaries };
+        };
+        const outerIdentityFilterReason = (listing: any, current: ReturnType<typeof filterEbayCandidates>): string => {
+          if (!current.byYear.includes(listing)) return targetYear
+            ? `Year field conflicts with target year ${targetYear}.`
+            : 'Year field conflicts with the target item.';
+          if (!current.byNumber.includes(listing)) return targetNumber
+            ? `Issue/catalog number field conflicts with target ${targetNumber}.`
+            : 'Issue/catalog number field conflicts with the target item.';
+          if (!current.byPlayer.includes(listing)) return playerName
+            ? `Player field conflicts with target player ${playerName}.`
+            : 'Player field conflicts with the target item.';
+          if (!current.bySport.includes(listing)) return targetSport
+            ? `Sport field conflicts with target sport ${targetSport}.`
+            : 'Sport field conflicts with the target item.';
+          if (!current.byTargetGradingState.includes(listing)) return `Grading status field conflicts with target ${targetIsGraded ? 'graded' : 'ungraded'} state.`;
+          if (!current.filteredSummaries.includes(listing)) return targetGrade
+            ? `Grade field conflicts with target grade ${targetGrade}.`
+            : 'Grade field conflicts with the target item.';
+          return 'An outer identity field conflict was recorded, but the specific field was not preserved.';
         };
         const exactPages = await fetchEbayExactTierPages(exactCandidateQuery, token, retrievalFailures, retrievalCoverage);
         const exactResults = exactPages.flatMap((page) => page.items)
@@ -2599,8 +2618,8 @@ export const testAIRouter = router({
           ...summaries.filter((listing: any) => !filteredSummaries.includes(listing)).map((listing: any) => ({
             ...listing, visualReviewStatus: 'not_reviewed', evidenceDisposition: 'pre_vision_excluded',
             visualExecution: createNotDispatchedVisualExecution('outer_identity_filter', { hardExclusion: true, identity: { result: 'mismatch', origin: 'deterministic' } }),
-            visualReviewRationale: 'Excluded by the existing outer year, number, player, sport, grading-state or grade filter.',
-            preVisionExclusionReasons: ['Existing outer identity filter conflict; not sent to visual review.'],
+            visualReviewRationale: `${outerIdentityFilterReason(listing, eligibility)} Not sent to visual review.`,
+            preVisionExclusionReasons: [`${outerIdentityFilterReason(listing, eligibility)} Not sent to visual review.`],
           })),
           ...rawAutographReplicaListings.map(({ listing, reason }) => withMetadataFieldComparisons(targetMetadata, {
             ...listing,
