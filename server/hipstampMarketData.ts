@@ -298,6 +298,8 @@ export function computeHipstampMetrics(listings: HipstampListing[]): HipstampMet
 
 export async function lookupHipstampListings(input: HipstampLookupInput): Promise<{
   query: string;
+  plannedFallbackQueries: string[];
+  executedQueries: string[];
   listings: HipstampListing[];
   metrics: HipstampMetrics | null;
   debug: { totalFetched: number; afterIdentityFilter: number; nonUsdListings: number; formatExcluded?: number; targetFormat?: StampFormatProfile };
@@ -305,20 +307,24 @@ export async function lookupHipstampListings(input: HipstampLookupInput): Promis
 }> {
   const requestedQuery = buildHipstampQuery(input);
   const fallbackQuery = buildHipstampIdentityQuery(input);
+  const yearCountryQuery = buildHipstampYearCountryQuery(input);
+  const plannedFallbackQueries = [fallbackQuery, yearCountryQuery]
+    .filter((candidate, index, all) => candidate && candidate !== requestedQuery && all.indexOf(candidate) === index);
+  const executedQueries: string[] = [];
   let query = requestedQuery;
   const apiKey = getHipstampApiKey();
   if (!apiKey) {
-    return { query, listings: [], metrics: null, debug: { totalFetched: 0, afterIdentityFilter: 0, nonUsdListings: 0 }, error: 'HIPSTAMP_API_KEY is not configured' };
+    return { query, plannedFallbackQueries, executedQueries, listings: [], metrics: null, debug: { totalFetched: 0, afterIdentityFilter: 0, nonUsdListings: 0 }, error: 'HIPSTAMP_API_KEY is not configured' };
   }
 
   try {
     const existingQueries = rankHipstampQueries(input, [requestedQuery, fallbackQuery].filter((candidate, index, all) => candidate && all.indexOf(candidate) === index));
-    const yearCountryQuery = buildHipstampYearCountryQuery(input);
     const queries = [...existingQueries, yearCountryQuery]
       .filter((candidate, index, all) => candidate && all.indexOf(candidate) === index)
       .slice(0, 3);
     let fetched: HipstampListing[] = [];
     for (const candidateQuery of queries) {
+      executedQueries.push(candidateQuery);
       const params = new URLSearchParams({ limit: '50', page: '1', sort: 'default' });
       params.set('keywords', candidateQuery);
       const response = await fetch(`https://www.hipstamp.com/api/listings?${params.toString()}`, {
@@ -326,13 +332,13 @@ export async function lookupHipstampListings(input: HipstampLookupInput): Promis
       });
       const responseBody = await response.text();
       if (!response.ok) {
-        return { query: candidateQuery, listings: [], metrics: null, debug: { totalFetched: 0, afterIdentityFilter: 0, nonUsdListings: 0 }, error: `HIPStamp API returned HTTP ${response.status}` };
+        return { query: candidateQuery, plannedFallbackQueries, executedQueries, listings: [], metrics: null, debug: { totalFetched: 0, afterIdentityFilter: 0, nonUsdListings: 0 }, error: `HIPStamp API returned HTTP ${response.status}` };
       }
       let payload: unknown;
       try {
         payload = JSON.parse(responseBody);
       } catch {
-        return { query: candidateQuery, listings: [], metrics: null, debug: { totalFetched: 0, afterIdentityFilter: 0, nonUsdListings: 0 }, error: 'HIPStamp API returned invalid JSON' };
+        return { query: candidateQuery, plannedFallbackQueries, executedQueries, listings: [], metrics: null, debug: { totalFetched: 0, afterIdentityFilter: 0, nonUsdListings: 0 }, error: 'HIPStamp API returned invalid JSON' };
       }
       fetched = normalizeHipstampResponse(payload);
       query = candidateQuery;
@@ -344,14 +350,14 @@ export async function lookupHipstampListings(input: HipstampLookupInput): Promis
     const listings = filtered.slice(0, 20);
     if (listings.length > 0) rememberHipstampQuery(input, query);
     return {
-      query,
+      query, plannedFallbackQueries, executedQueries,
       listings,
       metrics: computeHipstampMetrics(listings),
       debug: { totalFetched: fetched.length, afterIdentityFilter: filtered.length, nonUsdListings, formatExcluded: identityFiltered.length - filtered.length, targetFormat: classifyStampFormat(input) },
       error: null,
     };
   } catch {
-    return { query, listings: [], metrics: null, debug: { totalFetched: 0, afterIdentityFilter: 0, nonUsdListings: 0 }, error: 'HIPStamp API request failed' };
+    return { query, plannedFallbackQueries, executedQueries, listings: [], metrics: null, debug: { totalFetched: 0, afterIdentityFilter: 0, nonUsdListings: 0 }, error: 'HIPStamp API request failed' };
   }
 }
 

@@ -3866,7 +3866,7 @@ function QueryTrace({ item, sources }: { item: SelectedItem; sources: QueryTrace
       : standardDefinition;
     const data = source.data;
     const receipts = sourceRetrievalRows(data).filter((receipt: any) => receipt.executed !== false);
-    const executed = [...new Set([...queryTraceStrings(data?.metrics?.executedQueries), ...queryTraceStrings(data?.searchMetrics?.executedQueries), ...receipts.map((receipt: any) => String(receipt.query ?? '').trim()).filter(Boolean), ...(typeof data?.query === 'string' ? [data.query.trim()] : [])].filter(Boolean))];
+    const executed = [...new Set([...queryTraceStrings(data?.executedQueries), ...queryTraceStrings(data?.metrics?.executedQueries), ...queryTraceStrings(data?.searchMetrics?.executedQueries), ...receipts.map((receipt: any) => String(receipt.query ?? '').trim()).filter(Boolean), ...(typeof data?.query === 'string' ? [data.query.trim()] : [])].filter(Boolean))];
     const suppliedFallbacks = isPriceChartingVideoGame ? [] : queryTraceStrings(data?.plannedFallbackQueries ?? data?.searchDefinition?.fallbackQueries ?? data?.fallbackQueries);
     const planned = [...new Set([...(suppliedFallbacks.length ? suppliedFallbacks : definition.fallbackQueries), ...definition.fallbackQueries])].filter((query) => query !== definition.query);
     return { ...source, primary: definition.query || data?.query || 'No primary query defined', planned, executed };

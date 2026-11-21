@@ -72,6 +72,8 @@ describe('HIPStamp market adapter', () => {
     expect(requestedKeywords).toHaveLength(3);
     expect(requestedKeywords[2]).toBe('1895 Canada');
     expect(result.query).toBe('1895 Canada');
+    expect(result.plannedFallbackQueries).toContain('1895 Canada');
+    expect(result.executedQueries).toEqual(requestedKeywords);
     expect(result.listings).toEqual([]);
   });
 
