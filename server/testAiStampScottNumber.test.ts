@@ -14,15 +14,15 @@ import {
 import { compareStampScottNumbers, normalizeStampScottNumber } from "../shared/stampScottNumber";
 
 const reportedTitle = "drbobstamps US Scott #277a Mint H OG w/ XF 90 Grade PSE Cert (See Description)";
-const targetFor = (scottNumber: string) => buildVisualTargetMetadata({
-  title: `US Scott #${scottNumber} Mint H OG w/ XF 90 Grade PSE Cert`,
+const targetFor = (scottNumber: string, country = "United States") => buildVisualTargetMetadata({
+  title: `${country} Scott #${scottNumber} Mint H OG w/ XF 90 Grade PSE Cert`,
   category: "stamps",
   itemType: "single_stamp",
   condition: "mint",
   grade: "90",
   certificationCompany: "PSE",
   fullItemDetails: {
-    scottNumber, country: "United States", year: "1895", mintOrUsed: "Mint",
+    scottNumber, country, year: "1895", mintOrUsed: "Mint",
     hinged: "Hinged", gum: "OG", isGraded: "yes", centering: "XF",
   },
 });
@@ -43,6 +43,14 @@ describe("Stamp Scott-number parsing and authoritative award consistency", () =>
       expect(normalizeStampScottNumber(value)).toBe("277A");
     },
   );
+  it("reads a hash-only Canadian title number as the Scott number", () => {
+    const target = targetFor("14", "Canada");
+    const candidate = { title: "KAPPY'STAMPS CANADA #14 1c ROSE UNUSED SCV$90.00" };
+    expect(scottPoints(candidate, target)).toBe(35);
+    expect(scottComparison(candidate, target)).toMatchObject({
+      titleDerivedValue: "14 (detected in title)", titleDerivedStatus: "match", status: "match",
+    });
+  });
   it("does not strip a label-like prefix from a complete identifier", () => {
     expect(normalizeStampScottNumber("CAT1")).toBe("CAT1");
     expect(normalizeStampScottNumber("STAMP1")).toBe("STAMP1");

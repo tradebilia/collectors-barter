@@ -1,5 +1,8 @@
 /** Scott identifiers retain their letter prefix and suffix; neither is optional identity evidence. */
-export const STAMP_SCOTT_TITLE_PATTERN = /\b(?:Scott|Stamp|catalog|cat\.?)\s*#?\s*([A-Z]*\d{1,8}[A-Z]?)\b/i;
+// Marketplace titles commonly use “Canada #14” or “#14” without spelling out
+// Scott. In Stamp context, the hash is the catalog-number marker; preserve the
+// existing labeled forms and require a word boundary after the identifier.
+export const STAMP_SCOTT_TITLE_PATTERN = /(?:\b(?:Scott|Stamp|catalog|cat\.?)\s*#?\s*|(?<!\w)#\s*)([A-Z]*\d{1,8}[A-Z]?)\b/i;
 
 /** Normalize a complete declared identifier, never a substring of a longer catalog code. */
 export function normalizeStampScottNumber(value: unknown): string {
