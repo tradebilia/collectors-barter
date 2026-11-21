@@ -1,3 +1,8 @@
+import type { CandidateDisplayRow } from './testAiCandidateLedger';
+import { candidateExecutionReceipt, hasActualVisualResponse } from './testAiCandidateStatus';
+import { meaningfulMetadataText, metadataBooleanState } from './testAiMetadataValues';
+import { parseComparableGrade, readSourceGradeClaimsFromTitle } from './testAiGradeComparison';
+
 export function isCurrentMarketContextSource(input: {
   sourceId?: string | null;
   role?: string | null;
@@ -10,4 +15,101 @@ export function isCurrentMarketContextSource(input: {
     || input.role === 'asking_price_context'
     || input.saleStatus === 'active'
     || input.priceBasis === 'asking';
+}
+
+type GradingContextHold = { kind: 'conflict' | 'review'; reason: string };
+const fieldKey = (value: unknown) => String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const bareValue = (value: unknown) => String(value ?? '').replace(/\s*\((?:detected|inferred)\s+(?:in|from)\s+title\)\s*$/i, '').trim();
+function gradingState(value: unknown): 'graded' | 'raw' | null {
+  const text = bareValue(value);
+  const boolean = metadataBooleanState(text);
+  if (boolean === 'yes' || /^(?:graded|slabbed|encapsulated)$/i.test(text)) return 'graded';
+  if (boolean === 'no' || /^(?:raw|ungraded|not[\s-]*graded)$/i.test(text)) return 'raw';
+  return null;
+}
+
+/** Context is still a comparable cohort: a score or asking price cannot clear a grading hold.
+ * Use recorded comparison/review facts, never infer ungraded from an exposed Stamp photo.
+ * This rule is shared with context summaries and can be reused by the Trade Room analyzer.
+ */
+export function currentMarketContextGradingHold(row: CandidateDisplayRow): GradingContextHold | null {
+  const list = (value: unknown): any[] => Array.isArray(value) ? value : [];
+  const rows: CandidateDisplayRow[] = list(row.metadataFieldComparisons).filter(comparison => comparison && typeof comparison === 'object');
+  const key = (comparison: CandidateDisplayRow) => fieldKey(comparison.fieldKey ?? comparison.targetField);
+  const category = row.category ?? row.identityApproval?.targetFields?.category
+    ?? rows.find(comparison => key(comparison) === 'category')?.targetValue;
+  if (fieldKey(category) === 'disneypins') return null;
+  const statusRows = rows.filter(comparison => /^(?:isgraded|graded|gradingstatus|gradingstate)$/.test(key(comparison)));
+  const gradeRows = rows.filter(comparison => /^(?:grade|numericgrade|professionalgrade|finalgrade|gamegrade)$/.test(key(comparison)));
+  const companyRows = rows.filter(comparison => /^(?:certificationcompany|gradingcompany|grader)$/.test(key(comparison)));
+  const explicitTarget = statusRows.map(comparison => gradingState(comparison.targetValue)).find(Boolean);
+  const targetRaw = explicitTarget === 'raw';
+  const targetGrade = targetRaw ? null : gradeRows.map(comparison => parseComparableGrade(bareValue(comparison.targetValue), { allowBareNumeric: true, category })).find(Boolean);
+  const targetCompany = targetRaw ? '' : companyRows.map(comparison => meaningfulMetadataText(bareValue(comparison.targetValue))).find(Boolean) ?? '';
+  const targetState = explicitTarget ?? (targetGrade || targetCompany ? 'graded' : null);
+  const gradingRows = [...statusRows, ...(targetRaw ? [] : [...gradeRows, ...companyRows])];
+  const details = [
+    ...list(row.preVisionExclusionReasons), ...list(row.evidenceReasons),
+    ...list(row.valuationUse?.sourceAdmission?.reasonDetails),
+    ...list(row.valuationUse?.identityAdmission?.reasonDetails),
+    row.valuationUse?.sourceAdmission?.approvalFailure?.detail, row.visualReviewRationale,
+  ].filter((value): value is string => typeof value === 'string' && Boolean(value.trim()));
+  const conflict = details.find(reason => /grading state differs|raw\/graded state differs|\b(?:numeric )?grade differs:|\bgrading company differs:/i.test(reason));
+  if (conflict) return { kind: 'conflict', reason: conflict };
+  if (gradingRows.some(comparison => [comparison.targetValue, comparison.candidateValue, comparison.titleDerivedValue]
+    .some(value => /^conflicted\b/i.test(bareValue(value))))) return { kind: 'review',
+    reason: 'The grading declarations are conflicting. Resolve the grading status before including this listing in Current Market Context.' };
+  const candidateStates = statusRows.flatMap(comparison => [comparison.candidateValue, comparison.titleDerivedValue])
+    .map(gradingState).filter(Boolean);
+  if (targetState && candidateStates.some(candidate => candidate !== targetState)) return { kind: 'conflict',
+    reason: `Grading status differs: target is ${targetState === 'raw' ? 'ungraded' : 'graded'}, but the candidate is ${targetState === 'raw' ? 'graded' : 'ungraded'}.` };
+  // Respect the producer's normalized grade/company comparison, including
+  // category-specific equivalent graders. Never compare raw display strings.
+  const different = gradingRows.find(comparison => comparison.status === 'different' && meaningfulMetadataText(bareValue(comparison.targetValue)));
+  if (different) return { kind: 'conflict', reason: `${different.targetField ?? different.fieldKey} differs: target “${different.targetValue}”; candidate “${meaningfulMetadataText(bareValue(different.candidateValue)) || different.titleDerivedValue}”.` };
+  const codes = new Set([
+    ...list(row.valuationUse?.use?.reasonCodes), ...list(row.valuationUse?.sourceAdmission?.blockerCodes),
+    ...list(row.valuationUse?.identityAdmission?.blockerCodes),
+  ]);
+  if (codes.has('GRADE_ADJACENT') || codes.has('CERTIFICATION_ADJACENT')) return { kind: 'review',
+    reason: 'The final grading or certification check did not establish a compatible comparable. This listing is not included in Current Market Context.' };
+  const approvalFailure = row.valuationUse?.sourceAdmission?.approvalFailure;
+  const gradingFailure = /APPROVAL_(?:GRADED_EVIDENCE_INCOMPLETE|UNGRADED_STATE_UNCONFIRMED)/;
+  const recordedFailure = details.find(reason => gradingFailure.test(reason));
+  if (recordedFailure || gradingFailure.test(String(approvalFailure?.code ?? ''))) return { kind: 'review',
+    reason: recordedFailure || approvalFailure?.detail || 'The final approval did not confirm the required grading compatibility.' };
+
+  const requiredRows = gradingRows.filter(comparison => meaningfulMetadataText(bareValue(comparison.targetValue)));
+  const missing = requiredRows.some(comparison => comparison.status === 'unknown');
+  const receipt = candidateExecutionReceipt(row);
+  const audit = row.visualAudit;
+  const decidingVerdict = audit?.finalPass === 'high_resolution_retry' ? audit.retryVerdict
+    : audit?.finalPass === 'initial' ? audit.initialVerdict : receipt?.identity?.reviewVerdict;
+  const confirmed = hasActualVisualResponse(row) && receipt?.identity?.origin === 'visual'
+    && receipt.identity.result === 'match' && decidingVerdict === 'match';
+  // Display pixels are not pass-bound. A retry must carry its own final
+  // evidence; missing retry evidence cannot borrow an earlier label reading.
+  const evidence = audit?.finalPass === 'high_resolution_retry' ? audit.finalEvidence
+    : audit?.finalEvidence ?? row.visualEvidence ?? audit?.initialEvidence;
+  const visibleProof = targetState === 'raw' ? evidence?.rawOrLooseVisible === true && evidence?.slabVisible === false
+    : evidence?.graderVisible === true && (!targetGrade || evidence?.numericGradeVisible === true && evidence?.gradeMatches === true);
+  // PSE numeric certificates can document the grade without a slab. Require
+  // the real declared grade and PSE, never a date, serial, price or bare match.
+  const certificateCategory = fieldKey(category) === 'stamps' || !category && /^PSE$/i.test(targetCompany);
+  const claims = certificateCategory ? readSourceGradeClaimsFromTitle(String(row.title ?? ''), { category: 'stamps' }) : [];
+  const titlePse = String(row.title ?? '').match(/\bPSE\b/i);
+  const pseNotNegated = titlePse && !/\b(?:not|no|without|non)\b[^.!?;]{0,48}$/i.test(String(row.title).slice(Math.max(0, (titlePse.index ?? 0) - 48), titlePse.index));
+  const certificateGrade = targetGrade && [...claims.map(claim => claim.comparable),
+    ...gradeRows.flatMap(comparison => [comparison.candidateValue, comparison.titleDerivedValue])
+      .map(value => parseComparableGrade(bareValue(value), { category: 'stamps', allowBareNumeric: true }))]
+    .some(grade => grade && !grade.qualifierUncertain && grade.numeric === targetGrade.numeric);
+  const certificateCompany = companyRows.some(comparison => comparison.status === 'match') || Boolean(pseNotNegated);
+  const certificateProof = certificateCategory && /^PSE$/i.test(targetCompany) && certificateGrade && certificateCompany;
+  const serverProof = row.valuationUse?.identityAdmission?.serverFinalApprovalVerified === true;
+  const gradingConfirmed = serverProof || confirmed && (visibleProof || certificateProof);
+  const gradingUnknownReason = details.find(reason => /\b(?:required\s+)?(?:numeric\s+)?grad(?:e|ing(?:\s+status)?)\b[^.]{0,100}\b(?:not\s+(?:confirmed|verified|stated|readable)|cannot\s+be\s+(?:verified|confirmed)|unknown|unconfirmed|unreadable)\b|\b(?:unknown|unconfirmed|missing)\b[^.]{0,60}\bgrad(?:e|ing)/i.test(reason));
+  if ((missing || gradingUnknownReason) && !gradingConfirmed) return { kind: 'review',
+    reason: gradingUnknownReason ?? details.find(reason => /grad(?:e|ed|ing)|certif/i.test(reason))
+      ?? 'Required grading compatibility is not confirmed. Verify that both items have compatible grading status and any required grade and certification before including this listing in Current Market Context.' };
+  return null;
 }

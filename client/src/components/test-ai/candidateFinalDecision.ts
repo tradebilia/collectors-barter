@@ -1,7 +1,7 @@
 import type { CandidateDisplayRow } from '../../../../shared/testAiCandidateLedger';
 import { candidateExecutionAttemptFacts, candidateExecutionFact, candidateExecutionReceipt, candidateHistoricSaleDate, candidateIdentityFact, candidatePricingFact, formatCandidateDisplayPrice, hasActualVisualDispatch, hasActualVisualResponse, isHardCandidateDisplayException } from '../../../../shared/testAiCandidateStatus';
 import { hasMercariUndatedSoldAdmission, mercariPriceContextLabel } from '../../../../shared/testAiMercariTransport';
-import { isCurrentMarketContextSource } from '../../../../shared/testAiMarketContext';
+import { currentMarketContextGradingHold, isCurrentMarketContextSource } from '../../../../shared/testAiMarketContext';
 
 export type CandidateFinalDecision = { label: string; reason: string; code: string; className: string };
 const neutral = 'border-slate-600/60 bg-slate-900/60 text-slate-200';
@@ -372,7 +372,22 @@ export function candidateFinalDecision(row: CandidateDisplayRow): CandidateFinal
   const receipt = candidateExecutionReceipt(row);
   const evidence = evidenceReasons(row);
   const contextReason = explicitContextReason(row);
-  const activeContextMatch = isActiveMarketContext(row) && hasActualVisualResponse(row) && identity.code === 'match';
+  const activeContext = isActiveMarketContext(row) && pricing.code !== 'CURRENT_SALES_PRIMARY';
+  const gradingHold = activeContext ? currentMarketContextGradingHold(row) : null;
+  if (gradingHold) return {
+    label: gradingHold.kind === 'conflict' ? 'NOT USED — HARD EXCLUSION' : 'NOT USED — REVIEW REQUIRED',
+    reason: `${gradingHold.kind === 'conflict' ? 'Hard exclusion: ' : ''}${gradingHold.reason} Not included in Current Market Context or its asking-price summary.`,
+    code: gradingHold.kind === 'conflict' ? 'ACTIVE_GRADING_CONFLICT' : 'ACTIVE_GRADING_REVIEW_REQUIRED',
+    className: gradingHold.kind === 'conflict' ? red : amber,
+  };
+  // The match branch must honor the same hard holds as the general context
+  // branch, even when a final audit projection contains a stale visual match.
+  const activeHardHold = isHardCandidateDisplayException(row) || receipt?.hardExclusion === true
+    || row.evidenceDisposition === 'rejected_objective_conflict' || pricing.code === 'FINAL_HARD_EXCLUDED';
+  if (activeContext && activeHardHold) return { label: 'NOT USED — HARD EXCLUSION',
+    reason: hardExclusionReason(row) || 'A recorded hard exclusion prevents this listing from entering Current Market Context.',
+    code: pricing.code === 'FINAL_HARD_EXCLUDED' ? pricing.code : 'HARD_EXCLUDED', className: red };
+  const activeContextMatch = activeContext && hasActualVisualResponse(row) && identity.code === 'match';
   const activeContextPrice = formatCandidateDisplayPrice(row);
   const activeContextListing = isActiveMarketContext(row)
     && activeContextPrice !== 'Price unavailable'
