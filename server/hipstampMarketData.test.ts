@@ -78,6 +78,16 @@ describe('HIPStamp market adapter', () => {
     expect(filtered.map((listing) => listing.id)).toEqual(['match', 'unknown']);
   });
 
+  it.each(['PSE (09/13)', 'PSE "09/13"', '09/13', '(09/2013)'])('does not use certificate date %s as a structured numeric grade', certificateGrade => {
+    const listings = normalizeHipstampResponse({ results: [{ id: 'date', name: 'US Scott C1 PSE (09/13) Cert',
+      current_price: 100, item_specifics_10_certificate_grade: certificateGrade }] });
+    expect(listings[0].certificateGrade).toBe(certificateGrade);
+    expect(filterHipstampListings(listings, { title: 'US C1', category: 'stamps', grade: '95' })).toEqual(listings);
+    expect(filterHipstampListings([{ ...listings[0], certificateGrade: '09' }], {
+      title: 'US C1', category: 'stamps', grade: '95',
+    })).toEqual([]);
+  });
+
   it('does not mix a single stamp with block or hinged-block candidates', () => {
     const filtered = filterHipstampListings([
       { id: 'single', title: 'US C1 single stamp MNH', price: 100, currency: 'USD', condition: 'MNH', format: 'single stamp' },

@@ -424,14 +424,16 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
     payload.thinking = thinking;
   }
   if (reasoning) {
-    payload.reasoning = reasoning;
+    // This provider uses native Chat Completions, not Forge's extension shape.
+    // The Luna visual request rejected `reasoning` as unknown_parameter.
+    if (provider === "openai") payload.reasoning_effort = reasoning.effort;
+    else payload.reasoning = reasoning;
   }
 
-  // GPT-6 Luna only supports its default temperature value. The visual
-  // pipeline deliberately requests temperature=0 for deterministic Forge and
-  // legacy-model reviews, so omit that field only for this OpenAI model.
-  const gpt6LunaUsesDefaultTemperature = provider === "openai" && model === "gpt-6-luna";
-  if (typeof temperature === 'number' && !gpt6LunaUsesDefaultTemperature) {
+  // These verified OpenAI models only support their default temperature.
+  // Preserve deterministic Forge and other existing model requests unchanged.
+  const usesDefaultTemperature = provider === "openai" && (model === "gpt-6-luna" || model === "gpt-5");
+  if (typeof temperature === 'number' && !usesDefaultTemperature) {
     payload.temperature = temperature;
   }
 

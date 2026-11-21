@@ -22,11 +22,10 @@ import { comparePokemonCardNumbers, parsePokemonCardNumber, readPokemonCardNumbe
   type PokemonCardNumberComparison } from '../shared/testAiPokemonCardNumber';
 import { classifyDisneyPinForm, disneyPinFormsConflict } from '../shared/testAiDisneyPinForm';
 import { stampDenominationsEquivalent, normalizeStampDenomination } from '../shared/testAiStampDenomination';
-
 import { getCategoryEvidenceThresholds, type CategoryEvidenceThresholds } from '../shared/testAiSalesEvidencePolicy';
+import { stampCertificateMetadataText } from '../shared/testAiStampCertificateDate';
 export { getCategoryEvidenceThresholds } from '../shared/testAiSalesEvidencePolicy';
 export type { CategoryEvidenceThresholds } from '../shared/testAiSalesEvidencePolicy';
-
 export type EvidenceState =
   | 'no_market_evidence'
   | 'poor_item_identification'
@@ -1456,6 +1455,7 @@ export function assessComparableCategoryIdentity(
   observedNumber: string | null,
 ): ComparableCategoryIdentity {
   const category = String(target.category ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  title = stampCertificateMetadataText(title, category);
   const confirmedFields: string[] = [];
   const unconfirmedFields: string[] = [];
   const conflicts: string[] = [];
@@ -1904,10 +1904,11 @@ export function signedComparableFormConflicts(target: ComparableTarget, saleForm
 }
 
 export function scoreComparable(target: ComparableTarget, sale: MarketSale): ComparableMatch {
-  const title = String(sale.title ?? '').trim();
+  const originalTitle = String(sale.title ?? '').trim();
   const price = nullableTestAiPrice(sale.price);
   const details = parseDetails(target);
   const categoryKey = String(target.category ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  const title = stampCertificateMetadataText(originalTitle, categoryKey);
   const isDisneyPins = categoryKey === 'disney_pins';
   // Recompute the approved Autographs policy from signed canonical title facts
   // against this target. Browser score/awards and a not_required label alone
@@ -2308,7 +2309,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
     visualReviewStatus: sale.visualReviewStatus ?? 'not_reviewed', blockerCodes: identityBlockerCodes,
   };
   return {
-    title: title || 'Untitled comparable',
+    title: originalTitle || 'Untitled comparable',
     price,
     date: sale.date ?? null,
     currency: String(sale.currency ?? 'UNKNOWN').toUpperCase(),

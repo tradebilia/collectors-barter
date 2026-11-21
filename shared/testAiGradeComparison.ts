@@ -1,4 +1,5 @@
 import { meaningfulMetadataText, readMetadataValue, STRUCTURED_GRADE_ALIASES } from './testAiMetadataValues';
+import { stampCertificateMetadataFieldText, stampCertificateMetadataText } from './testAiStampCertificateDate';
 
 export type ComparableGradeOptions = { allowBareNumeric?: boolean; category?: string };
 export type ComparableGrade = {
@@ -77,7 +78,7 @@ function parseObservedGrade(value: string, options: ComparableGradeOptions): Com
  * claims are not evidence. Retain independent claims even without a winner.
  */
 export function readSourceGradeClaimsFromTitle(value: unknown, options: Pick<ComparableGradeOptions, 'category'> = {}): SourceTitleGrade[] {
-  const title = stripPresentationNote(meaningfulMetadataText(value));
+  const title = stampCertificateMetadataText(stripPresentationNote(meaningfulMetadataText(value)), options.category ?? '');
   if (!title || hasExcludedSourceTitleGradeClaim(title)) return [];
   const claims: SourceTitleGrade[] = [];
   const patterns = [
@@ -148,7 +149,7 @@ export function parseSourceGradeFromTitle(value: unknown, options: Pick<Comparab
 
 /** Bare numbers are allowed only by an explicit structured-field caller. */
 export function parseComparableGrade(value: unknown, options: ComparableGradeOptions = {}): ComparableGrade | null {
-  const text = stripPresentationNote(meaningfulMetadataText(value));
+  const text = stampCertificateMetadataFieldText(stripPresentationNote(meaningfulMetadataText(value)), options.category ?? '', 'grade');
   if (!text || /\b(?:raw|ungraded|not\s+graded)\b/i.test(text)) return null;
   const parsed = parseObservedGrade(text, options);
   if (parsed && (options.allowBareNumeric || parsed.designation || /^\s*\(/.test(text))) return parsed;

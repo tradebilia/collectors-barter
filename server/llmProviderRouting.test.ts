@@ -40,4 +40,38 @@ describe("LLM provider routing", () => {
     expect(requests[0]).not.toHaveProperty("temperature");
     expect(requests[1]).toHaveProperty("temperature", 0);
   });
+
+  it.each(["json_schema", "json_object"] as const)("uses native GPT-5 reasoning and default temperature for %s retries", async type => {
+    let request: Record<string, unknown> = {};
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      request = JSON.parse(String(init?.body));
+      return new Response(JSON.stringify({ choices: [{ message: { content: "{}" } }] }), { status: 200 });
+    }));
+    await invokeLLM({ provider: "openai", model: "gpt-5", temperature: 0,
+      reasoning: { effort: "low" }, maxCompletionTokens: 3000,
+      messages: [{ role: "user", content: "Return JSON" }],
+      response_format: type === "json_object" ? { type } : { type, json_schema: {
+        name: "retry", strict: true, schema: { type: "object", properties: {}, required: [], additionalProperties: false },
+      } },
+    });
+    expect(request).toMatchObject({ model: "gpt-5", reasoning_effort: "low", max_completion_tokens: 3000,
+      response_format: { type } });
+    expect(request).not.toHaveProperty("reasoning");
+    expect(request).not.toHaveProperty("temperature");
+  });
+
+  it("retains Forge reasoning extensions and legacy OpenAI temperature", async () => {
+    const requests: Array<Record<string, unknown>> = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      requests.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ choices: [{ message: { content: "{}" } }] }), { status: 200 });
+    }));
+    await invokeLLM({ provider: "manus_forge", model: "gpt-5-mini", reasoning: { effort: "low" },
+      temperature: 0, messages: [{ role: "user", content: "test" }] });
+    await invokeLLM({ provider: "openai", model: "gpt-4-turbo", temperature: 0,
+      messages: [{ role: "user", content: "test" }] });
+    expect(requests[0]).toMatchObject({ reasoning: { effort: "low" }, temperature: 0 });
+    expect(requests[0]).not.toHaveProperty("reasoning_effort");
+    expect(requests[1]).toHaveProperty("temperature", 0);
+  });
 });

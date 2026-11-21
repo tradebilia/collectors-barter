@@ -6,7 +6,7 @@ import { parseToyNumericValue, extractToyNumericTitleEvidence, type ToyNumericFi
 import { autographAuthenticatorsEquivalent } from './testAiAutographAuthentication';
 import { resolveVideoGameConsole, videoGameConsoleFromTitle } from './testAiVideoGameConsoleRegistry';
 import { stampDenominationsEquivalent } from './testAiStampDenomination';
-
+import { stampCertificateMetadataFieldText, stampCertificateMetadataText } from './testAiStampCertificateDate';
 export type MetadataConflict = {
   field: string;
   targetValue: string;
@@ -484,7 +484,7 @@ export function findMaterialMetadataConflicts(
     // not a hard identity discriminator for visual matching.
     && !(category === 'vintage_toys' && field === 'workingFeatures')
     && !isIndividualCertificateOrHolderIdentifier(field));
-  const candidateTitle = String(
+  const originalCandidateTitle = String(
     candidate.title
       ?? candidate.itemTitle
       ?? candidate.listingTitle
@@ -495,6 +495,7 @@ export function findMaterialMetadataConflicts(
       ?? candidateRecord.listingTitle
       ?? '',
   );
+  const candidateTitle = stampCertificateMetadataText(originalCandidateTitle, category);
   const conflicts: MetadataConflict[] = [];
   if (category === 'pokemon') {
     const targetTitleNumbers = readPokemonCardNumbersFromTitle(String(target.title ?? ''));
@@ -532,9 +533,9 @@ export function findMaterialMetadataConflicts(
     // property that is actually a copy of the listing title when no structured
     // aspect was supplied. That is title evidence, not explicit field evidence;
     // treating it as a brand would create false hard conflicts.
-    const directCandidateValue = isTitleEchoForIdentityField(field, rawCandidateValue, candidateTitle)
+    const directCandidateValue = isTitleEchoForIdentityField(field, rawCandidateValue, originalCandidateTitle)
       ? ''
-      : rawCandidateValue;
+      : stampCertificateMetadataFieldText(rawCandidateValue, category, field);
     if (category === 'video_games' && /^(?:gradeQualifier|qualifier|gradeDesignation|labelDesignation)$/i.test(field)
       && /^A\+{0,3}$/i.test(targetValue) && (!directCandidateValue || /^A\+{0,3}$/i.test(directCandidateValue))) continue;
     if (field === 'grade') {

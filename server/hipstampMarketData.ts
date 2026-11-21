@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { classifyStampFormat, classifyStampListing, stampFormatsCompatible, type StampFormatProfile } from './stampFormat';
 import { normalizeTestAiGrade, resolveTestAiGradingCompany } from '../shared/testAiCriteria';
+import { isStampCertificateDateValue, stampCertificateMetadataText } from '../shared/testAiStampCertificateDate';
 
 export type HipstampLookupInput = {
   title: string;
@@ -236,7 +237,9 @@ export function normalizeHipstampResponse(payload: any): HipstampListing[] {
 }
 
 function numericGrade(value: string | undefined): number | null {
-  const match = text(value).match(/\d+(?:\.\d+)?/);
+  const observed = stampCertificateMetadataText(text(value), 'stamps');
+  if (isStampCertificateDateValue(observed)) return null;
+  const match = observed.match(/\d+(?:\.\d+)?/);
   if (!match) return null;
   const parsed = Number(match[0]);
   return Number.isFinite(parsed) ? parsed : null;

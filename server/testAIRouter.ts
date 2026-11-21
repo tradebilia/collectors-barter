@@ -2,6 +2,7 @@ import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { createHash, randomUUID } from 'node:crypto';
 import { protectedProcedure, router } from "./_core/trpc";
+import { stampCertificateMetadataText } from '../shared/testAiStampCertificateDate';
 import { requireDb } from "./db";
 import { listings, listingPhotos, userProfiles } from "../drizzle/schema";
 import { eq, and, desc, sql } from "drizzle-orm";
@@ -383,7 +384,8 @@ export function extractGradeFromQuery(query: string): ExtractedGrade | null {
   return match ? normalizeExtractedGrade(match[2], match[3], match[4]) : null;
 }
 
-export function extractGradeFromTitle(title: string): ExtractedGrade | null {
+export function extractGradeFromTitle(title: string, sourceCategory?: string): ExtractedGrade | null {
+  title = stampCertificateMetadataText(title, sourceCategory ?? '');
   if (hasExcludedSourceTitleGradeClaim(title)) return null;
   const pattern = new RegExp(`\\b(${gradeProviderPattern})(?=\\b|\\d)\\s*[:=-]?\\s*(?:graded?\\s*)?\\(?\\s*((?:[QC]\\s*)?${TITLE_GRADE_OBSERVATION_PATTERN})(?![\\d.+])`, 'gi');
   const claims: Array<{ grade: ExtractedGrade; comparable: ComparableGrade }> = [];
@@ -416,7 +418,8 @@ export function extractGradeFromTitle(title: string): ExtractedGrade | null {
   const first = claims[0];
   // The legacy router admits AFA toy Q/C aliases without a category argument;
   // retain that scope (including G1 generation words), not arbitrary prefixes.
-  const category = /\bAFA(?=\b|\d)/i.test(title) || claims.some(claim => /^[QC]\d/.test(String(claim.grade))) ? 'vintage_toys' : undefined;
+  const category = sourceCategory?.toLowerCase().replace(/[^a-z0-9]+/g, '') === 'stamps' ? 'stamps'
+    : /\bAFA(?=\b|\d)/i.test(title) || claims.some(claim => /^[QC]\d/.test(String(claim.grade))) ? 'vintage_toys' : undefined;
   const independent = readSourceGradeClaimsFromTitle(title, { category });
   // This legacy number/string API has always projected descriptive A labels
   // away; exact category-sensitive qualifier consumers use the shared parser.
@@ -1331,7 +1334,7 @@ export function filterListingsByGrade(summaries: any[], targetGrade: ExtractedGr
   if (!targetGrade) return summaries; // If no grade in query, return all
 
   return summaries.filter((item: any) => {
-    const itemGrade = extractGradeFromTitle(item.title);
+    const itemGrade = extractGradeFromTitle(item.title, category);
     // An unparsed/omitted grade is evidence uncertainty, not proof of a wrong
     // grade. The Sold-Comps pipeline marks it warning/review so it cannot
     // affect valuation until a source supplies compatible grade evidence.
@@ -5457,7 +5460,7 @@ export const testAIRouter = router({
         try {
           const raw = await fetchEbayListings(buildEbayBrowseQuery(query.query, { preserveGrade: true }), tokenResult.token, 40);
           const targetGrade = item.grade ? Number.parseFloat(item.grade) : null;
-          const gradeFiltered = targetGrade ? filterListingsByGrade(raw, targetGrade) : raw;
+          const gradeFiltered = targetGrade ? filterListingsByGrade(raw, targetGrade, item.category, item.certificationCompany ?? undefined) : raw;
           return { query, metrics: computeMetrics(gradeFiltered), resultCount: gradeFiltered.length };
         } catch (error) {
           console.warn('[Test AI] Refined visual comparable lookup unavailable:', error instanceof Error ? error.message : 'unknown error');

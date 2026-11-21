@@ -99,6 +99,53 @@ describe('numeric PSE Stamp certificate: HTTP request through actual valuation i
     expect(candidateFinalDecision({ ...sealed, valuationUse: comp.valuationUse }).label).toBe('USED IN VALUATION');
   });
 
+  it('preserves a genuine grade alongside a PSE date through signed valuation intake without rewriting the title', async () => {
+    const datedTitle = title.replace('PSE Cert', 'PSE (09/13) Cert');
+    const { row, sealed, result } = await run({ title: datedTitle });
+    expect(requests).toHaveLength(1);
+    expect(JSON.stringify(requests[0].messages)).toContain('STAMP CERTIFICATE DATE');
+    expect(row.title).toBe(datedTitle);
+    expect(sealed.title).toBe(datedTitle);
+    expect(row.metadataFieldComparisons?.find((field: any) => field.fieldKey === 'grade')?.titleDerivedValue).toBe('XF90');
+    expect(sealed.identityApproval?.policyVersion).toBe(FINAL_VISUAL_ACCEPTANCE_POLICY);
+    expect(result.snapshot.profile.primaryValue).toBe(521);
+  });
+
+  it('keeps a date-only PSE certificate unknown instead of inventing a grade or final approval', async () => {
+    respond('unreadable', 'high', 'PSE certification is declared, but the certificate date is not a numeric grade.');
+    const { row, sealed, result } = await run({ title: title.replace('XF 90 Grade PSE Cert', 'PSE (09/13) Cert') });
+    expect(requests.length).toBeGreaterThan(0);
+    expect(row.visualReviewRationale).not.toContain('different numeric grade');
+    for (const request of requests) expect(JSON.stringify(request.messages)).toContain('STAMP CERTIFICATE DATE');
+    expect(sealed.identityApproval).toBeUndefined();
+    expect(result.snapshot.profile.primaryValue).toBeNull();
+  });
+
+  it('uses the corrected focused high-resolution HTTP payload and accepts a usable retry without changing the initial-match shortcut', async () => {
+    const responseIndex = (request: any) => Number(JSON.stringify(request.messages).match(/exactly one JSON review for candidate (\d+)/)?.[1] ?? 0);
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+      const request = JSON.parse(String(init?.body)); requests.push(request);
+      const retry = requests.length > 1;
+      if (retry) {
+        expect(request).toMatchObject({ model: 'gpt-6-luna', reasoning_effort: 'low', max_completion_tokens: 3000 });
+        expect(request).not.toHaveProperty('reasoning');
+        expect(request).not.toHaveProperty('temperature');
+        expect(JSON.stringify(request.messages)).toContain('"detail":"high"');
+      }
+      const content = JSON.stringify({ reviews: [{ candidateIndex: responseIndex(request), verdict: retry ? 'match' : 'mismatch',
+        confidence: 'high', rationale: retry ? 'The high-resolution image confirms the same Stamp; the genuine PSE grade 90 is declared.'
+          : 'The candidate appears to be a different Stamp design and needs a closer image review.', visualDifferences: [],
+        visualEvidence: retry ? pixels : { ...pixels, identityMatches: false, artworkMatches: false } }] });
+      return new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content } }] }), { status: 200 });
+    });
+    const { row, sealed, result } = await run();
+    expect(requests).toHaveLength(2);
+    expect(row.visualReviewStatus).toBe('match');
+    expect(row.visualAudit?.finalPass).toBe('high_resolution_retry');
+    expect(sealed.identityApproval?.policyVersion).toBe(FINAL_VISUAL_ACCEPTANCE_POLICY);
+    expect(result.snapshot.profile.primaryValue).toBe(521);
+  });
+
   it('retains approval when the actual browser rationale truncates at a trailing space', async () => {
     respond('match', 'high', 'The visible stamp design matches: both images show a red U.S. two-cent Washington stamp with the same portrait, lettering, denomination, and overall design. The candidate title explicitly states PSE and numeric grade 90, supporting the required certifier and grade. The stamp is shown exposed in the candidate image, but for this stamp review that presentation alone does not establish it is uncertified or ungraded.');
     const { sealed, result } = await run();
