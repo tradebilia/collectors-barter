@@ -118,6 +118,24 @@ describe('Current Market Context grading compatibility boundary', () => {
     excluded(row({ evidenceDisposition: 'rejected_objective_conflict',
       valuationUse: { sourceAdmission: { verification: 'unverified' }, use: { code: 'REVIEW_REQUIRED' } } }), 'conflict');
   });
+  it('shows a recorded Stamp status conflict before an unknown-grading review', () => {
+    const stampConflict = 'Stamp mint/used status differs: target explicitly declares Unused, but the candidate explicitly declares Used.';
+    const candidate = row({ evidenceDisposition: 'rejected_objective_conflict', evidenceReasons: [stampConflict],
+      isGraded: 'Unknown', visualReviewStatus: 'not_reviewed', visualExecution: {
+        version: 1, state: 'not_dispatched', reasonCode: 'declared_identity_conflict', hardExclusion: true, attempts: [],
+      }, valuationUse: { use: { code: 'REVIEW_REQUIRED' }, sourceAdmission: { verification: 'unverified' } } });
+    candidate.metadataFieldComparisons = buildMetadataFieldComparisons(targetMetadata('No'), candidate);
+    const decision = candidateFinalDecision(candidate);
+    expect(decision.code).toBe('HARD_EXCLUDED');
+    expect(decision.reason).toContain('Stamp mint/used status differs');
+    expect(decision.reason).not.toContain('Required grading compatibility is not confirmed');
+  });
+  it('keeps a raw target with unknown candidate grading eligible for visual preparation', () => {
+    const candidate = row({ title: 'Canada Stamp Scott #14 1c Queen Victoria 1859 Used', isGraded: 'Unknown' });
+    const prepared = prepareUniversalVisualCandidates([candidate], targetMetadata('No'));
+    expect(prepared.contextReasons.has(0)).toBe(false);
+    expect(prepared.contextCodes.has(0)).toBe(false);
+  });
   it('honors grading blockers stored only in the final identity admission', () => {
     excluded(row({ valuationUse: { identityAdmission: { accepted: false, blockerCodes: ['GRADE_ADJACENT'] },
       sourceAdmission: { verification: 'verified' }, use: { code: 'SECONDARY_ONLY', reasonCodes: [] } } }), 'review');

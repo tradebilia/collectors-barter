@@ -373,13 +373,6 @@ export function candidateFinalDecision(row: CandidateDisplayRow): CandidateFinal
   const evidence = evidenceReasons(row);
   const contextReason = explicitContextReason(row);
   const activeContext = isActiveMarketContext(row) && pricing.code !== 'CURRENT_SALES_PRIMARY';
-  const gradingHold = activeContext ? currentMarketContextGradingHold(row) : null;
-  if (gradingHold) return {
-    label: gradingHold.kind === 'conflict' ? 'NOT USED — HARD EXCLUSION' : 'NOT USED — REVIEW REQUIRED',
-    reason: `${gradingHold.kind === 'conflict' ? 'Hard exclusion: ' : ''}${gradingHold.reason} Not included in Current Market Context or its asking-price summary.`,
-    code: gradingHold.kind === 'conflict' ? 'ACTIVE_GRADING_CONFLICT' : 'ACTIVE_GRADING_REVIEW_REQUIRED',
-    className: gradingHold.kind === 'conflict' ? red : amber,
-  };
   // The match branch must honor the same hard holds as the general context
   // branch, even when a final audit projection contains a stale visual match.
   const activeHardHold = isHardCandidateDisplayException(row) || receipt?.hardExclusion === true
@@ -387,6 +380,16 @@ export function candidateFinalDecision(row: CandidateDisplayRow): CandidateFinal
   if (activeContext && activeHardHold) return { label: 'NOT USED — HARD EXCLUSION',
     reason: hardExclusionReason(row) || 'A recorded hard exclusion prevents this listing from entering Current Market Context.',
     code: pricing.code === 'FINAL_HARD_EXCLUDED' ? pricing.code : 'HARD_EXCLUDED', className: red };
+  // Apply the grading review only after recorded hard exclusions have had a
+  // chance to explain themselves (for example, Stamp Used versus Unused).
+  // Unknown grading is not itself a pre-visual exclusion.
+  const gradingHold = activeContext ? currentMarketContextGradingHold(row) : null;
+  if (gradingHold) return {
+    label: gradingHold.kind === 'conflict' ? 'NOT USED — HARD EXCLUSION' : 'NOT USED — REVIEW REQUIRED',
+    reason: `${gradingHold.kind === 'conflict' ? 'Hard exclusion: ' : ''}${gradingHold.reason} Not included in Current Market Context or its asking-price summary.`,
+    code: gradingHold.kind === 'conflict' ? 'ACTIVE_GRADING_CONFLICT' : 'ACTIVE_GRADING_REVIEW_REQUIRED',
+    className: gradingHold.kind === 'conflict' ? red : amber,
+  };
   const activeContextMatch = activeContext && hasActualVisualResponse(row) && identity.code === 'match';
   const activeContextPrice = formatCandidateDisplayPrice(row);
   const activeContextListing = isActiveMarketContext(row)
