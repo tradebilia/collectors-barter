@@ -175,13 +175,10 @@ export function buildHipstampQuery(input: HipstampLookupInput): string {
   return query.slice(0, 240);
 }
 
-function buildHipstampIdentityQuery(input: HipstampLookupInput): string {
+export function buildHipstampScottNumberQuery(input: HipstampLookupInput): string {
+  if (input.category.trim().toLowerCase().replace(/[- ]+/g, '_') !== 'stamps') return '';
   const details = parseDetails(input.itemDetails);
-  return (
-    firstText(details, ['scottNumber', 'catalogNumber', 'catalogNo', 'number'])
-    || firstText(details, ['country', 'issuingCountry'])
-    || text(input.title)
-  ).slice(0, 240);
+  return firstText(details, ['scottNumber', 'catalogNumber', 'catalogNo', 'number']).slice(0, 240);
 }
 
 export function buildHipstampYearCountryQuery(input: HipstampLookupInput): string {
@@ -306,9 +303,9 @@ export async function lookupHipstampListings(input: HipstampLookupInput): Promis
   error: string | null;
 }> {
   const requestedQuery = buildHipstampQuery(input);
-  const fallbackQuery = buildHipstampIdentityQuery(input);
   const yearCountryQuery = buildHipstampYearCountryQuery(input);
-  const plannedFallbackQueries = [fallbackQuery, yearCountryQuery]
+  const scottNumberQuery = buildHipstampScottNumberQuery(input);
+  const plannedFallbackQueries = [yearCountryQuery, scottNumberQuery]
     .filter((candidate, index, all) => candidate && candidate !== requestedQuery && all.indexOf(candidate) === index);
   const executedQueries: string[] = [];
   let query = requestedQuery;
@@ -318,8 +315,8 @@ export async function lookupHipstampListings(input: HipstampLookupInput): Promis
   }
 
   try {
-    const existingQueries = rankHipstampQueries(input, [requestedQuery, fallbackQuery].filter((candidate, index, all) => candidate && all.indexOf(candidate) === index));
-    const queries = [...existingQueries, yearCountryQuery]
+    const existingQueries = rankHipstampQueries(input, [requestedQuery].filter(Boolean));
+    const queries = [...existingQueries, yearCountryQuery, scottNumberQuery]
       .filter((candidate, index, all) => candidate && all.indexOf(candidate) === index)
       .slice(0, 3);
     let fetched: HipstampListing[] = [];
