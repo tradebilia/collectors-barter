@@ -1,10 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildHipstampQuery,
+  buildHipstampYearCountryQuery,
   computeHipstampMetrics,
   filterHipstampListings,
+  lookupHipstampListings,
   normalizeHipstampResponse,
 } from './hipstampMarketData';
+
+const originalHipstampApiKey = process.env.HIPSTAMP_API_KEY;
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  if (originalHipstampApiKey === undefined) delete process.env.HIPSTAMP_API_KEY;
+  else process.env.HIPSTAMP_API_KEY = originalHipstampApiKey;
+});
 
 describe('HIPStamp market adapter', () => {
   it('builds a stamp-specific query from catalog identity and grade', () => {
@@ -29,6 +39,40 @@ describe('HIPStamp market adapter', () => {
       title: 'PSA graded stamp', category: 'stamps', grade: '9.0', certificationCompany: 'PSA',
       itemDetails: JSON.stringify({ country: 'United States', catalogNumber: 'C1', year: '1918' }),
     })).toBe('United States C1 1918 PSA 9');
+  });
+
+  it('builds the Stamp-only year-country fallback from parsed details', () => {
+    expect(buildHipstampYearCountryQuery({
+      title: 'Canada Scott 14', category: 'stamps',
+      itemDetails: JSON.stringify({ issueYear: '1895', issuingCountry: 'Canada', scottNumber: '14' }),
+    })).toBe('1895 Canada');
+  });
+
+  it.each([
+    { title: 'Canada Scott 14', category: 'coins', itemDetails: JSON.stringify({ issueYear: '1895', issuingCountry: 'Canada' }) },
+    { title: 'Canada Scott 14', category: 'stamps', itemDetails: JSON.stringify({ issueYear: '1895' }) },
+    { title: 'Canada Scott 14', category: 'stamps', itemDetails: JSON.stringify({ issuingCountry: 'Canada' }) },
+  ])('does not invent a year-country fallback for non-Stamp or incomplete details', input => {
+    expect(buildHipstampYearCountryQuery(input)).toBe('');
+  });
+
+  it('uses the year-country query as the third bounded request after empty existing tiers', async () => {
+    process.env.HIPSTAMP_API_KEY = 'test-key';
+    const requestedKeywords: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      requestedKeywords.push(new URL(url).searchParams.get('keywords') ?? '');
+      return new Response(JSON.stringify({ results: [] }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }));
+
+    const result = await lookupHipstampListings({
+      title: 'Canada Scott 14 1c', category: 'stamps',
+      itemDetails: JSON.stringify({ issueYear: '1895', issuingCountry: 'Canada', scottNumber: '14', denomination: '1c' }),
+    });
+
+    expect(requestedKeywords).toHaveLength(3);
+    expect(requestedKeywords[2]).toBe('1895 Canada');
+    expect(result.query).toBe('1895 Canada');
+    expect(result.listings).toEqual([]);
   });
 
   it('normalizes live HIPStamp listing fields and response results', () => {

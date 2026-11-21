@@ -184,6 +184,14 @@ function buildHipstampIdentityQuery(input: HipstampLookupInput): string {
   ).slice(0, 240);
 }
 
+export function buildHipstampYearCountryQuery(input: HipstampLookupInput): string {
+  if (input.category.trim().toLowerCase().replace(/[- ]+/g, '_') !== 'stamps') return '';
+  const details = parseDetails(input.itemDetails);
+  const year = firstText(details, ['year', 'issueYear', 'stampYear']);
+  const country = firstText(details, ['country', 'countryOfOrigin', 'issuingCountry']);
+  return year && country ? `${year} ${country}`.slice(0, 240) : '';
+}
+
 function firstImage(value: unknown): string | undefined {
   if (Array.isArray(value)) {
     const candidate = value.find((entry) => typeof entry === 'string' && /^https?:\/\//i.test(entry));
@@ -304,7 +312,11 @@ export async function lookupHipstampListings(input: HipstampLookupInput): Promis
   }
 
   try {
-    const queries = rankHipstampQueries(input, [requestedQuery, fallbackQuery].filter((candidate, index, all) => candidate && all.indexOf(candidate) === index));
+    const existingQueries = rankHipstampQueries(input, [requestedQuery, fallbackQuery].filter((candidate, index, all) => candidate && all.indexOf(candidate) === index));
+    const yearCountryQuery = buildHipstampYearCountryQuery(input);
+    const queries = [...existingQueries, yearCountryQuery]
+      .filter((candidate, index, all) => candidate && all.indexOf(candidate) === index)
+      .slice(0, 3);
     let fetched: HipstampListing[] = [];
     for (const candidateQuery of queries) {
       const params = new URLSearchParams({ limit: '50', page: '1', sort: 'default' });
