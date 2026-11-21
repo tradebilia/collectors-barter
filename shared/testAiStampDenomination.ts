@@ -50,6 +50,9 @@ export function stampDenominationFromTitle(title: unknown): string {
   const text = String(title ?? "");
   const match = text.match(STAMP_TITLE_DENOMINATION_PATTERN);
   if (!match?.[0]) return "";
+  // A comma beside digits is a formatted catalog/market amount, not a Stamp
+  // face value. Reject it before normalization can remove the comma.
+  if (/,\s*\d/.test(match[0])) return "";
   return normalizeStampDenomination(match[0]);
 }
 

@@ -727,7 +727,13 @@ describe("visual source filter", () => {
     expect(buildMetadataFieldComparisons(target, candidate).find((row) => row.fieldKey === "denomination")?.titleDerivedValue).toBe("Unknown");
     expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
   });
-  it("does not truncate a comma-separated CV price into a false Stamp denomination", () => {
+  it.each([
+    "SCOTT #75 UNUSED NG #62 RED BROWN JEFFERSON w/FAULTS CV $2,250.00",
+    "US Scott #75 1862 Washington Mint OG $1,000",
+    "US Scott #75 1862 Washington Mint OG 1,000c",
+    "US Scott #75 1862 Washington Mint OG 1,000 USD",
+    "US Scott #75 1862 Washington Mint OG £1,000",
+  ])("does not treat a comma-formatted amount as a Stamp denomination: %s", (title) => {
     const target = buildVisualTargetMetadata({
       title: "US Scott #75 1862 Jefferson 5c",
       category: "stamps",
@@ -735,7 +741,7 @@ describe("visual source filter", () => {
       fullItemDetails: { country: "United States", scottNumber: "75", year: "1862", denomination: "5c" },
     });
     const candidate = {
-      title: "SCOTT #75 UNUSED NG #62 RED BROWN JEFFERSON w/FAULTS CV $2,250.00",
+      title,
       imageUrl: "https://example.com/stamp-75.jpg",
     };
     expect(stampsSingleVisualScore(candidate, target).matched).not.toContain("denomination");
