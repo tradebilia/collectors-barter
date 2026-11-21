@@ -28,7 +28,9 @@ import { parseToyNumericValue, readToyNumericTitleEvidence, extractToyNumericTit
 import { determineExplicitGradingState, type ExplicitGradingState as ObservedExplicitGradingState } from "../shared/testAiExplicitGradingState";
 import { compareComparableGrades, parseComparableGrade, parseSourceGradeFromTitle, findStructuredGradeConflict, type ComparableGrade, type ComparableGradeOptions } from "../shared/testAiGradeComparison";
 import { summarizeVisualExecutionOccurrences, type VisualExecution, type VisualExecutionAttempt, type VisualExecutionCounts, type VisualExecutionReasonCode, type VisualExecutionStage, type VisualExecutionFormat } from "../shared/testAiVisualExecution";
-import { STAMP_TITLE_DENOMINATION_PATTERN, normalizeStampDenomination, stampDenominationFromTitle, stampDenominationsEquivalent } from "../shared/testAiStampDenomination";
+import { normalizeStampDenomination, stampDenominationEvidenceFromTitle, stampDenominationsEquivalent } from "../shared/testAiStampDenomination";
+import { normalizeStampHingeStatus as stampHingeComparable, normalizeStampStatus as stampMintComparable } from '../shared/testAiStampStatus';
+import { stampCountryFromTitle } from '../shared/testAiStampCountry';
 import { stampCertificateMetadataFieldText, stampCertificateMetadataText } from "../shared/testAiStampCertificateDate";
 export type VisualSourceCandidate = {
   title?: string | null;
@@ -2430,8 +2432,9 @@ function musicMaterialConflicts(targetMetadata: string, listing: VisualSourceCan
       || conflict.field === "edition" && musicEditionsAgree(conflict.targetValue, conflict.candidateValue)
     )));
 }
-function comparisonMetadataAliases(key: string): string[] {
+function comparisonMetadataAliases(key: string, category = ''): string[] {
   const groups = [
+    ...(category === 'stamps' ? [["hinged", "hingeStatus"]] : []),
     ["grade", "numericGrade", "professionalGrade", "finalGrade"],
     ["certificationCompany", "gradingCompany", "grader"],
     ["isGraded", "graded", "gradingStatus", "gradingState"],
@@ -2449,10 +2452,14 @@ function comparisonMetadataAliases(key: string): string[] {
   ];
   const normalized = normalizedFieldKey(key);
   const group = groups.find((aliases) => aliases.some((alias) => normalizedFieldKey(alias) === normalized));
+  if (category === 'stamps' && /^(?:hinged|hingeStatus)$/i.test(key)) return ['hinged', 'hingeStatus'];
   return group ? [key, ...group.filter((alias) => normalizedFieldKey(alias) !== normalized)] : [key];
 }
 function comparisonCandidateFieldValue(listing: VisualSourceCandidate, details: Record<string, unknown>, key: string, category = ''): string {
-	return comparisonValue(stampCertificateMetadataFieldText(candidateMetadataValue(listing, details, comparisonMetadataAliases(key)), category, key));
+	if (category === 'stamps' && /^(?:hinged|hingeStatus)$/i.test(key)) {
+		return comparisonValue(scoreCandidateEvidence(listing, ['hinged', 'hingeStatus'], [], { details, category: 'stamps' })?.value);
+	}
+	return comparisonValue(stampCertificateMetadataFieldText(candidateMetadataValue(listing, details, comparisonMetadataAliases(key, category)), category, key));
 }
 function movieTitleDerivedValue(title: string, key: string): string {
   if (!/^(?:title|movieTitle|boxSetName|seriesName)$/i.test(key)) return "";
@@ -2539,7 +2546,7 @@ export function disneyPinsTitleDerivedPinNameEvidence(
   return disneyPinsPinNameTitleValue(targetValue, targetCharacter, title);
 }
 
-function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string, targetValue: string, category = "", identityValues: readonly unknown[] = []): string {
+function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string, targetValue: string, category = "", identityValues: readonly unknown[] = [], stampCountry?: unknown): string {
   if (category === "music" && /^(?:condition|mediaCondition)$/i.test(key)) {
     const condition = musicTitleMediaCondition(listing, identityValues);
     return condition ? `${condition.replace(/_/g, " ")} (inferred from title)` : "Unknown";
@@ -2755,8 +2762,8 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
         return scott ? `${scott} (detected in title)` : "Unknown";
       }
       if (/^(?:denomination|faceValue)$/i.test(key)) {
-        const denomination = title.match(STAMP_TITLE_DENOMINATION_PATTERN)?.[0] ?? "";
-        return normalizeStampDenomination(denomination) ? `${denomination} (detected in title)` : "Unknown";
+        const denomination = stampDenominationEvidenceFromTitle(title, stampCandidateCountry(listing, stampCountry))[0];
+        return denomination ? `${denomination.value} (detected in title)` : "Unknown";
       }
       if (/^(?:sheetType|setType|format)$/i.test(key)) {
         const sheetType = /\b(?:mint\s+set|sheet|block|set)\b/i.test(title) ? comparisonValue(targetValue) : "";
@@ -3021,6 +3028,13 @@ function comparisonStatus(targetValue: string, candidateValue: string, category 
     const bare = candidateValue.replace(/\s*\((?:detected|inferred)\s+(?:in|from)\s+title\)\s*$/i, "");
     return compareStampScottNumbers(targetValue, bare);
   }
+  if (category === 'stamps' && /^(?:denomination|faceValue|mintOrUsed|hinged|hingeStatus)$/i.test(key)) {
+    const bare = candidateValue.replace(/\s*\((?:detected|inferred)\s+(?:in|from)\s+title\)\s*$/i, '');
+    const normalize = /^(?:denomination|faceValue)$/i.test(key) ? normalizeStampDenomination
+      : /^(?:hinged|hingeStatus)$/i.test(key) ? stampHingeComparable : stampMintComparable;
+    const target = normalize(targetValue), candidate = normalize(bare);
+    return !target || !candidate ? 'unknown' : target === candidate ? 'match' : 'different';
+  }
   if (category === "vintage_toys" && /^(?:setNumber|pieceCount|numberOfPieces)$/i.test(key)) {
     const target = parseToyNumericValue(targetValue, key as ToyNumericField);
     const candidate = parseToyNumericValue(candidateValue, key as ToyNumericField);
@@ -3083,6 +3097,12 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
     keys.add("gamePuzzleName");
     keys.add("completeness");
   }
+  // Inventory uses `hinged`; the scoring model uses `hingeStatus`. Render one
+  // canonical scored row with the actual target instead of an Unknown alias.
+  if (category === 'stamps') {
+    if (keys.has('hinged')) keys.add('hingeStatus');
+    keys.delete('hinged');
+  }
   // Autographs use authenticationIncluded in the inventory form while the
   // scorer historically called the same fact authenticated. Keep one visible
   // row so an explicit target No cannot coexist with a second Unknown row.
@@ -3125,7 +3145,9 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
         ? firstMeaningfulValue(targetDetails.title, targetDetails.movieTitle, extractTargetTitle(targetMetadata))
         : originalArtContext && /^(?:artworkTitleCharacter|artworkTitle|character)$/i.test(key)
           ? firstMeaningfulValue(targetDetails.artworkTitleCharacter, targetDetails.artworkTitle, targetDetails.character)
-        : firstMeaningfulValue(resolvedVisualFieldValue(metadataValue(targetMetadata, key), targetDetails, key), readMetadataValue(targetDetails, comparisonMetadataAliases(key)));
+        : category === 'stamps' && /^(?:hinged|hingeStatus)$/i.test(key)
+          ? firstMeaningfulValue(targetDetails.hinged, targetDetails.hingeStatus)
+        : firstMeaningfulValue(resolvedVisualFieldValue(metadataValue(targetMetadata, key), targetDetails, key), readMetadataValue(targetDetails, comparisonMetadataAliases(key, category)));
       const states = key === 'isGraded' ? explicitScoreGradingStates(targetMetadata, listing) : null;
       const stateDisplay = (state: ObservedExplicitGradingState | undefined, value: string) => state?.state === 'conflicted'
         ? `Conflicted (${state.observations.filter(observation => observation.state !== 'unknown').slice(0, 8)
@@ -3137,7 +3159,7 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
           && /^(?:year|releaseYear)$/i.test(key)
           ? "Unknown" : comparisonTitleDerivedValue(listing, key, targetValue, comparisonCategory,
             /^(?:isgraded|graded|gradingstatus|gradingstate)$/.test(normalizedFieldKey(key)) ? explicitScoreGradingStates(targetMetadata, listing).candidateIdentityValues
-              : category === "music" && /^(?:condition|mediaCondition)$/i.test(key) ? musicTargetConditionIdentityValues(targetMetadata) : []);
+              : category === "music" && /^(?:condition|mediaCondition)$/i.test(key) ? musicTargetConditionIdentityValues(targetMetadata) : [], targetDetails.country ?? targetDetails.issuingCountry);
           const fieldLabel = movieContext && /^(?:title|movieTitle|boxSetName|seriesName)$/i.test(key)
             ? 'Movie title' : comparisonFieldLabel(key);
 			const normalizedFieldLabel = fieldLabel.trim().toLowerCase();
@@ -3229,7 +3251,8 @@ export function withMetadataFieldComparisons<T extends Record<string, any>>(targ
     ? fresh
     : existingComparisonRows.length ? existingComparisonRows as MetadataFieldComparison[] : fresh;
   const canonicalComparisonKey = (field: string): string => movieContext
-    && /^(?:title|movieTitle|boxSetName|seriesName)$/i.test(field) ? 'movieTitle' : normalizedFieldKey(field);
+    && /^(?:title|movieTitle|boxSetName|seriesName)$/i.test(field) ? 'movieTitle'
+    : category === 'stamps' && /^(?:hinged|hingeStatus)$/i.test(field) ? normalizedFieldKey('hingeStatus') : normalizedFieldKey(field);
   const comparisonQuality = (row: MetadataFieldComparison): number => [row.targetValue, row.candidateValue, row.titleDerivedStatus === 'match' ? row.titleDerivedValue : ''].filter(value => meaningfulMetadataText(value)).length;
   const freshByKey = new Map(fresh.map((row) => [normalizedFieldKey(row.fieldKey ?? row.targetField), row]));
   const freshByLabel = new Map(fresh.map((row) => [normalizedFieldKey(row.targetField), row]));
@@ -3241,7 +3264,7 @@ export function withMetadataFieldComparisons<T extends Record<string, any>>(targ
       || freshByLabel.has(normalizedFieldKey(previous.targetField)))
     .map((previous) => {
     const key = previous.fieldKey ?? previous.targetField;
-    const replacement = freshByKey.get(normalizedFieldKey(key)) ?? freshByLabel.get(normalizedFieldKey(previous.targetField));
+    const replacement = freshByKey.get(category === 'stamps' ? canonicalComparisonKey(key) : normalizedFieldKey(key)) ?? freshByLabel.get(normalizedFieldKey(previous.targetField));
     const row = replacement ? { ...previous, ...replacement } : { ...previous };
     return { ...row, rankingContribution: rankingContributionForField(projectionListing as VisualSourceCandidate,
       row.fieldKey ?? row.targetField, row.targetField, row.candidateValue, row.titleDerivedValue, category, itemType) };
@@ -5062,6 +5085,25 @@ function stampExplicitValue(listing: VisualSourceCandidate, aliases: string[], t
   }
   return "";
 }
+function stampCandidateCountry(listing: VisualSourceCandidate, fallback?: unknown): unknown {
+  const details = candidateStructuredDetails(listing);
+  return readMetadataValue(listing, ['country', 'issuingCountry']) || readMetadataValue(details, ['country', 'issuingCountry'])
+    || stampCountryFromTitle(canonicalCandidateTitle(listing))
+    || fallback;
+}
+function stampCandidateDenominationEvidence(listing: VisualSourceCandidate, country?: unknown): ScoreEvidence | null {
+  const details = candidateStructuredDetails(listing);
+  for (const alias of ['denomination', 'faceValue']) {
+    const value = stampCertificateMetadataFieldText(readMetadataValue(listing, [alias]) || readMetadataValue(details, [alias]), 'stamps', alias);
+    if (normalizeStampDenomination(value)) return { value, source: 'structured', field: alias };
+  }
+  const issuingCountry = stampCandidateCountry(listing, country);
+  for (const title of [listing.title, canonicalCandidateTitle(listing)]) {
+    const witness = stampDenominationEvidenceFromTitle(stampCertificateMetadataText(title, 'stamps'), issuingCountry)[0];
+    if (witness) return { value: witness.value, source: 'title', field: 'denomination' };
+  }
+  return null;
+}
 function stampValueConflict(targetValue: unknown, candidateValue: unknown, label: string): string | null {
   if (label === "denomination") {
     if (!normalizeStampDenomination(targetValue) || !normalizeStampDenomination(candidateValue)
@@ -5078,17 +5120,6 @@ function stampValueConflict(targetValue: unknown, candidateValue: unknown, label
   if (!target || !candidate || target === candidate || candidate.includes(target) || target.includes(candidate)) return null;
   return `Stamp ${label} differs: target explicitly declares ${String(targetValue)}, but the candidate explicitly declares ${String(candidateValue)}.`;
 }
-function stampHingeComparable(value: unknown): string {
-  const normalized = stampComparable(value);
-  if (!normalized || normalized === "unknown") return "";
-  if (["nh", "never hinged", "unhinged", "mnh"].includes(normalized)) return "never_hinged";
-  if (["lh", "lightly hinged"].includes(normalized)) return "lightly_hinged";
-  if (["h", "hinged", "mh"].includes(normalized)) return "hinged";
-  if (["hh", "heavily hinged"].includes(normalized)) return "heavily_hinged";
-  if (["hr", "hinge remnant"].includes(normalized)) return "hinge_remnant";
-  if (["n a", "not applicable"].includes(normalized)) return "not_applicable";
-  return normalized;
-}
 function stampGumComparable(value: unknown): string {
   const normalized = stampComparable(value);
   if (!normalized || normalized === "unknown") return "";
@@ -5098,16 +5129,6 @@ function stampGumComparable(value: unknown): string {
   if (["rg", "regummed"].includes(normalized)) return "regummed";
   if (["ng", "no gum"].includes(normalized)) return "no_gum";
   if (["n a", "issued without gum", "not applicable"].includes(normalized)) return "not_applicable";
-  return normalized;
-}
-function stampMintComparable(value: unknown): string {
-  const normalized = stampComparable(value);
-  if (!normalized || normalized === "unknown") return "";
-  // Marketplace terminology is broader than the inventory dropdown:
-  // Mint, Unused, MNH, and NH all describe an uncancelled/unused stamp.
-  if (["mint", "unused", "mint never hinged", "never hinged", "mnh", "nh"].includes(normalized)) return "unused";
-  if (["used", "cancelled", "canceled"].includes(normalized)) return "used";
-  if (["cto", "cancelled to order", "canceled to order"].includes(normalized)) return "cto";
   return normalized;
 }
 function stampStatusConflict(targetValue: unknown, candidateValue: unknown, label: string, normalize: (value: unknown) => string): string | null {
@@ -5149,7 +5170,7 @@ function stampsIdentityConflict(targetMetadata: string, listing: VisualSourceCan
   ];
   if (!isSet) {
     checks.push([target.scottNumber ?? target.catalogNumber ?? target.catalogNo, "Scott/catalog number", ["scottNumber", "catalogNumber", "catalogNo"], [STAMP_SCOTT_TITLE_PATTERN]]);
-    checks.push([target.denomination, "denomination", ["denomination"], [STAMP_TITLE_DENOMINATION_PATTERN]]);
+    checks.push([target.denomination ?? target.faceValue, "denomination", ["denomination", "faceValue"], []]);
     const mintConflict = stampStatusConflict(
       target.mintOrUsed,
       stampExplicitValue(listing, ["mintOrUsed", "status"], [/\b(Mint|Used|Unused|CTO)\b/i]),
@@ -5193,6 +5214,7 @@ function stampsIdentityConflict(targetMetadata: string, listing: VisualSourceCan
   for (const [targetValue, label, aliases, patterns] of checks) {
     const candidateValue = label === "Scott/catalog number"
       ? scoreCandidateEvidence(listing, aliases, patterns, { captureOnly: true })?.value ?? ""
+      : label === 'denomination' ? stampCandidateDenominationEvidence(listing, target.country ?? target.issuingCountry)?.value ?? ''
       : stampExplicitValue(listing, aliases, patterns);
     const conflict = label === "country"
       ? stampCountryConflict(targetValue, candidateValue, label)
@@ -6056,14 +6078,7 @@ function stampScoreValueMatches(targetValue: unknown, listing: VisualSourceCandi
     return scoreMatch(compared === 'unknown' ? null : compared === 'match', witness);
   }
   if (aliases.includes('denomination')) {
-    const targetDenomination = normalizeStampDenomination(targetValue);
-    const details = candidateStructuredDetails(listing);
-    const structuredCandidate = readMetadataValue(listing, aliases) || readMetadataValue(details, aliases);
-    const structuredDenomination = structuredCandidate ? normalizeStampDenomination(structuredCandidate) : "";
-    const candidateDenomination = structuredDenomination
-      || stampDenominationFromTitle(stampCertificateMetadataText(sourceText(normalizeVisualSourceCandidate(listing)), 'stamps'));
-    if (!targetDenomination || !candidateDenomination) return scoreMatch(false, witness);
-    return scoreMatch(stampDenominationsEquivalent(targetDenomination, candidateDenomination), witness);
+    return stampDenominationMatches(targetValue, listing);
   }
   const candidate = witness?.value;
   if (!candidate) return null;
@@ -6079,20 +6094,11 @@ function stampCountryMatches(targetValue: unknown, listing: VisualSourceCandidat
   const normalizedCandidate = stampCountryComparable(candidate);
   return scoreMatch(normalizedCandidate === target, witness);
 }
-export function stampDenominationMatches(targetValue: unknown, listing: VisualSourceCandidate): ScorePredicate {
+export function stampDenominationMatches(targetValue: unknown, listing: VisualSourceCandidate, country?: unknown): ScorePredicate {
   const target = normalizeStampDenomination(targetValue);
   if (!target) return null;
-  const details = candidateStructuredDetails(listing);
-  const structured = stampCertificateMetadataFieldText(readMetadataValue(listing, ['denomination', 'faceValue']) || readMetadataValue(details, ['denomination', 'faceValue']), 'stamps', 'denomination');
-  const observed = (structured ? normalizeStampDenomination(structured) : "")
-    || stampDenominationFromTitle(stampCertificateMetadataText(listing.title, 'stamps'))
-    || stampDenominationFromTitle(stampCertificateMetadataText(canonicalCandidateTitle(listing), 'stamps'));
-  if (!observed) return null;
-  return scoreMatch(stampDenominationsEquivalent(target, observed), {
-    value: structured || String(listing.title ?? observed),
-    source: structured ? 'structured' : 'title',
-    field: 'denomination',
-  });
+  const witness = stampCandidateDenominationEvidence(listing, country);
+  return witness ? scoreMatch(stampDenominationsEquivalent(target, witness.value), witness) : null;
 }
 function stampStatusMatches(targetValue: unknown, listing: VisualSourceCandidate, aliases: string[], patterns: RegExp[], normalize: (value: unknown) => string): ScorePredicate {
   const target = normalize(meaningfulMetadataText(targetValue));
@@ -6121,7 +6127,7 @@ export function stampsSingleVisualScore(listing: VisualSourceCandidate, targetMe
   add('scottNumber', 35, stampScoreValueMatches(target.scottNumber ?? target.catalogNumber ?? target.catalogNo, listing, ['scottNumber', 'catalogNumber', 'catalogNo'], [STAMP_SCOTT_TITLE_PATTERN]));
   add('country', 10, stampCountryMatches(target.country ?? target.issuingCountry, listing, ['country', 'issuingCountry'], [/(?:\b(United States|U\.?S\.?A?\.?|Canada|Mexico|Australia|United Kingdom|Great Britain|France|Germany|Japan)\b)/i]));
   add('year', 15, stampScoreValueMatches(target.year ?? target.issueYear, listing, ['year', 'issueYear'], [/(?:^|[^0-9])((?:16|17|18|19|20)\d{2})(?:[^0-9]|$)/i]));
-  add('denomination', 10, stampDenominationMatches(target.denomination, listing));
+  add('denomination', 10, stampDenominationMatches(target.denomination ?? target.faceValue, listing, target.country ?? target.issuingCountry));
   add('format', 5, stampFormatMatches(targetMetadata, listing));
   add('mintOrUsed', 10, stampStatusMatches(target.mintOrUsed, listing, ['mintOrUsed', 'status'], [/\b(Mint|Used|Unused|CTO)\b/i], stampMintComparable));
   add('hingeStatus', 3, stampStatusMatches(target.hinged ?? target.hingeStatus, listing, ['hinged', 'hingeStatus'], [/\b(Never Hinged|MNH|Mint Never Hinged|NH|Lightly Hinged|LH|Hinged|MH|H|Heavily Hinged|HH|Hinge Remnant|HR)\b/i], stampHingeComparable));

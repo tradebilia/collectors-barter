@@ -7,6 +7,7 @@ import { autographAuthenticatorsEquivalent } from './testAiAutographAuthenticati
 import { resolveVideoGameConsole, videoGameConsoleFromTitle } from './testAiVideoGameConsoleRegistry';
 import { stampDenominationsEquivalent } from './testAiStampDenomination';
 import { stampCertificateMetadataFieldText, stampCertificateMetadataText } from './testAiStampCertificateDate';
+import { normalizeStampHingeStatus, normalizeStampStatus as stampMintComparable } from './testAiStampStatus';
 export type MetadataConflict = {
   field: string;
   targetValue: string;
@@ -45,6 +46,8 @@ const FIELD_ALIASES: Record<string, string[]> = {
   platform: ['platform', 'console'],
   releaseYear: ['releaseYear', 'year'],
   issueYear: ['issueYear', 'year'],
+  hinged: ['hinged', 'hingeStatus'],
+  hingeStatus: ['hingeStatus', 'hinged'],
 };
 
 const CATEGORY_FIELDS: Record<string, string[]> = {
@@ -67,15 +70,6 @@ function key(value: unknown): string {
 
 function compact(value: unknown): string {
   return key(value).replace(/[^a-z0-9]+/g, '');
-}
-
-function stampMintComparable(value: unknown): string {
-  const normalized = key(value);
-  if (!normalized || normalized === 'unknown') return '';
-  if (['mint', 'unused', 'mint never hinged', 'never hinged', 'mnh', 'nh'].includes(normalized)) return 'unused';
-  if (['used', 'cancelled', 'canceled'].includes(normalized)) return 'used';
-  if (['cto', 'cancelled to order', 'canceled to order'].includes(normalized)) return 'cto';
-  return normalized;
 }
 
 const VIDEO_GAME_PLATFORM_ALIASES: Record<string, string[]> = {
@@ -588,6 +582,9 @@ export function findMaterialMetadataConflicts(
     if (category === 'stamps' && field === 'mintOrUsed'
       && stampMintComparable(targetValue)
       && stampMintComparable(targetValue) === stampMintComparable(directCandidateValue)) continue;
+    if (category === 'stamps' && /^(?:hinged|hingeStatus)$/i.test(field)
+      && normalizeStampHingeStatus(targetValue)
+      && normalizeStampHingeStatus(targetValue) === normalizeStampHingeStatus(directCandidateValue)) continue;
     if (category === 'stamps' && field === 'denomination'
       && stampDenominationsEquivalent(targetValue, directCandidateValue)) continue;
     if (category === 'video_games' && field === 'platform'

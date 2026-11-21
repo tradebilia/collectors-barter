@@ -692,7 +692,7 @@ describe("visual source filter", () => {
     expect(comparison.find((row) => row.fieldKey === "scottNumber")?.titleDerivedValue).toContain("572");
     expect(comparison.find((row) => row.fieldKey === "denomination")?.titleDerivedValue).toContain("$2");
     expect(comparison.find((row) => row.fieldKey === "country")?.titleDerivedValue).toContain("United States");
-    expect(comparison.find((row) => row.fieldKey === "hinged")?.titleDerivedValue).toContain("Never Hinged");
+    expect(comparison.find((row) => row.fieldKey === "hingeStatus")?.titleDerivedValue).toContain("Never Hinged");
     expect(comparison.find((row) => row.fieldKey === "gumType")?.titleDerivedValue).toContain("Original Gum");
   });
   it("does not treat an implausibly large dollar price typo as a Stamp denomination", () => {

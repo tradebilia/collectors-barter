@@ -116,7 +116,7 @@ describe('Stamp-only PSE certificate-date parsing boundary', () => {
     expect(reviews).toHaveLength(1);
     expect(reviews[0].rationale).toMatch(/hinge|hinged|unhinged/i);
     expect(reviews[0].rationale).not.toMatch(/candidate=09|numeric grade/);
-    const hinge = buildMetadataFieldComparisons(target, row).find(field => field.fieldKey === 'hinged');
+    const hinge = buildMetadataFieldComparisons(target, row).find(field => field.fieldKey === 'hingeStatus');
     expect(hinge).toMatchObject({ titleDerivedValue: 'Never Hinged (detected in title)', titleDerivedStatus: 'different' });
     expect(stampsSingleVisualScore(row, target).awards.some(award => award.field === 'hingeStatus')).toBe(false);
   });

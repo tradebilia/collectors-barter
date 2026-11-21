@@ -21,7 +21,8 @@ import type { MetadataRankingBinding } from '../shared/testAiRankingPopulation';
 import { comparePokemonCardNumbers, parsePokemonCardNumber, readPokemonCardNumbersFromTitle,
   type PokemonCardNumberComparison } from '../shared/testAiPokemonCardNumber';
 import { classifyDisneyPinForm, disneyPinFormsConflict } from '../shared/testAiDisneyPinForm';
-import { stampDenominationsEquivalent, normalizeStampDenomination } from '../shared/testAiStampDenomination';
+import { stampDenominationEvidenceFromTitle, normalizeStampDenomination } from '../shared/testAiStampDenomination';
+import { stampCountryFromTitle, stampCountriesEquivalent } from '../shared/testAiStampCountry';
 import { getCategoryEvidenceThresholds, type CategoryEvidenceThresholds } from '../shared/testAiSalesEvidencePolicy';
 import { stampCertificateMetadataText } from '../shared/testAiStampCertificateDate';
 export { getCategoryEvidenceThresholds } from '../shared/testAiSalesEvidencePolicy';
@@ -977,19 +978,12 @@ function catalogStatus(title: string, expected: string | null): { matches: boole
   return { matches: false, conflict: observed ?? null };
 }
 
-function stampDenominationsInTitle(title: string): string[] {
-  const matches = [...title.matchAll(/(?:\$\s*\d+(?:\.\d+)?|£\s*\d+(?:\.\d+)?|\b\d+(?:\.\d+)?\s*(?:c|¢|cents?|d|dollars?|usd|p|pence|penny|pounds?)\b)/gi)];
-  return [...new Set(matches.map((match) => normalizeStampDenomination(match[0])).filter(Boolean))];
-}
-
-function stampDenominationStatus(title: string, expected: string | null): { matches: boolean; conflict: string | null } {
+function stampDenominationStatus(title: string, expected: string | null, country?: unknown): { matches: boolean; conflict: string | null } {
   const target = normalizeStampDenomination(expected);
   if (!target) return { matches: false, conflict: null };
-  const rawObserved = [...title.matchAll(/(?:\$\s*\d+(?:\.\d+)?|£\s*\d+(?:\.\d+)?|\b\d+(?:\.\d+)?\s*(?:c|¢|cents?|d|dollars?|usd|p|pence|penny|pounds?)\b)/gi)]
-    .map((match) => match[0].trim())
-    .filter((value) => normalizeStampDenomination(value));
-  if (rawObserved.some((value) => stampDenominationsEquivalent(value, target))) return { matches: true, conflict: null };
-  return { matches: false, conflict: rawObserved[0] ?? null };
+  const observed = stampDenominationEvidenceFromTitle(title, country);
+  if (observed.some(value => value.normalized === target)) return { matches: true, conflict: null };
+  return { matches: false, conflict: observed[0]?.value ?? null };
 }
 
 type StampHingeState = 'hinged' | 'unhinged' | 'unknown';
@@ -1007,7 +1001,7 @@ function stampUseState(value: string | null | undefined): StampUseState {
   const normalized = normalizedIdentityText(value);
   if (/\bcto\b|cancelled to order/.test(normalized)) return 'cto';
   if (/\bused\b|postally used/.test(normalized)) return 'used';
-  if (/\bmint\b|\bmnh\b|\bmh\b|never hinged/.test(normalized)) return 'mint';
+  if (/\bmint\b|\bunused\b|\bmnh\b|\bmh\b|never hinged/.test(normalized)) return 'mint';
   return 'unknown';
 }
 
@@ -1565,9 +1559,12 @@ export function assessComparableCategoryIdentity(
     const candidateHinge = stampHingeState(title);
     const targetUse = stampUseState(firstString(details, ['mintOrUsed', 'condition', 'stampCondition']) || target.condition);
     const candidateUse = stampUseState(title);
-    const countryMatch = countryStatus(title, country);
+    const candidateCountry = stampCountryFromTitle(title);
+    const countryMatch = candidateCountry && country
+      ? { matches: stampCountriesEquivalent(country, candidateCountry), conflict: stampCountriesEquivalent(country, candidateCountry) ? null : candidateCountry }
+      : countryStatus(title, country);
     const catalogMatch = catalogStatus(title, catalogNumber);
-    const denominationMatch = stampDenominationStatus(title, denomination);
+    const denominationMatch = stampDenominationStatus(title, denomination, candidateCountry || country);
 
     record('Country', country, countryMatch.matches, countryMatch.conflict);
     record('Scott / catalog #', catalogNumber, catalogMatch.matches, catalogMatch.conflict);
