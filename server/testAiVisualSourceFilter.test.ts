@@ -727,6 +727,21 @@ describe("visual source filter", () => {
     expect(buildMetadataFieldComparisons(target, candidate).find((row) => row.fieldKey === "denomination")?.titleDerivedValue).toBe("Unknown");
     expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
   });
+  it("does not truncate a comma-separated CV price into a false Stamp denomination", () => {
+    const target = buildVisualTargetMetadata({
+      title: "US Scott #75 1862 Jefferson 5c",
+      category: "stamps",
+      itemType: "single_stamp",
+      fullItemDetails: { country: "United States", scottNumber: "75", year: "1862", denomination: "5c" },
+    });
+    const candidate = {
+      title: "SCOTT #75 UNUSED NG #62 RED BROWN JEFFERSON w/FAULTS CV $2,250.00",
+      imageUrl: "https://example.com/stamp-75.jpg",
+    };
+    expect(stampsSingleVisualScore(candidate, target).matched).not.toContain("denomination");
+    expect(buildMetadataFieldComparisons(target, candidate).find((row) => row.fieldKey === "denomination")?.titleDerivedValue).toBe("Unknown");
+    expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
+  });
   it.each(["11000c", "11000 USD"])("does not treat a large non-dollar value (%s) as a Stamp denomination", (largeValue) => {
     const target = buildVisualTargetMetadata({
       title: "US Scott #389 1911 Washington 3c",

@@ -40,7 +40,11 @@ export function normalizeStampDenomination(value: unknown): string {
   return "";
 }
 
-export const STAMP_TITLE_DENOMINATION_PATTERN = /(\$\s*\d+(?:\.\d+)?|[£]\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*(?:c|¢|cent|cents|d|dollar|dollars|usd|p|pence|penny|pound|pounds))/i;
+// Keep comma-separated and decimal currency amounts together so a catalog or
+// market annotation such as `CV $2,250.00` cannot be truncated to `$2` and
+// misclassified as the stamp face value. normalizeStampDenomination() then
+// rejects the complete amount above the plausible title-denomination ceiling.
+export const STAMP_TITLE_DENOMINATION_PATTERN = /(\$\s*\d[\d,]*(?:\.\d+)?|[£]\s*\d[\d,]*(?:\.\d+)?|\d[\d,]*(?:\.\d+)?\s*(?:c|¢|cent|cents|d|dollar|dollars|usd|p|pence|penny|pound|pounds))/i;
 
 export function stampDenominationFromTitle(title: unknown): string {
   const text = String(title ?? "");
