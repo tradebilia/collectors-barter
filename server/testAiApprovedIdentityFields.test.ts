@@ -96,7 +96,6 @@ describe('approved Test AI identity fields', () => {
       ['comics', { certificationLabelStatus: 'Restored' }, { labelStatus: 'Universal' }, 'certificationLabelStatus'],
       ['video_games', { upc: '012345678905' }, { ean: '999999999999' }, 'upc'],
       ['stamps', { watermark: 'Multiple Crown CA' }, { watermarkType: 'Single Crown CA' }, 'watermark'],
-      ['stamps', { perforation: 'Perf 12' }, { perf: 'Perf 11' }, 'perforation'],
       ['stamps', { overprintSurcharge: 'Specimen' }, { surcharge: 'Official' }, 'overprintSurcharge'],
       ['sports_cards', { parallelVariation: 'Gold Wave' }, { parallel: 'Base' }, 'parallel'],
       ['sports_cards', { serialNumber: '10/100' }, { serial: '2/99' }, 'serialNumber'],
@@ -109,6 +108,12 @@ describe('approved Test AI identity fields', () => {
         .toEqual(expect.arrayContaining([expect.objectContaining({ field: expectedField })]));
     }
     expect(findMaterialMetadataConflicts(metadata('coins', { designation: 'DCAM' }), { title: 'Candidate with no provider designation' })).toEqual([]);
+  });
+
+  it('keeps Stamp perforation differences as diagnostics rather than explicit identity exclusions', () => {
+    expect(findMaterialMetadataConflicts(metadata('stamps', { perforation: 'Perf 12' }), {
+      title: 'Target candidate', itemDetails: JSON.stringify({ perf: 'Perf 11' }),
+    })).toEqual([]);
   });
 
   it('keeps subjective Music condition differences for visual review instead of pre-filtering them', () => {

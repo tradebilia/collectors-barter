@@ -477,6 +477,9 @@ export function findMaterialMetadataConflicts(
     // Working-feature status is optional operational context for Vintage Toys,
     // not a hard identity discriminator for visual matching.
     && !(category === 'vintage_toys' && field === 'workingFeatures')
+    // Stamp perforation varies across listings. Keep its comparison and score,
+    // but neither the canonical field nor its provider alias can veto identity.
+    && !(category === 'stamps' && /^(?:perforation|perf)$/i.test(field))
     && !isIndividualCertificateOrHolderIdentifier(field));
   const originalCandidateTitle = String(
     candidate.title

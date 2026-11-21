@@ -5192,7 +5192,7 @@ function stampsIdentityConflict(targetMetadata: string, listing: VisualSourceCan
       stampGumComparable,
     );
     if (gumConflict) return gumConflict;
-    checks.push([target.perforation, "perforation", ["perforation"], [/\b(perforated|imperforate|imperf|perforation\s*[0-9.]+)\b/i]]);
+    // Perforation is diagnostic/scored evidence only, not a Stamp identity veto.
     checks.push([target.watermark, "watermark", ["watermark"], [/\b(watermark(?:ed)?|no watermark)\b/i]]);
     checks.push([target.overprintSurcharge ?? target.overprint, "overprint/surcharge", ["overprintSurcharge", "overprint", "surcharge"], [/\b(overprint(?:ed)?|surcharge|airmail|semi[- ]?postal)\b/i]]);
   } else {
