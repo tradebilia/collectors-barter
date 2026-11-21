@@ -1,5 +1,6 @@
 import { normalizeNumericGrade } from '../shared/publicGradeValues';
 import { videoGameGradersEquivalent } from '../shared/videoGameGraderEquivalence';
+import { withoutMarketplaceLotIdentifiers } from '../shared/testAiLotIdentifier';
 
 export type IdentityState = 'raw' | 'graded' | 'unknown';
 
@@ -137,8 +138,12 @@ export function extractIdentityState(input: { category?: string | null; title?: 
   const declaredAutograph = normalized(input.category) === 'autographs';
   const autograph = declaredAutograph || /\b(?:autograph|autographed|signed|signature|auto)\b/i.test(text) ? 'auto' : 'unknown';
   const signatureNames = extractSignatureNames(input);
-  const lot = /\b(?:lot|bundle|collection)\b|\b(?:near\s+)?complete\s+(?:set|collection)\b|\b\d+\s*(?:cards|comics|pins|games|records)\b/i.test(text);
-  const negativeSignals = NEGATIVE_PATTERNS.filter(([pattern]) => pattern.test(text)).map(([, label]) => label);
+  const titleAliases = new Set(['title', 'itemtitle', 'listingtitle', 'productname', 'name', 'canonicaltitle', 'normalizedlistingtitle', 'normalizedlistingtitlecandidates', 'titlecandidates']);
+  const lotDetails = Object.entries(details).map(([key, value]) => titleAliases.has(key.toLowerCase().replace(/[^a-z0-9]/g, ''))
+    ? withoutMarketplaceLotIdentifiers(value) : value);
+  const lotText = normalized([withoutMarketplaceLotIdentifiers(input.title), input.grade, input.certificationCompany, input.condition, ...lotDetails].join(' '));
+  const lot = /\b(?:lot|bundle|collection)\b|\b(?:near\s+)?complete\s+(?:set|collection)\b|\b\d+\s*(?:cards|comics|pins|games|records)\b/i.test(lotText);
+  const negativeSignals = NEGATIVE_PATTERNS.filter(([pattern, label]) => pattern.test(label === 'lot/bundle' ? lotText : text)).map(([, label]) => label);
   return {
     state: gradedSignal && !rawSignal ? 'graded' : rawSignal && !gradedSignal ? 'raw' : 'unknown',
     grade: grade ? grade.replace(/\s+/g, '').toUpperCase() : null,

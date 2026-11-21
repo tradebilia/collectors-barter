@@ -1,3 +1,5 @@
+import { withoutMarketplaceLotIdentifiers } from './testAiLotIdentifier';
+
 const TITLE_STOP_WORDS = new Set([
   "a", "an", "and", "the", "for", "with", "w", "of", "new", "used", "rare", "very", "good",
   "excellent", "great", "mint", "condition", "authentic", "original", "vintage", "official",
@@ -74,7 +76,7 @@ function titleHasAny(title: string, patterns: RegExp[]): string[] {
  * not prove that a listing is a different product from the target.
  */
 export function classifyMarketplaceProductRole(title: unknown): MarketplaceProductRoleEvidence {
-  const normalized = normalizeMarketplaceTitle(title);
+  const normalized = normalizeMarketplaceTitle(withoutMarketplaceLotIdentifiers(title));
   if (!normalized) return { role: "unknown", confidence: "unknown", matchedTerms: [], rationale: "No listing title was available." };
 
   const reproductionTerms = titleHasAny(normalized, [

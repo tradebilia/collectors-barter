@@ -1,3 +1,5 @@
+import { withoutMarketplaceLotIdentifiers } from './testAiLotIdentifier';
+
 export type DisneyPinForm = 'single' | 'set' | 'lot' | 'unknown';
 
 type DisneyPinFormInput = {
@@ -62,7 +64,7 @@ function explicitTitleLot(title: string): boolean {
  */
 export function classifyDisneyPinForm(input: DisneyPinFormInput): DisneyPinForm {
   const details = structuredDetails(input);
-  const title = normalized(input.title);
+  const title = normalized(withoutMarketplaceLotIdentifiers(input.title));
   const structuredTypes = [
     input.itemType,
     input.productType,

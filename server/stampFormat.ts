@@ -1,3 +1,5 @@
+import { withoutMarketplaceLotIdentifiers } from '../shared/testAiLotIdentifier';
+
 export type StampFormatKey =
   | 'single'
   | 'single_hinged'
@@ -47,7 +49,7 @@ export function classifyStampFormat(input: { title?: string; itemType?: string; 
   const format = normalized(first(details, ['format', 'stampFormat', 'itemFormat', 'stampType', 'type']));
   const hinge = normalized(first(details, ['hingeStatus', 'hinged', 'hinge', 'gumCondition']));
   const condition = normalized(input.condition || first(details, ['condition', 'stampCondition']));
-  const searchable = [normalized(input.title), itemType, format, hinge, condition].filter(Boolean).join(' ');
+  const searchable = [normalized(withoutMarketplaceLotIdentifiers(input.title)), itemType, format, hinge, condition].filter(Boolean).join(' ');
   const isBlock = /\bblock\b|\bplate block\b|\bse[- ]?tenant\b|\bse tenant\b/.test(searchable);
   const isLot = /\blot\b|\bcollection\b|\baccumulation\b|\bmultiple stamps\b/.test(searchable) || itemType === 'collection lot';
   const isSet = /\bset\b|\bcomplete set\b/.test(searchable) || itemType === 'stamp set';

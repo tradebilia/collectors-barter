@@ -14,6 +14,7 @@ import {
 import { classifyStampFormat, stampFormatsCompatible } from "./stampFormat";
 import { autographReplicaReasonFromText } from "../shared/testAiAutographEvidence";
 import { extractMarketplaceLotQuantity, isExplicitMultiItemListing } from "../shared/testAiMarketplaceCandidate";
+import { withoutMarketplaceLotIdentifiers } from "../shared/testAiLotIdentifier";
 import { parseTestAiDetails, resolveTestAiDetailValue } from "../shared/testAiCriteria";
 import { canonicalVideoGameGrader, videoGameGradersEquivalent } from "../shared/videoGameGraderEquivalence";
 import { normalizeVideoGameMetadata } from "../shared/videoGameMetadata";
@@ -827,7 +828,7 @@ function disneyPinsTargetItemType(targetMetadata: string): "individual_pin" | "p
 function disneyPinsCandidateItemType(listing: VisualSourceCandidate): "individual_pin" | "pin_set" | "collection_lot" | "" {
   const details = candidateStructuredDetails(listing);
   const value = normalizedChoice(listing.itemType ?? listing.productType ?? listing.form ?? listing.saleForm ?? details.itemType ?? details.productType ?? details.form);
-  const title = canonicalCandidateTitle(listing);
+  const title = withoutMarketplaceLotIdentifiers(canonicalCandidateTitle(listing));
   const structuredQuantity = [listing.lotQuantity, listing.itemCount, listing.numberOfPins, listing.quantity, details.lotQuantity, details.itemCount, details.numberOfPins, details.quantity]
     .map((candidate) => Number(candidate))
     .find((candidate) => Number.isFinite(candidate) && candidate > 1);
@@ -2561,9 +2562,9 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
   listing.productName,
   details.title,
   details.itemTitle,
-	  details.listingTitle,
-			 ) || "";
-		  const title = stampCertificateMetadataText(category === "video_games"
+		  details.listingTitle,
+				 ) || "";
+			  const evidenceTitle = stampCertificateMetadataText(category === "video_games"
     ? [
         listing.normalizedListingTitle,
         listing.title,
@@ -2579,8 +2580,9 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
         .filter(Boolean)
         .sort((left, right) => right.length - left.length)[0] ?? firstTitle
     : firstTitle, category);
-				if (!title) return "Unknown";
-			if (category === "movies" && /^(?:title|listingTitle|itemTitle|movieTitle|boxSetName|seriesName)$/i.test(key)) {
+    const title = category === 'stamps' ? withoutMarketplaceLotIdentifiers(evidenceTitle) : evidenceTitle;
+					if (!title) return "Unknown";
+				if (category === "movies" && /^(?:title|listingTitle|itemTitle|movieTitle|boxSetName|seriesName)$/i.test(key)) {
       const selectedTitle = (listing.metadataScoreAwards ?? [])
         .filter((award) => rankingAwardFieldKey(award.field, category, targetItemTypeValue('')) === rankingAwardFieldKey(key, category, targetItemTypeValue('')))
         .flatMap((award) => award.evidence ?? [])
@@ -4087,7 +4089,7 @@ function sportsCardUnopenedProductConflict(targetMetadata: string, listing: Visu
 
   const targetDetails = extractTargetItemDetails(targetMetadata);
   const candidateDetails = candidateStructuredDetails(listing);
-  const title = canonicalCandidateTitle(listing);
+  const title = withoutMarketplaceLotIdentifiers(canonicalCandidateTitle(listing));
   const targetFormat = sportsCardUnopenedFormat(targetDetails.productFormat);
   const candidateFormat = sportsCardUnopenedFormat(candidateDetails.productFormat ?? candidateDetails.format ?? listing.productFormat ?? listing.format, title);
   if (targetFormat && candidateFormat && targetFormat !== candidateFormat) {
@@ -4339,7 +4341,7 @@ function vintageToyCandidateItemType(listing: VisualSourceCandidate): string {
   const details = candidateStructuredDetails(listing);
   const explicit = vintageToyItemTypeLabel(listing.itemType ?? listing.productType ?? listing.form ?? listing.saleForm ?? details.itemType ?? details.productType ?? details.form);
   if (explicit) return explicit;
-  const title = canonicalCandidateTitle(listing);
+  const title = withoutMarketplaceLotIdentifiers(canonicalCandidateTitle(listing));
   if (/\b(?:action\s+figure|doll)\b/i.test(title)) return "action figure/doll";
   if (/\b(?:board\s+game|puzzle)\b/i.test(title)) return "board game/puzzle";
   if (/\belectronic\s+toy\b/i.test(title)) return "electronic toy";
@@ -4751,7 +4753,7 @@ function coinSetIdentityConflict(targetMetadata: string, listing: VisualSourceCa
   const target = extractTargetItemDetails(targetMetadata);
   const candidate = normalizeVisualSourceCandidate(listing);
   const candidateDetails = candidateStructuredDetails(listing);
-  const title = canonicalCandidateTitle(listing);
+  const title = withoutMarketplaceLotIdentifiers(canonicalCandidateTitle(listing));
   const setLanguage = /\b(?:coin\s+set|mint\s+set|proof\s+set|commemorative\s+set|type\s+set|set\s+of\s+\d+)\b/i.test(title);
   const individualCoinLanguage = /\b(?:single\s+coin|coin\s+only|one\s+coin)\b/i.test(title)
     || (Boolean(candidateGrader(candidate)) && !setLanguage && !/\b(?:set|collection|lot)\b/i.test(title));
@@ -4799,7 +4801,7 @@ function movieCandidateItemType(listing: VisualSourceCandidate): 'individual_mov
   if (/individual_movie|single_movie|individual/.test(explicit)) return 'individual_movie';
   if (/box_set|boxset|complete_series|collection_set/.test(explicit)) return 'box_set';
   if (/collection|lot/.test(explicit)) return 'collection/lot';
-  const title = canonicalCandidateTitle(listing);
+  const title = withoutMarketplaceLotIdentifiers(canonicalCandidateTitle(listing));
   if (/\b(?:box\s*set|complete\s+series|complete\s+collection|seasons?\s*(?:[0-9]+|one|two|three|four|five|six|seven|eight|nine|ten)|trilogy|quadrilogy|bundle|movie\s+lot|film\s+lot)\b/i.test(title)) return 'box_set';
   if (/\b(?:collection|lot)\b/i.test(title)) return 'collection/lot';
   return '';
@@ -4899,7 +4901,7 @@ function pokemonCandidateItemType(listing: VisualSourceCandidate): PokemonTarget
   const details = candidateStructuredDetails(listing);
   const explicit = pokemonItemType([listing.itemType, listing.productType, listing.form, details.itemType, details.productType, details.form].find((value) => String(value ?? '').trim()));
   if (explicit) return explicit;
-  const title = canonicalCandidateTitle(listing);
+  const title = withoutMarketplaceLotIdentifiers(canonicalCandidateTitle(listing));
   if (/\b(?:booster|elite\s+trainer|collection\s+box|blaster|tin|build\s*&?\s*battle|premium\s+collection|sealed\s+product)\b/i.test(title)) return 'unopened_product';
   if (/\b(?:collection|lot|bundle|assortment|mixed)\b/i.test(title)) return 'collection_lot';
   if (/\b(?:master|complete|partial)\s+set\b|\bset\s+of\s+\d+/i.test(title)) return 'set';
@@ -5080,7 +5082,7 @@ function stampExplicitValue(listing: VisualSourceCandidate, aliases: string[], t
   const structured = aliases.map((key) => stampCertificateMetadataFieldText(listing[key] ?? details[key] ?? labeledCandidateValue(details, [key]), 'stamps', key)).find((value) => value.trim());
   if (structured != null) return String(structured).trim();
   for (const pattern of titlePatterns) {
-    const match = stampCertificateMetadataText(canonicalCandidateTitle(listing), 'stamps').match(pattern);
+    const match = withoutMarketplaceLotIdentifiers(stampCertificateMetadataText(canonicalCandidateTitle(listing), 'stamps')).match(pattern);
     if (match?.[1]) return match[1].trim();
   }
   return "";
@@ -5364,7 +5366,7 @@ const MULTI_ITEM_TITLE_PATTERNS = [
 ];
 
 function targetDescribesMultipleItems(targetMetadata: string): boolean {
-  const title = extractTargetTitle(targetMetadata);
+  const title = withoutMarketplaceLotIdentifiers(extractTargetTitle(targetMetadata));
   const details = extractTargetItemDetails(targetMetadata);
   const targetCategory = normalizedChoice(metadataValue(targetMetadata, "category"));
   const targetType = targetItemTypeValue(targetMetadata);
@@ -5406,7 +5408,7 @@ function targetDescribesMultipleItems(targetMetadata: string): boolean {
 }
 
 function candidateMultiItemReason<T extends VisualSourceCandidate>(listing: T, targetMetadata = ""): string | null {
-  const title = stampCertificateMetadataText(canonicalCandidateTitle(listing), metadataValue(targetMetadata, 'category')).trim();
+  const title = withoutMarketplaceLotIdentifiers(stampCertificateMetadataText(canonicalCandidateTitle(listing), metadataValue(targetMetadata, 'category'))).trim();
   const candidateDetails = candidateStructuredDetails(listing);
   const structuredQuantity = [listing.lotQuantity, listing.itemCount, listing.numberOfItems, listing.quantity, candidateDetails.lotQuantity, candidateDetails.itemCount, candidateDetails.numberOfItems, candidateDetails.quantity]
     .map(value => Number(value))
@@ -5602,7 +5604,9 @@ function scoreCandidateEvidence(listing: VisualSourceCandidate, aliases: string[
     const value = stampCertificateMetadataFieldText(readMetadataValue(listing, [alias]) || readMetadataValue(details, [alias]), options.category ?? '', alias);
     if (value) return { value, source: 'structured', field: alias };
   }
-  const title = stampCertificateMetadataText(canonicalCandidateTitle(listing), options.category ?? '');
+  const originalTitle = stampCertificateMetadataText(canonicalCandidateTitle(listing), options.category ?? '');
+  const title = options.category === 'stamps' || aliases.includes('scottNumber')
+    ? withoutMarketplaceLotIdentifiers(originalTitle) : originalTitle;
   if (aliases.some(alias => /^(?:platform|console|system|compatiblePlatform|compatibleSystem)$/i.test(alias))) {
     const titlePlatform = videoGamePlatformFromTitle(title);
     if (titlePlatform) return { value: titlePlatform, source: 'title', field: aliases[0] ?? 'platform' };
@@ -6845,7 +6849,8 @@ export function sportsCardSingleVisualScore(listing: VisualSourceCandidate, targ
   const candidateGrade = structuredGrade && !/^(?:unknown|n_a|na|none|not_applicable)$/i.test(structuredGrade) ? candidate.grade : titleGrade?.grade ?? '';
   add('grade', 10, { result: Boolean(targetGrade && candidateGrade && compareComparableGrades(targetGrade, candidateGrade, { allowBareNumeric: true, category: 'sports_cards' }) === 'match'), source: structuredGrade && !/^(?:unknown|n_a|na|none|not_applicable)$/i.test(structuredGrade) ? 'structured' : directTitleGrade ? 'title' : 'combined' }, Boolean(targetGrade));
 
-  const singleForm = !/\b(?:complete|factory|master|team)\s+set\b|\b(?:lot|bundle|collection|multipack|\d+\s+cards?)\b/i.test(candidateTextValue);
+  const candidateFormText = sourceText({ ...candidate, title: withoutMarketplaceLotIdentifiers(candidate.title) });
+  const singleForm = !/\b(?:complete|factory|master|team)\s+set\b|\b(?:lot|bundle|collection|multipack|\d+\s+cards?)\b/i.test(candidateFormText);
   add('singleCardForm', 5, { result: singleForm, source: 'rule' }, true);
 
   const targetRookie = `${targetTextValue} ${JSON.stringify(targetDetails)}`;

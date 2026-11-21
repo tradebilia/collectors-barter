@@ -1,3 +1,5 @@
+import { withoutMarketplaceLotIdentifiers } from './testAiLotIdentifier';
+
 /** Scott identifiers retain their letter prefix and suffix; neither is optional identity evidence. */
 // Marketplace titles commonly use “Canada #14” or “#14” without spelling out
 // Scott. In Stamp context, the hash is the catalog-number marker; preserve the
@@ -13,7 +15,7 @@ export function normalizeStampScottNumber(value: unknown): string {
 }
 
 export function stampScottNumberFromTitle(title: string): string {
-  return title.match(STAMP_SCOTT_TITLE_PATTERN)?.[1] ?? "";
+  return withoutMarketplaceLotIdentifiers(title).match(STAMP_SCOTT_TITLE_PATTERN)?.[1] ?? "";
 }
 
 export function compareStampScottNumbers(target: unknown, candidate: unknown): "match" | "different" | "unknown" {

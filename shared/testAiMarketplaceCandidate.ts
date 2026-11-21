@@ -1,12 +1,13 @@
 import { buildMarketplaceTitleEvidence } from './testAiTitleEvidence';
 import { classifyDisneyPinForm } from './testAiDisneyPinForm';
+import { withoutMarketplaceLotIdentifiers } from './testAiLotIdentifier';
 
 /**
  * Extract an explicit multi-item quantity from marketplace title text.
  * Four-digit release years such as "2008 Pin" are not quantities.
  */
 export function extractMarketplaceLotQuantity(title: unknown): number | null {
-  const normalized = String(title ?? '').trim();
+  const normalized = withoutMarketplaceLotIdentifiers(title).trim();
   const explicitLot = normalized.match(/\b(?:lot|bundle|collection)\s+of\s+(\d+)\b/i);
   if (explicitLot) {
     const quantity = Number(explicitLot[1]);
@@ -64,7 +65,7 @@ function candidateStructuredDetails(listing: Record<string, unknown>): Record<st
 export function isExplicitMultiItemListing(listing: unknown, targetMetadata = ""): boolean {
   const record = listing && typeof listing === "object" ? listing as Record<string, unknown> : {};
   const details = candidateStructuredDetails(record);
-  const title = String(record.title ?? record.itemTitle ?? record.listingTitle ?? record.productName ?? record.name ?? "").trim();
+  const title = withoutMarketplaceLotIdentifiers(record.title ?? record.itemTitle ?? record.listingTitle ?? record.productName ?? record.name ?? "").trim();
   const structuredValues = [
     record.lotQuantity,
     record.itemCount,
