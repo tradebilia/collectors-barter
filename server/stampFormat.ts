@@ -85,12 +85,17 @@ export function classifyStampFormat(input: { title?: string; itemType?: string; 
 export function classifyStampListing(listing: { title?: string; format?: string; condition?: string; description?: string; quantity?: number }, options: StampFormatOptions = {}): StampFormatProfile {
   const pairTarget = { category: 'stamps', itemType: 'single_stamp', itemDetails: { quantity: 2, stampsAttached: 'yes' } };
   const pair = attachedStampPairAssessment(pairTarget, listing);
+  const supportedCount = options.hardExclusion ? pair.eligibleForVisual : pair.compatible;
   return classifyStampFormat({ title: [listing.title, listing.format, listing.description].filter(Boolean).join(' '), condition: listing.condition,
-    itemType: listing.quantity && listing.quantity > 1 && !pair.compatible ? 'collection lot' : '' }, options);
+    itemType: listing.quantity && listing.quantity > 1 && !supportedCount ? 'collection lot' : '' }, options);
 }
 
 export function stampFormatsCompatible(target: StampFormatProfile, candidate: StampFormatProfile, options: StampFormatOptions = {}): boolean {
   if (target.key === 'unknown' || candidate.key === 'unknown') return true;
+  // The single-stamp provider category does not declare a physical count of one.
+  // Only hard checks may defer an attached-pair target's unknown unit to vision.
+  if (options.hardExclusion && target.key === 'attached_pair'
+    && ['single', 'single_hinged', 'single_unhinged'].includes(candidate.key)) return true;
   if (target.key === 'attached_pair' || candidate.key === 'attached_pair') return target.key === candidate.key;
   if (target.key === candidate.key) return true;
   const targetBlock = target.key.includes('block') || target.key === 'block';

@@ -3,6 +3,8 @@ import path from 'node:path';
 import { classifyStampFormat, classifyStampListing, stampFormatsCompatible, type StampFormatProfile } from './stampFormat';
 import { normalizeTestAiGrade, resolveTestAiGradingCompany } from '../shared/testAiCriteria';
 import { isStampCertificateDateValue, stampCertificateMetadataText } from '../shared/testAiStampCertificateDate';
+import { attachedStampPairAssessment } from '../shared/testAiStampPair';
+import { normalizeStampHingeFamily, stampHingeFamilyFromText } from '../shared/testAiStampStatus';
 
 export type HipstampLookupInput = {
   title: string;
@@ -266,6 +268,13 @@ export function filterHipstampListings(listings: HipstampListing[], input: Hipst
     if (targetGrade !== null && listing.certificateGrade) {
       const candidateGrade = numericGrade(listing.certificateGrade);
       if (candidateGrade !== null && Math.round(candidateGrade * 10) !== Math.round(targetGrade * 10)) return false;
+    }
+    if (!options.ignoreFormat) {
+      const pair = attachedStampPairAssessment(input, listing);
+      if (pair.conflict) return false;
+      const targetFamily = normalizeStampHingeFamily(firstText(details, ['hinged', 'hingeStatus']));
+      const candidateFamily = stampHingeFamilyFromText(listing.format);
+      if (pair.targetPair && targetFamily && candidateFamily && targetFamily !== candidateFamily) return false;
     }
     if (!options.ignoreFormat && !stampFormatsCompatible(targetFormat, classifyStampListing(listing, { hardExclusion: true }), { hardExclusion: true })) return false;
     return true;

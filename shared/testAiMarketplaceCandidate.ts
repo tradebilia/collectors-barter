@@ -84,7 +84,7 @@ export function isExplicitMultiItemListing(listing: unknown, targetMetadata = ""
   if (structuredValues.some((value) => {
     const quantity = Number(value);
     return Number.isFinite(quantity) && quantity > 1;
-  }) && !stampPair.compatible) return true;
+  }) && !stampPair.eligibleForVisual) return true;
   if (extractMarketplaceLotQuantity(title) !== null) return true;
 
   const context = parseTargetMetadata(targetMetadata);

@@ -1,5 +1,5 @@
 import { withoutMarketplaceLotIdentifiers } from "./testAiLotIdentifier";
-import { metadataBooleanState } from "./testAiMetadataValues";
+import { meaningfulMetadataText, metadataBooleanState } from "./testAiMetadataValues";
 
 /** Quantity is stamps in the priced unit, not two independently priced units. */
 export type StampPairTitleEvidence = {
@@ -248,6 +248,7 @@ export function attachedStampPairAssessment(
 ): {
   targetPair: boolean;
   compatible: boolean;
+  eligibleForVisual: boolean;
   conflict: string | null;
   titleEvidence: StampPairTitleEvidence;
 } {
@@ -270,7 +271,7 @@ export function attachedStampPairAssessment(
   );
   const targetPair = isAttachedStampPairTarget(target);
   if (!targetPair)
-    return { targetPair, compatible: false, conflict: null, titleEvidence };
+    return { targetPair, compatible: false, eligibleForVisual: false, conflict: null, titleEvidence };
   const observed = fields(record);
   let conflict = titleEvidence.conflict;
   const counts = observed.filter(field =>
@@ -285,12 +286,7 @@ export function attachedStampPairAssessment(
     ].includes(field.key)
   );
   for (const field of counts) {
-    if (
-      field.value == null ||
-      String(field.value).trim() === "" ||
-      /^unknown$/i.test(String(field.value))
-    )
-      continue;
+    if (!meaningfulMetadataText(field.value)) continue;
     const count = Number(field.value);
     // Provider top-level quantity <=1 can be stock availability for one priced pair.
     // Nested inventory quantity and explicit stamp/item counts are content evidence.
@@ -314,7 +310,8 @@ export function attachedStampPairAssessment(
     }
   }
   const attachment = observed.filter(field => field.key === "stampsattached");
-  if (attachment.some(field => metadataBooleanState(field.value) === "no"))
+  if (attachment.some(field => metadataBooleanState(field.value) === "no"
+    || stampPairTitleEvidence(field.value).stampsAttached === "no"))
     conflict =
       "Stamps Attached? differs: target is Yes, candidate explicitly declares No.";
   const forms = observed.filter(field =>
@@ -364,6 +361,8 @@ export function attachedStampPairAssessment(
   return {
     targetPair,
     compatible: !conflict && (titleEvidence.pair || structuredPair),
+    // Missing count/attachment is not a contradiction, but never proves a pair.
+    eligibleForVisual: !conflict,
     conflict,
     titleEvidence,
   };

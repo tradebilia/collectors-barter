@@ -45,6 +45,8 @@ import { buildVisualComparableContext, buildVisualComparableQuery, VISUAL_COMPAR
 import { annotatePreVisualComparableScores, applyDeclaredIdentityFilter, autographMarketExclusionReason, autographMarketRelevanceScore, autographValuationEligibility, buildMetadataFieldComparisons, buildVisualTargetMetadata, decidingVisualEvidence, filterVisualSourceCandidates, prepareVisualSourceReviewOpportunity, gradedVisualEvidenceIsConfirmed, hasExplicitlyUngradedTarget, isAutographSignedItemTarget, originalArtMarketRelevanceScore, promoteEbayImageUrl, visualSourceCandidateImage, VISUAL_REVIEW_MAX_CANDIDATES, withMetadataFieldComparisons, type VisualSourceReview, videoGameTargetTypeLabel } from './testAiVisualSourceFilter';
 import { autographReplicaReasonFromText } from '../shared/testAiAutographEvidence';
 import { findMaterialMetadataConflicts, metadataConflictReviewReason } from '../shared/testAiMetadataConflict';
+import { extractCandidateStructuredMetadata, readMetadataValue } from '../shared/testAiMetadataValues';
+import { isAttachedStampPairTarget } from '../shared/testAiStampPair';
 import { computeHipstampMetrics, lookupHipstampListings, lookupHipstampSoldListings } from './hipstampMarketData';
 import { isStampNumericCertificateMetadata } from './testAiVisualSourceFilter';
 import { mercariObservedCurrency, type MercariObservationReport } from '../shared/testAiMercariObservation';
@@ -673,11 +675,20 @@ function canonicalVideoGamePlatform(value: unknown): string | null {
   return null;
 }
 
-function soldCompsCandidateForMetadataConflict(item: any, metadata: Record<string, string>): any {
+function soldCompsCandidateForMetadataConflict(item: any, metadata: Record<string, string>, targetMetadata: string): any {
   // Grader equivalence and numeric-grade rules are already handled by the
   // dedicated Sold-Comps filters. Do not let a raw WATA/PSA provider field
   // undo the video-game-only equivalence rule.
   const conflictMetadata = { ...metadata };
+  if (isAttachedStampPairTarget(targetMetadata)) {
+    // The provider-specific projection omits format. Preserve only these unit
+    // declarations so a known opposite hinge cannot vanish from the outer gate.
+    const original = extractCandidateStructuredMetadata(item);
+    for (const field of ['format', 'stampFormat', 'itemFormat']) {
+      const value = readMetadataValue(item, [field]) || readMetadataValue(original, [field]);
+      if (value) conflictMetadata[field] = value;
+    }
+  }
   delete conflictMetadata.gradingCompany;
   delete conflictMetadata.grade;
   return {
@@ -746,7 +757,7 @@ export function assessSoldCompsPreVisionCandidates(args: {
   const assessments = args.listings.map((item) => {
     const metadata = normalizeSoldCompsMetadata(item);
     const reasons: string[] = [];
-    const conflicts = findMaterialMetadataConflicts(args.targetMetadata, soldCompsCandidateForMetadataConflict(item, metadata), {
+    const conflicts = findMaterialMetadataConflicts(args.targetMetadata, soldCompsCandidateForMetadataConflict(item, metadata, args.targetMetadata), {
       ignoreSubjectiveConditionDifferences: args.ignoreSubjectiveConditionDifferences,
     });
     for (const conflict of conflicts) reasons.push(metadataConflictReviewReason([conflict]));

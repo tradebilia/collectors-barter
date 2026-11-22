@@ -5442,7 +5442,7 @@ function candidateMultiItemReason<T extends VisualSourceCandidate>(listing: T, t
   const structuredQuantity = [listing.lotQuantity, listing.itemCount, listing.numberOfItems, listing.quantity, candidateDetails.lotQuantity, candidateDetails.itemCount, candidateDetails.numberOfItems, candidateDetails.quantity]
     .map(value => Number(value))
     .find(value => Number.isFinite(value) && value > 1);
-  if (structuredQuantity && !pair.compatible) {
+  if (structuredQuantity && !pair.eligibleForVisual) {
     return `Pre-visual lot filter: listing declares ${structuredQuantity} items, but the target is a single item.`;
   }
   const details = [listing.saleForm, listing.itemType, listing.productType, listing.form, candidateDetails.saleForm, candidateDetails.itemType, candidateDetails.productType, candidateDetails.form]

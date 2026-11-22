@@ -7,7 +7,8 @@ import { autographAuthenticatorsEquivalent } from './testAiAutographAuthenticati
 import { resolveVideoGameConsole, videoGameConsoleFromTitle } from './testAiVideoGameConsoleRegistry';
 import { stampDenominationsEquivalent } from './testAiStampDenomination';
 import { stampCertificateMetadataFieldText, stampCertificateMetadataText } from './testAiStampCertificateDate';
-import { normalizeStampHingeFamily, normalizeStampStatus as stampMintComparable } from './testAiStampStatus';
+import { normalizeStampHingeFamily, stampHingeFamilyFromText, normalizeStampStatus as stampMintComparable } from './testAiStampStatus';
+import { attachedStampPairAssessment } from './testAiStampPair';
 export type MetadataConflict = {
   field: string;
   targetValue: string;
@@ -70,6 +71,14 @@ function key(value: unknown): string {
 
 function compact(value: unknown): string {
   return key(value).replace(/[^a-z0-9]+/g, '');
+}
+
+function isBroadSingleStampFormat(value: unknown): boolean {
+  if (/^(?:single|single(?:hinged|unhinged)|singlestamp|singlestamp(?:hinged|unhinged|mnh)|rawstamp|rawsinglestamp|stamp)$/.test(compact(value))) return true;
+  // A known hinge detail does not turn a generic single-stamp category into
+  // an explicit count. Do not admit arbitrary suffixes or other product forms.
+  const detail = key(value).match(/^(?:raw )?single(?: stamp)? (.+)$/)?.[1];
+  return Boolean(detail && normalizeStampHingeFamily(detail));
 }
 
 const VIDEO_GAME_PLATFORM_ALIASES: Record<string, string[]> = {
@@ -518,6 +527,19 @@ export function findMaterialMetadataConflicts(
     conflicts.push(...toyNumericConflicts(targetMetadata, target, candidate, candidateRecord, candidateTitle));
   }
 
+  const stampPair = attachedStampPairAssessment(targetMetadata, candidate);
+  if (stampPair.targetPair) {
+    const targetHinge = readMetadataValue(target, ['hinged', 'hingeStatus']);
+    const targetFamily = normalizeStampHingeFamily(targetHinge);
+    for (const formatField of ['format', 'stampFormat', 'itemFormat']) {
+      const candidateFormat = readMetadataValue(candidate, [formatField]) || readMetadataValue(candidateRecord, [formatField]);
+      const candidateFamily = stampHingeFamilyFromText(candidateFormat);
+      if (targetFamily && candidateFamily && targetFamily !== candidateFamily) {
+        conflicts.push({ field: 'hingeStatus', targetValue: targetHinge, candidateValue: candidateFormat,
+          reason: 'hinged versus unhinged differs in explicit provider format metadata' });
+      }
+    }
+  }
   for (const field of fields) {
     // Pokémon collector identities are compared above, not punctuation-stripped
     // exact fields or a first-digit title regex. Other categories keep that path.
@@ -533,6 +555,15 @@ export function findMaterialMetadataConflicts(
     const directCandidateValue = isTitleEchoForIdentityField(field, rawCandidateValue, originalCandidateTitle)
       ? ''
       : stampCertificateMetadataFieldText(rawCandidateValue, category, field);
+    // Review eligibility is not permission to ignore an explicit unrelated form.
+    // Only missing unit facts and broad single-stamp labels defer to vision;
+    // real count/attachment conflicts remain authoritative in the pair assessor.
+    if (stampPair.eligibleForVisual) {
+      const unitField = compact(field);
+      if (/^(?:quantity|stampcount|numberofstamps|itemcount|numberofitems|lotquantity|stampsattached)$/.test(unitField)) continue;
+      if (/^(?:format|stampformat|itemformat)$/.test(unitField)
+        && isBroadSingleStampFormat(directCandidateValue)) continue;
+    }
     if (category === 'video_games' && /^(?:gradeQualifier|qualifier|gradeDesignation|labelDesignation)$/i.test(field)
       && /^A\+{0,3}$/i.test(targetValue) && (!directCandidateValue || /^A\+{0,3}$/i.test(directCandidateValue))) continue;
     if (field === 'grade') {
