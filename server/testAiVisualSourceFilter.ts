@@ -12,6 +12,7 @@ import {
   titlePackagingState,
 } from "../shared/testAiTitleEvidence";
 import { classifyStampFormat, stampFormatsCompatible } from "./stampFormat";
+import { attachedStampPairAssessment, isAttachedStampPairTarget, stampPairTitleEvidence } from "../shared/testAiStampPair";
 import { autographReplicaReasonFromText } from "../shared/testAiAutographEvidence";
 import { extractMarketplaceLotQuantity, isExplicitMultiItemListing } from "../shared/testAiMarketplaceCandidate";
 import { withoutMarketplaceLotIdentifiers } from "../shared/testAiLotIdentifier";
@@ -2354,6 +2355,9 @@ function candidateMetadataValue(listing: VisualSourceCandidate, details: Record<
 function comparisonFieldLabel(key: string): string {
   const labels: Record<string, string> = {
     mintOrUsed: "Stamp Status",
+    stampsAttached: "Stamps Attached?",
+    stampArrangement: "Arrangement",
+    customStampArrangement: "Custom Arrangement",
     gamePuzzleName: "Game or puzzle name",
     publisherBrand: "Publisher or brand",
     toyNameCharacter: "Toy name or character",
@@ -2547,7 +2551,7 @@ export function disneyPinsTitleDerivedPinNameEvidence(
   return disneyPinsPinNameTitleValue(targetValue, targetCharacter, title);
 }
 
-function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string, targetValue: string, category = "", identityValues: readonly unknown[] = [], stampCountry?: unknown): string {
+function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string, targetValue: string, category = "", identityValues: readonly unknown[] = [], stampCountry?: unknown, stampPairTarget = false): string {
   if (category === "music" && /^(?:condition|mediaCondition)$/i.test(key)) {
     const condition = musicTitleMediaCondition(listing, identityValues);
     return condition ? `${condition.replace(/_/g, " ")} (inferred from title)` : "Unknown";
@@ -2753,6 +2757,11 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
       }
     }
     if (category === "stamps") {
+      const pair = stampPairTitleEvidence(title);
+      if (/^quantity$/i.test(key)) return pair.quantity != null ? `${pair.quantity} (inferred from title)` : "Unknown";
+      if (/^stampsAttached$/i.test(key)) return pair.stampsAttached
+        ? `${pair.stampsAttached === 'yes' ? 'Yes' : 'No'} (inferred from title)` : "Unknown";
+      if (stampPairTarget && /^format$/i.test(key) && pair.pair && !pair.conflict) return 'Attached stamp pair (inferred from title)';
       if (/^(?:country|issuingCountry)$/i.test(key)) {
         const country = title.match(/\b(United States|U\.?S\.?A?\.?|Canada|Mexico|Australia|United Kingdom|Great Britain|France|Germany|Japan)\b/i)?.[1];
         if (!country) return "Unknown";
@@ -3037,6 +3046,11 @@ function comparisonStatus(targetValue: string, candidateValue: string, category 
     const target = normalize(targetValue), candidate = normalize(bare);
     return !target || !candidate ? 'unknown' : target === candidate ? 'match' : 'different';
   }
+  if (category === 'stamps' && /^stampsAttached$/i.test(key)) {
+    const bare = candidateValue.replace(/\s*\((?:detected|inferred)\s+(?:in|from)\s+title\)\s*$/i, '');
+    const a = metadataBooleanState(targetValue), b = metadataBooleanState(bare);
+    return !a || !b ? 'unknown' : a === b ? 'match' : 'different';
+  }
   if (category === "vintage_toys" && /^(?:setNumber|pieceCount|numberOfPieces)$/i.test(key)) {
     const target = parseToyNumericValue(targetValue, key as ToyNumericField);
     const candidate = parseToyNumericValue(candidateValue, key as ToyNumericField);
@@ -3068,6 +3082,9 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
   const candidateDetails = candidateStructuredDetails(listing);
   const category = normalizedChoice(metadataValue(targetMetadata, "category"));
   const targetType = targetItemTypeValue(targetMetadata);
+  const stampPair = attachedStampPairAssessment(targetMetadata, listing);
+  const structuredStampPair = stampPair.targetPair
+    && attachedStampPairAssessment(targetMetadata, listing, { ignoreTitle: true }).compatible;
   const movieContext = category === 'movies' || normalizedFieldKey(targetType).includes('movie');
   const originalArtContext = category === 'comics' && /original(?:[_\s-]?art|artwork)/i.test(normalizedFieldKey(targetType));
   const comparisonCategory = originalArtContext ? 'original_art' : category;
@@ -3147,6 +3164,7 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
         ? firstMeaningfulValue(targetDetails.title, targetDetails.movieTitle, extractTargetTitle(targetMetadata))
         : originalArtContext && /^(?:artworkTitleCharacter|artworkTitle|character)$/i.test(key)
           ? firstMeaningfulValue(targetDetails.artworkTitleCharacter, targetDetails.artworkTitle, targetDetails.character)
+        : stampPair.targetPair && /^format$/i.test(key) ? 'Attached stamp pair'
         : category === 'stamps' && /^(?:hinged|hingeStatus)$/i.test(key)
           ? firstMeaningfulValue(targetDetails.hinged, targetDetails.hingeStatus)
         : firstMeaningfulValue(resolvedVisualFieldValue(metadataValue(targetMetadata, key), targetDetails, key), readMetadataValue(targetDetails, comparisonMetadataAliases(key, category)));
@@ -3154,14 +3172,18 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
       const stateDisplay = (state: ObservedExplicitGradingState | undefined, value: string) => state?.state === 'conflicted'
         ? `Conflicted (${state.observations.filter(observation => observation.state !== 'unknown').slice(0, 8)
           .map(observation => `${observation.field}=${observation.value.slice(0, 160)}`).join('; ')})` : value;
-				const targetValue = stateDisplay(states?.target, comparisonValue(targetRaw));
+					const targetValue = stateDisplay(states?.target, comparisonValue(targetRaw));
+      const stockOnlyQuantity = stampPair.targetPair && /^quantity$/i.test(key)
+        && !readMetadataValue(candidateDetails, ['quantity']) && listing.quantity != null && Number(listing.quantity) <= 1;
       const candidateValue = stateDisplay(states?.candidate, movieIdentity
-        ? comparisonValue(canonicalCandidateTitle(listing)) : comparisonCandidateFieldValue(listing, candidateDetails, key, comparisonCategory));
+        ? comparisonValue(canonicalCandidateTitle(listing)) : stockOnlyQuantity ? 'Unknown'
+          : structuredStampPair && /^format$/i.test(key) ? 'Attached stamp pair'
+          : comparisonCandidateFieldValue(listing, candidateDetails, key, comparisonCategory));
           const titleDerivedValue = isBoardGameTarget
           && /^(?:year|releaseYear)$/i.test(key)
           ? "Unknown" : comparisonTitleDerivedValue(listing, key, targetValue, comparisonCategory,
             /^(?:isgraded|graded|gradingstatus|gradingstate)$/.test(normalizedFieldKey(key)) ? explicitScoreGradingStates(targetMetadata, listing).candidateIdentityValues
-              : category === "music" && /^(?:condition|mediaCondition)$/i.test(key) ? musicTargetConditionIdentityValues(targetMetadata) : [], targetDetails.country ?? targetDetails.issuingCountry);
+              : category === "music" && /^(?:condition|mediaCondition)$/i.test(key) ? musicTargetConditionIdentityValues(targetMetadata) : [], targetDetails.country ?? targetDetails.issuingCountry, stampPair.targetPair);
           const fieldLabel = movieContext && /^(?:title|movieTitle|boxSetName|seriesName)$/i.test(key)
             ? 'Movie title' : comparisonFieldLabel(key);
 			const normalizedFieldLabel = fieldLabel.trim().toLowerCase();
@@ -3172,7 +3194,10 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
               ? 'unknown' : comparisonStatus(targetValue, titleDerivedValue, comparisonCategory, key);
 						const rankingContribution = titleDerivedStatus === 'match' && rankingContributionBase?.matched && (rankingContributionBase.sources ?? []).includes('title')
               ? { ...rankingContributionBase, titleDerived: true } : rankingContributionBase;
-						const structuredStatus = comparisonStatus(targetValue, candidateValue, category, key);
+          // Single Stamp is the inventory/provider category, not evidence that
+          // a clearly titled attached pair contains only one physical stamp.
+          const broadStampFormat = stampPair.compatible && /^format$/i.test(key) && /^(?:single[_\s-]?stamp|single)$/i.test(candidateValue);
+          const structuredStatus = broadStampFormat ? 'unknown' : comparisonStatus(targetValue, candidateValue, category, key);
 						const envelopeObject = category === 'autographs' && /^(?:signedItemType|autographItemType)$/i.test(key)
               && /\benvelopes?\b/i.test(canonicalCandidateTitle(listing));
             // Keep raw provider metadata visible, but compare the signed surface
@@ -5162,6 +5187,8 @@ function stampFormatConflict(targetMetadata: string, listing: VisualSourceCandid
 function stampsIdentityConflict(targetMetadata: string, listing: VisualSourceCandidate): string | null {
   if (!isSingleStampTarget(targetMetadata) && !isStampSetTarget(targetMetadata)) return null;
   const target = extractTargetItemDetails(targetMetadata);
+  const unitConflict = attachedStampPairAssessment(targetMetadata, listing).conflict;
+  if (unitConflict) return unitConflict;
   const formatConflict = stampFormatConflict(targetMetadata, listing);
   if (formatConflict) return formatConflict;
   const isSet = isStampSetTarget(targetMetadata);
@@ -5410,10 +5437,12 @@ function targetDescribesMultipleItems(targetMetadata: string): boolean {
 function candidateMultiItemReason<T extends VisualSourceCandidate>(listing: T, targetMetadata = ""): string | null {
   const title = withoutMarketplaceLotIdentifiers(stampCertificateMetadataText(canonicalCandidateTitle(listing), metadataValue(targetMetadata, 'category'))).trim();
   const candidateDetails = candidateStructuredDetails(listing);
+  const pair = attachedStampPairAssessment(targetMetadata, listing);
+  if (pair.conflict) return `Pre-visual Stamp unit filter: ${pair.conflict}`;
   const structuredQuantity = [listing.lotQuantity, listing.itemCount, listing.numberOfItems, listing.quantity, candidateDetails.lotQuantity, candidateDetails.itemCount, candidateDetails.numberOfItems, candidateDetails.quantity]
     .map(value => Number(value))
     .find(value => Number.isFinite(value) && value > 1);
-  if (structuredQuantity) {
+  if (structuredQuantity && !pair.compatible) {
     return `Pre-visual lot filter: listing declares ${structuredQuantity} items, but the target is a single item.`;
   }
   const details = [listing.saleForm, listing.itemType, listing.productType, listing.form, candidateDetails.saleForm, candidateDetails.itemType, candidateDetails.productType, candidateDetails.form]
@@ -5443,6 +5472,9 @@ function candidateMultiItemReason<T extends VisualSourceCandidate>(listing: T, t
 }
 
 export function isMultiItemLot<T extends VisualSourceCandidate>(listing: T, targetMetadata: string): boolean {
+  // Do not let target quantity=2 disable ALL lot checks: only one supported
+  // attached pair is comparable, never an arbitrary bundle of stamps/pairs.
+  if (isAttachedStampPairTarget(targetMetadata)) return Boolean(candidateMultiItemReason(listing, targetMetadata));
   return !targetDescribesMultipleItems(targetMetadata) && Boolean(candidateMultiItemReason(listing, targetMetadata));
 }
 export function multiItemLotReason<T extends VisualSourceCandidate>(listing: T, targetMetadata: string): string | null {
@@ -6113,11 +6145,14 @@ function stampStatusMatches(targetValue: unknown, listing: VisualSourceCandidate
   const normalizedCandidate = normalize(candidate);
   return scoreMatch(normalizedCandidate ? normalizedCandidate === target : null, witness);
 }
-function stampFormatMatches(targetMetadata: string, listing: VisualSourceCandidate): boolean | null {
+function stampFormatMatches(targetMetadata: string, listing: VisualSourceCandidate): ScorePredicate {
   const targetDetails = extractTargetItemDetails(targetMetadata);
   const targetProfile = classifyStampFormat({ title: extractTargetTitle(targetMetadata), itemType: metadataValue(targetMetadata, 'itemType'), itemDetails: JSON.stringify(targetDetails) });
   const candidateDetails = candidateStructuredDetails(listing);
   const candidateProfile = classifyStampFormat({ title: canonicalCandidateTitle(listing), itemType: String(listing.itemType ?? candidateDetails.itemType ?? ''), itemDetails: JSON.stringify(candidateDetails) });
+  const pair = attachedStampPairAssessment(targetMetadata, listing);
+  if (pair.targetPair && pair.compatible) return scoreMatch(true, { value: 'Attached stamp pair',
+    source: pair.titleEvidence.pair ? 'title' : 'structured', field: 'format' });
   if (targetProfile.key === 'unknown' || candidateProfile.key === 'unknown') return null;
   return stampFormatsCompatible(targetProfile, candidateProfile);
 }

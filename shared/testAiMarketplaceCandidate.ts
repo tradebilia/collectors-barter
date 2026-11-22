@@ -1,6 +1,7 @@
 import { buildMarketplaceTitleEvidence } from './testAiTitleEvidence';
 import { classifyDisneyPinForm } from './testAiDisneyPinForm';
 import { withoutMarketplaceLotIdentifiers } from './testAiLotIdentifier';
+import { attachedStampPairAssessment } from './testAiStampPair';
 
 /**
  * Extract an explicit multi-item quantity from marketplace title text.
@@ -65,6 +66,8 @@ function candidateStructuredDetails(listing: Record<string, unknown>): Record<st
 export function isExplicitMultiItemListing(listing: unknown, targetMetadata = ""): boolean {
   const record = listing && typeof listing === "object" ? listing as Record<string, unknown> : {};
   const details = candidateStructuredDetails(record);
+  const stampPair = attachedStampPairAssessment(targetMetadata, record);
+  if (stampPair.conflict) return true;
   const title = withoutMarketplaceLotIdentifiers(record.title ?? record.itemTitle ?? record.listingTitle ?? record.productName ?? record.name ?? "").trim();
   const structuredValues = [
     record.lotQuantity,
@@ -81,7 +84,7 @@ export function isExplicitMultiItemListing(listing: unknown, targetMetadata = ""
   if (structuredValues.some((value) => {
     const quantity = Number(value);
     return Number.isFinite(quantity) && quantity > 1;
-  })) return true;
+  }) && !stampPair.compatible) return true;
   if (extractMarketplaceLotQuantity(title) !== null) return true;
 
   const context = parseTargetMetadata(targetMetadata);
@@ -135,7 +138,8 @@ export function isExplicitMultiItemListing(listing: unknown, targetMetadata = ""
     && context.itemType === "console"
     && /\b(?:action|deluxe|starter|control\s+deck)\s+set\b/i.test(title);
   const legoProductTarget = context.category === "vintage_toys" && context.itemType === "lego";
-  if (/\b(?:set|pair|duo|trio)\b/i.test(title) && !videoGameAccessory && !legoProductTarget && !legitimateConsoleSet) return true;
+  const unitAwareTitle = stampPair.compatible ? title.replace(/\bpair\b/gi, 'attached stamp unit') : title;
+  if (/\b(?:set|pair|duo|trio)\b/i.test(unitAwareTitle) && !videoGameAccessory && !legoProductTarget && !legitimateConsoleSet) return true;
   if (disneyIndividualPin) return false;
   return /\b(?:collection|lot)\b/i.test(title) || /\b(?:collection|lot)\b/i.test(structuredType);
 }

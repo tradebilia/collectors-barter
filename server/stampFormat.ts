@@ -1,7 +1,9 @@
 import { withoutMarketplaceLotIdentifiers } from '../shared/testAiLotIdentifier';
+import { attachedStampPairAssessment, isAttachedStampPairTarget, stampPairTitleEvidence } from '../shared/testAiStampPair';
 
 export type StampFormatKey =
   | 'single'
+  | 'attached_pair'
   | 'single_hinged'
   | 'single_unhinged'
   | 'hinged_block'
@@ -55,12 +57,18 @@ export function classifyStampFormat(input: { title?: string; itemType?: string; 
   const isSet = /\bset\b|\bcomplete set\b/.test(searchable) || itemType === 'stamp set';
   const isUnhinged = /\bunhinge(d)?\b|\bmnh\b|\bnever hinged\b|\bmint never hinged\b/.test(searchable);
   const isHinged = !isUnhinged && /\bhinge(d)?\b|\bmint hinged\b|\bpreviously hinged\b|\bmh\b/.test(searchable);
+  const pairTarget = { category: 'stamps', itemType: 'single_stamp', itemDetails: JSON.stringify({ quantity: 2, stampsAttached: 'yes' }) };
+  const pairEvidence = stampPairTitleEvidence(input.title);
+  const pair = isAttachedStampPairTarget({ ...input, category: 'stamps' })
+    || attachedStampPairAssessment(pairTarget, { ...input, itemDetails: details }).compatible;
 
   if (isBlock && isHinged) return { key: 'hinged_block', label: 'Raw hinged block', queryTerms: ['raw hinged block'] };
   if (isBlock && isUnhinged) return { key: 'unhinged_block', label: 'Raw unhinged block', queryTerms: ['unhinged block'] };
   if (isBlock) return { key: 'block', label: 'Stamp block', queryTerms: ['stamp block'] };
   if (isLot) return { key: 'lot', label: 'Raw stamp lot / collection', queryTerms: ['stamp lot'] };
   if (isSet) return { key: 'set', label: 'Stamp set', queryTerms: ['stamp set'] };
+  if (pair) return { key: 'attached_pair', label: 'Attached stamp pair', queryTerms: ['stamp pair'] };
+  if (pairEvidence.pair && pairEvidence.conflict) return { key: 'lot', label: 'Non-comparable stamp pair / multiple', queryTerms: [] };
   if (isHinged) return { key: 'single_hinged', label: 'Single stamp · hinged', queryTerms: ['single stamp', 'hinged'] };
   if (isUnhinged) return { key: 'single_unhinged', label: 'Single stamp · unhinged / MNH', queryTerms: ['single stamp', 'MNH'] };
   if (itemType === 'single stamp' || itemType === 'single' || /\bsingle stamp\b/.test(searchable)) return { key: 'single', label: 'Single stamp', queryTerms: ['single stamp'] };
@@ -68,11 +76,15 @@ export function classifyStampFormat(input: { title?: string; itemType?: string; 
 }
 
 export function classifyStampListing(listing: { title?: string; format?: string; condition?: string; description?: string; quantity?: number }): StampFormatProfile {
-  return classifyStampFormat({ title: [listing.title, listing.format, listing.description].filter(Boolean).join(' '), condition: listing.condition, itemType: listing.quantity && listing.quantity > 1 ? 'collection lot' : '' });
+  const pairTarget = { category: 'stamps', itemType: 'single_stamp', itemDetails: { quantity: 2, stampsAttached: 'yes' } };
+  const pair = attachedStampPairAssessment(pairTarget, listing);
+  return classifyStampFormat({ title: [listing.title, listing.format, listing.description].filter(Boolean).join(' '), condition: listing.condition,
+    itemType: listing.quantity && listing.quantity > 1 && !pair.compatible ? 'collection lot' : '' });
 }
 
 export function stampFormatsCompatible(target: StampFormatProfile, candidate: StampFormatProfile): boolean {
   if (target.key === 'unknown' || candidate.key === 'unknown') return true;
+  if (target.key === 'attached_pair' || candidate.key === 'attached_pair') return target.key === candidate.key;
   if (target.key === candidate.key) return true;
   const targetBlock = target.key.includes('block') || target.key === 'block';
   const candidateBlock = candidate.key.includes('block') || candidate.key === 'block';
