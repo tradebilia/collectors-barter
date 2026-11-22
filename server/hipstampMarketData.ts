@@ -311,7 +311,7 @@ export async function lookupHipstampListings(input: HipstampLookupInput): Promis
   const plannedFallbackQueries = [yearCountryQuery, scottNumberQuery]
     .filter((candidate, index, all) => candidate && candidate !== requestedQuery && all.indexOf(candidate) === index);
   const executedQueries: string[] = [];
-  let query = requestedQuery;
+  const query = requestedQuery;
   const apiKey = getHipstampApiKey();
   if (!apiKey) {
     return { query, plannedFallbackQueries, executedQueries, listings: [], metrics: null, debug: { totalFetched: 0, afterIdentityFilter: 0, nonUsdListings: 0 }, error: 'HIPSTAMP_API_KEY is not configured' };
@@ -322,7 +322,8 @@ export async function lookupHipstampListings(input: HipstampLookupInput): Promis
     const queries = [...existingQueries, yearCountryQuery, scottNumberQuery]
       .filter((candidate, index, all) => candidate && all.indexOf(candidate) === index)
       .slice(0, 3);
-    let fetched: HipstampListing[] = [];
+    const fetched = new Map<string, { listing: HipstampListing; query: string }>();
+    let totalFetched = 0;
     for (const candidateQuery of queries) {
       executedQueries.push(candidateQuery);
       const params = new URLSearchParams({ limit: '50', page: '1', sort: 'default' });
@@ -340,11 +341,15 @@ export async function lookupHipstampListings(input: HipstampLookupInput): Promis
       } catch {
         return { query: candidateQuery, plannedFallbackQueries, executedQueries, listings: [], metrics: null, debug: { totalFetched: 0, afterIdentityFilter: 0, nonUsdListings: 0 }, error: 'HIPStamp API returned invalid JSON' };
       }
-      fetched = normalizeHipstampResponse(payload);
-      query = candidateQuery;
-      if (fetched.length > 0 || candidateQuery === queries[queries.length - 1]) break;
+      const batch = normalizeHipstampResponse(payload);
+      totalFetched += batch.length;
+      // Execute every distinct tier, even after success. Keep the first complete
+      // observation per provider ID; never overwrite or splice duplicate facts.
+      for (const listing of batch) {
+        if (!fetched.has(listing.id)) fetched.set(listing.id, { listing, query: candidateQuery });
+      }
     }
-    const identityFiltered = filterHipstampListings(fetched, input, { ignoreFormat: true });
+    const identityFiltered = filterHipstampListings([...fetched.values()].map(entry => entry.listing), input, { ignoreFormat: true });
     const filtered = filterHipstampListings(identityFiltered, input);
     const nonUsdListings = filtered.filter((listing) => listing.currency !== 'USD').length;
     // Only this active endpoint establishes asking-price context. The common
@@ -352,12 +357,13 @@ export async function lookupHipstampListings(input: HipstampLookupInput): Promis
     const listings = filtered.slice(0, 20).map((listing): HipstampListing => ({ ...listing,
       sourceId: 'hipstamp', sourceRole: 'asking_price_context', saleStatus: 'active', priceBasis: 'asking',
     }));
-    if (listings.length > 0) rememberHipstampQuery(input, query);
+    const successfulQueries = new Set(listings.map(listing => fetched.get(listing.id)!.query));
+    for (const successfulQuery of successfulQueries) rememberHipstampQuery(input, successfulQuery);
     return {
       query, plannedFallbackQueries, executedQueries,
       listings,
       metrics: computeHipstampMetrics(listings),
-      debug: { totalFetched: fetched.length, afterIdentityFilter: filtered.length, nonUsdListings, formatExcluded: identityFiltered.length - filtered.length, targetFormat: classifyStampFormat(input) },
+      debug: { totalFetched, afterIdentityFilter: filtered.length, nonUsdListings, formatExcluded: identityFiltered.length - filtered.length, targetFormat: classifyStampFormat(input) },
       error: null,
     };
   } catch {

@@ -13,6 +13,7 @@ const originalHipstampApiKey = process.env.HIPSTAMP_API_KEY;
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   if (originalHipstampApiKey === undefined) delete process.env.HIPSTAMP_API_KEY;
   else process.env.HIPSTAMP_API_KEY = originalHipstampApiKey;
 });
@@ -73,7 +74,7 @@ describe('HIPStamp market adapter', () => {
     expect(requestedKeywords).toHaveLength(3);
     expect(requestedKeywords[1]).toBe('1895 Canada');
     expect(requestedKeywords[2]).toBe('14');
-    expect(result.query).toBe('14');
+    expect(result.query).toBe(requestedKeywords[0]);
     expect(result.plannedFallbackQueries).toEqual(['1895 Canada', '14']);
     expect(result.executedQueries).toEqual(requestedKeywords);
     expect(result.listings).toEqual([]);

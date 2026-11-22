@@ -63,7 +63,9 @@ describe('HIPStamp Active real source-to-row Current Market Context handoff', ()
     expect(raw).not.toHaveProperty('sourceRole');
     expect(raw).not.toHaveProperty('saleStatus');
     const result = await lookupHipstampListings(target);
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(result.executedQueries).toEqual([result.query, '1862 United States', '75']);
+    expect(result.listings).toHaveLength(1);
     expect(result.error).toBeNull();
     expect(result.listings[0]).toMatchObject({ sourceId: 'hipstamp', sourceRole: 'asking_price_context', saleStatus: 'active',
       priceBasis: 'asking', price: 141.94, currency: 'USD', catalogNumber: '75' });
@@ -75,7 +77,8 @@ describe('HIPStamp Active real source-to-row Current Market Context handoff', ()
   it('does not copy active tags from store-discovery rows onto newly fetched sold records', async () => {
     const fetch = mockProvider();
     const result = await lookupHipstampSoldListings(target);
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(result.listings).toHaveLength(1);
     expect(result.error).toBeNull();
     expect(result.listings[0].saleStatus).toBe('sold');
     expect(result.listings[0]).not.toHaveProperty('sourceRole');
