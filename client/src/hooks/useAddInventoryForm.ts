@@ -9,6 +9,7 @@ import { ALL_FIELD_DEFINITIONS } from '@/lib/fieldDefinitionsComplete';
 import { REMAINING_FIELD_DEFINITIONS } from '@/lib/fieldDefinitionsRemaining';
 import { normalizeVideoGameMetadata } from '../../../shared/videoGameMetadata';
 import { isAlphanumericCoinGrade } from '@shared/gradingCompanyConfig';
+import { isSingleStampForm, normalizeStampAttachmentForm, stampAttachmentFieldVisibility, stampFormQuantity } from '@/lib/stampAttachmentFields';
 
 const ALL_DEFINITIONS: Record<string, Record<string, FieldDefinition[]>> = {
   ...ALL_FIELD_DEFINITIONS,
@@ -50,6 +51,12 @@ export const useAddInventoryForm = (photos: any[] = []): UseAddInventoryFormRetu
   });
 
   const [errors, setErrors] = useState<FormErrors>({});
+
+  // Add/edit/draft hydration uses this setter too. Never keep inactive Stamp
+  // children in local form state or silently restore them when a parent changes.
+  const setScopedFormData = useCallback<UseAddInventoryFormReturn['setFormData']>((update) => {
+    setFormData(previous => normalizeStampAttachmentForm(typeof update === 'function' ? update(previous) : update));
+  }, []);
 
   useEffect(() => {
     if (formData.category !== 'video_games' || !/^(?:yes|true|1)$/i.test(String(formData.sealed ?? '').trim()) || formData.completeInBox === 'Yes') {
@@ -184,10 +191,12 @@ export const useAddInventoryForm = (photos: any[] = []): UseAddInventoryFormRetu
   // Check if field should be shown based on visibility conditions
   const shouldShowField = useCallback(
     (field: FieldDefinition): boolean => {
+      const stampVisibility = stampAttachmentFieldVisibility(field.name, formData);
+      if (stampVisibility !== undefined) return stampVisibility;
       if (!field.conditionalLogic) return true;
       return evaluateCondition(field.conditionalLogic);
     },
-    [evaluateCondition]
+    [evaluateCondition, formData]
   );
 
   // Get fields by requirement type
@@ -204,7 +213,7 @@ export const useAddInventoryForm = (photos: any[] = []): UseAddInventoryFormRetu
   // Count required fields
   const getRequiredFieldsCount = useCallback((): number => {
     // Count only visible required fields (exclude conditional fields that aren't activated)
-    const requiredFieldsCount = currentFields.filter((field: FieldDefinition) => field.requirement === 'required' && shouldShowField(field)).length;
+    const requiredFieldsCount = currentFields.filter((field: FieldDefinition) => (field.requirement === 'required' || field.requiredWhenVisible) && shouldShowField(field)).length;
     
     // Count conditional fields whose parent is a required field and the condition is met
     const conditionalRequiredFieldsCount = currentFields.filter((field: FieldDefinition) => {
@@ -252,10 +261,11 @@ export const useAddInventoryForm = (photos: any[] = []): UseAddInventoryFormRetu
   const getCompletedRequiredFieldsCount = useCallback((): number => {
     // Count completed visible required fields only (not conditional fields that aren't shown)
     const completedFieldsCount = currentFields.filter((field: FieldDefinition) => {
-      if (field.requirement !== 'required') return false;
+      if (field.requirement !== 'required' && !field.requiredWhenVisible) return false;
       if (!shouldShowField(field)) return false;
 
       const value = formData[field.name];
+      if (field.requiredWhenVisible && field.dropdownOptions && !field.dropdownOptions.includes(value)) return false;
       
       // Check if field has a value
       if (field.inputType === 'image-upload') {
@@ -307,6 +317,7 @@ export const useAddInventoryForm = (photos: any[] = []): UseAddInventoryFormRetu
       // Check if the custom field has a value
       const customFieldKey = `custom${field.name.charAt(0).toUpperCase() + field.name.slice(1)}`;
       const customValue = formData[customFieldKey];
+      if (field.requiredWhenVisible && !String(customValue ?? '').trim()) return false;
       return customValue !== undefined && customValue !== null && customValue !== '';
     }).length;
     
@@ -338,7 +349,7 @@ export const useAddInventoryForm = (photos: any[] = []): UseAddInventoryFormRetu
       if (next.category === 'video_games' && fieldName === 'sealed') {
         return normalizeVideoGameMetadata(next);
       }
-      return next;
+      return normalizeStampAttachmentForm(next);
     });
 
     // Clear error for this field
@@ -352,7 +363,7 @@ export const useAddInventoryForm = (photos: any[] = []): UseAddInventoryFormRetu
   // Update "Other" custom field
   const updateOtherField = useCallback((fieldName: string, customValue: string) => {
     const customFieldName = `custom${fieldName.charAt(0).toUpperCase() + fieldName.slice(1)}`;
-    setFormData((prev) => ({
+    setFormData((prev) => normalizeStampAttachmentForm({
       ...prev,
       [customFieldName]: customValue,
     }));
@@ -405,10 +416,13 @@ export const useAddInventoryForm = (photos: any[] = []): UseAddInventoryFormRetu
 
     // Check required and conditional fields
     currentFields.forEach((field: FieldDefinition) => {
-      if ((field.requirement === 'required' || field.requirement === 'conditional') && shouldShowField(field)) {
+      if ((field.requirement === 'required' || field.requirement === 'conditional' || field.requiredWhenVisible) && shouldShowField(field)) {
         const value = formData[field.name];
         if (value === undefined || value === null || value === '') {
           newErrors[field.name] = `${field.label} is required`;
+        }
+        if (field.requiredWhenVisible && value !== undefined && value !== null && value !== '' && field.dropdownOptions && !field.dropdownOptions.includes(value)) {
+          newErrors[field.name] = `Select a valid ${field.label} option`;
         }
 
         const allowsAlphanumericCoinGrade = field.name === 'grade'
@@ -430,12 +444,16 @@ export const useAddInventoryForm = (photos: any[] = []): UseAddInventoryFormRetu
         if (field.supportsOther && value === 'Other') {
           const customFieldName = `custom${field.name.charAt(0).toUpperCase() + field.name.slice(1)}`;
           const customValue = formData[customFieldName];
-          if (customValue === undefined || customValue === null || customValue === '') {
+          if (customValue === undefined || customValue === null || customValue === '' || (field.requiredWhenVisible && !String(customValue).trim())) {
             newErrors[field.name] = `Custom ${field.label} is required`;
           }
         }
       }
     });
+
+    if (isSingleStampForm(formData) && formData.quantity !== undefined && formData.quantity !== '' && stampFormQuantity(formData.quantity) === null) {
+      newErrors.quantity = 'Quantity must be a whole number of stamps, at least 1';
+    }
 
     const tradeValue = Number(formData.tradeValue);
     if (formData.tradeValue !== undefined && formData.tradeValue !== null && formData.tradeValue !== '' && (!Number.isFinite(tradeValue) || tradeValue < 1)) {
@@ -490,7 +508,7 @@ export const useAddInventoryForm = (photos: any[] = []): UseAddInventoryFormRetu
     ];
     
     // Collect all valid fields
-    Object.entries(formData).forEach(([key, value]) => {
+    Object.entries(normalizeStampAttachmentForm(formData)).forEach(([key, value]) => {
       if (!excludeFields.includes(key) && value !== undefined && value !== '') {
         details[key] = String(value);
       }
@@ -514,7 +532,7 @@ export const useAddInventoryForm = (photos: any[] = []): UseAddInventoryFormRetu
 
   return {
     formData,
-    setFormData,
+    setFormData: setScopedFormData,
     errors,
     currentFields,
     updateField,

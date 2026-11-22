@@ -33,10 +33,12 @@ export const stampsSinglestampLayout: ItemTypeLayoutConfig = {
       columns: 2,
       fieldLayout: {
         quantity: { colSpan: 'half', position: 1 },
-        denomination: { colSpan: 'half', position: 2 },
-        perforation: { colSpan: 'half', position: 3 },
-        watermark: { colSpan: 'half', position: 4 },
-        overprintSurcharge: { colSpan: 'full', position: 5 },
+        stampsAttached: { colSpan: 'half', position: 2 },
+        stampArrangement: { colSpan: 'half', position: 3 },
+        denomination: { colSpan: 'half', position: 4 },
+        perforation: { colSpan: 'half', position: 5 },
+        watermark: { colSpan: 'half', position: 6 },
+        overprintSurcharge: { colSpan: 'full', position: 7 },
       },
     },
     optional: {

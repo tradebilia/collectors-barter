@@ -662,7 +662,7 @@ export default function AddInventory() {
                           const fieldValue = formData[field.name as keyof typeof formData];
                           
                           return (
-                            <div key={field.name} className={`${colSpanClass} w-full`}>
+                            <div key={field.name} className={`${colSpanClass} w-full`} data-error={!!errors[field.name]}>
                               <FieldWithCustomInput
                                 field={field}
                                 value={formData[field.name as keyof typeof formData] || ""}

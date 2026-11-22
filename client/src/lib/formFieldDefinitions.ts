@@ -20,6 +20,7 @@ export interface FieldDefinition {
   label: string;
   inputType: FieldInputType;
   requirement: FieldRequirement;
+  requiredWhenVisible?: boolean; // Required child that stays in its parent's section
   dropdownOptions?: string[];
   displayLabels?: Record<string, string>; // Map enum values to display labels
   supportsOther?: boolean;
