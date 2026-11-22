@@ -258,7 +258,7 @@ export function filterHipstampListings(listings: HipstampListing[], input: Hipst
   const targetCountry = firstText(details, ['country', 'issuingCountry']);
   const targetCatalog = firstText(details, ['scottNumber', 'catalogNumber', 'catalogNo', 'number']);
   const targetGrade = numericGrade(input.grade);
-  const targetFormat = classifyStampFormat(input);
+  const targetFormat = classifyStampFormat(input, { hardExclusion: true });
 
   return listings.filter((listing) => {
     if (targetCountry && listing.country && !equivalent(targetCountry, listing.country)) return false;
@@ -267,7 +267,7 @@ export function filterHipstampListings(listings: HipstampListing[], input: Hipst
       const candidateGrade = numericGrade(listing.certificateGrade);
       if (candidateGrade !== null && Math.round(candidateGrade * 10) !== Math.round(targetGrade * 10)) return false;
     }
-    if (!options.ignoreFormat && !stampFormatsCompatible(targetFormat, classifyStampListing(listing))) return false;
+    if (!options.ignoreFormat && !stampFormatsCompatible(targetFormat, classifyStampListing(listing, { hardExclusion: true }), { hardExclusion: true })) return false;
     return true;
   });
 }

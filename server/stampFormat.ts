@@ -1,5 +1,6 @@
 import { withoutMarketplaceLotIdentifiers } from '../shared/testAiLotIdentifier';
 import { attachedStampPairAssessment, isAttachedStampPairTarget, stampPairTitleEvidence } from '../shared/testAiStampPair';
+import { stampHingeFamilyFromText } from '../shared/testAiStampStatus';
 
 export type StampFormatKey =
   | 'single'
@@ -45,18 +46,24 @@ function first(details: Record<string, unknown>, keys: string[]): string {
   return '';
 }
 
-export function classifyStampFormat(input: { title?: string; itemType?: string; itemDetails?: string; condition?: string }): StampFormatProfile {
+type StampFormatOptions = { hardExclusion?: boolean };
+
+export function classifyStampFormat(input: { title?: string; itemType?: string; itemDetails?: string; condition?: string }, options: StampFormatOptions = {}): StampFormatProfile {
   const details = detailsFromJson(input.itemDetails);
   const itemType = normalized(input.itemType);
   const format = normalized(first(details, ['format', 'stampFormat', 'itemFormat', 'stampType', 'type']));
-  const hinge = normalized(first(details, ['hingeStatus', 'hinged', 'hinge', 'gumCondition']));
+  // Hard checks follow the same primary alias as declared metadata. Keep the
+  // legacy classifier order for unchanged score and query behavior.
+  const hinge = normalized(first(details, options.hardExclusion
+    ? ['hinged', 'hingeStatus', 'hinge', 'gumCondition'] : ['hingeStatus', 'hinged', 'hinge', 'gumCondition']));
   const condition = normalized(input.condition || first(details, ['condition', 'stampCondition']));
   const searchable = [normalized(withoutMarketplaceLotIdentifiers(input.title)), itemType, format, hinge, condition].filter(Boolean).join(' ');
   const isBlock = /\bblock\b|\bplate block\b|\bse[- ]?tenant\b|\bse tenant\b/.test(searchable);
   const isLot = /\blot\b|\bcollection\b|\baccumulation\b|\bmultiple stamps\b/.test(searchable) || itemType === 'collection lot';
   const isSet = /\bset\b|\bcomplete set\b/.test(searchable) || itemType === 'stamp set';
-  const isUnhinged = /\bunhinge(d)?\b|\bmnh\b|\bnever hinged\b|\bmint never hinged\b/.test(searchable);
-  const isHinged = !isUnhinged && /\bhinge(d)?\b|\bmint hinged\b|\bpreviously hinged\b|\bmh\b/.test(searchable);
+  const hardFamily = options.hardExclusion ? stampHingeFamilyFromText(searchable) : '';
+  const isUnhinged = options.hardExclusion ? hardFamily === 'unhinged' : /\bunhinge(d)?\b|\bmnh\b|\bnever hinged\b|\bmint never hinged\b/.test(searchable);
+  const isHinged = options.hardExclusion ? hardFamily === 'hinged' : !isUnhinged && /\bhinge(d)?\b|\bmint hinged\b|\bpreviously hinged\b|\bmh\b/.test(searchable);
   const pairTarget = { category: 'stamps', itemType: 'single_stamp', itemDetails: JSON.stringify({ quantity: 2, stampsAttached: 'yes' }) };
   const pairEvidence = stampPairTitleEvidence(input.title);
   const pair = isAttachedStampPairTarget({ ...input, category: 'stamps' })
@@ -75,14 +82,14 @@ export function classifyStampFormat(input: { title?: string; itemType?: string; 
   return { key: 'unknown', label: 'Format not specified', queryTerms: [] };
 }
 
-export function classifyStampListing(listing: { title?: string; format?: string; condition?: string; description?: string; quantity?: number }): StampFormatProfile {
+export function classifyStampListing(listing: { title?: string; format?: string; condition?: string; description?: string; quantity?: number }, options: StampFormatOptions = {}): StampFormatProfile {
   const pairTarget = { category: 'stamps', itemType: 'single_stamp', itemDetails: { quantity: 2, stampsAttached: 'yes' } };
   const pair = attachedStampPairAssessment(pairTarget, listing);
   return classifyStampFormat({ title: [listing.title, listing.format, listing.description].filter(Boolean).join(' '), condition: listing.condition,
-    itemType: listing.quantity && listing.quantity > 1 && !pair.compatible ? 'collection lot' : '' });
+    itemType: listing.quantity && listing.quantity > 1 && !pair.compatible ? 'collection lot' : '' }, options);
 }
 
-export function stampFormatsCompatible(target: StampFormatProfile, candidate: StampFormatProfile): boolean {
+export function stampFormatsCompatible(target: StampFormatProfile, candidate: StampFormatProfile, options: StampFormatOptions = {}): boolean {
   if (target.key === 'unknown' || candidate.key === 'unknown') return true;
   if (target.key === 'attached_pair' || candidate.key === 'attached_pair') return target.key === candidate.key;
   if (target.key === candidate.key) return true;
@@ -91,6 +98,11 @@ export function stampFormatsCompatible(target: StampFormatProfile, candidate: St
   const targetBundle = targetBlock || target.key === 'lot' || target.key === 'set';
   const candidateBundle = candidateBlock || candidate.key === 'lot' || candidate.key === 'set';
   if (targetBundle !== candidateBundle) return false;
+  if (options.hardExclusion && targetBlock && candidateBlock) {
+    // Same block form: missing hinge evidence is not an opposite-family conflict.
+    return !((target.key === 'hinged_block' && candidate.key === 'unhinged_block')
+      || (target.key === 'unhinged_block' && candidate.key === 'hinged_block'));
+  }
   if (target.key === 'hinged_block') return candidate.key === 'hinged_block';
   if (target.key === 'unhinged_block') return candidate.key === 'unhinged_block';
   if (target.key === 'single_hinged') return candidate.key !== 'single_unhinged';

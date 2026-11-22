@@ -24,3 +24,19 @@ export function normalizeStampHingeStatus(value: unknown): string {
   if (['n a', 'not applicable'].includes(normalized)) return 'not_applicable';
   return normalized;
 }
+
+/** Hard-exclusion policy only. Detail labels and their 3-point scoring stay separate. */
+export function normalizeStampHingeFamily(value: unknown): 'hinged' | 'unhinged' | '' {
+  const detail = normalizeStampHingeStatus(value);
+  if (detail === 'never_hinged') return 'unhinged';
+  if (['hinged', 'lightly_hinged', 'heavily_hinged', 'hinge_remnant', 'previously hinged'].includes(detail)) return 'hinged';
+  return '';
+}
+
+/** Whole-token title evidence for hard checks; Never Hinged must precede Hinged. */
+export function stampHingeFamilyFromText(value: unknown): 'hinged' | 'unhinged' | '' {
+  const matches = stampStatusKey(value).match(/\b(?:mint never hinged|never hinged|unhinged|mnh|nh|previously hinged|lightly hinged|heavily hinged|hinge remnant|hinged|mh|lh|hh|hr|h)\b/g) ?? [];
+  const families = matches.map(normalizeStampHingeFamily);
+  // Preserve the format classifier's existing explicit never-hinged priority.
+  return families.includes('unhinged') ? 'unhinged' : families.includes('hinged') ? 'hinged' : '';
+}

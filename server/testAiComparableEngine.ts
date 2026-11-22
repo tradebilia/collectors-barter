@@ -1570,8 +1570,10 @@ export function assessComparableCategoryIdentity(
     record('Scott / catalog #', catalogNumber, catalogMatch.matches, catalogMatch.conflict);
     record('Denomination', denomination, denominationMatch.matches, denominationMatch.conflict);
     if (targetFormat.key !== 'unknown') {
-      const formatConflict = candidateFormat.key !== 'unknown' && !stampFormatsCompatible(targetFormat, candidateFormat)
-        ? candidateFormat.label
+      const hardTargetFormat = classifyStampFormat({ title: target.title, itemType: target.itemType, itemDetails: target.itemDetails, condition: target.condition }, { hardExclusion: true });
+      const hardCandidateFormat = classifyStampFormat({ title }, { hardExclusion: true });
+      const formatConflict = hardCandidateFormat.key !== 'unknown' && !stampFormatsCompatible(hardTargetFormat, hardCandidateFormat, { hardExclusion: true })
+        ? hardCandidateFormat.label
         : null;
       record('Stamp form', targetFormat.label, candidateFormat.key !== 'unknown' && stampFormatsCompatible(targetFormat, candidateFormat), formatConflict);
     }

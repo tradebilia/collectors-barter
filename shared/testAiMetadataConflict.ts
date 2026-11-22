@@ -7,7 +7,7 @@ import { autographAuthenticatorsEquivalent } from './testAiAutographAuthenticati
 import { resolveVideoGameConsole, videoGameConsoleFromTitle } from './testAiVideoGameConsoleRegistry';
 import { stampDenominationsEquivalent } from './testAiStampDenomination';
 import { stampCertificateMetadataFieldText, stampCertificateMetadataText } from './testAiStampCertificateDate';
-import { normalizeStampHingeStatus, normalizeStampStatus as stampMintComparable } from './testAiStampStatus';
+import { normalizeStampHingeFamily, normalizeStampStatus as stampMintComparable } from './testAiStampStatus';
 export type MetadataConflict = {
   field: string;
   targetValue: string;
@@ -585,9 +585,15 @@ export function findMaterialMetadataConflicts(
     if (category === 'stamps' && field === 'mintOrUsed'
       && stampMintComparable(targetValue)
       && stampMintComparable(targetValue) === stampMintComparable(directCandidateValue)) continue;
-    if (category === 'stamps' && /^(?:hinged|hingeStatus)$/i.test(field)
-      && normalizeStampHingeStatus(targetValue)
-      && normalizeStampHingeStatus(targetValue) === normalizeStampHingeStatus(directCandidateValue)) continue;
+    if (category === 'stamps' && /^(?:hinged|hingeStatus)$/i.test(field)) {
+      const targetFamily = normalizeStampHingeFamily(targetValue);
+      const candidateFamily = normalizeStampHingeFamily(directCandidateValue);
+      if (targetFamily && candidateFamily && targetFamily !== candidateFamily) {
+        conflicts.push({ field, targetValue, candidateValue: directCandidateValue, reason: 'hinged versus unhinged differs in explicit provider metadata' });
+      }
+      // Unknown and same-family details must not fall through to exact-text rejection.
+      continue;
+    }
     if (category === 'stamps' && /^(?:denomination|faceValue)$/i.test(field)
       && stampDenominationsEquivalent(targetValue, directCandidateValue)) continue;
     if (category === 'video_games' && field === 'platform'

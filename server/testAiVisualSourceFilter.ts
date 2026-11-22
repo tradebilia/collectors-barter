@@ -31,7 +31,7 @@ import { determineExplicitGradingState, type ExplicitGradingState as ObservedExp
 import { compareComparableGrades, parseComparableGrade, parseSourceGradeFromTitle, findStructuredGradeConflict, type ComparableGrade, type ComparableGradeOptions } from "../shared/testAiGradeComparison";
 import { summarizeVisualExecutionOccurrences, type VisualExecution, type VisualExecutionAttempt, type VisualExecutionCounts, type VisualExecutionReasonCode, type VisualExecutionStage, type VisualExecutionFormat } from "../shared/testAiVisualExecution";
 import { normalizeStampDenomination, stampDenominationEvidenceFromTitle, stampDenominationsEquivalent } from "../shared/testAiStampDenomination";
-import { normalizeStampHingeStatus as stampHingeComparable, normalizeStampStatus as stampMintComparable } from '../shared/testAiStampStatus';
+import { normalizeStampHingeFamily, normalizeStampHingeStatus as stampHingeComparable, normalizeStampStatus as stampMintComparable } from '../shared/testAiStampStatus';
 import { stampCountryFromTitle } from '../shared/testAiStampCountry';
 import { stampCertificateMetadataFieldText, stampCertificateMetadataText } from "../shared/testAiStampCertificateDate";
 export type VisualSourceCandidate = {
@@ -5171,15 +5171,15 @@ function stampFormatConflict(targetMetadata: string, listing: VisualSourceCandid
     itemType: metadataValue(targetMetadata, "itemType"),
     itemDetails: JSON.stringify(targetDetails),
     condition: metadataValue(targetMetadata, "condition"),
-  });
+  }, { hardExclusion: true });
   const candidateDetails = candidateStructuredDetails(listing);
   const candidateProfile = classifyStampFormat({
     title: canonicalCandidateTitle(listing),
     itemType: String(listing.itemType ?? candidateDetails.itemType ?? candidateDetails.format ?? ""),
     itemDetails: JSON.stringify(candidateDetails),
     condition: String(listing.condition ?? candidateDetails.condition ?? ""),
-  });
-  if (!stampFormatsCompatible(targetProfile, candidateProfile)) {
+  }, { hardExclusion: true });
+  if (!stampFormatsCompatible(targetProfile, candidateProfile, { hardExclusion: true })) {
     return `Stamp format differs: target is ${targetProfile.label}, but the candidate is ${candidateProfile.label}.`;
   }
   return null;
@@ -5209,9 +5209,9 @@ function stampsIdentityConflict(targetMetadata: string, listing: VisualSourceCan
     if (mintConflict) return mintConflict;
     const hingeConflict = stampStatusConflict(
       target.hinged ?? target.hingeStatus,
-      stampExplicitValue(listing, ["hinged", "hingeStatus"], [/\b(Never Hinged|MNH|Mint Never Hinged|NH|Lightly Hinged|LH|Hinged|MH|H|Heavily Hinged|HH|Hinge Remnant|HR)\b/i]),
+      stampExplicitValue(listing, ["hinged", "hingeStatus"], [/\b(Mint Never Hinged|Never Hinged|Unhinged|MNH|NH|Previously Hinged|Lightly Hinged|LH|Heavily Hinged|HH|Hinge Remnant|HR|Hinged|MH|H)\b/i]),
       "hinge status",
-      stampHingeComparable,
+      normalizeStampHingeFamily,
     );
     if (hingeConflict) return hingeConflict;
     const gumConflict = stampStatusConflict(
