@@ -2,6 +2,7 @@ import type { CandidateDisplayRow } from './testAiCandidateLedger';
 import { candidateExecutionReceipt, hasActualVisualResponse } from './testAiCandidateStatus';
 import { meaningfulMetadataText, metadataBooleanState } from './testAiMetadataValues';
 import { parseComparableGrade, readSourceGradeClaimsFromTitle } from './testAiGradeComparison';
+import { isRetiredTestAiSource } from './testAiRetiredSources';
 
 export function isCurrentMarketContextSource(input: {
   sourceId?: string | null;
@@ -10,9 +11,10 @@ export function isCurrentMarketContextSource(input: {
   saleStatus?: string | null;
   priceBasis?: string | null;
 }): boolean {
+  if (isRetiredTestAiSource(input.sourceId)) return false;
   return input.sourceId === 'ebay_active'
     || input.sourceId === 'ebay_active_listings'
-    // Canonical HIPStamp Active ID; hipstamp_sold is a distinct source.
+    // Exact canonical HIPStamp Active ID, never a retired-source alias.
     || input.sourceId === 'hipstamp'
     || input.role === 'asking_price_context'
     || input.saleStatus === 'active'

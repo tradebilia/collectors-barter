@@ -1,8 +1,9 @@
 import React from 'react';
-import type { NormalizedEvidenceSummary } from '../../../../shared/testAiEvidenceNormalization';
+import { excludeRetiredTestAiEvidence, type NormalizedEvidenceSummary } from '../../../../shared/testAiEvidenceNormalization';
 import { collectEbayCandidateDisplayOccurrences, mergeCandidateDisplayGroups, reconcileCandidateFinalUse } from '../../../../shared/testAiCandidateLedger';
 import { sourceVisualDisplayGroups, sourceRetainedDisplayGroups } from '../../../../shared/testAiSourceDisplay';
 import { isCurrentMarketContextSource } from '../../../../shared/testAiMarketContext';
+import { isRetiredTestAiObservation, isRetiredTestAiSource } from '../../../../shared/testAiRetiredSources';
 import { candidateHistoricPrice, candidateHistoricSaleDate, hasActualVisualResponse } from '../../../../shared/testAiCandidateStatus';
 import { candidateFinalDecision } from './candidateFinalDecision';
 import { TestAiCandidateMasterList } from '../TestAiCandidateMasterList';
@@ -13,23 +14,25 @@ export type EvidenceReviewSource = { id: string; label: string; packet?: any; ro
 
 /** Display the complete retained population, not the small analyzer submission subset. */
 export function evidenceReviewCandidates(source: EvidenceReviewSource): any[] {
+  if (isRetiredTestAiSource(source.id) || isRetiredTestAiSource(source.label)) return [];
   const packet = source.packet;
-  const array = (value: unknown): any[] => Array.isArray(value) ? value.filter(row => row && typeof row === 'object') : [];
+  const array = (value: unknown): any[] => Array.isArray(value) ? value.filter(row => row && typeof row === 'object' && !isRetiredTestAiObservation(row)) : [];
   // Mercari's server-final ledger is authoritative: the packet also contains
   // pre-final visual/raw projections for diagnostics, but submitting those
   // copies can reintroduce the generic context-only transport shape and erase
   // the signed undated-sale admission. Keep the ledger's complete population
   // while avoiding duplicate stale projections in Item A intake.
   if (source.id === 'mercari_sold_comps') {
-    const finalLedger = array(packet?.audit?.ledger);
-    if (finalLedger.length) return mergeCandidateDisplayGroups([finalLedger], { sourceId: source.id });
+    if (Array.isArray(packet?.audit?.ledger) && packet.audit.ledger.length) {
+      return mergeCandidateDisplayGroups([array(packet.audit.ledger)], { sourceId: source.id });
+    }
   }
   const groups = source.id === 'ebay_active' ? [collectEbayCandidateDisplayOccurrences(packet)] : [
     ...sourceRetainedDisplayGroups(packet), ...sourceVisualDisplayGroups(packet),
     array(packet?.preVisionFilter?.excludedListings), array(packet?.activeListings),
     array(packet?.data?.auctions), array(packet?.records), array(packet?.data?.records), array(packet?.data?.sales),
   ];
-  const rows = mergeCandidateDisplayGroups([...groups, array(source.rows)], { sourceId: source.id });
+  const rows = mergeCandidateDisplayGroups([...groups.map(array), array(source.rows)], { sourceId: source.id });
   // Merge scope binds occurrence keys but does not stamp the row's source ID.
   // Cached HIPStamp Active rows need it before Item A audit and on Item B;
   // never overwrite a row's explicit source or change financial authority.
@@ -94,7 +97,7 @@ function isUsdPrice(row: any): boolean {
 }
 
 export function summarizeUsedValuationPrices(rows: any[]): UsedValuationPriceSummary {
-  const prices = rows.filter((row) => row?.valuationUse?.use?.code === 'CURRENT_SALES_PRIMARY')
+  const prices = rows.filter((row) => !isRetiredTestAiObservation(row) && row?.valuationUse?.use?.code === 'CURRENT_SALES_PRIMARY')
     .filter(isUsdPrice)
     .map(candidatePrice).filter((price): price is number => price !== null);
   if (!prices.length) return { count: 0, low: null, high: null, average: null };
@@ -102,7 +105,7 @@ export function summarizeUsedValuationPrices(rows: any[]): UsedValuationPriceSum
 }
 
 export function summarizeCurrentMarketPrices(rows: any[]): CurrentMarketPriceSummary {
-  const prices = rows.filter((row) => isCurrentMarketContextSource(currentMarketSourceInput(row))
+  const prices = rows.filter((row) => !isRetiredTestAiObservation(row) && isCurrentMarketContextSource(currentMarketSourceInput(row))
     && isCurrentMarketContextCandidate(row) && isUsdPrice(row)).map(candidatePrice).filter((price): price is number => price !== null);
   if (!prices.length) return { count: 0, low: null, high: null, average: null };
   return { count: prices.length, low: Math.min(...prices), high: Math.max(...prices), average: prices.reduce((total, price) => total + price, 0) / prices.length };
@@ -111,7 +114,7 @@ export function summarizeCurrentMarketPrices(rows: any[]): CurrentMarketPriceSum
 export function summarizeHistoricMarketContext(rows: any[]): HistoricMarketContextSummary {
   // Reconciliation attaches the current request's final report. Neither an old
   // source date nor report-only eligibility flags authorizes historic membership.
-  const historicRows = rows.filter((row) => row?.valuationUse?.use?.code === 'HISTORIC_MARKET_CONTEXT');
+  const historicRows = rows.filter((row) => !isRetiredTestAiObservation(row) && row?.valuationUse?.use?.code === 'HISTORIC_MARKET_CONTEXT');
   const prices = historicRows.map(candidateHistoricPrice).filter((price): price is number => price !== null);
   const dates = historicRows.map(candidateHistoricSaleDate).filter((date): date is string => date !== null).sort();
   return {
@@ -129,13 +132,15 @@ function formatRunSummaryPrice(value: number | null): string {
   return value === null ? 'Not available' : `$${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
 }
 
-export function TestAiEvidenceReview({ item, side, summary, sources, priceChartingGuideData }: {
+export function TestAiEvidenceReview({ item, side, summary: suppliedSummary, sources, priceChartingGuideData }: {
   item: { id?: number; title: string; category: string; itemType?: string | null; primaryPhotoUrl?: string | null };
   side: 'left' | 'right'; summary: NormalizedEvidenceSummary; sources: EvidenceReviewSource[]; priceChartingGuideData?: any;
 }) {
+  const summary = excludeRetiredTestAiEvidence(suppliedSummary);
   const context = useTestAiCandidateDisplay();
   const scopeSide = side === 'left' ? 'item_a' : 'item_b';
-  const groups = sources.map(source => ({ ...source, candidates: evidenceReviewCandidates(source) }));
+  const groups = sources.filter(source => !isRetiredTestAiSource(source.id) && !isRetiredTestAiSource(source.label))
+    .map(source => ({ ...source, candidates: evidenceReviewCandidates(source) }));
   const reconciledGroups = groups.map(source => ({ ...source,
     candidates: reconcileCandidateFinalUse(source.candidates, context.outcome, { side: scopeSide, sourceId: source.id }),
   }));

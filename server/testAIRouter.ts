@@ -28,7 +28,8 @@ import { createNotDispatchedVisualExecution } from '../shared/testAiVisualExecut
 import { AUTOGRAPH_SEARCH_DESIGNATION, buildComicsOriginalArtQueries, buildSportsCardTestAiCriteria, buildSportsCardTestAiQueries, buildVideoGameTestAiCriteria, filterTestAiListingsBySport, filterTestAiListingsByYear, isComicsOriginalArt, normalizeTestAiGrade, parseTestAiDetails, resolveTestAiDetailValue, resolveTestAiGradingCompany, resolveTestAiManufacturer, resolveTestAiYear } from '../shared/testAiCriteria';
 import { buildMarketplaceSearchDefinition } from '../shared/marketplaceSearchDefinition';
 import { extractMarketplaceLotQuantity, isExplicitMultiItemListing, normalizeMarketplaceCandidate } from '../shared/testAiMarketplaceCandidate';
-import { formatTestAiEvidenceForAnalysis, TEST_AI_VALUE_UNAVAILABLE_MESSAGE } from '../shared/testAiEvidenceNormalization';
+import { excludeRetiredTestAiEvidence, formatTestAiEvidenceForAnalysis, TEST_AI_VALUE_UNAVAILABLE_MESSAGE } from '../shared/testAiEvidenceNormalization';
+import { excludeRetiredTestAiIdentityGate } from '../shared/testAiRetiredSources';
 import { deterministicTradeComparison, getHistoricMarketContextSales, marketProfileForPrompt, scoreComparable, signedComparableFormConflicts, type ComparableIdentityGate, type ComparableTarget, type MarketSale } from './testAiComparableEngine';
 import { buildAnalysisSnapshot, buildCashAwareTradeTerms } from './testAiAnalysisSnapshot';
 import { normalizeAnalysisMarketSale, normalizeAnalysisMarketSales } from './testAiMarketEvidence';
@@ -47,7 +48,7 @@ import { autographReplicaReasonFromText } from '../shared/testAiAutographEvidenc
 import { findMaterialMetadataConflicts, metadataConflictReviewReason } from '../shared/testAiMetadataConflict';
 import { extractCandidateStructuredMetadata, readMetadataValue } from '../shared/testAiMetadataValues';
 import { isAttachedStampPairTarget } from '../shared/testAiStampPair';
-import { computeHipstampMetrics, lookupHipstampListings, lookupHipstampSoldListings } from './hipstampMarketData';
+import { computeHipstampMetrics, lookupHipstampListings } from './hipstampMarketData';
 import { isStampNumericCertificateMetadata } from './testAiVisualSourceFilter';
 import { mercariObservedCurrency, type MercariObservationReport } from '../shared/testAiMercariObservation';
 import { structuredApprovalRejection } from '../shared/testAiValuationUse';
@@ -1933,7 +1934,7 @@ export const testAiEvidenceSummarySchema = z.object({
   marketEvidence: z.array(z.string().max(600)).max(20),
   guideAnchors: z.array(z.object({ sourceId: z.string().max(80), sourceLabel: z.string().max(120), grade: z.string().max(40), selectedGrade: z.string().max(40).optional(), matchType: z.enum(['exact', 'mapped']).optional(), value: z.number().positive().max(10_000_000), recordedSales: z.number().int().nonnegative().nullable(), lastSaleDate: z.string().max(80).nullable(), totalRecordedSales: z.number().int().nonnegative().nullable(), currency: z.string().max(12).optional(), retrievedAt: z.string().max(80).optional(), expiresAt: z.string().max(80).optional(), sourceQuery: z.string().max(600).optional(), sourceRecordId: z.string().max(1_500).optional(), form: z.string().max(80).optional(), provenanceToken: z.string().max(16_000).nullable().optional() })).max(5),
   sources: z.array(z.object({ id: z.string().max(80), label: z.string().max(120), kind: z.enum(['market_current', 'market_completed', 'market_historical', 'certification', 'reference']), role: z.enum(['valuation_candidate', 'valuation_guide', 'asking_price_context', 'historical_context', 'certification_context', 'reference_context']), status: z.enum(['success', 'partial', 'not_found', 'error', 'idle']), message: z.string().max(600).nullable().optional(), ...mercariPopulationCountsSchema.shape })).max(30),
-});
+}).transform(excludeRetiredTestAiEvidence);
 
 /** Lossless diagnostic transport; browser fields never establish approval or sale authority. */
 const analysisMarketSaleTransportSchema = z.object({
@@ -2991,40 +2992,6 @@ export const testAIRouter = router({
         visualProvider: input.visualProvider,
               sourceRole: 'marketplace',
         sourceLabel: 'HIPStamp active listings',
-        targetImageUrl: input.imageUrl,
-        targetMetadata: buildVisualTargetMetadata({ title: input.title, category: 'stamps', itemType: input.itemType, grade: input.grade, certificationCompany: input.certificationCompany, itemDetails: input.itemDetails }),
-        listings: result.listings.map((listing) => ({ ...listing, imageUrl: listing.imageUrl })),
-      });
-      const listings = visualFilter.listings as typeof result.listings;
-      return { ...result, listings, metrics: computeHipstampMetrics(listings), visualFilter };
-    }),
-
-  // Fetch HIPStamp store-scoped closed listings explicitly marked sold — sandbox-only and read-only.
-  getHipstampSoldData: protectedProcedure
-    .input(z.object({
-      title: z.string(),
-      category: z.string(),
-      grade: z.string().optional(),
-      condition: z.string().optional(),
-      certificationCompany: z.string().optional(),
-      itemDetails: z.string().optional(),
-      itemType: z.string().optional(),
-      imageUrl: z.string().url().optional(),
-      visualProvider: z.enum(['manus_forge', 'openai']).optional(),
-    }))
-    .query(async ({ ctx, input }) => {
-      if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
-      const collectionLotBlock = collectionLotGuard(input);
-      if (collectionLotBlock) return collectionLotBlock;
-      if (input.category.trim().toLowerCase().replace(/[_-]+/g, ' ') !== 'stamps') {
-        return { query: input.title, listings: [], metrics: null, debug: { storesDiscovered: 0, storesQueried: 0, totalFetched: 0, afterIdentityFilter: 0, nonUsdListings: 0 }, visualFilter: null, error: 'HIPStamp sold listings are available only for Stamps items' };
-      }
-      const result = await lookupHipstampSoldListings(input);
-      if (result.error || result.listings.length === 0) return { ...result, visualFilter: null };
-      const visualFilter = await filterVisualSourceCandidates({
-        visualProvider: input.visualProvider,
-              sourceRole: 'marketplace',
-        sourceLabel: 'HIPStamp sold / closed listings',
         targetImageUrl: input.imageUrl,
         targetMetadata: buildVisualTargetMetadata({ title: input.title, category: 'stamps', itemType: input.itemType, grade: input.grade, certificationCompany: input.certificationCompany, itemDetails: input.itemDetails }),
         listings: result.listings.map((listing) => ({ ...listing, imageUrl: listing.imageUrl })),
@@ -5337,8 +5304,8 @@ export const testAIRouter = router({
       rightSoldCompsMetrics: z.any().optional(),
       leftHistoricalTrendSales: z.array(analysisMarketSaleTransportSchema).max(120).optional(),
       rightHistoricalTrendSales: z.array(analysisMarketSaleTransportSchema).max(120).optional(),
-      leftIdentityGate: z.object({ materialReviewRequired: z.boolean().optional(), materialFlags: z.array(z.string()).max(20).optional(), sourceAlignmentStatus: z.enum(['aligned', 'conflicted', 'unavailable']).optional() }).optional(),
-      rightIdentityGate: z.object({ materialReviewRequired: z.boolean().optional(), materialFlags: z.array(z.string()).max(20).optional(), sourceAlignmentStatus: z.enum(['aligned', 'conflicted', 'unavailable']).optional() }).optional(),
+      leftIdentityGate: z.object({ materialReviewRequired: z.boolean().optional(), materialFlags: z.array(z.string()).max(20).optional(), sourceAlignmentStatus: z.enum(['aligned', 'conflicted', 'unavailable']).optional() }).transform(excludeRetiredTestAiIdentityGate).optional(),
+      rightIdentityGate: z.object({ materialReviewRequired: z.boolean().optional(), materialFlags: z.array(z.string()).max(20).optional(), sourceAlignmentStatus: z.enum(['aligned', 'conflicted', 'unavailable']).optional() }).transform(excludeRetiredTestAiIdentityGate).optional(),
       cashAdjustment: z.object({ amount: z.number().finite().positive().max(1_000_000), paidBy: z.enum(['item_a', 'item_b']) }).nullable().optional(),
       leftEvidenceSummary: testAiEvidenceSummarySchema.optional(),
       rightEvidenceSummary: testAiEvidenceSummarySchema.optional(),

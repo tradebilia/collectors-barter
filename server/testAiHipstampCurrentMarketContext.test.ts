@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({ mutate: vi.fn() }));
 vi.mock('../client/src/lib/trpc', () => ({ trpc: { testAI: { auditItemValuation: {
   useMutation: () => ({ mutate: mocks.mutate, isPending: false }),
 } } } }));
-import { lookupHipstampListings, lookupHipstampSoldListings, normalizeHipstampResponse } from './hipstampMarketData';
+import { lookupHipstampListings, normalizeHipstampResponse } from './hipstampMarketData';
 import { TestAiItemAudit, buildItemAuditSubmission } from '../client/src/components/test-ai/TestAiItemAudit';
 import { TestAiEvidenceReview, evidenceReviewCandidates, summarizeCurrentMarketPrices, summarizeUsedValuationPrices } from '../client/src/components/test-ai/TestAiEvidenceReview';
 import { candidateFinalDecision } from '../client/src/components/test-ai/candidateFinalDecision';
@@ -44,9 +44,8 @@ const afterAudit = (input = source()) => {
 };
 const mockProvider = () => {
   vi.stubEnv('HIPSTAMP_API_KEY', 'synthetic-key');
-  const fetch = vi.fn(async (url: string) => new Response(JSON.stringify({ results: [
-    url.includes('/listings/closed') ? { ...providerRow, id: 'hip-sold-75', end_time: '2026-10-01T12:00:00Z' } : providerRow,
-  ] }), { status: 200, headers: { 'content-type': 'application/json' } }));
+  const fetch = vi.fn(async () => new Response(JSON.stringify({ results: [providerRow] }),
+    { status: 200, headers: { 'content-type': 'application/json' } }));
   vi.stubGlobal('fetch', fetch);
   return fetch;
 };
@@ -57,7 +56,7 @@ describe('HIPStamp Active real source-to-row Current Market Context handoff', ()
     expect(isCurrentMarketContextSource({ sourceId: 'hipstamp' })).toBe(true);
     expect(isCurrentMarketContextSource({ sourceId: 'hipstamp_sold' })).toBe(false);
   });
-  it('tags retained active endpoint rows without stamping the common active/sold normalizer', async () => {
+  it('tags retained active endpoint rows without stamping the neutral provider normalizer', async () => {
     const fetch = mockProvider();
     const raw = normalizeHipstampResponse({ results: [providerRow] })[0];
     expect(raw).not.toHaveProperty('sourceRole');
@@ -74,18 +73,13 @@ describe('HIPStamp Active real source-to-row Current Market Context handoff', ()
     expect(candidateFinalDecision(rows[0]).code).toBe('ACTIVE_MARKET_CONTEXT_MATCH');
     expect(summarizeCurrentMarketPrices(rows)).toEqual({ count: 1, low: 141.94, high: 141.94, average: 141.94 });
   });
-  it('does not copy active tags from store-discovery rows onto newly fetched sold records', async () => {
+  it('ignores retired sold-source cached packets without fetching or submitting their rows', () => {
     const fetch = mockProvider();
-    const result = await lookupHipstampSoldListings(target);
-    expect(fetch).toHaveBeenCalledTimes(4);
-    expect(result.listings).toHaveLength(1);
-    expect(result.error).toBeNull();
-    expect(result.listings[0].saleStatus).toBe('sold');
-    expect(result.listings[0]).not.toHaveProperty('sourceRole');
-    expect(result.listings[0]).not.toHaveProperty('priceBasis');
     const intake = buildItemAuditSubmission([{ id: 'hipstamp_sold', label: 'HIPStamp Sold / Closed', kind: 'market_historical',
-      packet: { listings: result.listings } }]);
-    expect(intake.submitted).toHaveLength(1);
+      packet: { listings: [candidate({ sourceId: 'hipstamp_sold', saleStatus: 'sold' })] } }]);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(intake.sources).toEqual([]);
+    expect(intake.submitted).toEqual([]);
     expect(summarizeCurrentMarketPrices(intake.submitted)).toEqual({ count: 0, low: null, high: null, average: null });
   });
   it('recognizes cached rows with no active markers before either Item A or Item B audit', () => {
@@ -101,11 +95,11 @@ describe('HIPStamp Active real source-to-row Current Market Context handoff', ()
       expect(html).not.toContain('This eBay active listing');
     }
   });
-  it('preserves explicit row source IDs and does not guess active roles from arbitrary source labels', () => {
+  it('drops explicitly retired row sources without relabeling them and does not guess active source aliases', () => {
     const explicit = candidate({ sourceId: 'hipstamp_sold', saleStatus: 'sold' });
     const rows = evidenceReviewCandidates(source([explicit]));
-    expect(rows[0].sourceId).toBe('hipstamp_sold');
-    expect(candidateFinalDecision(rows[0]).code).not.toMatch(/^ACTIVE_MARKET_CONTEXT/);
+    expect(rows).toEqual([]);
+    expect(explicit.sourceId).toBe('hipstamp_sold');
     expect(summarizeCurrentMarketPrices(rows).count).toBe(0);
     expect(isCurrentMarketContextSource({ sourceId: 'hipstamp_active' })).toBe(false);
     expect(isCurrentMarketContextSource({ sourceId: 'hipstamp_sold', kind: 'market_current' })).toBe(false);

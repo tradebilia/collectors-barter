@@ -45,16 +45,6 @@ export type HipstampListing = {
   description?: string;
 };
 
-export type HipstampSoldDebug = {
-  storesDiscovered: number;
-  storesQueried: number;
-  totalFetched: number;
-  afterIdentityFilter: number;
-  nonUsdListings: number;
-  formatExcluded?: number;
-  targetFormat?: StampFormatProfile;
-};
-
 export type HipstampMetrics = {
   avg: number;
   median: number;
@@ -361,8 +351,8 @@ export async function lookupHipstampListings(input: HipstampLookupInput): Promis
     const identityFiltered = filterHipstampListings([...fetched.values()].map(entry => entry.listing), input, { ignoreFormat: true });
     const filtered = filterHipstampListings(identityFiltered, input);
     const nonUsdListings = filtered.filter((listing) => listing.currency !== 'USD').length;
-    // Only this active endpoint establishes asking-price context. The common
-    // normalizer is also used by separately fetched sold records and stays neutral.
+    // This active endpoint establishes asking-price context. The neutral
+    // normalizer preserves provider facts without assigning market context.
     const listings = filtered.slice(0, 20).map((listing): HipstampListing => ({ ...listing,
       sourceId: 'hipstamp', sourceRole: 'asking_price_context', saleStatus: 'active', priceBasis: 'asking',
     }));
@@ -377,50 +367,5 @@ export async function lookupHipstampListings(input: HipstampLookupInput): Promis
     };
   } catch {
     return { query, plannedFallbackQueries, executedQueries, listings: [], metrics: null, debug: { totalFetched: 0, afterIdentityFilter: 0, nonUsdListings: 0 }, error: 'HIPStamp API request failed' };
-  }
-}
-
-export async function lookupHipstampSoldListings(input: HipstampLookupInput): Promise<{
-  query: string;
-  listings: HipstampListing[];
-  metrics: HipstampMetrics | null;
-  debug: HipstampSoldDebug;
-  error: string | null;
-}> {
-  const query = buildHipstampQuery(input);
-  const emptyDebug: HipstampSoldDebug = { storesDiscovered: 0, storesQueried: 0, totalFetched: 0, afterIdentityFilter: 0, nonUsdListings: 0 };
-  const apiKey = getHipstampApiKey();
-  if (!apiKey) return { query, listings: [], metrics: null, debug: emptyDebug, error: 'HIPSTAMP_API_KEY is not configured' };
-
-  try {
-    const active = await lookupHipstampListings(input);
-    const stores = [...new Set(active.listings.map((listing) => listing.storeUsername).filter(Boolean) as string[])].slice(0, 5);
-    const fetched: HipstampListing[] = [];
-    for (const username of stores) {
-      const params = new URLSearchParams({ limit: '50', page: '1', sort: 'ending_desc', show: 'sold', keywords: query });
-      const response = await fetch(`https://www.hipstamp.com/api/stores/${encodeURIComponent(username)}/listings/closed?${params.toString()}`, {
-        headers: { Accept: 'application/json', 'X-ApiKey': apiKey },
-      });
-      const responseBody = await response.text();
-      if (!response.ok) return { query, listings: [], metrics: null, debug: { ...emptyDebug, storesDiscovered: stores.length, storesQueried: fetched.length ? stores.indexOf(username) : 0 }, error: `HIPStamp sold API returned HTTP ${response.status}` };
-      let payload: unknown;
-      try { payload = JSON.parse(responseBody); } catch { return { query, listings: [], metrics: null, debug: { ...emptyDebug, storesDiscovered: stores.length }, error: 'HIPStamp sold API returned invalid JSON' }; }
-      const records = normalizeHipstampResponse(payload).map((listing) => ({ ...listing, storeUsername: username, saleStatus: 'sold' as const }));
-      fetched.push(...records);
-    }
-    const identityFiltered = filterHipstampListings(fetched, input, { ignoreFormat: true });
-    const filtered = filterHipstampListings(identityFiltered, input);
-    const nonUsdListings = filtered.filter((listing) => listing.currency !== 'USD').length;
-    const listings = filtered.slice(0, 20);
-    if (listings.length > 0) rememberHipstampQuery(input, query);
-    return {
-      query,
-      listings,
-      metrics: computeHipstampMetrics(listings),
-      debug: { storesDiscovered: stores.length, storesQueried: stores.length, totalFetched: fetched.length, afterIdentityFilter: filtered.length, nonUsdListings, formatExcluded: identityFiltered.length - filtered.length, targetFormat: classifyStampFormat(input) },
-      error: null,
-    };
-  } catch {
-    return { query, listings: [], metrics: null, debug: emptyDebug, error: 'HIPStamp sold API request failed' };
   }
 }

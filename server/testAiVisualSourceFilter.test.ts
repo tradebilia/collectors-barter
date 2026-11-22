@@ -4192,7 +4192,8 @@ describe("visual source filter", () => {
     expect(routerSource).toContain("itemDetails: input.itemDetails");
     expect(routerSource).toContain("getCardsightAiData");
     expect(routerSource).toContain("itemType: z.string().nullish()");
-    expect(clientSource).toContain("const leftHipstampSoldQuery");
+    expect(clientSource).not.toContain("const leftHipstampSoldQuery");
+    expect(clientSource).not.toContain("const rightHipstampSoldQuery");
     expect(clientSource).toContain("itemType: leftSearchItem.itemType");
     expect(clientSource).toContain("const leftCardsightAiQuery");
     expect(clientSource).toContain("itemType: leftSearchItem.itemType ?? undefined");

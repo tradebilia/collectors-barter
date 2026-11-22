@@ -31,11 +31,13 @@ For Stamps, the query should prioritize catalog number, country, issue year when
 
 The sandbox classifies the selected target and each candidate listing, adds format terms to the HIPStamp query, excludes known format mismatches, and reports the target format plus the number of excluded mismatches. Unknown format remains conservative: it does not discard a candidate solely because the listing omits format information. This prevents a raw hinged block from inflating a single-stamp comparable set while retaining sparse listings for review.
 
-## Sold / closed-listing source
+## Retired sold / closed integration — November 22, 2026
 
-The API documents `GET /stores/{username}/listings/closed?show=sold` for closed listings marked sold. This is store-scoped rather than marketplace-wide. The sandbox therefore discovers a bounded set of matching active-listing stores first, then requests only those stores' closed listings with `show=sold`; the results are kept in a separate `HIPStamp Sold / Closed` source and are never combined with active asking prices. Buyer sales at `/sales` and seller sales at `/stores/{username}/sales/all` are account/store scoped and are not used as general market comparables.
+HIPStamp Sold / Closed has been removed because the API owners no longer supply this information, as confirmed by the project owner. There is no selectable source, client query, server RPC, store discovery, or closed-listing request. Do not retry its former endpoint or treat its retirement as a credentials problem.
 
-The first native authorized test reached the closed-listing route but returned HTTP 401 for the configured API key. The source remains visible with the authorization error surfaced in the UI; no result is treated as sold evidence until the key has the required store-closed-listing permission. This is intentionally not represented as an empty market or a zero-value result.
+Existing stored data is not deleted. Retired-source packets and rows are excluded from candidate display, audit submissions, current/historical context, analysis, and valuation, including legacy signed observations. Retired-source summary claims are removed; unseparable legacy aggregate coverage requires a fresh supported-source run. The old source ID remains only as an inert rejection tombstone and regression fixture.
+
+HIPStamp Active remains supported and unchanged: every distinct nonempty primary, year-and-country, and Scott-only query executes in that order, with at most three requests, a first-ID union, the existing filters and 20-row presentation cap, and USD asking-price context only. Its matching, visual review, scoring, and provenance/security boundaries are unchanged.
 
 ## Terms and rights boundary
 

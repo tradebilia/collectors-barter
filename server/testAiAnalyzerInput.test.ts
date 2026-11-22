@@ -44,7 +44,6 @@ describe('Test AI analyzer input compatibility', () => {
     const visualSourceLabels = [
       'eBay Sold-Comps',
       'HIPStamp active listings',
-      'HIPStamp sold / closed listings',
       'The Card API completed sales',
       'Cardsight.ai auction-price records',
       'Lelands completed auction records',
@@ -69,7 +68,7 @@ describe('Test AI analyzer input compatibility', () => {
       ).toBe(true);
     }
     for (const queryName of [
-      'leftHipstampQuery', 'leftHipstampSoldQuery', 'leftTheCardApiQuery', 'leftCardsightAiQuery',
+      'leftHipstampQuery', 'leftTheCardApiQuery', 'leftCardsightAiQuery',
       'leftLelandsQuery', 'leftPristineAuctionQuery', 'leftCollectAuctionQuery', 'leftSiriusSportsAuctionQuery',
       'left130PointQuery',
     ]) {
@@ -77,6 +76,8 @@ describe('Test AI analyzer input compatibility', () => {
       expect(queryStart, `${queryName} must exist`).toBeGreaterThanOrEqual(0);
       expect(clientSource.slice(queryStart, queryStart + 900), `${queryName} must send visualProvider`).toContain('visualProvider');
     }
+    expect(routerSource).not.toContain('getHipstampSoldData');
+    expect(clientSource).not.toContain('HipstampSoldQuery');
     expect(routerSource).toContain("visualProvider: z.enum(['manus_forge', 'openai']).optional()");
     expect(clientSource).toContain("const [visualProvider, setVisualProvider] = useState<'manus_forge' | 'openai'>('openai')");
     expect(clientSource).toContain('<option value="openai">OpenAI (default)</option>');

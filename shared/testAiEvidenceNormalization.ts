@@ -10,6 +10,7 @@ import { extractCandidateStructuredMetadata, meaningfulMetadataText, readMetadat
 import { compareComparableGrades } from './testAiGradeComparison';
 import { hasMercariUndatedSoldAdmission } from './testAiMercariTransport';
 import { normalizeStampDenomination } from './testAiStampDenomination';
+import { containsRetiredTestAiSourceReference, isRetiredTestAiObservation, isRetiredTestAiSource } from './testAiRetiredSources';
 
 export const TEST_AI_VALUE_UNAVAILABLE_MESSAGE = 'Value cannot be established from the available data';
 
@@ -732,6 +733,7 @@ export function summarizeTestAiSourceRunOutcomes(decisions: EvidenceSourceDecisi
 }
 
 export function normalizeTestAiEvidence(input: EvidenceListingInput, sources: EvidenceSourceObservation[]): NormalizedEvidenceSummary {
+  sources = sources.filter(source => !isRetiredTestAiSource(source.id) && !isRetiredTestAiSource(source.label));
   const category = normalizeCategory(input.category);
   const listingValues = getListingValues(input);
   const identityReadiness = buildTestAiP0Identity(input);
@@ -916,8 +918,39 @@ export function normalizeTestAiEvidence(input: EvidenceListingInput, sources: Ev
   };
 }
 
+/** Legacy aggregates cannot be safely apportioned after one source retires.
+ * Preserve supported source-attributed facts and listing identity, but require
+ * a fresh supported-source run to reconstruct their aggregate coverage.
+ * This does not delete stored data or establish financial authority.
+ */
+export function excludeRetiredTestAiEvidence(summary: NormalizedEvidenceSummary): NormalizedEvidenceSummary {
+  const supportedSource = (source: { id: string; label: string }) => !isRetiredTestAiSource(source.id) && !isRetiredTestAiSource(source.label);
+  const supportedObservation = (row: unknown) => !isRetiredTestAiObservation(row);
+  const sources = summary.sources.filter(supportedSource);
+  const alignedSources = summary.alignedSources.filter(supportedSource);
+  const reviewFlags = summary.reviewFlags.filter(flag => supportedObservation(flag) && !containsRetiredTestAiSourceReference(flag.message));
+  const guideAnchors = summary.guideAnchors.filter(supportedObservation);
+  const sourceDecisions = summary.sourceDecisions?.filter(supportedSource);
+  const marketEvidence = summary.marketEvidence.filter(text => !containsRetiredTestAiSourceReference(text));
+  const marketEvidencePriceSummaries = summary.marketEvidencePriceSummaries?.filter(text => !containsRetiredTestAiSourceReference(text));
+  const selectedSourceSummaries = summary.selectedSourceSummaries?.filter(text => !containsRetiredTestAiSourceReference(text));
+  const unchanged = sources.length === summary.sources.length && alignedSources.length === summary.alignedSources.length
+    && reviewFlags.length === summary.reviewFlags.length && guideAnchors.length === summary.guideAnchors.length
+    && sourceDecisions?.length === summary.sourceDecisions?.length && marketEvidence.length === summary.marketEvidence.length
+    && marketEvidencePriceSummaries?.length === summary.marketEvidencePriceSummaries?.length
+    && selectedSourceSummaries?.length === summary.selectedSourceSummaries?.length
+    && !containsRetiredTestAiSourceReference(summary.evidenceSufficiency.message);
+  if (unchanged) return summary;
+  const evidenceSufficiency = buildP0EvidenceSufficiency({ completedSaleCount: 0, askingListingCount: 0,
+    historicalRecordCount: 0, unavailableSourceCount: 0 });
+  evidenceSufficiency.message = 'Legacy aggregate evidence includes a retired source; rerun supported sources to rebuild coverage.';
+  return { ...summary, sources, alignedSources, reviewFlags, guideAnchors, sourceDecisions, marketEvidence,
+    marketEvidencePriceSummaries, selectedSourceSummaries, evidenceSufficiency };
+}
+
 export function formatTestAiEvidenceForAnalysis(summary: NormalizedEvidenceSummary | null | undefined, itemLabel: string): string {
   if (!summary) return `${itemLabel}: No deterministic evidence review is available.`;
+  summary = excludeRetiredTestAiEvidence(summary);
   const identity = summary.identity.map((field) => `${field.label}=${field.value}`).join(' | ') || 'No listing identity fields supplied';
   const aligned = summary.alignedSources.length
     ? summary.alignedSources.map((source) => `${source.label}: ${source.fields.join(', ')}`).join('; ')

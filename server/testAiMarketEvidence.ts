@@ -3,6 +3,7 @@ import { isCompletedSaleCandidate, scoreComparable } from './testAiComparableEng
 import { evaluateAdapterEconomicPolicy, hasMeaningfulTransactionIdentity, signedTransactionLotConflict, transactionIdentity } from './testAiEconomicIntegrity';
 import { evaluateSoldCompPriceSafety } from '../shared/testAiSoldCompSafety';
 import { nullableTestAiPrice } from '../shared/testAiEvidenceNormalization';
+import { isRetiredTestAiObservation } from '../shared/testAiRetiredSources';
 import { getVerifiedIdentityApproval, hasVerifiedMercariUndatedSale, transferVerifiedIdentityApproval, verifyCanonicalObservation,
   MERCARI_REPORTED_SOLD_PRICE_BASIS } from './testAiCanonicalObservation';
 import { randomUUID } from 'node:crypto';
@@ -122,6 +123,7 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
   const verification = verifyCanonicalObservation(input, { now, signingKey: options?.signingKey });
   const trustedInput = verification.verified ? verification.sale : input;
   const sourceId = sourceKey(trustedInput.sourceId || trustedInput.marketplace);
+  const retiredSource = isRetiredTestAiObservation(input) || isRetiredTestAiObservation(trustedInput);
   const mercariSourceIdentityMissing = sourceId === 'mercari_sold_comps'
     && !hasMeaningfulTransactionIdentity(trustedInput);
   const sourceDefault = COMPLETED_SALE_SOURCE_DEFAULTS[sourceId];
@@ -185,6 +187,7 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
       && !/source record/i.test(reason)
       && !/provider record ID|listing\/transaction URL/i.test(reason)));
 
+  if (retiredSource) reasons.push('retired marketplace source is excluded from analysis and valuation');
   if (!verification.verified) reasons.push(mercariSourceIdentityMissing
     ? 'Mercari source identity is unavailable; retained as current-market context only and excluded from valuation.'
     : 'server provenance is not verified; browser-carried source facts cannot influence valuation');
@@ -209,7 +212,7 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
 
   // Age changes the destination, not the authenticity of a completed sale.
   // Preserve every other existing financial, source and visual safeguard.
-  const financiallyEligible = verification.verified
+  const financiallyEligible = !retiredSource && verification.verified
     // A signed target/image-bound visual approval supersedes stale pre-visual
     // source disposition labels. Provenance, price, completion, currency,
     // identity reference, visual mismatch, and lot checks remain mandatory.
@@ -358,7 +361,9 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
 
 export function normalizeAnalysisMarketSales(inputs: MarketSale[] | null | undefined, now = new Date(), options?: Omit<MarketNormalizationOptions, 'allowIlliquidExtension' | 'intakeOrdinal'>): MarketSale[] {
   const analysisRunId = options?.analysisRunId ?? randomUUID();
-  const strict = (inputs ?? []).map((input, intakeOrdinal) => normalizeAnalysisMarketSale(input, now, { ...options, analysisRunId, intakeOrdinal }).sale);
+  const supportedInputs = (inputs ?? []).filter(input => !isRetiredTestAiObservation(input));
+  const strict = supportedInputs.map((input, intakeOrdinal) => normalizeAnalysisMarketSale(input, now, { ...options, analysisRunId, intakeOrdinal }).sale)
+    .filter(sale => !isRetiredTestAiObservation(sale));
   // Reuse actual final admission: a recent wrong-target observation must not
   // suppress a permitted older exact comparable. Without a target, preserve
   // the existing conservative financial-only behavior for legacy callers.
@@ -366,7 +371,7 @@ export function normalizeAnalysisMarketSales(inputs: MarketSale[] | null | undef
     && (!options?.target || scoreComparable(options.target, sale).accepted))) return strict;
   const category = sourceKey(options?.category);
   if (!ILLIQUID_MARKET_EXTENSION_CATEGORIES.has(category)) return strict;
-  return (inputs ?? []).map((input, intakeOrdinal) => normalizeAnalysisMarketSale(input, now, {
+  return supportedInputs.map((input, intakeOrdinal) => normalizeAnalysisMarketSale(input, now, {
     signingKey: options?.signingKey,
     category,
     target: options?.target,
@@ -374,5 +379,5 @@ export function normalizeAnalysisMarketSales(inputs: MarketSale[] | null | undef
     analysisRunId,
     intakeOrdinal,
     allowIlliquidExtension: true,
-  }).sale);
+  }).sale).filter(sale => !isRetiredTestAiObservation(sale));
 }

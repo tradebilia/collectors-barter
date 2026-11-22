@@ -1,12 +1,13 @@
 import React, { useEffect, useRef, useState, type ReactNode } from 'react';
 import { trpc } from '@/lib/trpc';
-import type { NormalizedEvidenceSummary } from '../../../../shared/testAiEvidenceNormalization';
+import { excludeRetiredTestAiEvidence, type NormalizedEvidenceSummary } from '../../../../shared/testAiEvidenceNormalization';
 import { testAiItemAuditLifecycleKey } from '../../../../shared/testAiAnalysisLifecycle';
 import { stampCandidateDisplayIntake, type CandidateFinalDisplayOutcome } from '../../../../shared/testAiCandidateLedger';
 import { buildMercariAnalysisSales } from '../../../../shared/testAiMercariTransport';
 import { buildApprovalTargetImageInput, buildApprovalTargetInput } from '../../../../shared/testAiSoldCompsTransport';
 import { isCollectionLotItemType } from '../../../../shared/testAiItemType';
 import { isCurrentMarketContextSource } from '../../../../shared/testAiMarketContext';
+import { isRetiredTestAiSource } from '../../../../shared/testAiRetiredSources';
 import { TestAiCandidateDisplayProvider } from '../TestAiCandidateStatus';
 import { TestAiEvidenceReview, evidenceReviewCandidates, type EvidenceReviewSource } from './TestAiEvidenceReview';
 
@@ -20,7 +21,7 @@ export type ItemAuditTarget = { id?: number; title: string; category: string; it
  * Without a run ID, return the same intake before request-local display stamping.
  */
 export function buildItemAuditSubmission(sources: ItemAuditSource[], runId?: string) {
-  const groups = sources.map(source => {
+  const groups = sources.filter(source => !isRetiredTestAiSource(source.id) && !isRetiredTestAiSource(source.label)).map(source => {
     const marketplace = source.kind !== 'reference' && source.kind !== 'certification' && source.role !== 'valuation_guide';
     const contextOnly = isCurrentMarketContextSource({ sourceId: source.id, role: source.role, kind: source.kind });
     const displayRows = marketplace ? evidenceReviewCandidates(source) : [];
@@ -54,7 +55,8 @@ const PENDING_SOURCE_STATUSES = new Set(['loading', 'pending', 'running', 'fetch
 
 /** Only source work represented by this audit may delay its dispatch. */
 export function isItemAuditSourcePending(sources: ReadonlyArray<ItemAuditSource>): boolean {
-  return sources.some(source => PENDING_SOURCE_STATUSES.has(String(source.status ?? '').toLowerCase()));
+  return sources.some(source => !isRetiredTestAiSource(source.id) && !isRetiredTestAiSource(source.label)
+    && PENDING_SOURCE_STATUSES.has(String(source.status ?? '').toLowerCase()));
 }
 
 // Display schema field names only, never issue messages, values or arbitrary object keys.
@@ -95,9 +97,10 @@ function itemAuditRequestError(error: unknown): string {
   return `Item A final audit request failed. ${detail} No final decision is available for this run.`;
 }
 
-export function TestAiItemAudit({ item, displayItem = item, summary, sources, priceChartingGuideData, children }: {
+export function TestAiItemAudit({ item, displayItem = item, summary: suppliedSummary, sources, priceChartingGuideData, children }: {
   item: ItemAuditTarget; displayItem?: ItemAuditTarget; summary: NormalizedEvidenceSummary; sources: ItemAuditSource[]; priceChartingGuideData?: any; children?: ReactNode;
 }) {
+  const summary = excludeRetiredTestAiEvidence(suppliedSummary);
   const sourcePending = isItemAuditSourcePending(sources);
   const collectionLot = isCollectionLotItemType(item.itemType);
   const target = { ...buildApprovalTargetInput(item), estimatedValue: item.estimatedValue ?? undefined,

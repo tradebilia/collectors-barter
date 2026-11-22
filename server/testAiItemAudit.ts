@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
-import type { NormalizedEvidenceSummary } from '../shared/testAiEvidenceNormalization';
+import { excludeRetiredTestAiEvidence, type NormalizedEvidenceSummary } from '../shared/testAiEvidenceNormalization';
 import { isCollectionLotItemType, COLLECTION_LOT_NOT_COMPARABLE_MESSAGE } from '../shared/testAiItemType';
 import type { ComparableTarget, MarketSale } from './testAiComparableEngine';
 import { normalizeAnalysisMarketSales } from './testAiMarketEvidence';
@@ -30,12 +30,13 @@ export function auditItemValuation(input: {
   const now = options?.now ?? new Date();
   const analysisRunId = options?.analysisRunId ?? randomUUID();
   const target: ComparableTarget = { ...input.item, certificationCompany: input.item.certificationCompany ?? undefined, statedTradeValue: input.item.estimatedValue };
-  const materialFlags = (input.evidenceSummary?.reviewFlags ?? []).filter(flag => flag.kind === 'material').map(flag => flag.message);
+  const evidenceSummary = input.evidenceSummary ? excludeRetiredTestAiEvidence(input.evidenceSummary) : undefined;
+  const materialFlags = (evidenceSummary?.reviewFlags ?? []).filter(flag => flag.kind === 'material').map(flag => flag.message);
   const sales = normalizeAnalysisMarketSales(input.sales, now, { target, category: target.category, side: 'item_a', analysisRunId, signingKey: options?.signingKey });
   const snapshot = buildAnalysisSnapshot({ target, sales, now, analysisRunId, side: 'item_a',
-    evidenceSummary: input.evidenceSummary,
+    evidenceSummary,
     identityGate: { materialReviewRequired: materialFlags.length > 0, materialFlags,
-      sourceAlignmentStatus: materialFlags.length ? 'conflicted' : input.evidenceSummary?.alignedSources.length ? 'aligned' : 'unavailable' },
+      sourceAlignmentStatus: materialFlags.length ? 'conflicted' : evidenceSummary?.alignedSources.length ? 'aligned' : 'unavailable' },
     historicalPromptSales: [],
   });
   return { side: 'item_a' as const, analysisRunId, snapshot };

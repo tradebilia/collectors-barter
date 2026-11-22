@@ -159,15 +159,6 @@ const DATA_SOURCES: Record<string, DataSourceDefinition> = {
     status: 'live' as const,
     description: 'Read-only HIPStamp asking-price and supply context for Stamps items — not completed-sale evidence',
   },
-  hipstamp_sold: {
-    id: 'hipstamp_sold',
-    label: 'HIPStamp Sold / Closed',
-    group: 'Marketplace',
-    icon: '✅',
-    provides: ['historic_prices', 'price_metrics'],
-    status: 'live' as const,
-    description: 'Store-scoped HIPStamp closed listings marked sold — not marketplace-wide sales history',
-  },
   pokemon_price_tracker: {
     id: 'pokemon_price_tracker',
     label: 'Pokémon Price Tracker',
@@ -1590,43 +1581,6 @@ function HipstampSection({ item, side }: { item: SelectedItem; side: 'left' | 'r
   );
 }
 
-// ─── HIPStamp Sold / Closed Listings Section ─────────────────────────────────
-function HipstampSoldSection({ item, side }: { item: SelectedItem; side: 'left' | 'right' }) {
-  const accentColor = side === 'left' ? 'text-cyan-300' : 'text-amber-300';
-  const supported = item.category.trim().toLowerCase().replace(/[_-]+/g, ' ') === 'stamps';
-  const formatPrice = (value: number) => Number.isInteger(value) ? formatWholeDollar(value) : `$${value.toFixed(2)}`;
-  const { data, isLoading } = trpc.testAI.getHipstampSoldData.useQuery(
-    { title: item.title, category: item.category, itemType: item.itemType, grade: item.grade ?? undefined, condition: item.condition ?? undefined, certificationCompany: item.certificationCompany ?? '', itemDetails: item.itemDetails ?? undefined, imageUrl: item.primaryPhotoUrl },
-    { enabled: supported && !!item.title },
-  );
-
-  if (!supported) return (
-    <div className="bg-gray-800/30 rounded-lg p-3 border border-dashed border-gray-700/40 space-y-2">
-      <p className={`text-[11px] font-bold uppercase ${accentColor}`}>✅ HIPStamp Sold / Closed</p>
-      <p className="text-gray-500 text-[10px]">This store-scoped sold source is available for Stamps items only.</p>
-    </div>
-  );
-
-  return (
-    <div className="bg-gray-800/30 rounded-lg p-3 border border-gray-700/20 space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <p className={`text-[11px] font-bold uppercase ${accentColor}`}>✅ HIPStamp Sold / Closed Listings</p>
-        {isLoading && <Spinner className="w-3 h-3" />}
-      </div>
-      <MarketplaceQueryBanner item={item} query={data?.query} isLoading={isLoading} />
-      <p className="text-gray-500 text-[10px]">Closed listings marked sold · store-scoped discovery · not a marketplace-wide sales history</p>
-      {data?.error && <p className="rounded border border-red-700/30 bg-red-900/20 p-2 text-[10px] text-red-400">{data.error}</p>}
-      <TestAiSourceMetricSummary metrics={data?.metrics} sourceLabel="HIPStamp Sold / Closed" role="Store-scoped completed-sale context" />
-      <MarketplaceVisualReview data={data} targetImageUrl={item.primaryPhotoUrl} sourceLabel="HIPStamp sold / closed listings" />
-      {data?.query && <p className="text-gray-500 text-[10px]">Query: <span className="font-mono text-gray-400">"{data.query}"</span> · {data.listings.length} shown · {data.debug?.totalFetched ?? 0} fetched · {data.debug?.storesQueried ?? 0} stores queried</p>}
-      {data?.debug?.targetFormat && <p className="text-cyan-200 text-[10px]">Comparable format: <strong>{data.debug.targetFormat.label}</strong>{(data.debug.formatExcluded ?? 0) > 0 ? ` · ${data.debug.formatExcluded} format-mismatched sold listing${data.debug.formatExcluded === 1 ? '' : 's'} excluded` : ''}</p>}
-      {data?.debug && data.debug.nonUsdListings > 0 && <p className="text-gray-500 text-[10px]">{data.debug.nonUsdListings} non-USD sold listing{data.debug.nonUsdListings === 1 ? '' : 's'} excluded from USD metrics.</p>}
-      {data?.visualFilter?.note && <p className="rounded border border-cyan-700/30 bg-cyan-950/30 p-2 text-[10px] text-cyan-200">{data.visualFilter.note}</p>}
-      {data?.listings?.length ? <div className="space-y-1 max-h-48 overflow-y-auto">{data.listings.map((listing: any) => <div key={listing.id || `${listing.title}-${listing.price}`} className="flex items-center justify-between gap-2 py-1 border-b border-gray-700/20 last:border-b-0"><div className="flex items-center gap-2 min-w-0"><TestAiSafeImage src={listing.imageUrl} alt="" className="w-8 h-8 object-contain rounded flex-shrink-0" /><div className="min-w-0"><a href={listing.itemUrl} target="_blank" rel="noopener noreferrer" className="text-[11px] text-blue-400 hover:underline truncate block">{listing.title}</a><p className="text-[10px] text-gray-500">{[listing.country, listing.catalogNumber, listing.condition, listing.storeUsername].filter(Boolean).join(' · ')}</p></div></div><p className="text-green-400 font-semibold text-sm flex-shrink-0">{listing.currency} {formatPrice(listing.price)}</p></div>)}</div> : data && !data.error ? <p className="text-gray-500 text-xs">No store-scoped HIPStamp sold listings matched the selected stamp identity.</p> : null}
-    </div>
-  );
-}
-
 // ─── PSA Population Report Section ──────────────────────────────────────────
 function CgcComicsSection({ item, side }: { item: SelectedItem; side: 'left' | 'right' }) {
   const accentColor = side === 'left' ? 'text-cyan-300' : 'text-amber-300';
@@ -2874,7 +2828,7 @@ function factualFields(data: any, source: 'tcgdex' | 'rawg' | 'igdb' | 'wikidata
   };
 }
 
-function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, ebayData, soldCompsData, mercariSoldCompsData, hipstampData, hipstampSoldData, pokemonPriceTrackerData, theCardApiData, cardsightAiData, lelandsData, pristineAuctionData, collectAuctionData, siriusSportsAuctionData, comicConnectData, pcgsAuctionData, oneThirtyPointData, specialistObservations, extraReviewPackets = {}, sourcePending = {}, onSummaryChange, children }: {
+function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, ebayData, soldCompsData, mercariSoldCompsData, hipstampData, pokemonPriceTrackerData, theCardApiData, cardsightAiData, lelandsData, pristineAuctionData, collectAuctionData, siriusSportsAuctionData, comicConnectData, pcgsAuctionData, oneThirtyPointData, specialistObservations, extraReviewPackets = {}, sourcePending = {}, onSummaryChange, children }: {
   item: SelectedItem;
   marketItem: SelectedItem;
   side: 'left' | 'right';
@@ -2883,7 +2837,6 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
   soldCompsData: any;
   mercariSoldCompsData: any;
   hipstampData: any;
-  hipstampSoldData: any;
   pokemonPriceTrackerData: any;
   theCardApiData: any;
   cardsightAiData: any;
@@ -3035,7 +2988,7 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
       : item.category === 'video_games' ? priceChartingVideoGameUpc ? priceChartingVideoGameEvidenceData : priceChartingVideoGameCandidateEvidenceData
       : priceChartingEvidenceData ?? priceChartingSlugEvidenceData;
     const sourcePackets: Record<string, any> = {
-      ebay_active: ebayData, hipstamp: hipstampData, hipstamp_sold: hipstampSoldData,
+      ebay_active: ebayData, hipstamp: hipstampData,
       pokemon_price_tracker: pokemonPriceTrackerData, the_card_api: theCardApiData, cardsight_ai: cardsightAiData,
       lelands: lelandsData, pristine_auction: pristineAuctionData, collect_auction: collectAuctionData,
       sirius_sports_auctions: siriusSportsAuctionData, sold_comps: soldCompsData, mercari_sold_comps: mercariSoldCompsData,
@@ -3070,7 +3023,6 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
       add({ id: 'ebay_active', label: 'eBay Active Listings', kind: 'market_current', status: evidenceStatus(ebayData), market: { returnedRecordCount: ebayData?.listings?.length ?? 0, currentListingCount: ebayData?.listings?.length ?? 0, currentValueSaleCount: analyzerRecords.length, currentValuePrices: analyzerRecords.flatMap((record: AnalyzerRecordDetail) => record.price != null ? [record.price] : []), analyzerRecords }, visualAnalysisRequired: !autographMarketContext, message: ebayData?.error ?? null });
     }
     if (enabledSources.has('hipstamp')) add({ id: 'hipstamp', label: 'HIPStamp Active Listings', kind: 'market_current', status: evidenceStatus(hipstampData), market: { returnedRecordCount: hipstampData?.listings?.length ?? 0, currentListingCount: hipstampData?.listings?.length ?? 0 }, message: hipstampData?.error ?? null });
-    if (enabledSources.has('hipstamp_sold')) add({ id: 'hipstamp_sold', label: 'HIPStamp Sold / Closed', kind: 'market_historical', status: evidenceStatus(hipstampSoldData), market: { returnedRecordCount: hipstampSoldData?.listings?.length ?? 0, recentSaleCount: hipstampSoldData?.listings?.length ?? 0, historicalSaleCount: 0, undatedSaleCount: 0 }, message: hipstampSoldData?.error ?? (hipstampSoldData?.listings?.length ? `Store-scoped closed listings marked sold; format matched to ${hipstampSoldData?.debug?.targetFormat?.label ?? 'the selected stamp'}. Not marketplace-wide sales evidence.` : null) });
     if (enabledSources.has('pokemon_price_tracker')) add({ id: 'pokemon_price_tracker', label: 'Pokémon Price Tracker', kind: 'reference', status: evidenceStatus(pokemonPriceTrackerData), fields: { cardName: pokemonPriceTrackerData?.detail?.name ?? pokemonPriceTrackerData?.selected?.card?.name, set: pokemonPriceTrackerData?.detail?.setName ?? pokemonPriceTrackerData?.selected?.card?.setName, cardNumber: pokemonPriceTrackerData?.detail?.cardNumber ?? pokemonPriceTrackerData?.selected?.card?.cardNumber, variant: pokemonPriceTrackerData?.detail?.prices?.primaryPrinting ?? pokemonPriceTrackerData?.selected?.card?.prices?.primaryPrinting }, message: pokemonPriceTrackerData?.messages?.join(' ') ?? null });
     if (enabledSources.has('the_card_api')) {
       const sales = theCardApiData?.sales ?? [];
@@ -3375,7 +3327,7 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
           ? `${source.label}: ${source.message ?? 'Not searched or not completed.'}` : text;
       }),
     };
-  }, [item, marketItem, enabledSources, ebayData, soldCompsData, mercariSoldCompsData, hipstampData, hipstampSoldData, pokemonPriceTrackerData, theCardApiData, cardsightAiData, lelandsData, pristineAuctionData, collectAuctionData, siriusSportsAuctionData, comicConnectData, pcgsAuctionData, oneThirtyPointData, specialistObservations, pwccEvidenceData, comicBookRealmEvidenceData, tcgdexEvidenceData, priceChartingEvidenceData, priceChartingCoinEvidenceData, priceChartingVideoGameEvidenceData, priceChartingVideoGameCandidateEvidenceData, priceChartingVideoGameUpc, priceChartingSlugEvidenceData, priceChartingMoversEvidenceData, discogsSearchCriteria.isMusic, discogsEvidenceData, discogsCandidates, selectedDiscogsReleaseId, rawgEvidenceData, igdbEvidenceData, smithsonianEvidenceData, numistaEvidenceData, wikidataEvidenceData, cgcEvidenceData, psaEvidenceData, bgsEvidenceData, sgcEvidenceData, pcgsEvidenceData, priceChartingCoinQuery.isFetching, priceChartingVideoGameQuery.isFetching, priceChartingVideoGameCandidateQuery.isFetching, priceChartingQuery.isFetching, priceChartingSlugQuery.isFetching, numistaQuery.isFetching, hasPriceChartingCoinQueryInput, canSearchPriceChartingVideoGames]);
+  }, [item, marketItem, enabledSources, ebayData, soldCompsData, mercariSoldCompsData, hipstampData, pokemonPriceTrackerData, theCardApiData, cardsightAiData, lelandsData, pristineAuctionData, collectAuctionData, siriusSportsAuctionData, comicConnectData, pcgsAuctionData, oneThirtyPointData, specialistObservations, pwccEvidenceData, comicBookRealmEvidenceData, tcgdexEvidenceData, priceChartingEvidenceData, priceChartingCoinEvidenceData, priceChartingVideoGameEvidenceData, priceChartingVideoGameCandidateEvidenceData, priceChartingVideoGameUpc, priceChartingSlugEvidenceData, priceChartingMoversEvidenceData, discogsSearchCriteria.isMusic, discogsEvidenceData, discogsCandidates, selectedDiscogsReleaseId, rawgEvidenceData, igdbEvidenceData, smithsonianEvidenceData, numistaEvidenceData, wikidataEvidenceData, cgcEvidenceData, psaEvidenceData, bgsEvidenceData, sgcEvidenceData, pcgsEvidenceData, priceChartingCoinQuery.isFetching, priceChartingVideoGameQuery.isFetching, priceChartingVideoGameCandidateQuery.isFetching, priceChartingQuery.isFetching, priceChartingSlugQuery.isFetching, numistaQuery.isFetching, hasPriceChartingCoinQueryInput, canSearchPriceChartingVideoGames]);
 
   useEffect(() => {
     onSummaryChange?.(summary);
@@ -3383,7 +3335,7 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
 
   const reviewPackets: Record<string, any> = {
     ebay_active: ebayData, sold_comps: soldCompsData, mercari_sold_comps: mercariSoldCompsData,
-    hipstamp: hipstampData, hipstamp_sold: hipstampSoldData, pokemon_price_tracker: pokemonPriceTrackerData,
+    hipstamp: hipstampData, pokemon_price_tracker: pokemonPriceTrackerData,
     the_card_api: theCardApiData, cardsight_ai: cardsightAiData, lelands: lelandsData,
     pristine_auction: pristineAuctionData, collect_auction: collectAuctionData,
     sirius_sports_auctions: siriusSportsAuctionData, comicconnect: comicConnectData,
@@ -4560,7 +4512,7 @@ function normalizeNgcGradeForDisplay(value: string): string {
   return match ? String(Number(match[1])) : value.trim();
 }
 
-function DataColumn({ item, searchItem, side, visualProvider, enabledSources, ebayData, ebayEvidenceData, ebayLoading, onEbayVisualReview, soldCompsData, soldCompsLoading, mercariSoldCompsData, mercariSoldCompsLoading, tcgplayerSoldCompsData, tcgplayerSoldCompsLoading, hipstampData, hipstampSoldData, pokemonPriceTrackerData, pokemonPriceTrackerLoading, theCardApiData, theCardApiLoading, cardsightAiData, cardsightAiLoading, comcData, comcLoading, lelandsData, lelandsLoading, pristineAuctionData, pristineAuctionLoading, collectAuctionData, collectAuctionLoading, siriusSportsAuctionData, siriusSportsAuctionLoading, comicConnectData, comicConnectLoading, pcgsAuctionData, pcgsAuctionLoading, oneThirtyPointData, onEvidenceSummary, onSpecialistSales, finalDisplayOutcome }: {
+function DataColumn({ item, searchItem, side, visualProvider, enabledSources, ebayData, ebayEvidenceData, ebayLoading, onEbayVisualReview, soldCompsData, soldCompsLoading, mercariSoldCompsData, mercariSoldCompsLoading, tcgplayerSoldCompsData, tcgplayerSoldCompsLoading, hipstampData, pokemonPriceTrackerData, pokemonPriceTrackerLoading, theCardApiData, theCardApiLoading, cardsightAiData, cardsightAiLoading, comcData, comcLoading, lelandsData, lelandsLoading, pristineAuctionData, pristineAuctionLoading, collectAuctionData, collectAuctionLoading, siriusSportsAuctionData, siriusSportsAuctionLoading, comicConnectData, comicConnectLoading, pcgsAuctionData, pcgsAuctionLoading, oneThirtyPointData, onEvidenceSummary, onSpecialistSales, finalDisplayOutcome }: {
   item: SelectedItem | null;
   searchItem: SelectedItem | null;
   side: 'left' | 'right';
@@ -4577,7 +4529,6 @@ function DataColumn({ item, searchItem, side, visualProvider, enabledSources, eb
   tcgplayerSoldCompsData: any;
   tcgplayerSoldCompsLoading: boolean;
   hipstampData: any;
-  hipstampSoldData: any;
   pokemonPriceTrackerData: any;
   pokemonPriceTrackerLoading: boolean;
   theCardApiData: any;
@@ -4655,7 +4606,7 @@ function DataColumn({ item, searchItem, side, visualProvider, enabledSources, eb
         { id: 'goldin', label: getTestAiSourceLabel('goldin', 'Goldin'), data: specialistPackets.goldin, loading: false },
         ...Array.from(enabledSources).filter((sourceId) => !['ebay_active', 'sold_comps', 'mercari_sold_comps', 'tcgplayer_sold_comps', 'pokemon_price_tracker', 'the_card_api', 'cardsight_ai', 'comc_parse', 'lelands', 'pristine_auction', 'collect_auction', 'sirius_sports_auctions', 'comicconnect', 'pcgs_auction_results', 'hipstamp', 'goldin'].includes(sourceId)).map((sourceId) => ({ id: sourceId, label: getTestAiSourceLabel(sourceId), data: specialistPackets[sourceId] })),
       ].filter((source) => enabledSources.has(source.id as SourceId))} />
-      <EvidenceNormalizationSummary item={item} marketItem={queryItem} side={side} enabledSources={enabledSources} ebayData={ebayEvidenceData ?? ebayData} soldCompsData={soldCompsData} mercariSoldCompsData={mercariSoldCompsData} hipstampData={hipstampData} hipstampSoldData={hipstampSoldData} pokemonPriceTrackerData={pokemonPriceTrackerData} theCardApiData={theCardApiData} cardsightAiData={cardsightAiData} lelandsData={lelandsData} pristineAuctionData={pristineAuctionData} collectAuctionData={collectAuctionData} siriusSportsAuctionData={siriusSportsAuctionData} pcgsAuctionData={pcgsAuctionData} oneThirtyPointData={oneThirtyPointData} comicConnectData={comicConnectData} specialistObservations={specialistObservationList} extraReviewPackets={{ ...specialistPackets, comc_parse: comcData, tcgplayer_sold_comps: tcgplayerSoldCompsData }} sourcePending={{ ebay_active: ebayLoading, sold_comps: soldCompsLoading, mercari_sold_comps: mercariSoldCompsLoading, tcgplayer_sold_comps: tcgplayerSoldCompsLoading, pokemon_price_tracker: pokemonPriceTrackerLoading, the_card_api: theCardApiLoading, cardsight_ai: cardsightAiLoading, comc_parse: comcLoading, lelands: lelandsLoading, pristine_auction: pristineAuctionLoading, collect_auction: collectAuctionLoading, sirius_sports_auctions: siriusSportsAuctionLoading, comicconnect: comicConnectLoading, pcgs_auction_results: pcgsAuctionLoading }} onSummaryChange={onEvidenceSummary}>
+      <EvidenceNormalizationSummary item={item} marketItem={queryItem} side={side} enabledSources={enabledSources} ebayData={ebayEvidenceData ?? ebayData} soldCompsData={soldCompsData} mercariSoldCompsData={mercariSoldCompsData} hipstampData={hipstampData} pokemonPriceTrackerData={pokemonPriceTrackerData} theCardApiData={theCardApiData} cardsightAiData={cardsightAiData} lelandsData={lelandsData} pristineAuctionData={pristineAuctionData} collectAuctionData={collectAuctionData} siriusSportsAuctionData={siriusSportsAuctionData} pcgsAuctionData={pcgsAuctionData} oneThirtyPointData={oneThirtyPointData} comicConnectData={comicConnectData} specialistObservations={specialistObservationList} extraReviewPackets={{ ...specialistPackets, comc_parse: comcData, tcgplayer_sold_comps: tcgplayerSoldCompsData }} sourcePending={{ ebay_active: ebayLoading, sold_comps: soldCompsLoading, mercari_sold_comps: mercariSoldCompsLoading, tcgplayer_sold_comps: tcgplayerSoldCompsLoading, pokemon_price_tracker: pokemonPriceTrackerLoading, the_card_api: theCardApiLoading, cardsight_ai: cardsightAiLoading, comc_parse: comcLoading, lelands: lelandsLoading, pristine_auction: pristineAuctionLoading, collect_auction: collectAuctionLoading, sirius_sports_auctions: siriusSportsAuctionLoading, comicconnect: comicConnectLoading, pcgs_auction_results: pcgsAuctionLoading }} onSummaryChange={onEvidenceSummary}>
       <details className="rounded-xl border border-slate-800 bg-slate-950/40 p-3" aria-label="Source and technical audit">
         <summary className="cursor-pointer text-sm font-semibold text-slate-300">Source and technical audit — queries, retrieval and provider details</summary>
         <div className="mt-3 space-y-3">
@@ -4668,7 +4619,6 @@ function DataColumn({ item, searchItem, side, visualProvider, enabledSources, eb
             </div>
       )}
       {enabledSources.has('hipstamp') && <HipstampSection item={queryItem} side={side} />}
-      {enabledSources.has('hipstamp_sold') && <HipstampSoldSection item={queryItem} side={side} />}
       {enabledSources.has('pokemon_price_tracker') && <PokemonPriceTrackerSection item={item} side={side} data={pokemonPriceTrackerData} isLoading={pokemonPriceTrackerLoading} />}
       {enabledSources.has('the_card_api') && <TheCardApiSection item={item} side={side} data={theCardApiData} isLoading={theCardApiLoading} />}
       {enabledSources.has('cardsight_ai') && <CardsightAiSection item={item} side={side} data={cardsightAiData} isLoading={cardsightAiLoading} />}
@@ -4931,14 +4881,6 @@ export default function TestAI() {
     rightSearchItem ? { title: rightSearchItem.title, category: rightSearchItem.category, itemType: rightSearchItem.itemType, grade: rightSearchItem.grade, condition: rightSearchItem.condition, certificationCompany: rightSearchItem.certificationCompany, itemDetails: rightSearchItem.itemDetails, imageUrl: rightSearchItem.primaryPhotoUrl, visualProvider } : { title: '', category: '' },
     { enabled: !rightIsCollectionLot && !!rightSearchItem && rightSourcesEnabled.has('hipstamp') }
   );
-  const leftHipstampSoldQuery = trpc.testAI.getHipstampSoldData.useQuery(
-    leftSearchItem ? { title: leftSearchItem.title, category: leftSearchItem.category, itemType: leftSearchItem.itemType, grade: leftSearchItem.grade ?? undefined, condition: leftSearchItem.condition ?? undefined, certificationCompany: leftSearchItem.certificationCompany ?? '', itemDetails: leftSearchItem.itemDetails ?? undefined, imageUrl: leftSearchItem.primaryPhotoUrl, visualProvider } : { title: '', category: 'unknown' },
-    { enabled: !leftIsCollectionLot && !!leftSearchItem && leftSourcesEnabled.has('hipstamp_sold') }
-  );
-  const rightHipstampSoldQuery = trpc.testAI.getHipstampSoldData.useQuery(
-    rightSearchItem ? { title: rightSearchItem.title, category: rightSearchItem.category, itemType: rightSearchItem.itemType, grade: rightSearchItem.grade ?? undefined, condition: rightSearchItem.condition ?? undefined, certificationCompany: rightSearchItem.certificationCompany ?? '', itemDetails: rightSearchItem.itemDetails ?? undefined, imageUrl: rightSearchItem.primaryPhotoUrl, visualProvider } : { title: '', category: 'unknown' },
-    { enabled: !rightIsCollectionLot && !!rightSearchItem && rightSourcesEnabled.has('hipstamp_sold') }
-  );
 
   const leftPokemonPriceTrackerQuery = trpc.testAI.getPokemonPriceTrackerData.useQuery(
     leftItem ? { title: leftItem.title, category: leftItem.category, grade: leftItem.grade ?? undefined, condition: leftItem.condition ?? undefined, certificationCompany: leftItem.certificationCompany ?? undefined, itemDetails: leftItem.itemDetails ?? undefined, itemType: leftItem.itemType ?? undefined } : { title: '', category: 'unknown' },
@@ -5065,8 +5007,6 @@ export default function TestAI() {
   const rightMercariSoldCompsDisplay = useTestAiSourceDisplayData(rightMercariSoldCompsQuery.data, Boolean(rightMercariSoldCompsQuery.error), undefined, rightMercariSoldCompsQuery.error);
   const leftHipstampDisplay = useSourceOutcomeData(leftHipstampQuery, !leftSearchItem ? 'A searchable item identity is required before lookup.' : undefined);
   const rightHipstampDisplay = useSourceOutcomeData(rightHipstampQuery, !rightSearchItem ? 'A searchable item identity is required before lookup.' : undefined);
-  const leftHipstampSoldDisplay = useSourceOutcomeData(leftHipstampSoldQuery, !leftSearchItem ? 'A searchable item identity is required before lookup.' : undefined);
-  const rightHipstampSoldDisplay = useSourceOutcomeData(rightHipstampSoldQuery, !rightSearchItem ? 'A searchable item identity is required before lookup.' : undefined);
   const leftPokemonPriceTrackerDisplay = useSourceOutcomeData(leftPokemonPriceTrackerQuery);
   const rightPokemonPriceTrackerDisplay = useSourceOutcomeData(rightPokemonPriceTrackerQuery);
   const leftTheCardApiDisplay = useSourceOutcomeData(leftTheCardApiQuery, !leftSearchItem ? 'A searchable item identity is required before lookup.' : undefined);
@@ -5147,8 +5087,8 @@ export default function TestAI() {
         {/* Data sections */}
         {(leftItem || rightItem) && (
           <div className={`grid gap-4 ${leftItem && rightItem ? 'grid-cols-2' : 'grid-cols-1'}`}>
-            {leftItem && !leftIsCollectionLot && <DataColumn finalDisplayOutcome={finalDisplayOutcomes?.left} item={leftItem} searchItem={leftSearchItem} side="left" visualProvider={visualProvider} enabledSources={leftSourcesEnabled} ebayData={leftEbayDisplay.data} ebayEvidenceData={leftEbayDisplay.evidenceData} onEbayVisualReview={setLeftEbayVisualReview} ebayLoading={leftEbayQuery.isFetching} soldCompsData={leftSoldCompsDisplay.data} soldCompsLoading={leftSoldCompsQuery.isFetching} mercariSoldCompsData={leftMercariSoldCompsDisplay.data} mercariSoldCompsLoading={leftMercariSoldCompsQuery.isFetching} tcgplayerSoldCompsData={leftTcgplayerSoldCompsDisplay.data} tcgplayerSoldCompsLoading={leftTcgplayerSoldCompsQuery.isFetching} hipstampData={leftHipstampDisplay.data} hipstampSoldData={leftHipstampSoldDisplay.data} pokemonPriceTrackerData={leftPokemonPriceTrackerDisplay.data} pokemonPriceTrackerLoading={leftPokemonPriceTrackerQuery.isFetching} theCardApiData={leftTheCardApiDisplay.data} theCardApiLoading={leftTheCardApiQuery.isFetching} cardsightAiData={leftCardsightAiDisplay.data} cardsightAiLoading={leftCardsightAiQuery.isFetching} comcData={leftComcDisplay.data} comcLoading={leftComcQuery.isFetching} lelandsData={leftLelandsDisplay.data} lelandsLoading={leftLelandsQuery.isFetching} pristineAuctionData={leftPristineAuctionDisplay.data} pristineAuctionLoading={leftPristineAuctionQuery.isFetching} collectAuctionData={leftCollectAuctionDisplay.data} collectAuctionLoading={leftCollectAuctionQuery.isFetching} siriusSportsAuctionData={leftSiriusSportsAuctionDisplay.data} siriusSportsAuctionLoading={leftSiriusSportsAuctionQuery.isFetching} comicConnectData={leftComicConnectDisplay.data} comicConnectLoading={leftComicConnectQuery.isFetching} pcgsAuctionData={leftPcgsAuctionDisplay.data} pcgsAuctionLoading={leftPcgsAuctionQuery.isFetching} oneThirtyPointData={left130PointDisplay.data} onEvidenceSummary={setLeftEvidenceSummary} onSpecialistSales={onLeftSpecialistSales} />}
-            {rightItem && !rightIsCollectionLot && <DataColumn finalDisplayOutcome={finalDisplayOutcomes?.right} item={rightItem} searchItem={rightSearchItem} side="right" visualProvider={visualProvider} enabledSources={rightSourcesEnabled} ebayData={rightEbayDisplay.data} ebayEvidenceData={rightEbayDisplay.evidenceData} onEbayVisualReview={setRightEbayVisualReview} ebayLoading={rightEbayQuery.isFetching} soldCompsData={rightSoldCompsDisplay.data} soldCompsLoading={rightSoldCompsQuery.isFetching} mercariSoldCompsData={rightMercariSoldCompsDisplay.data} mercariSoldCompsLoading={rightMercariSoldCompsQuery.isFetching} tcgplayerSoldCompsData={rightTcgplayerSoldCompsDisplay.data} tcgplayerSoldCompsLoading={rightTcgplayerSoldCompsQuery.isFetching} hipstampData={rightHipstampDisplay.data} hipstampSoldData={rightHipstampSoldDisplay.data} pokemonPriceTrackerData={rightPokemonPriceTrackerDisplay.data} pokemonPriceTrackerLoading={rightPokemonPriceTrackerQuery.isFetching} theCardApiData={rightTheCardApiDisplay.data} theCardApiLoading={rightTheCardApiQuery.isFetching} cardsightAiData={rightCardsightAiDisplay.data} cardsightAiLoading={rightCardsightAiQuery.isFetching} comcData={rightComcDisplay.data} comcLoading={rightComcQuery.isFetching} lelandsData={rightLelandsDisplay.data} lelandsLoading={rightLelandsQuery.isFetching} pristineAuctionData={rightPristineAuctionDisplay.data} pristineAuctionLoading={rightPristineAuctionQuery.isFetching} collectAuctionData={rightCollectAuctionDisplay.data} collectAuctionLoading={rightCollectAuctionQuery.isFetching} siriusSportsAuctionData={rightSiriusSportsAuctionDisplay.data} siriusSportsAuctionLoading={rightSiriusSportsAuctionQuery.isFetching} comicConnectData={rightComicConnectDisplay.data} comicConnectLoading={rightComicConnectQuery.isFetching} pcgsAuctionData={rightPcgsAuctionDisplay.data} pcgsAuctionLoading={rightPcgsAuctionQuery.isFetching} oneThirtyPointData={right130PointDisplay.data} onEvidenceSummary={setRightEvidenceSummary} onSpecialistSales={onRightSpecialistSales} />}
+            {leftItem && !leftIsCollectionLot && <DataColumn finalDisplayOutcome={finalDisplayOutcomes?.left} item={leftItem} searchItem={leftSearchItem} side="left" visualProvider={visualProvider} enabledSources={leftSourcesEnabled} ebayData={leftEbayDisplay.data} ebayEvidenceData={leftEbayDisplay.evidenceData} onEbayVisualReview={setLeftEbayVisualReview} ebayLoading={leftEbayQuery.isFetching} soldCompsData={leftSoldCompsDisplay.data} soldCompsLoading={leftSoldCompsQuery.isFetching} mercariSoldCompsData={leftMercariSoldCompsDisplay.data} mercariSoldCompsLoading={leftMercariSoldCompsQuery.isFetching} tcgplayerSoldCompsData={leftTcgplayerSoldCompsDisplay.data} tcgplayerSoldCompsLoading={leftTcgplayerSoldCompsQuery.isFetching} hipstampData={leftHipstampDisplay.data} pokemonPriceTrackerData={leftPokemonPriceTrackerDisplay.data} pokemonPriceTrackerLoading={leftPokemonPriceTrackerQuery.isFetching} theCardApiData={leftTheCardApiDisplay.data} theCardApiLoading={leftTheCardApiQuery.isFetching} cardsightAiData={leftCardsightAiDisplay.data} cardsightAiLoading={leftCardsightAiQuery.isFetching} comcData={leftComcDisplay.data} comcLoading={leftComcQuery.isFetching} lelandsData={leftLelandsDisplay.data} lelandsLoading={leftLelandsQuery.isFetching} pristineAuctionData={leftPristineAuctionDisplay.data} pristineAuctionLoading={leftPristineAuctionQuery.isFetching} collectAuctionData={leftCollectAuctionDisplay.data} collectAuctionLoading={leftCollectAuctionQuery.isFetching} siriusSportsAuctionData={leftSiriusSportsAuctionDisplay.data} siriusSportsAuctionLoading={leftSiriusSportsAuctionQuery.isFetching} comicConnectData={leftComicConnectDisplay.data} comicConnectLoading={leftComicConnectQuery.isFetching} pcgsAuctionData={leftPcgsAuctionDisplay.data} pcgsAuctionLoading={leftPcgsAuctionQuery.isFetching} oneThirtyPointData={left130PointDisplay.data} onEvidenceSummary={setLeftEvidenceSummary} onSpecialistSales={onLeftSpecialistSales} />}
+            {rightItem && !rightIsCollectionLot && <DataColumn finalDisplayOutcome={finalDisplayOutcomes?.right} item={rightItem} searchItem={rightSearchItem} side="right" visualProvider={visualProvider} enabledSources={rightSourcesEnabled} ebayData={rightEbayDisplay.data} ebayEvidenceData={rightEbayDisplay.evidenceData} onEbayVisualReview={setRightEbayVisualReview} ebayLoading={rightEbayQuery.isFetching} soldCompsData={rightSoldCompsDisplay.data} soldCompsLoading={rightSoldCompsQuery.isFetching} mercariSoldCompsData={rightMercariSoldCompsDisplay.data} mercariSoldCompsLoading={rightMercariSoldCompsQuery.isFetching} tcgplayerSoldCompsData={rightTcgplayerSoldCompsDisplay.data} tcgplayerSoldCompsLoading={rightTcgplayerSoldCompsQuery.isFetching} hipstampData={rightHipstampDisplay.data} pokemonPriceTrackerData={rightPokemonPriceTrackerDisplay.data} pokemonPriceTrackerLoading={rightPokemonPriceTrackerQuery.isFetching} theCardApiData={rightTheCardApiDisplay.data} theCardApiLoading={rightTheCardApiQuery.isFetching} cardsightAiData={rightCardsightAiDisplay.data} cardsightAiLoading={rightCardsightAiQuery.isFetching} comcData={rightComcDisplay.data} comcLoading={rightComcQuery.isFetching} lelandsData={rightLelandsDisplay.data} lelandsLoading={rightLelandsQuery.isFetching} pristineAuctionData={rightPristineAuctionDisplay.data} pristineAuctionLoading={rightPristineAuctionQuery.isFetching} collectAuctionData={rightCollectAuctionDisplay.data} collectAuctionLoading={rightCollectAuctionQuery.isFetching} siriusSportsAuctionData={rightSiriusSportsAuctionDisplay.data} siriusSportsAuctionLoading={rightSiriusSportsAuctionQuery.isFetching} comicConnectData={rightComicConnectDisplay.data} comicConnectLoading={rightComicConnectQuery.isFetching} pcgsAuctionData={rightPcgsAuctionDisplay.data} pcgsAuctionLoading={rightPcgsAuctionQuery.isFetching} oneThirtyPointData={right130PointDisplay.data} onEvidenceSummary={setRightEvidenceSummary} onSpecialistSales={onRightSpecialistSales} />}
           </div>
         )}
 
