@@ -4746,17 +4746,42 @@ function coinFieldConflict(targetValue: unknown, candidateValue: unknown, label:
 function coinSingleIdentityConflict(targetMetadata: string, listing: VisualSourceCandidate): string | null {
   if (!isSingleCoinTarget(targetMetadata)) return null;
   const target = extractTargetItemDetails(targetMetadata);
+  // Documented U.S. inventory convention: denomination "1" means one dollar.
+  // Keep other amounts and foreign/unknown-country numeric units distinct.
+  const usCoin = /^(?:us|u s|usa|u s a|united states|united states of america)$/.test(coinComparable(target.country ?? target.issuingCountry));
+  const usOneDollar = (value: unknown): boolean => {
+    // Match the original complete value: removing symbols would erase ½/¼.
+    const text = String(value ?? '').trim();
+    return /^(?:\$\s*)?1(?:\.0+)?$/.test(text)
+      || /^(?:(?:1(?:\.0+)?|one)[-\s\u2010-\u2015]+dollars?|dollar)$/i.test(text);
+  };
   const checks: Array<[unknown, string, string[], RegExp[]]> = [
     [target.country ?? target.issuingCountry, "country/issuing authority", ["country", "issuingCountry"], [/\b(United States|Canada|Mexico|Australia|United Kingdom|Great Britain)\b/i]],
-    [target.year ?? target.date ?? target.issueYear, "year/date", ["year", "date", "issueYear"], [/(?:^|[^0-9])((?:17|18|19|20)\d{2})(?:[^0-9]|$)/i]],
-    [target.denomination ?? target.coinDenomination, "denomination", ["denomination", "coinDenomination"], [/\b(half dollar|quarter dollar|dollar|half dime|dime|nickel|penny|cent)\b/i]],
+    // Marketplace `date` is a transaction/end date, never the coin's issue year.
+    [target.year ?? target.issueYear ?? target.mintYear, "year/date", ["year", "issueYear", "mintYear"], [/(?:^|[^0-9])((?:17|18|19|20)\d{2})(?:[^0-9]|$)/i]],
+    [target.denomination ?? target.coinDenomination, "denomination", ["denomination", "coinDenomination"], [
+      // Prefer complete explicit units over a later bare "Dollar" token.
+      /\b((?:hong[-\s\u2010-\u2015]+kong|new[-\s\u2010-\u2015]+zealand|jamaican|canadian|australian|singapore(?:an)?|new[-\s\u2010-\u2015]+taiwan|taiwan(?:ese)?|bahamian|bermudian|barbadian|belize|fijian|guyanese|trinidad[-\s\u2010-\u2015]+and[-\s\u2010-\u2015]+tobago|zimbabwe(?:an)?)[-\s\u2010-\u2015]+(?:(?:\$\s*)?(?:half|quarter|\d+(?:[.,]\d+)?(?:\s+\d+\/\d+|\/\d+)?[½¼¾]?|[½¼¾]|one|two|three|four|five|six|seven|eight|nine|ten|twenty|fifty|hundred)[-\s\u2010-\u2015]+)?dollars?)\b/i,
+      /(?:^|[^a-z0-9])((?:half|quarter|\d+(?:[.,]\d+)?(?:\s+\d+\/\d+|\/\d+)?[½¼¾]?|[½¼¾]|one|two|three|four|five|ten|twenty)[-\s\u2010-\u2015]+dollars?|dollar|half[-\s\u2010-\u2015]+dime|dime|nickel|penny|cent)\b/i,
+    ]],
     [target.mintMark ?? target.mint, "mintMark", ["mintMark", "mint"], [/(?:mint\s*mark|\b(?:19|20)\d{2})[-\s]*([PDSO])\b/i]],
     [target.composition ?? target.metal, "composition", ["composition", "metal"], [/\b(silver|gold|copper|bronze|clad|nickel)\b/i]],
     [target.strike ?? target.finish ?? target.designation, "strike/finish", ["strike", "finish", "designation"], [/\b(reverse proof|proof|business strike|uncirculated|commemorative)\b/i]],
     [target.variety ?? target.varietyName, "variety", ["variety", "varietyName"], [/\b(VAM\s*\d+|doubled die|double die|overdate|wide|narrow)\b/i]],
   ];
   for (const [targetValue, label, aliases, patterns] of checks) {
-    const conflict = coinFieldConflict(targetValue, coinExplicitValue(listing, aliases, patterns), label);
+    const candidateValue = coinExplicitValue(listing, aliases, patterns);
+    if (label === 'denomination' && usCoin) {
+      const targetOneDollar = usOneDollar(targetValue);
+      const candidateOneDollar = usOneDollar(candidateValue);
+      if (targetOneDollar || candidateOneDollar) {
+        if (String(targetValue ?? '').trim() && candidateValue && !(targetOneDollar && candidateOneDollar)) {
+          return `Coin denomination differs: target explicitly declares ${String(targetValue)}, but the candidate explicitly declares ${String(candidateValue)}.`;
+        }
+        continue;
+      }
+    }
+    const conflict = coinFieldConflict(targetValue, candidateValue, label);
     if (conflict) return conflict;
   }
   const targetOriginal = normalizedChoice(target.isOriginal ?? target.authenticity ?? target.restrike ?? target.restruck);
@@ -4793,7 +4818,7 @@ function coinSetIdentityConflict(targetMetadata: string, listing: VisualSourceCa
   }
   const checks: Array<[unknown, string, string[], RegExp[]]> = [
     [target.country ?? target.issuingCountry, "country/issuing authority", ["country", "issuingCountry"], [/\b(United States|Canada|Mexico|Australia|United Kingdom|Great Britain)\b/i]],
-    [target.year ?? target.date ?? target.issueYear, "year/date", ["year", "date", "issueYear"], [/(?:^|[^0-9])((?:17|18|19|20)\d{2})(?:[^0-9]|$)/i]],
+    [target.year ?? target.issueYear, "year/date", ["year", "issueYear"], [/(?:^|[^0-9])((?:17|18|19|20)\d{2})(?:[^0-9]|$)/i]],
     [target.setType, "set type", ["setType", "type"], [/\b((?:proof|mint|commemorative|type)\s+set)\b/i]],
   ];
   for (const [targetValue, label, aliases, patterns] of checks) {
@@ -5070,7 +5095,7 @@ function paperMoneyIdentityConflict(targetMetadata: string, listing: VisualSourc
   const checks: Array<[unknown, string, string[], RegExp[]]> = [
     [target.country ?? target.issuingCountry, "country", ["country", "issuingCountry"], [/\b(United States|USA|Canada|Mexico|Australia|United Kingdom|Great Britain|France|Germany|Japan)\b/i]],
     [target.denomination ?? target.noteDenomination ?? target.value, "denomination", ["denomination", "noteDenomination", "value"], [/\b(?:\$|£|€|\d+\s*(?:dollars?|cents?|cents?|pounds?|euros?))\b/i]],
-    [target.year ?? target.date ?? target.issueYear, "year/date", ["year", "date", "issueYear"], [/(?:^|[^0-9])((?:16|17|18|19|20)\d{2})(?:[^0-9]|$)/i]],
+    [target.year ?? target.issueYear, "year/date", ["year", "issueYear"], [/(?:^|[^0-9])((?:16|17|18|19|20)\d{2})(?:[^0-9]|$)/i]],
   ];
   for (const [targetValue, label, aliases, patterns] of checks) {
     const conflict = coinFieldConflict(targetValue, coinExplicitValue(listing, aliases, patterns), label);
@@ -6075,7 +6100,7 @@ export function paperMoneyVisualScore(listing: VisualSourceCandidate, targetMeta
   };
   add('country', 20, coinScoreValueMatches(firstMeaningfulValue(targetDetails.country, targetDetails.issuingCountry), listing, ['country', 'issuingCountry'], [/\b(United States|USA|Canada|Mexico|Australia|United Kingdom|Great Britain|France|Germany|Japan)\b/i]));
   add('denomination', 20, coinScoreValueMatches(firstMeaningfulValue(targetDetails.denomination, targetDetails.noteDenomination, targetDetails.value), listing, ['denomination', 'noteDenomination', 'value'], [/\b(?:\$|£|€|\d+\s*(?:dollars?|cents?|pounds?|euros?))\b/i]));
-  add('yearDate', 15, coinScoreValueMatches(firstMeaningfulValue(targetDetails.year, targetDetails.date, targetDetails.issueYear), listing, ['year', 'date', 'issueYear'], [/(?:^|[^0-9])((?:16|17|18|19|20)\d{2})(?:[^0-9]|$)/i]));
+  add('yearDate', 15, coinScoreValueMatches(firstMeaningfulValue(targetDetails.year, targetDetails.issueYear), listing, ['year', 'issueYear'], [/(?:^|[^0-9])((?:16|17|18|19|20)\d{2})(?:[^0-9]|$)/i]));
   add('titleSeries', 15, paperMoneyTextMatches(firstMeaningfulValue(targetDetails.series, targetDetails.noteType, targetDetails.design, targetDetails.subject, targetDetails.title, extractTargetTitle(targetMetadata)), candidateText));
   add('numericGrade', 12, coinNumericGradeMatches(targetMetadata, candidate));
   add('gradingCompany', 8, coinGradingCompanyMatches(targetMetadata, candidate));
@@ -6298,8 +6323,8 @@ export function coinsSingleVisualScore(listing: VisualSourceCandidate, targetMet
     candidateText,
   ));
   add('yearDate', 15, coinScoreValueMatches(
-    coinScoreTargetValue(targetDetails, ['year', 'date', 'issueYear', 'mintYear']), listing,
-    ['year', 'date', 'issueYear', 'mintYear'], [/(?:^|[^0-9])((?:17|18|19|20)\d{2})(?:[^0-9]|$)/i],
+    coinScoreTargetValue(targetDetails, ['year', 'issueYear', 'mintYear']), listing,
+    ['year', 'issueYear', 'mintYear'], [/(?:^|[^0-9])((?:17|18|19|20)\d{2})(?:[^0-9]|$)/i],
   ));
   add('denomination', 15, coinScoreValueMatches(
     coinScoreTargetValue(targetDetails, ['denomination', 'coinDenomination']), listing,
@@ -6376,7 +6401,7 @@ export function coinsSetVisualScore(listing: VisualSourceCandidate, targetMetada
   };
   const setName = coinSetScoreTargetValue(targetDetails, ['setName', 'series', 'coinSeries', 'coinType'], extractTargetTitle(targetMetadata));
   add('setNameSeries', 25, coinTitleSeriesTypeMatches(setName, candidateText));
-  add('yearDate', 20, coinScoreValueMatches(coinSetScoreTargetValue(targetDetails, ['year', 'date', 'issueYear']), listing, ['year', 'date', 'issueYear'], [/(?:^|[^0-9])((?:17|18|19|20)\d{2})(?:[^0-9]|$)/i]));
+  add('yearDate', 20, coinScoreValueMatches(coinSetScoreTargetValue(targetDetails, ['year', 'issueYear']), listing, ['year', 'issueYear'], [/(?:^|[^0-9])((?:17|18|19|20)\d{2})(?:[^0-9]|$)/i]));
   add('countryIssuingAuthority', 15, coinScoreValueMatches(coinSetScoreTargetValue(targetDetails, ['country', 'issuingCountry', 'issuingAuthority']), listing, ['country', 'issuingCountry', 'issuingAuthority'], [/\b(United States|USA|US|Canada|Mexico|Australia|United Kingdom|Great Britain)\b/i]));
   add('setType', 15, coinScoreValueMatches(targetDetails.setType, listing, ['setType', 'type'], [/\b((?:proof\s+set|mint\s+set|commemorative\s+set|type\s+set))\b/i]));
   add('numberOfCoins', 15, coinSetNumberMatches(coinSetScoreTargetValue(targetDetails, ['numberOfCoins', 'numberOfCoinsInSet', 'coinCount']), listing));
