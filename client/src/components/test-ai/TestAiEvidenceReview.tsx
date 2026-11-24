@@ -10,7 +10,15 @@ import { TestAiCandidateMasterList } from '../TestAiCandidateMasterList';
 import { TestAiSafeImage } from '../TestAiSafeImage';
 import { useTestAiCandidateDisplay } from '../TestAiCandidateStatus';
 
-export type EvidenceReviewSource = { id: string; label: string; packet?: any; rows?: any[]; status?: string; message?: string | null };
+export type EvidenceReviewSource = { id: string; label: string; kind?: string; packet?: any; rows?: any[]; status?: string; message?: string | null };
+
+function ngcCertificationStatus(status?: string): string {
+  return status === 'loading' ? 'Looking up certification details'
+    : status === 'success' ? 'Certification details returned · not marketplace candidates'
+    : status === 'error' ? 'Request failed — no certification details'
+    : status === 'not_found' ? 'No matching certification found'
+    : 'Not searched or still awaiting certification response';
+}
 
 /** Display the complete retained population, not the small analyzer submission subset. */
 export function evidenceReviewCandidates(source: EvidenceReviewSource): any[] {
@@ -239,7 +247,7 @@ export function TestAiEvidenceReview({ item, side, summary: suppliedSummary, sou
       {reconciledGroups.filter(source => source.candidates.length > 0).map(source => <TestAiCandidateMasterList key={source.id} listings={source.candidates} sourceLabel={source.label} targetImageUrl={item.primaryPhotoUrl} scope={{ side: scopeSide, sourceId: source.id }} reconciled />)}
       {displayed.length === 0 && <p role="status" className="rounded-lg border border-slate-800 bg-slate-900/40 p-4 text-sm text-slate-300">No candidate records are available yet. Source status and any retrieval errors are listed below; this is not proof that the marketplace has no matches.</p>}
     </div>
-    <div className="rounded-lg border border-slate-800 p-3"><h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Source results</h3><div className="space-y-2">{reconciledGroups.map(source => <div key={source.id} className="text-xs"><div className="flex flex-wrap items-baseline justify-between gap-1"><span className="text-slate-200">{source.label}</span><span className={source.status === 'error' || source.status === 'partial' ? 'text-amber-200' : 'text-slate-400'}>{source.candidates.length > 0 ? `${source.candidates.length} candidates displayed${source.status === 'partial' || source.status === 'error' ? ' · partial/error response retained' : ''}` : source.status === 'error' ? 'Request failed — no candidate records' : source.status === 'idle' ? 'Not searched or still awaiting response' : source.status === 'not_found' ? 'No usable candidate records / review unresolved' : 'No candidate records returned'}</span></div>{source.message && <p className="mt-1 rounded border border-amber-700/40 bg-amber-950/20 px-2 py-1 text-amber-200">{source.message}</p>}</div>)}</div></div>
+    <div className="rounded-lg border border-slate-800 p-3"><h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Source results</h3><div className="space-y-2">{reconciledGroups.map(source => <div key={source.id} className="text-xs"><div className="flex flex-wrap items-baseline justify-between gap-1"><span className="text-slate-200">{source.label}</span><span className={source.status === 'error' || source.status === 'partial' ? 'text-amber-200' : 'text-slate-400'}>{source.id === 'ngc' && source.kind === 'certification' ? ngcCertificationStatus(source.status) : source.candidates.length > 0 ? `${source.candidates.length} candidates displayed${source.status === 'partial' || source.status === 'error' ? ' · partial/error response retained' : ''}` : source.status === 'error' ? 'Request failed — no candidate records' : source.status === 'idle' ? 'Not searched or still awaiting response' : source.status === 'not_found' ? 'No usable candidate records / review unresolved' : 'No candidate records returned'}</span></div>{source.message && <p className="mt-1 rounded border border-amber-700/40 bg-amber-950/20 px-2 py-1 text-amber-200">{source.message}</p>}</div>)}</div></div>
     <details className="rounded-lg border border-slate-800 bg-slate-950/50 p-3"><summary className="cursor-pointer text-xs font-semibold text-slate-300">Evidence diagnostics — identity, guides and source notes</summary><div className="mt-3 space-y-3 text-xs text-slate-400">
       <p>{summary.identityReadiness.missingCriticalFields.length ? `Missing target identifiers: ${summary.identityReadiness.missingCriticalFields.join(', ')}` : 'Target category-critical identifiers are supplied.'}</p>
       <p>{summary.evidenceSufficiency.message}</p>

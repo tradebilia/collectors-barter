@@ -16,6 +16,7 @@ import { TestAiCandidateMasterList as CandidateMasterList } from '@/components/T
 import { TestAiEvidenceReview } from '@/components/test-ai/TestAiEvidenceReview';
 import { TestAiWorkStatus } from '@/components/test-ai/TestAiWorkStatus';
 import { TestAiItemAudit } from '@/components/test-ai/TestAiItemAudit';
+import { TestAiNgcCertification, useTestAiNgcCertification } from '@/components/test-ai/TestAiNgcCertification';
 import { TestAiSourceStatusBadges, TestAiSourceRelevanceSummary, TestAiCandidateDisplayProvider, TestAiCandidateStatus, TestAiVisualReviewRow, TestAiExecutionSummary, TestAiFinalUseSummary, TestAiSourcePopulationSummary, TestAiFinalLedgerRow, TestAiProcessCompleteNotice as ProcessCompleteNotice, TestAiSourceMetricSummary, TestAiSourceCurrentWindowCount, selectTestAiVisualDisplayRows } from '@/components/TestAiCandidateStatus';
 import { TestAiSafeImage } from '@/components/TestAiSafeImage';
 import { candidateDisplayKey, collectEbayCandidateDisplayOccurrences, mergeCandidateDisplayGroups, mergeVisualReviewDisplayBatches, mergeEbayCandidateDisplayData, stampCandidateDisplayIntake, type CandidateFinalDisplayOutcome } from '@shared/testAiCandidateLedger';
@@ -2911,6 +2912,7 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
   const wikidataCategory = item.category === 'movies' ? 'movies' : 'autographs';
   const wikidataQuery = String(wikidataCategory === 'autographs' ? (details.signer || item.title) : (details.title || details.movieTitle || item.title)).trim();
   const certNumber = item.certId || '';
+  const ngcLookup = useTestAiNgcCertification(item, enabledSources.has('ngc'));
 
   const tcgdexQuery = trpc.testAI.getTcgDexCatalog.useQuery(tcgdexInput, { enabled: enabledSources.has('tcgdex') && item.category === 'pokemon' && tcgdexInput.query.length >= 2 });
   const catalogGameInput = useMemo(() => ({ title: gameInput.title }), [gameInput.title]);
@@ -3302,6 +3304,7 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
     if (enabledSources.has('smithsonian')) add({ id: 'smithsonian', label: 'Smithsonian', kind: 'reference', status: evidenceStatus(smithsonianEvidenceData), fields: factualFields(smithsonianEvidenceData, 'smithsonian'), message: smithsonianEvidenceData?.message ?? null });
     if (enabledSources.has('numista')) add({ id: 'numista', label: 'Numista Coin Catalog', kind: 'reference', role: numistaEvidenceData?.data?.guideValue ? 'valuation_guide' : 'reference_context', status: evidenceStatus(numistaEvidenceData), fields: { ...factualFields(numistaEvidenceData, 'numista'), guideValue: numistaEvidenceData?.data?.guideValue, guideGrade: numistaEvidenceData?.data?.guideGrade, guideSelectedGrade: numistaEvidenceData?.data?.guideSelectedGrade, guideMatchType: numistaEvidenceData?.data?.guideMatchType, guideRecordedSales: 0, guideTotalRecordedSales: 0, ...guideAnchorFields(numistaEvidenceData?.guideAnchor) }, message: numistaEvidenceData?.message ?? null });
     if (enabledSources.has('wikidata')) add({ id: 'wikidata', label: 'Wikidata', kind: 'reference', status: evidenceStatus(wikidataEvidenceData), fields: factualFields(wikidataEvidenceData, 'wikidata'), message: wikidataEvidenceData?.message ?? null });
+    if (enabledSources.has('ngc')) observations.push(ngcLookup.observation);
     if (enabledSources.has('cgc')) add({ id: 'cgc', label: 'Parse.bot CGC Comics', kind: 'certification', status: evidenceStatus(cgcEvidenceData), fields: { title: cgcEvidenceData?.data?.title, issueNumber: cgcEvidenceData?.data?.issueNumber, year: cgcEvidenceData?.data?.year, publisher: cgcEvidenceData?.data?.publisher, certificationCompany: 'CGC', grade: cgcEvidenceData?.data?.grade, labelCategory: cgcEvidenceData?.data?.labelCategory }, message: cgcEvidenceData?.message ?? null });
     if (enabledSources.has('psa')) add({ id: 'psa', label: 'Parse.bot PSA', kind: 'certification', status: evidenceStatus(psaEvidenceData), fields: { title: psaEvidenceData?.data?.cardTitle, player: psaEvidenceData?.data?.subject, year: psaEvidenceData?.data?.year, manufacturer: psaEvidenceData?.data?.brand, cardNumber: psaEvidenceData?.data?.cardNumber, certificationCompany: 'PSA', grade: psaEvidenceData?.data?.grade }, message: psaEvidenceData?.message ?? null });
     if (enabledSources.has('bgs')) add({ id: 'bgs', label: 'Parse.bot BGS', kind: 'certification', status: evidenceStatus(bgsEvidenceData), fields: { title: bgsEvidenceData?.data?.playerName, player: bgsEvidenceData?.data?.playerName, set: bgsEvidenceData?.data?.setName, cardNumber: bgsEvidenceData?.data?.cardNumber, year: bgsEvidenceData?.data?.year, manufacturer: bgsEvidenceData?.data?.manufacturer, certificationCompany: 'BGS', grade: bgsEvidenceData?.data?.finalGrade }, message: bgsEvidenceData?.message ?? null });
@@ -3331,7 +3334,7 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
           ? `${source.label}: ${source.message ?? 'Not searched or not completed.'}` : text;
       }),
     };
-  }, [item, marketItem, enabledSources, ebayData, soldCompsData, mercariSoldCompsData, hipstampData, pokemonPriceTrackerData, theCardApiData, cardsightAiData, lelandsData, pristineAuctionData, collectAuctionData, siriusSportsAuctionData, comicConnectData, pcgsAuctionData, oneThirtyPointData, specialistObservations, pwccEvidenceData, comicBookRealmEvidenceData, tcgdexEvidenceData, priceChartingEvidenceData, priceChartingCoinEvidenceData, priceChartingVideoGameEvidenceData, priceChartingVideoGameCandidateEvidenceData, priceChartingVideoGameUpc, priceChartingSlugEvidenceData, priceChartingMoversEvidenceData, discogsSearchCriteria.isMusic, discogsEvidenceData, discogsCandidates, selectedDiscogsReleaseId, rawgEvidenceData, igdbEvidenceData, smithsonianEvidenceData, numistaEvidenceData, wikidataEvidenceData, cgcEvidenceData, psaEvidenceData, bgsEvidenceData, sgcEvidenceData, pcgsEvidenceData, priceChartingCoinQuery.isFetching, priceChartingVideoGameQuery.isFetching, priceChartingVideoGameCandidateQuery.isFetching, priceChartingQuery.isFetching, priceChartingSlugQuery.isFetching, numistaQuery.isFetching, hasPriceChartingCoinQueryInput, canSearchPriceChartingVideoGames]);
+  }, [item, marketItem, enabledSources, ebayData, soldCompsData, mercariSoldCompsData, hipstampData, pokemonPriceTrackerData, theCardApiData, cardsightAiData, lelandsData, pristineAuctionData, collectAuctionData, siriusSportsAuctionData, comicConnectData, pcgsAuctionData, oneThirtyPointData, specialistObservations, pwccEvidenceData, comicBookRealmEvidenceData, tcgdexEvidenceData, priceChartingEvidenceData, priceChartingCoinEvidenceData, priceChartingVideoGameEvidenceData, priceChartingVideoGameCandidateEvidenceData, priceChartingVideoGameUpc, priceChartingSlugEvidenceData, priceChartingMoversEvidenceData, discogsSearchCriteria.isMusic, discogsEvidenceData, discogsCandidates, selectedDiscogsReleaseId, rawgEvidenceData, igdbEvidenceData, smithsonianEvidenceData, numistaEvidenceData, wikidataEvidenceData, cgcEvidenceData, psaEvidenceData, bgsEvidenceData, sgcEvidenceData, pcgsEvidenceData, ngcLookup.observation, priceChartingCoinQuery.isFetching, priceChartingVideoGameQuery.isFetching, priceChartingVideoGameCandidateQuery.isFetching, priceChartingQuery.isFetching, priceChartingSlugQuery.isFetching, numistaQuery.isFetching, hasPriceChartingCoinQueryInput, canSearchPriceChartingVideoGames]);
 
   useEffect(() => {
     onSummaryChange?.(summary);
@@ -3355,7 +3358,7 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
     tcgdex: tcgdexQuery.isFetching, rawg: rawgQuery.isFetching, igdb: igdbQuery.isFetching,
     wikidata: wikidataQueryResult.isFetching, smithsonian: smithsonianQuery.isFetching, numista: numistaQuery.isFetching,
     cgc: cgcQuery.isFetching, psa: psaQuery.isFetching, bgs: bgsQuery.isFetching, sgc: sgcQuery.isFetching, pcgs: pcgsQuery.isFetching,
-    discogs: discogsQuery.isFetching,
+    discogs: discogsQuery.isFetching, ngc: ngcLookup.isFetching,
     pricecharting: priceChartingQuery.isFetching || priceChartingCoinQuery.isFetching || priceChartingVideoGameQuery.isFetching
       || priceChartingVideoGameCandidateQuery.isFetching || priceChartingSlugQuery.isFetching || priceChartingMoversQuery.isFetching,
     pwcc: pwccQuery.isFetching, comic_book_realm: comicBookRealmQuery.isFetching,
@@ -3365,6 +3368,7 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
     packet: extraReviewPackets[source.id] ?? reviewPackets[source.id],
   }));
   const sourceDetails = <>
+    {enabledSources.has('ngc') && <TestAiNgcCertification lookup={ngcLookup} side={side} />}
     {enabledSources.has('discogs') && discogsSearchCriteria.isMusic && discogsCandidates.length > 1 && <details className="rounded border border-slate-800 p-3">
       <summary className="cursor-pointer text-xs text-slate-300">Discogs reference selection</summary>
       <label className="mt-2 block text-xs text-slate-300">Confirm exact release / pressing</label>
@@ -4473,50 +4477,7 @@ function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysi
 
 // ─── Data Column ─────────────────────────────────────────────────────────────
 
-function NgcSection({ item, side }: { item: SelectedItem; side: 'left' | 'right' }) {
-  const accentColor = side === 'left' ? 'text-cyan-300' : 'text-amber-300';
-  const storedGrade = String(item.grade ?? '').trim();
-  const numericGrade = normalizeNgcGradeForDisplay(storedGrade);
-  const { data, isLoading } = trpc.testAI.getNgcData.useQuery(
-    { certNumber: item.certId || '', grade: storedGrade },
-    { enabled: !!item.certId && item.gradingCompany === 'NGC' && !!storedGrade },
-  );
-  if (!item.certId || item.gradingCompany !== 'NGC') return (
-    <div className="bg-gray-800/30 rounded-lg p-3 border border-dashed border-gray-700/40 space-y-2">
-      <p className={`text-[11px] font-bold uppercase ${accentColor}`}>🪙 NGC Cert Lookup</p>
-      <p className="text-gray-500 text-[10px]">Enter an NGC certification number and grade for individual verification. For MS69, NGC receives certificate plus numeric grade 69.</p>
-    </div>
-  );
-  return (
-    <div className="bg-gray-800/30 rounded-lg p-3 border border-gray-700/20 space-y-3">
-      <div className="flex items-center justify-between">
-        <p className={`text-[11px] font-bold uppercase ${accentColor}`}>🪙 NGC Certification Lookup</p>
-        {isLoading && <Spinner className="w-3 h-3" />}
-      </div>
-      <MarketplaceQueryBanner item={item} query={`certificate=${item.certId}&grade=${numericGrade}`} isLoading={isLoading} />
-      <p className="text-gray-500 text-[10px]">NGC receives the certificate number and numeric grade only; MS69 is sent as 69.</p>
-      {!storedGrade && <p className="rounded border border-amber-700/30 bg-amber-900/20 p-2 text-[10px] text-amber-300">A grade is required before NGC can run the lookup.</p>}
-      {data?.status === 'error' && <p className="rounded border border-red-700/30 bg-red-900/20 p-2 text-[10px] text-red-400">{data.message}</p>}
-      {data?.status === 'not_found' && <p className="rounded border border-amber-700/30 bg-amber-900/20 p-2 text-[10px] text-amber-300">{data.message}</p>}
-      {data?.status === 'success' && data.data && (
-        <div className="space-y-2 rounded bg-gray-900/40 p-2">
-          <p className="text-[12px] font-semibold text-white">{data.data.title || 'NGC certified coin'}</p>
-          <div className="grid grid-cols-2 gap-2 text-[10px]">
-            <div><p className="text-[9px] uppercase text-gray-500">Certificate</p><p className="font-semibold text-white">{data.data.certificationNumber}</p></div>
-            <div><p className="text-[9px] uppercase text-gray-500">Grade sent</p><p className="font-bold text-cyan-300">{data.numericGrade}</p></div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function normalizeNgcGradeForDisplay(value: string): string {
-  const match = value.match(/(\d{1,2})(?:\.0)?/);
-  return match ? String(Number(match[1])) : value.trim();
-}
-
-function DataColumn({ item, searchItem, side, visualProvider, enabledSources, ebayData, ebayEvidenceData, ebayLoading, onEbayVisualReview, soldCompsData, soldCompsLoading, mercariSoldCompsData, mercariSoldCompsLoading, tcgplayerSoldCompsData, tcgplayerSoldCompsLoading, hipstampData, pokemonPriceTrackerData, pokemonPriceTrackerLoading, theCardApiData, theCardApiLoading, cardsightAiData, cardsightAiLoading, comcData, comcLoading, lelandsData, lelandsLoading, pristineAuctionData, pristineAuctionLoading, collectAuctionData, collectAuctionLoading, siriusSportsAuctionData, siriusSportsAuctionLoading, comicConnectData, comicConnectLoading, pcgsAuctionData, pcgsAuctionLoading, oneThirtyPointData, onEvidenceSummary, onSpecialistSales, finalDisplayOutcome }: {
+export function DataColumn({ item, searchItem, side, visualProvider, enabledSources, ebayData, ebayEvidenceData, ebayLoading, onEbayVisualReview, soldCompsData, soldCompsLoading, mercariSoldCompsData, mercariSoldCompsLoading, tcgplayerSoldCompsData, tcgplayerSoldCompsLoading, hipstampData, pokemonPriceTrackerData, pokemonPriceTrackerLoading, theCardApiData, theCardApiLoading, cardsightAiData, cardsightAiLoading, comcData, comcLoading, lelandsData, lelandsLoading, pristineAuctionData, pristineAuctionLoading, collectAuctionData, collectAuctionLoading, siriusSportsAuctionData, siriusSportsAuctionLoading, comicConnectData, comicConnectLoading, pcgsAuctionData, pcgsAuctionLoading, oneThirtyPointData, onEvidenceSummary, onSpecialistSales, finalDisplayOutcome }: {
   item: SelectedItem | null;
   searchItem: SelectedItem | null;
   side: 'left' | 'right';
@@ -4609,7 +4570,7 @@ function DataColumn({ item, searchItem, side, visualProvider, enabledSources, eb
         { id: 'hipstamp', label: getTestAiSourceLabel('hipstamp', 'HIPStamp Active Listings'), data: hipstampData },
         { id: 'goldin', label: getTestAiSourceLabel('goldin', 'Goldin'), data: specialistPackets.goldin, loading: false },
         ...Array.from(enabledSources).filter((sourceId) => !['ebay_active', 'sold_comps', 'mercari_sold_comps', 'tcgplayer_sold_comps', 'pokemon_price_tracker', 'the_card_api', 'cardsight_ai', 'comc_parse', 'lelands', 'pristine_auction', 'collect_auction', 'sirius_sports_auctions', 'comicconnect', 'pcgs_auction_results', 'hipstamp', 'goldin'].includes(sourceId)).map((sourceId) => ({ id: sourceId, label: getTestAiSourceLabel(sourceId), data: specialistPackets[sourceId] })),
-      ].filter((source) => enabledSources.has(source.id as SourceId))} />
+      ].filter((source) => source.id !== 'ngc' && enabledSources.has(source.id as SourceId))} />
       <EvidenceNormalizationSummary item={item} marketItem={queryItem} side={side} enabledSources={enabledSources} ebayData={ebayEvidenceData ?? ebayData} soldCompsData={soldCompsData} mercariSoldCompsData={mercariSoldCompsData} hipstampData={hipstampData} pokemonPriceTrackerData={pokemonPriceTrackerData} theCardApiData={theCardApiData} cardsightAiData={cardsightAiData} lelandsData={lelandsData} pristineAuctionData={pristineAuctionData} collectAuctionData={collectAuctionData} siriusSportsAuctionData={siriusSportsAuctionData} pcgsAuctionData={pcgsAuctionData} oneThirtyPointData={oneThirtyPointData} comicConnectData={comicConnectData} specialistObservations={specialistObservationList} extraReviewPackets={{ ...specialistPackets, comc_parse: comcData, tcgplayer_sold_comps: tcgplayerSoldCompsData }} sourcePending={{ ebay_active: ebayLoading, sold_comps: soldCompsLoading, mercari_sold_comps: mercariSoldCompsLoading, tcgplayer_sold_comps: tcgplayerSoldCompsLoading, pokemon_price_tracker: pokemonPriceTrackerLoading, the_card_api: theCardApiLoading, cardsight_ai: cardsightAiLoading, comc_parse: comcLoading, lelands: lelandsLoading, pristine_auction: pristineAuctionLoading, collect_auction: collectAuctionLoading, sirius_sports_auctions: siriusSportsAuctionLoading, comicconnect: comicConnectLoading, pcgs_auction_results: pcgsAuctionLoading }} onSummaryChange={onEvidenceSummary}>
       <details className="rounded-xl border border-slate-800 bg-slate-950/40 p-3" aria-label="Source and technical audit">
         <summary className="cursor-pointer text-sm font-semibold text-slate-300">Source and technical audit — queries, retrieval and provider details</summary>
@@ -4648,7 +4609,6 @@ function DataColumn({ item, searchItem, side, visualProvider, enabledSources, eb
       {enabledSources.has('bgs') && <BeckettSection item={item} side={side} />}
       {enabledSources.has('sgc') && <SgcSection item={item} side={side} />}
       {enabledSources.has('pcgs') && <PcgsSection item={item} side={side} auctionData={pcgsAuctionData} auctionLoading={pcgsAuctionLoading} />}
-      {enabledSources.has('ngc') && <NgcSection item={item} side={side} />}
       {enabledSources.has('pricecharting') && <PriceChartingSection item={item} side={side} />}
       {enabledSources.has('one_thirty_point') && <OneThirtyPointSection item={searchItem ?? item} side={side} />}
       {enabledSources.has('tcgdex') && <TcgDexSection item={item} side={side} />}
@@ -4662,7 +4622,7 @@ function DataColumn({ item, searchItem, side, visualProvider, enabledSources, eb
       {enabledSources.has('comic_book_realm') && <ComicBookRealmSection item={queryItem} side={side} />}
       {enabledSources.has('pwcc') && <PwccSection item={searchItem ?? item} side={side} />}
       {enabledSources.has('gocollect') && <PlaceholderSection sourceId="gocollect" side={side} />}
-      {SANDBOX_SPECIALIST_SOURCES.filter((source) => source.id !== 'comicconnect' && source.id !== 'comic_book_realm' && enabledSources.has(source.id)).map((source) => <SandboxSpecialistSection key={source.id} source={source} item={queryItem} side={side} visualProvider={visualProvider} onEvidenceObservation={onSpecialistObservation} onCandidatePacket={onCandidatePacket} onSales={onSpecialistSales} />)}
+      {SANDBOX_SPECIALIST_SOURCES.filter((source) => source.id !== 'ngc' && source.id !== 'comicconnect' && source.id !== 'comic_book_realm' && enabledSources.has(source.id)).map((source) => <SandboxSpecialistSection key={source.id} source={source} item={queryItem} side={side} visualProvider={visualProvider} onEvidenceObservation={onSpecialistObservation} onCandidatePacket={onCandidatePacket} onSales={onSpecialistSales} />)}
         </div>
       </details>
       </EvidenceNormalizationSummary>
