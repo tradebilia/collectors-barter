@@ -3382,9 +3382,11 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
       {children}
     </PriceChartingVideoGameDataContext.Provider>
   </>;
-  const runSummaryPriceChartingGuideData = item.category === 'video_games'
-    ? (priceChartingVideoGameUpc ? priceChartingVideoGameEvidenceData : priceChartingVideoGameCandidateEvidenceData)
-    : undefined;
+  const runSummaryPriceChartingGuideData = item.category === 'coins'
+    ? priceChartingCoinEvidenceData
+    : item.category === 'video_games'
+      ? (priceChartingVideoGameUpc ? priceChartingVideoGameEvidenceData : priceChartingVideoGameCandidateEvidenceData)
+      : priceChartingEvidenceData;
   return side === 'left' ? <TestAiItemAudit item={marketItem} displayItem={item} summary={summary} sources={auditSources} priceChartingGuideData={runSummaryPriceChartingGuideData}>
     {sourceDetails}
   </TestAiItemAudit> : <><TestAiEvidenceReview item={item} side={side} summary={summary} sources={auditSources} priceChartingGuideData={runSummaryPriceChartingGuideData} />{sourceDetails}</>;
