@@ -41,6 +41,11 @@ describe('internal Test AI source-category applicability policy', () => {
     expect(getEligibleTestAiSources({ category: 'vinyl', hasTitle: true }).map((source) => source.sourceId)).not.toContain('discogs');
   });
 
+  it('keeps Numista for single coins but excludes it for Coin Set targets', () => {
+    expect(getEligibleTestAiSources({ category: 'coins', itemType: 'single_coin', hasTitle: true }).map((source) => source.sourceId)).toContain('numista');
+    expect(getEligibleTestAiSources({ category: 'coins', itemType: 'coin_set', hasTitle: true }).map((source) => source.sourceId)).not.toContain('numista');
+  });
+
   it('shows active specialist sources in their researched categories while excluding Goldin from Stamps, Music, and Disney Pins plus Weiss/Hake’s from Video Games', () => {
     const coinIds = getEligibleTestAiSources({ category: 'coins', gradingCompany: 'NGC', hasTitle: true }).map((source) => source.sourceId);
     expect(coinIds).not.toContain('coin_archives');

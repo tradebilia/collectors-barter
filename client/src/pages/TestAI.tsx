@@ -676,7 +676,8 @@ function SourceSelector({ enabled, onChange, side, item }: {
                   && item?.category.trim().toLowerCase().replace(/[_-]+/g, ' ') === 'video games'
                   && !priceChartingVideoGameUpc
                   && !priceChartingVideoGameSearchIdentity;
-                const isSelectable = !isCollectionLotItemType(item?.itemType) && !isPermissionPending && !isDeferred && !missingPriceChartingVideoGameIdentity;
+                const numistaCoinSetDisabled = source.id === 'numista' && !!item && isCoinSetTarget(item.category, item.itemType);
+                const isSelectable = !isCollectionLotItemType(item?.itemType) && !isPermissionPending && !isDeferred && !missingPriceChartingVideoGameIdentity && !numistaCoinSetDisabled;
                 const pendingTestLabel = source.liveTestStatus === 'verified'
                   ? 'item test passed'
                   : source.liveTestStatus === 'partial'
@@ -714,8 +715,8 @@ function SourceSelector({ enabled, onChange, side, item }: {
                     key={source.id}
                     onClick={() => isSelectable && toggle(source.id as SourceId)}
                     disabled={!isSelectable}
-                    title={`${source.description}${isApplicable ? ' Applicable to the loaded item.' : ''}${testResult === 'match' ? ' Confirmed match for this category/source test.' : ''}${testResult === 'mismatch' ? ' Confirmed mismatch for this category/source test.' : ''}${isPermissionPending ? ' Remote lookup remains disabled.' : ''}${isDeferred ? ' It is not applicable or activatable.' : ''}${missingPriceChartingVideoGameIdentity ? ' Add either a valid 8–14 digit UPC/barcode or structured Game Title and Platform before PriceCharting can be used for this video game.' : ''}`}
-                    aria-label={`${source.label}${isApplicable ? ' — applicable to loaded item' : ''}${testResult === 'match' ? ' — confirmed match' : ''}${testResult === 'mismatch' ? ' — confirmed mismatch' : ''}${isPermissionPending ? ' — permission pending and disabled' : ''}${isDeferred ? ' — deferred by owner and disabled' : ''}${missingPriceChartingVideoGameIdentity ? ' — disabled until a UPC or structured Game Title and Platform are supplied' : ''}`}
+                    title={`${source.description}${isApplicable ? ' Applicable to the loaded item.' : ''}${testResult === 'match' ? ' Confirmed match for this category/source test.' : ''}${testResult === 'mismatch' ? ' Confirmed mismatch for this category/source test.' : ''}${isPermissionPending ? ' Remote lookup remains disabled.' : ''}${isDeferred ? ' It is not applicable or activatable.' : ''}${missingPriceChartingVideoGameIdentity ? ' Add either a valid 8–14 digit UPC/barcode or structured Game Title and Platform before PriceCharting can be used for this video game.' : ''}${numistaCoinSetDisabled ? ' Numista supports single coins only; Coin Set targets are excluded.' : ''}`}
+                    aria-label={`${source.label}${isApplicable ? ' — applicable to loaded item' : ''}${testResult === 'match' ? ' — confirmed match' : ''}${testResult === 'mismatch' ? ' — confirmed mismatch' : ''}${isPermissionPending ? ' — permission pending and disabled' : ''}${isDeferred ? ' — deferred by owner and disabled' : ''}${missingPriceChartingVideoGameIdentity ? ' — disabled until a UPC or structured Game Title and Platform are supplied' : ''}${numistaCoinSetDisabled ? ' — disabled for Coin Set targets; Numista supports single coins only' : ''}`}
                     className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border transition-all disabled:cursor-not-allowed ${sourceClassName}`}
                   >
                     <span>{source.icon}</span>
@@ -2686,7 +2687,7 @@ function SmithsonianSection({ item, side }: { item: SelectedItem; side: 'left' |
 
 function NumistaSection({ item, side }: { item: SelectedItem; side: 'left' | 'right' }) {
   const accentColor = side === 'left' ? 'text-cyan-300' : 'text-amber-300';
-  const supported = item.category === 'coins';
+  const supported = item.category === 'coins' && !isCoinSetTarget(item.category, item.itemType);
   const { data, isLoading } = trpc.testAI.getNumistaCoinData.useQuery({
     category: item.category,
     title: item.title,
@@ -2938,7 +2939,8 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
     itemDetails: item.itemDetails ?? undefined,
   }, { enabled: enabledSources.has('discogs') && discogsSearchCriteria.isMusic && discogsSearchCriteria.releaseTitle.length >= 2 });
   const smithsonianQuery = trpc.testAI.getSmithsonianStampReference.useQuery({ query: item.title }, { enabled: enabledSources.has('smithsonian') && item.category === 'stamps' && !!item.title });
-  const numistaQuery = trpc.testAI.getNumistaCoinData.useQuery({ ...guideTargetInput(marketItem), imageUrl: item.primaryPhotoUrl ?? undefined }, { enabled: enabledSources.has('numista') && item.category === 'coins' && !!item.title, retry: false });
+  const numistaSupported = item.category === 'coins' && !isCoinSetTarget(item.category, item.itemType);
+  const numistaQuery = trpc.testAI.getNumistaCoinData.useQuery({ ...guideTargetInput(marketItem), imageUrl: item.primaryPhotoUrl ?? undefined }, { enabled: enabledSources.has('numista') && numistaSupported && !!item.title, retry: false });
   const wikidataQueryResult = trpc.testAI.getWikidataMetadata.useQuery({ query: wikidataQuery, category: wikidataCategory }, { enabled: enabledSources.has('wikidata') && (item.category === 'movies' || item.category === 'autographs') && !!wikidataQuery });
   const psaQuery = trpc.testAI.getPSAData.useQuery({ certNumber }, { enabled: enabledSources.has('psa') && !!certNumber });
   const bgsQuery = trpc.testAI.getBeckettData.useQuery({ certNumber }, { enabled: enabledSources.has('bgs') && !!certNumber });
@@ -2960,7 +2962,7 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
   const rawgEvidenceData = useSourceOutcomeData(rawgQuery).data;
   const igdbEvidenceData = useSourceOutcomeData(igdbQuery).data;
   const smithsonianEvidenceData = useSourceOutcomeData(smithsonianQuery).data;
-  const numistaEvidenceData = useSourceOutcomeData(numistaQuery, item.category !== 'coins' ? 'The current guide lookup supports Coins only.' : undefined).data;
+  const numistaEvidenceData = useSourceOutcomeData(numistaQuery, item.category !== 'coins' ? 'The current guide lookup supports Coins only.' : isCoinSetTarget(item.category, item.itemType) ? 'Numista supports single coins only; Coin Set targets are excluded.' : undefined).data;
   const wikidataEvidenceData = useSourceOutcomeData(wikidataQueryResult).data;
   const cgcEvidenceData = useSourceOutcomeData(cgcQuery).data;
   const psaEvidenceData = useSourceOutcomeData(psaQuery).data;
@@ -3016,7 +3018,7 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
         notSearchedReason: item.category === 'coins' && !hasPriceChartingCoinQueryInput ? 'Coin year and variety prerequisites are not supplied.'
           : item.category === 'video_games' && !priceChartingVideoGameUpc && !canSearchPriceChartingVideoGames ? 'A UPC or title-and-platform identity is required.' : undefined,
       } : observation.id === 'numista' ? { isFetching: numistaQuery.isFetching,
-        notSearchedReason: item.category !== 'coins' ? 'The current guide lookup supports Coins only.' : !item.title ? 'A title is required.' : undefined,
+        notSearchedReason: item.category !== 'coins' ? 'The current guide lookup supports Coins only.' : isCoinSetTarget(item.category, item.itemType) ? 'Numista supports single coins only; Coin Set targets are excluded.' : !item.title ? 'A title is required.' : undefined,
       } : undefined;
       observations.push({ ...observation, message: evidenceMessage(sourcePackets[observation.id], observation.message, lifecycle) });
     };
@@ -3306,7 +3308,7 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
     if (enabledSources.has('rawg')) add({ id: 'rawg', label: 'RAWG', kind: 'reference', status: evidenceStatus(rawgEvidenceData), fields: factualFields(rawgEvidenceData, 'rawg'), message: rawgEvidenceData?.message ?? null });
     if (enabledSources.has('igdb')) add({ id: 'igdb', label: 'IGDB', kind: 'reference', status: evidenceStatus(igdbEvidenceData), fields: factualFields(igdbEvidenceData, 'igdb'), message: igdbEvidenceData?.message ?? null });
     if (enabledSources.has('smithsonian')) add({ id: 'smithsonian', label: 'Smithsonian', kind: 'reference', status: evidenceStatus(smithsonianEvidenceData), fields: factualFields(smithsonianEvidenceData, 'smithsonian'), message: smithsonianEvidenceData?.message ?? null });
-    if (enabledSources.has('numista')) add({ id: 'numista', label: 'Numista Coin Catalog', kind: 'reference', role: numistaEvidenceData?.data?.guideValue ? 'valuation_guide' : 'reference_context', status: evidenceStatus(numistaEvidenceData), fields: { ...factualFields(numistaEvidenceData, 'numista'), guideValue: numistaEvidenceData?.data?.guideValue, guideGrade: numistaEvidenceData?.data?.guideGrade, guideSelectedGrade: numistaEvidenceData?.data?.guideSelectedGrade, guideMatchType: numistaEvidenceData?.data?.guideMatchType, guideRecordedSales: 0, guideTotalRecordedSales: 0, ...guideAnchorFields(numistaEvidenceData?.guideAnchor) }, message: numistaEvidenceData?.message ?? null });
+    if (enabledSources.has('numista') && numistaSupported) add({ id: 'numista', label: 'Numista Coin Catalog', kind: 'reference', role: numistaEvidenceData?.data?.guideValue ? 'valuation_guide' : 'reference_context', status: evidenceStatus(numistaEvidenceData), fields: { ...factualFields(numistaEvidenceData, 'numista'), guideValue: numistaEvidenceData?.data?.guideValue, guideGrade: numistaEvidenceData?.data?.guideGrade, guideSelectedGrade: numistaEvidenceData?.data?.guideSelectedGrade, guideMatchType: numistaEvidenceData?.data?.guideMatchType, guideRecordedSales: 0, guideTotalRecordedSales: 0, ...guideAnchorFields(numistaEvidenceData?.guideAnchor) }, message: numistaEvidenceData?.message ?? null });
     if (enabledSources.has('wikidata')) add({ id: 'wikidata', label: 'Wikidata', kind: 'reference', status: evidenceStatus(wikidataEvidenceData), fields: factualFields(wikidataEvidenceData, 'wikidata'), message: wikidataEvidenceData?.message ?? null });
     if (enabledSources.has('ngc')) observations.push(ngcLookup.observation);
     if (enabledSources.has('cgc')) add({ id: 'cgc', label: 'Parse.bot CGC Comics', kind: 'certification', status: evidenceStatus(cgcEvidenceData), fields: { title: cgcEvidenceData?.data?.title, issueNumber: cgcEvidenceData?.data?.issueNumber, year: cgcEvidenceData?.data?.year, publisher: cgcEvidenceData?.data?.publisher, certificationCompany: 'CGC', grade: cgcEvidenceData?.data?.grade, labelCategory: cgcEvidenceData?.data?.labelCategory }, message: cgcEvidenceData?.message ?? null });
@@ -3395,7 +3397,7 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
     && item.category === 'coins' && item.gradingCompany === 'PCGS' && /^\d{7,8}$/.test(certNumber)
     && pcgsEvidenceData?.certNumber === certNumber
     ? pcgsEvidenceData : undefined;
-  const runSummaryNumistaGuideData = enabledSources.has('numista') && item.category === 'coins' && !!item.title
+  const runSummaryNumistaGuideData = enabledSources.has('numista') && numistaSupported && !!item.title
     && !numistaQuery.isFetching && !numistaQuery.error && numistaEvidenceData?.status === 'success'
     ? numistaEvidenceData : undefined;
   return side === 'left' ? <TestAiItemAudit item={marketItem} displayItem={item} summary={summary} sources={auditSources} priceChartingGuideData={runSummaryPriceChartingGuideData} pcgsGuideData={runSummaryPcgsGuideData} numistaGuideData={runSummaryNumistaGuideData}>
@@ -4630,7 +4632,7 @@ export function DataColumn({ item, searchItem, side, visualProvider, enabledSour
       {enabledSources.has('discogs') && <DiscogsSection item={item} side={side} />}
       {enabledSources.has('wikidata') && <WikidataSection item={item} side={side} />}
       {enabledSources.has('smithsonian') && <SmithsonianSection item={item} side={side} />}
-      {enabledSources.has('numista') && <NumistaSection item={item} side={side} />}
+      {enabledSources.has('numista') && !isCoinSetTarget(item.category, item.itemType) && <NumistaSection item={item} side={side} />}
       {enabledSources.has('cbcs') && <PlaceholderSection sourceId="cbcs" side={side} />}
       {enabledSources.has('comic_book_realm') && <ComicBookRealmSection item={queryItem} side={side} />}
       {enabledSources.has('pwcc') && <PwccSection item={searchItem ?? item} side={side} />}

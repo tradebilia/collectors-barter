@@ -83,6 +83,16 @@ describe('actual existing Coin guide route contracts', () => {
     expect(verifyGuideAnchors([result.guideAnchor!], TARGET, VERIFY).trustedAnchors).toHaveLength(1);
   });
 
+  it('does not acquire Numista data for a Coin Set target', async () => {
+    const target = { ...TARGET, itemType: 'coin_set', title: '1950 United States Mint Silver 5-Coin Set' };
+    const result = await caller().getNumistaCoinData(target);
+    expect(mocks.recover).not.toHaveBeenCalled();
+    expect(result.status).toBe('not_found');
+    expect(result.data).toBeNull();
+    expect(result.guideAnchor).toBeNull();
+    expect(result.guideWarnings.join(' ')).toContain('single coins only');
+  });
+
   it('rejects wrong grade/category/provider identity and incomplete Numista targets', async () => {
     expect((await caller().getPriceChartingCoinData({ ...SEARCH, guideTarget: { ...TARGET, grade: 'MS64' } })).guideAnchor).toBeNull();
     expect((await caller().getPriceChartingCoinData({ ...SEARCH, guideTarget: { ...TARGET, category: 'pokemon' } })).guideAnchor).toBeNull();

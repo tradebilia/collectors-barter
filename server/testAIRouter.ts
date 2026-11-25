@@ -4869,6 +4869,10 @@ export const testAIRouter = router({
     }))
     .query(async ({ ctx, input }) => {
       if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
+      if (isCoinSetTarget(input.category, input.itemType)) {
+        const message = 'Numista Coin Catalog supports single coins only; Coin Set targets are excluded.';
+        return { status: 'not_found' as const, message, data: null, visualFallback: { status: 'not_needed' as const, candidate: undefined }, guideAnchor: null, guideWarnings: [message] };
+      }
       const result = await recoverNumistaWithVisualFallback(input, lookupNumistaCoin);
       const guide = numistaCoinGuideQuote(result, { ...input, title: input.title ?? '' });
       return { ...result, ...guide };
