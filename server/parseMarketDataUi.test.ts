@@ -73,7 +73,8 @@ describe('Test AI Parse provider controls', () => {
 
   it('projects the PCGS CoinFacts guide value into the reference-only Run Summary card', () => {
     expect(testAiSource).toContain('guideValue: pcgsEvidenceData?.data?.priceGuideValue');
-    expect(evidenceReviewSource).toContain("const pcgsGuideValue = Number((sources.find(source => source.id === 'pcgs') as any)?.fields?.guideValue);");
+    expect(testAiSource).toContain('pcgsGuideData={runSummaryPcgsGuideData}');
+    expect(evidenceReviewSource).toContain('Number(pcgsGuideData.data?.priceGuideValue)');
     expect(evidenceReviewSource).toContain("const pcgsGuideRow: [string, number] = ['PCGS CoinFacts', pcgsGuideValue];");
     expect(evidenceReviewSource).toContain('Guide Reference');
   });

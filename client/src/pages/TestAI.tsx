@@ -3387,9 +3387,13 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
     : item.category === 'video_games'
       ? (priceChartingVideoGameUpc ? priceChartingVideoGameEvidenceData : priceChartingVideoGameCandidateEvidenceData)
       : priceChartingEvidenceData;
-  return side === 'left' ? <TestAiItemAudit item={marketItem} displayItem={item} summary={summary} sources={auditSources} priceChartingGuideData={runSummaryPriceChartingGuideData}>
+  const runSummaryPcgsGuideData = enabledSources.has('pcgs') && !pcgsQuery.isFetching && !pcgsQuery.error
+    && item.category === 'coins' && item.gradingCompany === 'PCGS' && /^\d{7,8}$/.test(certNumber)
+    && pcgsEvidenceData?.certNumber === certNumber
+    ? pcgsEvidenceData : undefined;
+  return side === 'left' ? <TestAiItemAudit item={marketItem} displayItem={item} summary={summary} sources={auditSources} priceChartingGuideData={runSummaryPriceChartingGuideData} pcgsGuideData={runSummaryPcgsGuideData}>
     {sourceDetails}
-  </TestAiItemAudit> : <><TestAiEvidenceReview item={item} side={side} summary={summary} sources={auditSources} priceChartingGuideData={runSummaryPriceChartingGuideData} />{sourceDetails}</>;
+  </TestAiItemAudit> : <><TestAiEvidenceReview item={item} side={side} summary={summary} sources={auditSources} priceChartingGuideData={runSummaryPriceChartingGuideData} pcgsGuideData={runSummaryPcgsGuideData} />{sourceDetails}</>;
 }
 
 function PlaceholderSection({ sourceId, side }: { sourceId: SourceId; side: 'left' | 'right' }) {
@@ -4921,11 +4925,11 @@ export default function TestAI() {
     { enabled: !rightIsCollectionLot && !!rightSearchItem && rightSourcesEnabled.has('comicconnect') }
   );
   const leftPcgsAuctionQuery = trpc.testAI.getPcgsAuctionData.useQuery(
-    { certNumber: leftItem?.certId || '', historyQueryVersion: 5 },
+    { certNumber: leftItem?.certId || '', historyQueryVersion: 6 },
     { enabled: !leftIsCollectionLot && !!leftItem && leftSourcesEnabled.has('pcgs') && leftItem.gradingCompany === 'PCGS' && /^\d{7,8}$/.test(leftItem.certId || ''), retry: false, staleTime: 10 * 60 * 1000 },
   );
   const rightPcgsAuctionQuery = trpc.testAI.getPcgsAuctionData.useQuery(
-    { certNumber: rightItem?.certId || '', historyQueryVersion: 5 },
+    { certNumber: rightItem?.certId || '', historyQueryVersion: 6 },
     { enabled: !rightIsCollectionLot && !!rightItem && rightSourcesEnabled.has('pcgs') && rightItem.gradingCompany === 'PCGS' && /^\d{7,8}$/.test(rightItem.certId || ''), retry: false, staleTime: 10 * 60 * 1000 },
   );
 

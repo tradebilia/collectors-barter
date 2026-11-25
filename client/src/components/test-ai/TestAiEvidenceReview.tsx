@@ -140,9 +140,9 @@ function formatRunSummaryPrice(value: number | null): string {
   return value === null ? 'Not available' : `$${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
 }
 
-export function TestAiEvidenceReview({ item, side, summary: suppliedSummary, sources, priceChartingGuideData }: {
+export function TestAiEvidenceReview({ item, side, summary: suppliedSummary, sources, priceChartingGuideData, pcgsGuideData }: {
   item: { id?: number; title: string; category: string; itemType?: string | null; primaryPhotoUrl?: string | null };
-  side: 'left' | 'right'; summary: NormalizedEvidenceSummary; sources: EvidenceReviewSource[]; priceChartingGuideData?: any;
+  side: 'left' | 'right'; summary: NormalizedEvidenceSummary; sources: EvidenceReviewSource[]; priceChartingGuideData?: any; pcgsGuideData?: any;
 }) {
   const summary = excludeRetiredTestAiEvidence(suppliedSummary);
   const context = useTestAiCandidateDisplay();
@@ -179,7 +179,11 @@ export function TestAiEvidenceReview({ item, side, summary: suppliedSummary, sou
     ['Box Only', readGuidePrice(['box_only', 'box_only_price'])],
     ['Manual Only', readGuidePrice(['manual_only', 'manual_only_price'])],
   ].filter(([, value]) => value !== null) as Array<[string, number]> : [];
-  const pcgsGuideValue = Number((sources.find(source => source.id === 'pcgs') as any)?.fields?.guideValue);
+  // Summary normalization intentionally removes arbitrary source fields.
+  // Reuse the current CoinFacts packet for reference display only, not a sale
+  // or a guide fallback authority. Failed/pending packets never expose old values.
+  const pcgsGuideValue = item.category === 'coins' && pcgsGuideData?.status === 'success'
+    ? Number(pcgsGuideData.data?.priceGuideValue) : NaN;
   const pcgsGuideRow: [string, number] = ['PCGS CoinFacts', pcgsGuideValue];
   const guideReferenceRows = item.category === 'video_games'
     ? videoGameGuideRows

@@ -97,8 +97,8 @@ function itemAuditRequestError(error: unknown): string {
   return `Item A final audit request failed. ${detail} No final decision is available for this run.`;
 }
 
-export function TestAiItemAudit({ item, displayItem = item, summary: suppliedSummary, sources, priceChartingGuideData, children }: {
-  item: ItemAuditTarget; displayItem?: ItemAuditTarget; summary: NormalizedEvidenceSummary; sources: ItemAuditSource[]; priceChartingGuideData?: any; children?: ReactNode;
+export function TestAiItemAudit({ item, displayItem = item, summary: suppliedSummary, sources, priceChartingGuideData, pcgsGuideData, children }: {
+  item: ItemAuditTarget; displayItem?: ItemAuditTarget; summary: NormalizedEvidenceSummary; sources: ItemAuditSource[]; priceChartingGuideData?: any; pcgsGuideData?: any; children?: ReactNode;
 }) {
   const summary = excludeRetiredTestAiEvidence(suppliedSummary);
   const sourcePending = isItemAuditSourcePending(sources);
@@ -191,7 +191,7 @@ export function TestAiItemAudit({ item, displayItem = item, summary: suppliedSum
       </div>}
     </section>
     <TestAiCandidateDisplayProvider side="item_a" outcome={current?.outcome} auditFailure={error}>
-      <TestAiEvidenceReview item={displayItem} side="left" summary={summary} sources={current?.sources ?? sources} priceChartingGuideData={priceChartingGuideData} />
+      <TestAiEvidenceReview item={displayItem} side="left" summary={summary} sources={current?.sources ?? sources} priceChartingGuideData={priceChartingGuideData} pcgsGuideData={pcgsGuideData} />
       {children}
     </TestAiCandidateDisplayProvider>
   </div>;

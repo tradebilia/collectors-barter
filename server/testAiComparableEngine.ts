@@ -2004,7 +2004,10 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
     // CoinFacts supplied it. Clear only that omission, and only after the
     // server-signed PCGS scope has been verified; explicit denomination, year,
     // mint-mark, grade, or other category conflicts remain unchanged.
-    const pcgsScope = sale.sourceId === 'pcgs_auction_results' && sale.sourceAdapter === 'pcgs_auction_results'
+    const pcgsReceipt = readServerNormalizationReport(sale);
+    const pcgsScope = pcgsReceipt?.sourceAdmission.verification === 'verified'
+      && pcgsReceipt.sourceAdmission.verifiedSourceId === 'pcgs_auction_results'
+      && sale.sourceId === 'pcgs_auction_results' && sale.sourceAdapter === 'pcgs_auction_results'
       ? sale.pcgsIdentityScope : undefined;
     if (categoryKey === 'coins' && (pcgsScope === 'certificate' || pcgsScope === 'pcgs_number_grade')
       && assessed.status === 'needs_review'

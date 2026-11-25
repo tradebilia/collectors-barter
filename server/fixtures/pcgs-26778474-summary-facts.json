@@ -1,0 +1,1028 @@
+{
+  "facts": {
+    "status": 200,
+    "IsValidRequest": true,
+    "PCGSNo": "7284",
+    "CertNo": "26778474",
+    "Name": "1903 $1",
+    "Grade": "MS65",
+    "Year": 1903,
+    "Denomination": "$1",
+    "PriceGuideValue": 300,
+    "auctionCount": 0,
+    "auctions": []
+  },
+  "apr": {
+    "status": 200,
+    "IsValidRequest": true,
+    "PCGSNo": "7284",
+    "CertNo": "26778474",
+    "Name": "1903 $1",
+    "Grade": "MS65",
+    "Year": "1903",
+    "Denomination": "$1",
+    "auctionCount": 1197,
+    "auctions": [
+      {
+        "Service": "PCGS",
+        "Date": "05-2026",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 93504,
+        "LotNumV2": "93504",
+        "CertNo": null,
+        "Price": 231.8,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1SMOSB"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "05-2026",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 93503,
+        "LotNumV2": "93503",
+        "CertNo": null,
+        "Price": 231.8,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1SMOS0"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "05-2026",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 93505,
+        "LotNumV2": "93505",
+        "CertNo": null,
+        "Price": 244,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1SMOSM"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "04-2026",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 99284,
+        "LotNumV2": "99284",
+        "CertNo": null,
+        "Price": 219.6,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1RQRXM"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "03-2026",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 94481,
+        "LotNumV2": "94481",
+        "CertNo": null,
+        "Price": 288,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1QVECB"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "03-2026",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 11203,
+        "LotNumV2": "11203",
+        "CertNo": null,
+        "Price": 312,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1QM2QD"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "01-2026",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 96220,
+        "LotNumV2": "96220",
+        "CertNo": null,
+        "Price": 312,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1PUL91"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "01-2026",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 96221,
+        "LotNumV2": "96221",
+        "CertNo": null,
+        "Price": 336,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1PUL9E"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "01-2026",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 95414,
+        "LotNumV2": "95414",
+        "CertNo": null,
+        "Price": 264,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1PR6EK"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "11-2025",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 10547,
+        "LotNumV2": "10547",
+        "CertNo": null,
+        "Price": 216,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1N31YX"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "07-2025",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 90502,
+        "LotNumV2": "90502",
+        "CertNo": null,
+        "Price": 312,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1K8VCO"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "06-2025",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 5353,
+        "LotNumV2": "5353",
+        "CertNo": null,
+        "Price": 192,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1JIA9I"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "06-2025",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 95523,
+        "LotNumV2": "95523",
+        "CertNo": null,
+        "Price": 240,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1JIRP1"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "05-2025",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 91247,
+        "LotNumV2": "91247",
+        "CertNo": null,
+        "Price": 336,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1IVTT9"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "03-2025",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 91483,
+        "LotNumV2": "91483",
+        "CertNo": null,
+        "Price": 216,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1HHA9I"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "03-2025",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 97570,
+        "LotNumV2": "97570",
+        "CertNo": null,
+        "Price": 240,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1H6EGU"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "02-2025",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 95588,
+        "LotNumV2": "95588",
+        "CertNo": null,
+        "Price": 216,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1GWJFS"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "02-2025",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 95589,
+        "LotNumV2": "95589",
+        "CertNo": null,
+        "Price": 240,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1GWJG3"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "01-2025",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 90598,
+        "LotNumV2": "90598",
+        "CertNo": null,
+        "Price": 288,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1G214N"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "12-2024",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 93564,
+        "LotNumV2": "93564",
+        "CertNo": null,
+        "Price": 456,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1F40BS"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "12-2024",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 93566,
+        "LotNumV2": "93566",
+        "CertNo": null,
+        "Price": 216,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1F40CY"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "12-2024",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 93565,
+        "LotNumV2": "93565",
+        "CertNo": null,
+        "Price": 456,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1F40CD"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "12-2024",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 95124,
+        "LotNumV2": "95124",
+        "CertNo": null,
+        "Price": 360,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1FGQ1T"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "11-2024",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 91568,
+        "LotNumV2": "91568",
+        "CertNo": null,
+        "Price": 216,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1ELMON"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "11-2024",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 91567,
+        "LotNumV2": "91567",
+        "CertNo": null,
+        "Price": 264,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1ELMOC"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "10-2024",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 94475,
+        "LotNumV2": "94475",
+        "CertNo": null,
+        "Price": 216,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1DECCR"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "10-2024",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 96687,
+        "LotNumV2": "96687",
+        "CertNo": null,
+        "Price": 192,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1DUD53"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "09-2024",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 93606,
+        "LotNumV2": "93606",
+        "CertNo": null,
+        "Price": 192,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1CKEDR"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "08-2024",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 10316,
+        "LotNumV2": "10316",
+        "CertNo": null,
+        "Price": 216,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1BCXUB"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "06-2024",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 8650,
+        "LotNumV2": "8650",
+        "CertNo": null,
+        "Price": 240,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1A7KTY"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "12-2023",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 93839,
+        "LotNumV2": "93839",
+        "CertNo": null,
+        "Price": 253.2,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/1903-1-vam-2-ms65-pcgs-pcgs-7284-/a/63257-93839.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "08-2023",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 93303,
+        "LotNumV2": "93303",
+        "CertNo": null,
+        "Price": 288,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-14QCZD"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "07-2023",
+        "Auctioneer": "Scotsman",
+        "LotNo": 756,
+        "LotNumV2": "756",
+        "CertNo": null,
+        "Price": 590,
+        "AuctionLotUrl": "https://www.scoins.com/lot.aspx?a=30&l=756"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "07-2023",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 92092,
+        "LotNumV2": "92092",
+        "CertNo": null,
+        "Price": 264,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/1903-1-ms65-pcgs-pcgs-population-3793-1354-ngc-census-2629-681-cdn-260-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/63234-92092.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "07-2023",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 21563,
+        "LotNumV2": "21563",
+        "CertNo": null,
+        "Price": 252,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/1903-1-ms65-pcgs-pcgs-population-3804-1355-ngc-census-2635-690-cdn-260-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/132327-21563.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "06-2023",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 52389,
+        "LotNumV2": "52389",
+        "CertNo": null,
+        "Price": 264,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/1903-1-ms65-pcgs-pcgs-population-3795-1352-ngc-census-2629-685-cdn-260-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/60324-52389.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "06-2023",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 52388,
+        "LotNumV2": "52388",
+        "CertNo": null,
+        "Price": 288,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/1903-1-ms65-pcgs-pcgs-population-3791-1354-ngc-census-2628-681-cdn-260-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/60324-52388.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "05-2023",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 27659,
+        "LotNumV2": "27659",
+        "CertNo": null,
+        "Price": 252,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/1903-1-ms65-pcgs-pcgs-population-3795-1352-ngc-census-2629-685-cdn-260-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/132321-27659.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "04-2023",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 25611,
+        "LotNumV2": "25611",
+        "CertNo": null,
+        "Price": 264,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/1903-1-ms65-pcgs-pcgs-population-3791-1354-ngc-census-2629-680-cdn-260-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/132316-25611.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "04-2023",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 52448,
+        "LotNumV2": "52448",
+        "CertNo": null,
+        "Price": 288,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/1903-1-ms65-pcgs-pcgs-population-3786-1352-ngc-census-2625-672-cdn-260-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/60315-52448.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "03-2023",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 27402,
+        "LotNumV2": "27402",
+        "CertNo": null,
+        "Price": 264,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3786-1352-ngc-census-2625-672-cdn-260-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/132312-27402.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "03-2023",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 23387,
+        "LotNumV2": "23387",
+        "CertNo": null,
+        "Price": 324,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3782-1354-and-77-158-ngc-census-2623-670-and-41-54-cdn-260-whsle-bid-for-ng/a/132310-23387.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "03-2023",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 21548,
+        "LotNumV2": "21548",
+        "CertNo": null,
+        "Price": 240,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3782-1354-and-77-158-ngc-census-2626-672-and-41-53-cdn-260-whsle-bid-for-ng/a/132309-21548.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "03-2023",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 21549,
+        "LotNumV2": "21549",
+        "CertNo": null,
+        "Price": 264,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3782-1354-ngc-census-2626-672-cdn-260-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/132309-21549.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "02-2023",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 27496,
+        "LotNumV2": "27496",
+        "CertNo": null,
+        "Price": 336,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3780-1354-and-77-158-ngc-census-2623-672-and-41-53-cdn-260-whsle-bid-for-ng/a/132308-27496.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "02-2023",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 90740,
+        "LotNumV2": "90740",
+        "CertNo": null,
+        "Price": 240,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-1140D7"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "02-2023",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 25665,
+        "LotNumV2": "25665",
+        "CertNo": null,
+        "Price": 360,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-cac-pcgs-population-3776-1354-ngc-census-2620-667-cdn-260-whsle-bid-for-ngc-pcgs-ms65-minta/a/132307-25665.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "02-2023",
+        "Auctioneer": "David Lawrence RC",
+        "LotNo": 1457,
+        "LotNumV2": "1457",
+        "CertNo": null,
+        "Price": 276.09,
+        "AuctionLotUrl": "https://www.davidlawrence.com/product/2463005/"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "02-2023",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 21862,
+        "LotNumV2": "21862",
+        "CertNo": null,
+        "Price": 276,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3775-1357-ngc-census-2616-664-cdn-260-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/132305-21862.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "02-2023",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 21864,
+        "LotNumV2": "21864",
+        "CertNo": null,
+        "Price": 296.4,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3775-1357-and-77-158-ngc-census-2616-664-and-41-51-cdn-260-whsle-bid-for-ng/a/132305-21864.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "01-2023",
+        "Auctioneer": "David Lawrence RC",
+        "LotNo": 4480,
+        "LotNumV2": "4480",
+        "CertNo": null,
+        "Price": 345,
+        "AuctionLotUrl": "https://www.davidlawrence.com/product/2462457/"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "01-2023",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 27790,
+        "LotNumV2": "27790",
+        "CertNo": null,
+        "Price": 288,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3774-1356-ngc-census-2616-664-cdn-260-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/132304-27790.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "01-2023",
+        "Auctioneer": "David Lawrence RC",
+        "LotNo": 9359,
+        "LotNumV2": "9359",
+        "CertNo": null,
+        "Price": 391,
+        "AuctionLotUrl": "https://www.davidlawrence.com/product/2453622/"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "01-2023",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 25464,
+        "LotNumV2": "25464",
+        "CertNo": null,
+        "Price": 312,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3773-1354-ngc-census-2615-663-cdn-260-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/132303-25464.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "01-2023",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 23774,
+        "LotNumV2": "23774",
+        "CertNo": null,
+        "Price": 276,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3773-1354-ngc-census-2618-664-cdn-260-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/132302-23774.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "12-2022",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 27840,
+        "LotNumV2": "27840",
+        "CertNo": null,
+        "Price": 234,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3770-1348-ngc-census-2616-662-cdn-260-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/132252-27840.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "12-2022",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 27839,
+        "LotNumV2": "27839",
+        "CertNo": null,
+        "Price": 282,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3770-1348-ngc-census-2616-662-cdn-260-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/132252-27839.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "12-2022",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 23592,
+        "LotNumV2": "23592",
+        "CertNo": null,
+        "Price": 249.6,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3769-1348-ngc-census-2615-661-cdn-260-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/132250-23592.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "12-2022",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 23591,
+        "LotNumV2": "23591",
+        "CertNo": null,
+        "Price": 252,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3770-1348-ngc-census-2616-662-cdn-260-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/132250-23591.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "12-2022",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 21563,
+        "LotNumV2": "21563",
+        "CertNo": null,
+        "Price": 270,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3769-1348-ngc-census-2615-661-cdn-260-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/132249-21563.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "12-2022",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 21562,
+        "LotNumV2": "21562",
+        "CertNo": null,
+        "Price": 264,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3769-1348-ngc-census-2615-661-cdn-260-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/132249-21562.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "11-2022",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 27627,
+        "LotNumV2": "27627",
+        "CertNo": null,
+        "Price": 252,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3764-1346-ngc-census-2613-660-cdn-265-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/132247-27627.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "11-2022",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 27628,
+        "LotNumV2": "27628",
+        "CertNo": null,
+        "Price": 264,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3764-1346-ngc-census-2613-660-cdn-265-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/132247-27628.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "11-2022",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 27626,
+        "LotNumV2": "27626",
+        "CertNo": null,
+        "Price": 264,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3764-1346-ngc-census-2613-660-cdn-265-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/132247-27626.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "11-2022",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 93091,
+        "LotNumV2": "93091",
+        "CertNo": null,
+        "Price": 240,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-ZYG5Q"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "11-2022",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 90876,
+        "LotNumV2": "90876",
+        "CertNo": null,
+        "Price": 192,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-ZY4OP"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "11-2022",
+        "Auctioneer": "David Lawrence RC",
+        "LotNo": 4344,
+        "LotNumV2": "4344",
+        "CertNo": null,
+        "Price": 485,
+        "AuctionLotUrl": "https://www.davidlawrence.com/product/2426357/"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "11-2022",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 23878,
+        "LotNumV2": "23878",
+        "CertNo": null,
+        "Price": 300,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3763-1344-ngc-census-2609-657-cdn-265-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/132245-23878.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "11-2022",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 21610,
+        "LotNumV2": "21610",
+        "CertNo": null,
+        "Price": 276,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3763-1345-ngc-census-2609-657-cdn-265-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/132244-21610.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "10-2022",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 23793,
+        "LotNumV2": "23793",
+        "CertNo": null,
+        "Price": 270,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3753-1339-ngc-census-2606-654-cdn-265-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/132241-23793.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "10-2022",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 91768,
+        "LotNumV2": "91768",
+        "CertNo": null,
+        "Price": 240,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-Z55U6"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "10-2022",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 91767,
+        "LotNumV2": "91767",
+        "CertNo": null,
+        "Price": 240,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-Z55TT"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "10-2022",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 91766,
+        "LotNumV2": "91766",
+        "CertNo": null,
+        "Price": 312,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-Z55TI"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "09-2022",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 27427,
+        "LotNumV2": "27427",
+        "CertNo": null,
+        "Price": 384,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-cac-pcgs-population-3753-1337-and-78-154-ngc-census-2606-653-and-41-51-cdn-265-whsle-bid/a/132239-27427.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "09-2022",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 90886,
+        "LotNumV2": "90886",
+        "CertNo": null,
+        "Price": 264,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-YLFIS"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "08-2022",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 11544,
+        "LotNumV2": "11544",
+        "CertNo": null,
+        "Price": 216,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-XXAXY"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "08-2022",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 91585,
+        "LotNumV2": "91585",
+        "CertNo": null,
+        "Price": 240,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-XXIZ4"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "08-2022",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 91586,
+        "LotNumV2": "91586",
+        "CertNo": null,
+        "Price": 264,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-XXIZH"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "06-2022",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 89762,
+        "LotNumV2": "89762",
+        "CertNo": null,
+        "Price": 384,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-X9Z4O"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "06-2022",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 89763,
+        "LotNumV2": "89763",
+        "CertNo": null,
+        "Price": 216,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-X9Z54"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "06-2022",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 92252,
+        "LotNumV2": "92252",
+        "CertNo": null,
+        "Price": 336,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-X9ISR"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "06-2022",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 89765,
+        "LotNumV2": "89765",
+        "CertNo": null,
+        "Price": 216,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-X9Z66"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "06-2022",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 89766,
+        "LotNumV2": "89766",
+        "CertNo": null,
+        "Price": 264,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-X9Z6J"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "06-2022",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 89764,
+        "LotNumV2": "89764",
+        "CertNo": null,
+        "Price": 288,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-X9Z5T"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "06-2022",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 5579,
+        "LotNumV2": "5579",
+        "CertNo": null,
+        "Price": 216,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-WZO6W"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "06-2022",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 5580,
+        "LotNumV2": "5580",
+        "CertNo": null,
+        "Price": 360,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-WZO77"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "06-2022",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 93583,
+        "LotNumV2": "93583",
+        "CertNo": null,
+        "Price": 336,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3727-1308-ngc-census-2587-647-cdn-265-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/60263-93583.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "06-2022",
+        "Auctioneer": "David Lawrence RC",
+        "LotNo": 7349,
+        "LotNumV2": "7349",
+        "CertNo": null,
+        "Price": 475,
+        "AuctionLotUrl": "https://www.davidlawrence.com/product/2386786/"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "06-2022",
+        "Auctioneer": "David Lawrence RC",
+        "LotNo": 7348,
+        "LotNumV2": "7348",
+        "CertNo": null,
+        "Price": 370,
+        "AuctionLotUrl": "https://www.davidlawrence.com/product/2372290/"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "05-2022",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 27404,
+        "LotNumV2": "27404",
+        "CertNo": null,
+        "Price": 252,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3722-1302-ngc-census-2591-645-cdn-265-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/132221-27404.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "05-2022",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 21842,
+        "LotNumV2": "21842",
+        "CertNo": null,
+        "Price": 348,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3724-1306-and-75-150-ngc-census-2585-647-and-39-49-cdn-265-whsle-bid-for-n/a/132218-21842.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "05-2022",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 21841,
+        "LotNumV2": "21841",
+        "CertNo": null,
+        "Price": 294,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3724-1306-ngc-census-2585-647-cdn-265-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/132218-21841.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "04-2022",
+        "Auctioneer": "David Lawrence RC",
+        "LotNo": 2359,
+        "LotNumV2": "2359",
+        "CertNo": null,
+        "Price": 550,
+        "AuctionLotUrl": "https://www.davidlawrence.com/product/2360333/"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "04-2022",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 8754,
+        "LotNumV2": "8754",
+        "CertNo": null,
+        "Price": 312,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-VM28K"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "03-2022",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 27593,
+        "LotNumV2": "27593",
+        "CertNo": null,
+        "Price": 408,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3722-1307-and-75-149-ngc-census-2579-646-and-39-49-cdn-250-whsle-bid-for-n/a/132213-27593.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "03-2022",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 27590,
+        "LotNumV2": "27590",
+        "CertNo": null,
+        "Price": 432,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3722-1307-ngc-census-2579-646-cdn-250-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/132213-27590.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "03-2022",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 27591,
+        "LotNumV2": "27591",
+        "CertNo": null,
+        "Price": 360,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3722-1307-ngc-census-2579-646-cdn-250-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/132213-27591.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "03-2022",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 27836,
+        "LotNumV2": "27836",
+        "CertNo": null,
+        "Price": 384,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-pcgs-population-3720-1306-ngc-census-2579-646-cdn-250-whsle-bid-for-ngc-pcgs-ms65-mintage-4-/a/132212-27836.s?ic4=ListView-ShortDescription-071515"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "03-2022",
+        "Auctioneer": "Stack's Bowers",
+        "LotNo": 90602,
+        "LotNumV2": "90602",
+        "CertNo": null,
+        "Price": 312,
+        "AuctionLotUrl": "https://auctions.stacksbowers.com/lots/view/3-VJRI2"
+      },
+      {
+        "Service": "PCGS",
+        "Date": "03-2022",
+        "Auctioneer": "Heritage Auctions",
+        "LotNo": 92479,
+        "LotNumV2": "92479",
+        "CertNo": null,
+        "Price": 564,
+        "AuctionLotUrl": "https://coins.ha.com/itm/morgan-dollars/silver-and-related-dollars/1903-1-ms65-pcgs-housed-in-an-old-vintage-gen-12-rattler-holder-pcgs-population-3700-1307-ngc-census-2560-629-/a/60250-92479.s?ic4=ListView-ShortDescription-071515"
+      }
+    ]
+  }
+}

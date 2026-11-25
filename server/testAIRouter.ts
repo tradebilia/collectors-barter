@@ -4780,13 +4780,14 @@ export const testAIRouter = router({
     }),
   // Official PCGS Auction Prices Realized lookup — administrator-only and read-only.
   getPcgsAuctionData: protectedProcedure
-    .input(z.object({ certNumber: z.string().trim().regex(/^\d{7,8}$/, 'Enter a 7- or 8-digit PCGS certification number.'), historyQueryVersion: z.literal(5).default(5) }))
+    .input(z.object({ certNumber: z.string().trim().regex(/^\d{7,8}$/, 'Enter a 7- or 8-digit PCGS certification number.'), historyQueryVersion: z.union([z.literal(5), z.literal(6)]).default(6) }))
     .query(async ({ ctx, input }) => {
       if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
       const result = await lookupPcgsAuctionResults(input.certNumber);
       if (!result.data) return result;
       const targetAuctionGrade = normalizedPcgsAuctionGrade(result.data.grade);
-      const targetScopedHistory = Boolean(targetAuctionGrade && result.data.historyScope);
+      const targetScopedHistory = Boolean(targetAuctionGrade
+        && (result.data.historyScope === 'certificate' || result.data.historyScope === 'pcgs_number_grade'));
       const auctions = result.data.auctions.map((auction) => {
         const rowGrade = normalizedPcgsAuctionGrade(auction.grade);
         const exactTargetGrade = Boolean(targetAuctionGrade && rowGrade === targetAuctionGrade);
@@ -4800,7 +4801,8 @@ export const testAIRouter = router({
         // View All may mix grades. Carry the row’s displayed service/grade in
         // the canonical title so the comparable engine can reject MS69 rows
         // when the certified target is MS70.
-        title: [result.data?.name, auction.service, auction.grade].filter(Boolean).join(' ') || 'PCGS auction result',
+        title: [result.data?.name, auction.service,
+          inheritedTargetGrade ? result.data.grade : auction.grade].filter(Boolean).join(' ') || 'PCGS auction result',
         saleId: `${auction.certNo ?? result.data?.certNo ?? input.certNumber}-${auction.lotNumV2 ?? auction.lotNo ?? auction.date ?? 'unknown'}`,
         url: auction.auctionLotUrl ?? null,
         // PCGS View All displays USD prices. Preserve the actual sale venue so
@@ -4814,10 +4816,9 @@ export const testAIRouter = router({
         priceBasis: /\bebay\b/i.test(String(auction.auctioneer ?? '')) ? 'sold' as const : 'realized' as const,
         buyerPremium: 'unknown' as const,
         saleForm: /\bebay\b/i.test(String(auction.auctioneer ?? '')) ? 'marketplace_sold_listing' : 'auction_prices_realized',
-        // PCGS CoinFacts has already confirmed the target grade. Certificate,
-        // grade-scoped, and the certificate-page View All history are scoped to
-        // that confirmed target; when a row omits its grade, inherit it rather
-        // than discarding an otherwise dated, validated PCGS sale. Explicitly
+        // Exact certificate/grade-scoped history confirms the target grade;
+        // public View All does not inherit it. Carry the inherited grade into
+        // the signed title rather than discarding a validated scoped sale. Explicitly
         // different row grades still remain context-only.
         evidenceDisposition: exactTargetGrade || inheritedTargetGrade ? 'valuation_eligible' as const : 'context_only' as const,
         inheritedTargetGrade,
