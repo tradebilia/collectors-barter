@@ -179,10 +179,12 @@ export function TestAiEvidenceReview({ item, side, summary: suppliedSummary, sou
     ['Box Only', readGuidePrice(['box_only', 'box_only_price'])],
     ['Manual Only', readGuidePrice(['manual_only', 'manual_only_price'])],
   ].filter(([, value]) => value !== null) as Array<[string, number]> : [];
+  const pcgsGuideValue = Number((sources.find(source => source.id === 'pcgs') as any)?.fields?.guideValue);
+  const pcgsGuideRow: [string, number] = ['PCGS CoinFacts', pcgsGuideValue];
   const guideReferenceRows = item.category === 'video_games'
     ? videoGameGuideRows
-    : Object.entries(guidePrices as Record<string, unknown>)
-      .map(([label, value]) => [label.replace(/[_-]+/g, ' ').toUpperCase(), Number(value)] as [string, number])
+    : [pcgsGuideRow, ...Object.entries(guidePrices as Record<string, unknown>)
+      .map(([label, value]) => [label.replace(/[_-]+/g, ' ').toUpperCase(), Number(value)] as [string, number])]
       .filter(([, value]) => Number.isFinite(value) && value > 0)
       .slice(0, 12);
   const guideAnchor = priceChartingGuideData?.guideAnchor ?? priceChartingGuideData?.data?.guideAnchor ?? null;
@@ -243,10 +245,10 @@ export function TestAiEvidenceReview({ item, side, summary: suppliedSummary, sou
         </div>
         <p className="mt-1 text-[10px] text-slate-500">Prices use {historicSummary.count} final historic-context candidate{historicSummary.count === 1 ? '' : 's'} with a positive reported USD sold amount. Dates use the final normalized sale date; Unknown dates are omitted from the range{historicSummary.unknownSaleDateCount ? ` (${historicSummary.unknownSaleDateCount} Unknown)` : ''}. Matching sales over one year ago provide context only, not today’s value, and do not set the current valuation.</p>
       </div>
-      <div className="mt-3 rounded border border-violet-800/50 bg-violet-950/20 p-2" aria-label="PriceCharting Guide Reference">
-        <p className="text-xs font-semibold uppercase tracking-wide text-violet-200">Guide Reference · PriceCharting via Parse</p>
-        <p className="mt-1 text-[10px] text-violet-100/80">Provider guide data for reference only. These values are not sold comps, do not increase candidate counts, and do not replace completed-sale evidence or independently establish today’s valuation.</p>
-        {guideReferenceRows.length > 0 ? <div className="mt-2 grid grid-cols-2 gap-2 text-center sm:grid-cols-3 xl:grid-cols-6">{guideReferenceRows.map(([label, value]) => <div key={label}><p className="text-sm font-semibold text-violet-100">{formatRunSummaryPrice(value)}</p><p className="text-[10px] text-slate-400">{label}</p></div>)}</div> : <p className="mt-2 text-[10px] text-slate-400">No PriceCharting guide-price fields were returned for this item or category. This is not a zero value and does not affect candidate or valuation counts.</p>}
+      <div className="mt-3 rounded border border-violet-800/50 bg-violet-950/20 p-2" aria-label="Guide Reference">
+        <p className="text-xs font-semibold uppercase tracking-wide text-violet-200">Guide Reference</p>
+        <p className="mt-1 text-[10px] text-violet-100/80">{item.category === 'video_games' ? 'Current provider guide values for this video game.' : 'Provider guide data for reference only.'} These values are not sold comps, do not increase candidate counts, and do not replace completed-sale evidence or independently establish today’s valuation.</p>
+        {guideReferenceRows.length > 0 ? <div className="mt-2 grid grid-cols-2 gap-2 text-center sm:grid-cols-3 xl:grid-cols-6">{guideReferenceRows.map(([label, value]) => <div key={label}><p className="text-sm font-semibold text-violet-100">{formatRunSummaryPrice(value)}</p><p className="text-[10px] text-slate-400">{label}</p></div>)}</div> : <p className="mt-2 text-[10px] text-slate-400">No guide-price fields were returned for this item or category. This is not a zero value and does not affect candidate or valuation counts.</p>}
         {guideAnchor && <p className="mt-1 text-[9px] text-violet-100/80">Selected guide reference: {guideAnchor.sourceLabel ?? 'PriceCharting'} · {guideAnchor.grade || guideAnchor.selectedGrade || 'grade not specified'} · {formatRunSummaryPrice(Number(guideAnchor.value))}{guideAnchor.provenanceToken ? ' · server verified' : ' · reference context only'}</p>}
       </div>
       {valuationNotRun ? <p className="mt-2 text-xs text-amber-200">Final valuation analysis has not run yet; current valuation counts are 0.</p> : resolved < displayed.length && <p className="mt-2 text-xs text-amber-200">{displayed.length - resolved} candidate decisions have no resolved final valuation record; their cards explain what is known.</p>}</div>

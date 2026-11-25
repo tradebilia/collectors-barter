@@ -6,7 +6,7 @@ const pageSource = readFileSync(new URL('../client/src/pages/TestAI.tsx', import
 
 describe('PriceCharting Guide Reference Run Summary card', () => {
   it('renders the six video-game provider guide tiers from the authoritative packet', () => {
-    expect(reviewSource).toContain('Guide Reference · PriceCharting via Parse');
+    expect(reviewSource).toContain('Guide Reference');
     expect(reviewSource).toContain('priceChartingGuideData?.data?.detail?.prices');
     for (const label of ['Loose', 'CIB', 'New', 'Graded', 'Box Only', 'Manual Only']) {
       expect(reviewSource).toContain(`['${label}'`);
@@ -16,7 +16,7 @@ describe('PriceCharting Guide Reference Run Summary card', () => {
   it('keeps guide values outside candidate and sold-comps counts', () => {
     expect(reviewSource).toContain('not sold comps, do not increase candidate counts');
     expect(reviewSource).toContain('do not replace completed-sale evidence');
-    expect(reviewSource).toContain('No PriceCharting guide-price fields were returned');
+    expect(reviewSource).toContain('No guide-price fields were returned');
     expect(pageSource).toContain("const runSummaryPriceChartingGuideData = item.category === 'coins'");
     expect(pageSource).toContain('priceChartingGuideData={runSummaryPriceChartingGuideData}');
   });

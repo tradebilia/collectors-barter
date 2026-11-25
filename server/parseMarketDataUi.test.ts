@@ -71,6 +71,13 @@ describe('Test AI Parse provider controls', () => {
     expect(testAiSource).toContain('server-verified selected guide value may be used as a provisional fallback');
   });
 
+  it('projects the PCGS CoinFacts guide value into the reference-only Run Summary card', () => {
+    expect(testAiSource).toContain('guideValue: pcgsEvidenceData?.data?.priceGuideValue');
+    expect(evidenceReviewSource).toContain("const pcgsGuideValue = Number((sources.find(source => source.id === 'pcgs') as any)?.fields?.guideValue);");
+    expect(evidenceReviewSource).toContain("const pcgsGuideRow: [string, number] = ['PCGS CoinFacts', pcgsGuideValue];");
+    expect(evidenceReviewSource).toContain('Guide Reference');
+  });
+
   it('keeps all three provider panels explicitly read-only', () => {
     expect(testAiSource).toContain('Read-only cert details, grade, designation, and population data');
     expect(testAiSource).toContain('Read-only Pokémon card market prices by grade');
