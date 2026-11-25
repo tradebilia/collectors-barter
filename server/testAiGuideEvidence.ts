@@ -87,12 +87,17 @@ function mint(value: unknown): string {
 function usableGrade(value: unknown): string {
   return /^(?:ungraded|not[\s_-]*graded|none|n\/a|0+(?:\.0+)?)$/i.test(text(value)) ? '' : text(value);
 }
+function isExplicitlyUngradedValue(value: unknown): boolean {
+  return /^(?:raw|ungraded|not[\s_-]*graded|not[\s_-]*certified|none|n\/a)$/i.test(text(value));
+}
 function targetIdentity(target: ComparableTarget): BoundIdentity {
   const details = parseTestAiDetails(target.itemDetails);
   const category = key(target.category);
   const boundTitle = category === 'video_games' ? first(details, ['gameTitle', 'videoGameTitle', 'title']) || target.title : target.title;
   const issuer = country(first(details, ['country', 'issuingCountry', 'issuer']));
   const declaredGrade = usableGrade(target.grade) || usableGrade(first(details, ['grade', 'certifiedGrade']));
+  const explicitlyUngraded = [target.grade, target.condition, first(details, ['grade', 'certifiedGrade', 'condition', 'gradingStatus', 'gradingState'])].some(isExplicitlyUngradedValue)
+    || /^(?:no|false|0)$/i.test(first(details, ['isGraded', 'graded']));
   return {
     title: words(boundTitle), category,
     country: issuer, denomination: denomination(first(details, ['denomination', 'faceValue', 'value']), issuer),
@@ -101,7 +106,7 @@ function targetIdentity(target: ComparableTarget): BoundIdentity {
     variety: words(first(details, ['variety', 'varietyName', 'coinType', 'series', 'design', 'type', 'coinName'])),
     form: key(target.itemType || first(details, ['itemType', 'coinForm', 'form']) || 'single_coin'),
     strike: words(first(details, ['strike', 'strikeType'])), designation: words(first(details, ['designation', 'qualifier'])),
-    grade: normalizeGuideGrade(declaredGrade || target.condition || first(details, ['condition'])),
+    grade: normalizeGuideGrade(declaredGrade || (explicitlyUngraded ? 'UNGRADED' : target.condition || first(details, ['condition']))),
     certificationCompany: words(resolveTestAiGradingCompany(details, target.certificationCompany || first(details, ['certificationCompany', 'gradingCompany', 'grader']))),
     condition: declaredGrade ? '' : normalizeGuideGrade(target.condition || first(details, ['condition'])),
     metal: words(first(details, ['metal', 'composition'])),
@@ -127,7 +132,8 @@ function identityWarnings(target: ComparableTarget, bound: BoundIdentity): strin
     return warnings;
   }
   if (bound.category !== 'coins') warnings.push('Guide fallback is allowed for Coins and Video Games only.');
-  if (!bound.title || !bound.country || !bound.denomination || !/^(?:17|18|19|20)\d{2}$/.test(bound.year) || !bound.variety || !bound.grade) {
+  const explicitlyUngraded = bound.grade === 'UNGRADED';
+  if (!bound.title || !bound.country || !bound.denomination || !/^(?:17|18|19|20)\d{2}$/.test(bound.year) || !bound.variety || (!bound.grade && !explicitlyUngraded)) {
     warnings.push('Guide fallback requires bound coin title, country, denomination, year, variety and grade.');
   }
   if (bound.form !== 'single_coin' || /\b(?:set|collection|lot|roll|bag|banknote|replica|reproduction|pattern|medal|token)\b/i.test(bound.title)) {
@@ -188,7 +194,7 @@ function gradeWarnings(anchor: GuideValueAnchor, bound: BoundIdentity): string[]
     return [];
   }
   if (anchor.sourceId === 'pricecharting') {
-    if (anchor.matchType !== 'exact' || grade !== bound.grade || !/^(?:MS|PR|PF|SP|AU|XF|VF|F|VG|G|FR|PO)\d{1,3}(?:\+)?(?:[A-Z]+)?$/.test(grade)) {
+    if (anchor.matchType !== 'exact' || grade !== bound.grade || (grade !== 'UNGRADED' && !/^(?:MS|PR|PF|SP|AU|XF|VF|F|VG|G|FR|PO)\d{1,3}(?:\+)?(?:[A-Z]+)?$/.test(grade))) {
       return ['PriceCharting coin guide requires the exact meaningful certified grade.'];
     }
   } else if (anchor.sourceId === 'numista') {
@@ -335,12 +341,13 @@ function emptyQuote(reason: string): { guideAnchor: null; guideWarnings: string[
 }
 
 function exactPriceChartingGuide(target: ComparableTarget, prices: unknown) {
-  const existing = selectExactPriceChartingCoinGuide({ category: target.category, grade: target.grade, prices });
+  const bound = targetIdentity(target);
+  const existing = selectExactPriceChartingCoinGuide({ category: target.category, grade: bound.grade, condition: target.condition, prices });
   if (existing) return existing;
   // The existing selector rejects plus-designation keys outright. Preserve its
   // strict equality contract while admitting an explicitly returned exact key,
   // never downgrading MS65+ to MS65 or removing a meaningful qualifier.
-  const grade = normalizeGuideGrade(target.grade);
+  const grade = bound.grade;
   if (key(target.category) !== 'coins' || !/^(?:MS|PR|PF|SP|AU|XF|VF|F|VG|G|FR|PO)\d{1,3}\+?(?:[A-Z]+)?$/.test(grade)
     || !prices || typeof prices !== 'object' || Array.isArray(prices)) return null;
   for (const [candidateGrade, rawValue] of Object.entries(prices as Record<string, unknown>)) {
@@ -432,7 +439,7 @@ export function priceChartingCoinGuideQuote(
     return emptyQuote('PriceCharting returned an incompatible coin identity.');
   }
   const selected = exactPriceChartingGuide(target, data.prices);
-  if (!selected) return emptyQuote('No exact meaningful PriceCharting certified-grade quote was returned.');
+  if (!selected) return emptyQuote('No exact applicable PriceCharting grade or ungraded quote was returned.');
   const issued = issueGuideAnchor({
     sourceId: 'pricecharting', sourceLabel: 'PriceCharting Coin Guide', ...selected,
     recordedSales: null, lastSaleDate: null, totalRecordedSales: null,

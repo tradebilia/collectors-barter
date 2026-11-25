@@ -170,6 +170,25 @@ describe('pure existing Coin route return wrappers and proof transport', () => {
     expect(verifyGuideAnchors([wire(pc.guideAnchor!), wire(numista.guideAnchor!)], TARGET, OPTIONS).trustedAnchors).toHaveLength(2);
   });
 
+  it('selects and signs the ungraded PriceCharting value for an explicitly ungraded coin', () => {
+    const target = { ...TARGET, grade: 'ungraded', certificationCompany: undefined };
+    const result = priceChartingCoinGuideQuote({
+      ...PC_RESULT,
+      data: { ...PC_RESULT.data, prices: { ungraded: 51.71, ms66: 599.25 } },
+    }, target, { year: '1903', variety: 'Morgan Dollar', mintMark: 'S' }, OPTIONS);
+    expect(result.guideWarnings).toEqual([]);
+    expect(result.guideAnchor).toMatchObject({ grade: 'UNGRADED', selectedGrade: 'UNGRADED', value: 51.71, matchType: 'exact' });
+    expect(verifyGuideAnchors([wire(result.guideAnchor!)], target, OPTIONS).trustedAnchors).toHaveLength(1);
+
+    const noGradeFieldTarget = { ...TARGET, grade: undefined, certificationCompany: undefined, itemDetails: JSON.stringify({ ...DETAILS, isGraded: 'no' }) };
+    const noGradeFieldResult = priceChartingCoinGuideQuote({
+      ...PC_RESULT,
+      data: { ...PC_RESULT.data, prices: { ungraded: 51.71, ms66: 599.25 } },
+    }, noGradeFieldTarget, { year: '1903', variety: 'Morgan Dollar', mintMark: 'S' }, OPTIONS);
+    expect(noGradeFieldResult.guideWarnings).toEqual([]);
+    expect(noGradeFieldResult.guideAnchor?.value).toBe(51.71);
+  });
+
   it('rejects exact-grade absence, provider failure, generic category and conflicting provider identity', () => {
     const search = { year: '1903', variety: 'Morgan Dollar', mintMark: 'S' };
     expect(priceChartingCoinGuideQuote({ ...PC_RESULT, status: 'error' }, TARGET, search, OPTIONS).guideAnchor).toBeNull();

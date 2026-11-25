@@ -16,4 +16,14 @@ describe('selectExactPriceChartingCoinGuide', () => {
     expect(selectExactPriceChartingCoinGuide({ category: 'coins', grade: 'MS65', prices: { ms65: -1 } })).toBeNull();
     expect(selectExactPriceChartingCoinGuide({ category: 'pokemon', grade: 'MS65', prices: { ms65: 1_250 } })).toBeNull();
   });
+
+  it('selects the ungraded tier only for an explicitly ungraded target', () => {
+    expect(selectExactPriceChartingCoinGuide({ category: 'coins', grade: 'ungraded', prices: { ungraded: 51.71, ms66: 599.25 } })).toEqual({
+      grade: 'UNGRADED', selectedGrade: 'UNGRADED', matchType: 'exact', value: 51.71,
+    });
+    expect(selectExactPriceChartingCoinGuide({ category: 'coins', grade: 'MS66', prices: { ungraded: 51.71, ms66: 599.25 } })).toEqual({
+      grade: 'MS66', selectedGrade: 'MS66', matchType: 'exact', value: 599.25,
+    });
+    expect(selectExactPriceChartingCoinGuide({ category: 'coins', grade: 'ungraded', prices: { ms66: 599.25 } })).toBeNull();
+  });
 });
