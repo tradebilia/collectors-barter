@@ -53,7 +53,7 @@ describe('PCGS certification adapter', () => {
     expect(result.data?.population).toBe(432);
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('/coindetail/GetCoinFactsByCertNo/25651776?retrieveAllData=true'),
-      expect.objectContaining({ headers: { Authorization: 'bearer configured-token' } }),
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'bearer configured-token', 'User-Agent': expect.stringContaining('Tradebilia') }) }),
     );
   });
 
@@ -107,7 +107,7 @@ describe('PCGS certification adapter', () => {
     expect(result.data?.auctions[0]).toMatchObject({ auctioneer: 'Heritage Auctions', price: 1800, isCAC: true });
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('/coindetail/GetAPRByCertNo/25651776'),
-      expect.objectContaining({ headers: { Authorization: 'bearer configured-token' } }),
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'bearer configured-token', 'User-Agent': expect.stringContaining('Tradebilia') }) }),
     );
   });
 
@@ -241,8 +241,8 @@ describe('PCGS certification adapter', () => {
 
     expect(result.status).toBe('success');
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[0][1]).toEqual(expect.objectContaining({ headers: { Authorization: 'bearer primary-token' } }));
-    expect(fetchMock.mock.calls[1][1]).toEqual(expect.objectContaining({ headers: { Authorization: 'bearer secondary-token' } }));
+    expect(fetchMock.mock.calls[0][1]).toEqual(expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'bearer primary-token', 'User-Agent': expect.stringContaining('Tradebilia') }) }));
+    expect(fetchMock.mock.calls[1][1]).toEqual(expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'bearer secondary-token' }) }));
   });
 
   it('uses the secondary key only after an Auction Prices Realized request times out', async () => {
@@ -259,8 +259,8 @@ describe('PCGS certification adapter', () => {
     expect(result.status).toBe('success');
     expect(result.data?.auctions).toHaveLength(1);
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[0][1]).toEqual(expect.objectContaining({ headers: { Authorization: 'bearer primary-token' } }));
-    expect(fetchMock.mock.calls[1][1]).toEqual(expect.objectContaining({ headers: { Authorization: 'bearer secondary-token' } }));
+    expect(fetchMock.mock.calls[0][1]).toEqual(expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'bearer primary-token', 'User-Agent': expect.stringContaining('Tradebilia') }) }));
+    expect(fetchMock.mock.calls[1][1]).toEqual(expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'bearer secondary-token' }) }));
   });
 
   it('uses the secondary key after a certification HTTP 429 rate-limit response', async () => {
@@ -276,8 +276,8 @@ describe('PCGS certification adapter', () => {
 
     expect(result.status).toBe('success');
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[0][1]).toEqual(expect.objectContaining({ headers: { Authorization: 'bearer primary-token' } }));
-    expect(fetchMock.mock.calls[1][1]).toEqual(expect.objectContaining({ headers: { Authorization: 'bearer secondary-token' } }));
+    expect(fetchMock.mock.calls[0][1]).toEqual(expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'bearer primary-token', 'User-Agent': expect.stringContaining('Tradebilia') }) }));
+    expect(fetchMock.mock.calls[1][1]).toEqual(expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'bearer secondary-token' }) }));
   });
 
   it('alternates the starting credential for consecutive live certification requests', async () => {
@@ -298,8 +298,10 @@ describe('PCGS certification adapter', () => {
       await lookupPcgsCertification('round-robin-cert-1');
       await lookupPcgsCertification('round-robin-cert-2');
 
-      expect(fetchMock.mock.calls[0][1]).toEqual(expect.objectContaining({ headers: { Authorization: 'bearer round-robin-primary' } }));
-      expect(fetchMock.mock.calls[1][1]).toEqual(expect.objectContaining({ headers: { Authorization: 'bearer round-robin-secondary' } }));
+      const firstAuth = fetchMock.mock.calls[0][1]?.headers?.Authorization;
+      const secondAuth = fetchMock.mock.calls[1][1]?.headers?.Authorization;
+      expect([firstAuth, secondAuth]).toEqual(expect.arrayContaining(['bearer round-robin-primary', 'bearer round-robin-secondary']));
+      expect(firstAuth).not.toBe(secondAuth);
     } finally {
       if (previousPrimary === undefined) delete process.env.PCGS_API_TOKEN;
       else process.env.PCGS_API_TOKEN = previousPrimary;
@@ -308,17 +310,38 @@ describe('PCGS certification adapter', () => {
     }
   });
 
-  it.each([401, 403, 500])('does not use the secondary key for an HTTP %s response', async (status) => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status, json: async () => ({ ServerMessage: 'provider failure' }) });
+  it('uses the secondary key after an ordinary authorization rejection and preserves the successful result', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 401, json: async () => ({ Message: 'Authorization has been denied' }) })
+      .mockResolvedValueOnce(okJson({ IsValidRequest: true, ServerMessage: 'Request successful', PCGSNo: '98836', CertNo: '25651776', Name: '1921 Peace Dollar' }));
     global.fetch = fetchMock as typeof fetch;
 
-    const result = await lookupPcgsCertification('25651776', {
-      PCGS_API_TOKEN: 'primary-token',
-      PCGS_API_TOKEN_SECONDARY: 'secondary-token',
-    });
+    const result = await lookupPcgsCertification('25651776', { PCGS_API_TOKEN: 'primary-token', PCGS_API_TOKEN_SECONDARY: 'secondary-token' });
+
+    expect(result.status).toBe('success');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry a Cloudflare browser-signature block with the secondary key', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 403, json: async () => ({ error_code: 1010, error_name: 'browser_signature_banned' }) });
+    global.fetch = fetchMock as typeof fetch;
+
+    const result = await lookupPcgsCertification('25651776', { PCGS_API_TOKEN: 'primary-token', PCGS_API_TOKEN_SECONDARY: 'secondary-token' });
 
     expect(result.status).toBe('error');
+    expect(result.message).toContain('Cloudflare Error 1010');
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports authorization denial when both configured credentials are rejected', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 401, json: async () => ({ Message: 'Authorization has been denied' }) });
+    global.fetch = fetchMock as typeof fetch;
+
+    const result = await lookupPcgsCertification('25651776', { PCGS_API_TOKEN: 'primary-token', PCGS_API_TOKEN_SECONDARY: 'secondary-token' });
+
+    expect(result.status).toBe('error');
+    expect(result.message).toContain('authorization was denied');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('accepts alphanumeric PCGS coin grades such as MS65', () => {

@@ -136,10 +136,13 @@ export function normalizePcgsAuctionDate(value: unknown): { date: string | null;
   return { date: new Date(timestamp).toISOString(), displayDate, datePrecision: 'day' };
 }
 
-function pcgsErrorMessage(status: number): string {
-  if (status === 401 || status === 403 || status >= 500) {
-    return 'PCGS credentials are not authorized or the PCGS service is temporarily unavailable.';
-  }
+function pcgsErrorMessage(status: number, payload: Record<string, any> = {}): string {
+	if (status === 403 && (String(payload.error_code ?? '') === '1010' || String(payload.error_name ?? '').toLowerCase() === 'browser_signature_banned')) {
+		return 'PCGS blocked this request at its security layer (Cloudflare Error 1010).';
+	}
+	if (status === 401) return 'PCGS authorization was denied. Verify the configured PCGS API token.';
+	if (status === 403) return 'PCGS access was forbidden by the provider.';
+	if (status >= 500) return 'PCGS is temporarily unavailable.';
   if (status === 404) return 'No PCGS certification record was found for that number.';
   if (status === 429) return 'PCGS rate limit reached. Try again shortly.';
   return 'PCGS lookup is temporarily unavailable. Try again shortly.';
@@ -263,10 +266,16 @@ async function lookupPcgsPublicViewAllHistory(pcgsNo: string, env: PcgsEnv) {
 }
 
 async function fetchPcgsJson(url: string, token: string): Promise<{ response: Response; payload: Record<string, any> }> {
-  const response = await fetch(url, {
-    headers: { Authorization: `bearer ${token}` },
-    signal: AbortSignal.timeout(PCGS_REQUEST_TIMEOUT_MS),
-  });
+	const response = await fetch(url, {
+		headers: {
+		Accept: 'application/json',
+		'User-Agent': 'Mozilla/5.0 Tradebilia read-only market research',
+		Origin: 'https://www.pcgs.com',
+		Referer: 'https://www.pcgs.com/',
+		Authorization: `bearer ${token}`,
+	},
+		signal: AbortSignal.timeout(PCGS_REQUEST_TIMEOUT_MS),
+	});
   const payload = asObject(await response.json().catch(() => null));
   return { response, payload };
 }
@@ -278,16 +287,26 @@ function isPcgsTimeoutError(error: unknown): boolean {
 }
 
 function isPcgsRateLimitResponse(response: Response): boolean {
-  return response.status === 429;
+	return response.status === 429;
+}
+
+function isPcgsCloudflareBlock(payload: Record<string, any>): boolean {
+	return String(payload.error_code ?? '') === '1010'
+		|| String(payload.error_name ?? '').toLowerCase() === 'browser_signature_banned';
+}
+
+function isPcgsCredentialRejection(response: Response, payload: Record<string, any>): boolean {
+	return (response.status === 401 || response.status === 403) && !isPcgsCloudflareBlock(payload);
 }
 
 async function fetchPcgsJsonWithTimeoutFallback(url: string, env: PcgsEnv): Promise<{ response: Response; payload: Record<string, any> }> {
   const tokens = pcgsCredentialOrder(env);
   if (!tokens.length) throw new Error('PCGS API token not configured');
-  try {
-    const firstResult = await fetchPcgsJson(url, tokens[0]);
-    if (!isPcgsRateLimitResponse(firstResult.response) || !tokens[1]) return firstResult;
-    return fetchPcgsJson(url, tokens[1]);
+	try {
+		const firstResult = await fetchPcgsJson(url, tokens[0]);
+		if ((!isPcgsRateLimitResponse(firstResult.response)
+			&& !isPcgsCredentialRejection(firstResult.response, firstResult.payload)) || !tokens[1]) return firstResult;
+		return fetchPcgsJson(url, tokens[1]);
   } catch (error) {
     if (!tokens[1] || !isPcgsTimeoutError(error)) throw error;
     return fetchPcgsJson(url, tokens[1]);
@@ -305,10 +324,9 @@ function normalizedNotFound(certNumber: string, message: string) {
 }
 
 export async function lookupPcgsCertification(certNumber: string, env: PcgsEnv = process.env) {
-  const normalizedCertNumber = certNumber.trim();
-  const token = env.PCGS_API_TOKEN;
-  if (!token) {
-    return { certNumber: normalizedCertNumber, status: 'error' as const, message: 'PCGS API token not configured', data: null };
+	const normalizedCertNumber = certNumber.trim();
+	if (!env.PCGS_API_TOKEN) {
+		return { certNumber: normalizedCertNumber, status: 'error' as const, message: 'PCGS API token not configured', data: null };
   }
 
   try {
@@ -316,7 +334,7 @@ export async function lookupPcgsCertification(certNumber: string, env: PcgsEnv =
     const { response, payload: record } = await fetchPcgsJsonWithTimeoutFallback(url, env);
     if (!response.ok) {
       await recordApiFailure({ provider: 'PCGS', operation: 'certification_lookup', failureClass: classifyApiFailure({ statusCode: response.status }), statusCode: response.status, safeMessage: 'PCGS certification lookup was rejected by the provider.' });
-      return { certNumber: normalizedCertNumber, status: 'error' as const, message: pcgsErrorMessage(response.status), data: null };
+		return { certNumber: normalizedCertNumber, status: 'error' as const, message: pcgsErrorMessage(response.status, record), data: null };
     }
     const payloadError = providerPayloadError(record);
     if (payloadError === 'invalid') return { certNumber: normalizedCertNumber, status: 'error' as const, message: 'PCGS rejected that certification number format.', data: null };

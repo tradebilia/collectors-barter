@@ -135,7 +135,7 @@ describe('Evidence Review is the complete candidate decision view', () => {
   });
   it('shows an explicit no-record state and source failure instead of a blank page', () => {
     const html = review([{ id: 'sold_comps', label: 'eBay Sold', status: 'error', message: 'Provider failed' }]);
-    expect(html).toContain('No candidate records are available yet'); expect(html).toContain('Request failed'); expect(html).toContain('Provider failed'); expect(html).not.toContain('zero marketplace matches');
+    expect(html).toContain('No candidate records are available yet'); expect(html).toContain('Provider request failed — candidate count unavailable'); expect(html).toContain('Provider failed'); expect(html).not.toContain('zero marketplace matches');
   });
   it('shows the failure reason once in Source Results, not buried in a closed dropdown', () => {
     const message = 'The source request was not sent because it exceeded the client request-size limit.';
