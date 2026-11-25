@@ -3391,9 +3391,12 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
     && item.category === 'coins' && item.gradingCompany === 'PCGS' && /^\d{7,8}$/.test(certNumber)
     && pcgsEvidenceData?.certNumber === certNumber
     ? pcgsEvidenceData : undefined;
-  return side === 'left' ? <TestAiItemAudit item={marketItem} displayItem={item} summary={summary} sources={auditSources} priceChartingGuideData={runSummaryPriceChartingGuideData} pcgsGuideData={runSummaryPcgsGuideData}>
+  const runSummaryNumistaGuideData = enabledSources.has('numista') && item.category === 'coins' && !!item.title
+    && !numistaQuery.isFetching && !numistaQuery.error && numistaEvidenceData?.status === 'success'
+    ? numistaEvidenceData : undefined;
+  return side === 'left' ? <TestAiItemAudit item={marketItem} displayItem={item} summary={summary} sources={auditSources} priceChartingGuideData={runSummaryPriceChartingGuideData} pcgsGuideData={runSummaryPcgsGuideData} numistaGuideData={runSummaryNumistaGuideData}>
     {sourceDetails}
-  </TestAiItemAudit> : <><TestAiEvidenceReview item={item} side={side} summary={summary} sources={auditSources} priceChartingGuideData={runSummaryPriceChartingGuideData} pcgsGuideData={runSummaryPcgsGuideData} />{sourceDetails}</>;
+  </TestAiItemAudit> : <><TestAiEvidenceReview item={item} side={side} summary={summary} sources={auditSources} priceChartingGuideData={runSummaryPriceChartingGuideData} pcgsGuideData={runSummaryPcgsGuideData} numistaGuideData={runSummaryNumistaGuideData} />{sourceDetails}</>;
 }
 
 function PlaceholderSection({ sourceId, side }: { sourceId: SourceId; side: 'left' | 'right' }) {

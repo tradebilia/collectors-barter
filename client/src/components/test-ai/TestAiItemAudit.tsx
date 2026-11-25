@@ -10,6 +10,7 @@ import { isCurrentMarketContextSource } from '../../../../shared/testAiMarketCon
 import { isRetiredTestAiSource } from '../../../../shared/testAiRetiredSources';
 import { TestAiCandidateDisplayProvider } from '../TestAiCandidateStatus';
 import { TestAiEvidenceReview, evidenceReviewCandidates, type EvidenceReviewSource } from './TestAiEvidenceReview';
+import type { NumistaGuideReferencePacket } from './TestAiNumistaGuideReference';
 
 export type ItemAuditSource = EvidenceReviewSource & { kind?: string; role?: string };
 export type ItemAuditTarget = { id?: number; title: string; category: string; itemType?: string | null; grade?: string | null;
@@ -97,8 +98,8 @@ function itemAuditRequestError(error: unknown): string {
   return `Item A final audit request failed. ${detail} No final decision is available for this run.`;
 }
 
-export function TestAiItemAudit({ item, displayItem = item, summary: suppliedSummary, sources, priceChartingGuideData, pcgsGuideData, children }: {
-  item: ItemAuditTarget; displayItem?: ItemAuditTarget; summary: NormalizedEvidenceSummary; sources: ItemAuditSource[]; priceChartingGuideData?: any; pcgsGuideData?: any; children?: ReactNode;
+export function TestAiItemAudit({ item, displayItem = item, summary: suppliedSummary, sources, priceChartingGuideData, pcgsGuideData, numistaGuideData, children }: {
+  item: ItemAuditTarget; displayItem?: ItemAuditTarget; summary: NormalizedEvidenceSummary; sources: ItemAuditSource[]; priceChartingGuideData?: any; pcgsGuideData?: any; numistaGuideData?: NumistaGuideReferencePacket; children?: ReactNode;
 }) {
   const summary = excludeRetiredTestAiEvidence(suppliedSummary);
   const sourcePending = isItemAuditSourcePending(sources);
@@ -191,7 +192,7 @@ export function TestAiItemAudit({ item, displayItem = item, summary: suppliedSum
       </div>}
     </section>
     <TestAiCandidateDisplayProvider side="item_a" outcome={current?.outcome} auditFailure={error}>
-      <TestAiEvidenceReview item={displayItem} side="left" summary={summary} sources={current?.sources ?? sources} priceChartingGuideData={priceChartingGuideData} pcgsGuideData={pcgsGuideData} />
+      <TestAiEvidenceReview item={displayItem} side="left" summary={summary} sources={current?.sources ?? sources} priceChartingGuideData={priceChartingGuideData} pcgsGuideData={pcgsGuideData} numistaGuideData={numistaGuideData} />
       {children}
     </TestAiCandidateDisplayProvider>
   </div>;

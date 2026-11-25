@@ -9,6 +9,7 @@ import { candidateFinalDecision } from './candidateFinalDecision';
 import { TestAiCandidateMasterList } from '../TestAiCandidateMasterList';
 import { TestAiSafeImage } from '../TestAiSafeImage';
 import { useTestAiCandidateDisplay } from '../TestAiCandidateStatus';
+import { TestAiNumistaGuideReference, numistaReferencePrices, type NumistaGuideReferencePacket } from './TestAiNumistaGuideReference';
 
 export type EvidenceReviewSource = { id: string; label: string; kind?: string; packet?: any; rows?: any[]; status?: string; message?: string | null };
 
@@ -140,9 +141,9 @@ function formatRunSummaryPrice(value: number | null): string {
   return value === null ? 'Not available' : `$${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
 }
 
-export function TestAiEvidenceReview({ item, side, summary: suppliedSummary, sources, priceChartingGuideData, pcgsGuideData }: {
+export function TestAiEvidenceReview({ item, side, summary: suppliedSummary, sources, priceChartingGuideData, pcgsGuideData, numistaGuideData }: {
   item: { id?: number; title: string; category: string; itemType?: string | null; primaryPhotoUrl?: string | null };
-  side: 'left' | 'right'; summary: NormalizedEvidenceSummary; sources: EvidenceReviewSource[]; priceChartingGuideData?: any; pcgsGuideData?: any;
+  side: 'left' | 'right'; summary: NormalizedEvidenceSummary; sources: EvidenceReviewSource[]; priceChartingGuideData?: any; pcgsGuideData?: any; numistaGuideData?: NumistaGuideReferencePacket;
 }) {
   const summary = excludeRetiredTestAiEvidence(suppliedSummary);
   const context = useTestAiCandidateDisplay();
@@ -189,8 +190,9 @@ export function TestAiEvidenceReview({ item, side, summary: suppliedSummary, sou
     ? videoGameGuideRows
     : [pcgsGuideRow, ...Object.entries(guidePrices as Record<string, unknown>)
       .map(([label, value]) => [label.replace(/[_-]+/g, ' ').toUpperCase(), Number(value)] as [string, number])]
-      .filter(([, value]) => Number.isFinite(value) && value > 0)
-      .slice(0, 12);
+      .filter(([, value]) => Number.isFinite(value) && value > 0);
+  const currentNumistaGuide = item.category === 'coins' ? numistaGuideData : undefined;
+  const hasNumistaPrices = numistaReferencePrices(currentNumistaGuide).length > 0;
   const guideAnchor = priceChartingGuideData?.guideAnchor ?? priceChartingGuideData?.data?.guideAnchor ?? null;
   return <section className="space-y-4 rounded-xl border border-cyan-800/40 bg-slate-950/40 p-4" aria-label={`${scopeSide === 'item_a' ? 'Item A' : 'Item B'} evidence review`}>
     <header><h2 className="text-base font-semibold text-cyan-200">Evidence Review — candidate decisions</h2><p className="mt-1 text-xs text-slate-400">Each candidate has one outcome and its reason. Metadata and visual differences are available beneath each image pair.</p></header>
@@ -252,7 +254,9 @@ export function TestAiEvidenceReview({ item, side, summary: suppliedSummary, sou
       <div className="mt-3 rounded border border-violet-800/50 bg-violet-950/20 p-2" aria-label="Guide Reference">
         <p className="text-xs font-semibold uppercase tracking-wide text-violet-200">Guide Reference</p>
         <p className="mt-1 text-[10px] text-violet-100/80">{item.category === 'video_games' ? 'Current provider guide values for this video game.' : 'Provider guide data for reference only.'} These values are not sold comps, do not increase candidate counts, and do not replace completed-sale evidence or independently establish today’s valuation.</p>
-        {guideReferenceRows.length > 0 ? <div className="mt-2 grid grid-cols-2 gap-2 text-center sm:grid-cols-3 xl:grid-cols-6">{guideReferenceRows.map(([label, value]) => <div key={label}><p className="text-sm font-semibold text-violet-100">{formatRunSummaryPrice(value)}</p><p className="text-[10px] text-slate-400">{label}</p></div>)}</div> : <p className="mt-2 text-[10px] text-slate-400">No guide-price fields were returned for this item or category. This is not a zero value and does not affect candidate or valuation counts.</p>}
+        {guideReferenceRows.length > 0 && <div className="mt-2 grid grid-cols-2 gap-2 text-center sm:grid-cols-3 xl:grid-cols-6">{guideReferenceRows.map(([label, value]) => <div key={label}><p className="text-sm font-semibold text-violet-100">{formatRunSummaryPrice(value)}</p><p className="text-[10px] text-slate-400">{label}</p></div>)}</div>}
+        <TestAiNumistaGuideReference packet={currentNumistaGuide} />
+        {!guideReferenceRows.length && !hasNumistaPrices && <p className="mt-2 text-[10px] text-slate-400">No guide-price fields were returned for this item or category. This is not a zero value and does not affect candidate or valuation counts.</p>}
         {guideAnchor && <p className="mt-1 text-[9px] text-violet-100/80">Selected guide reference: {guideAnchor.sourceLabel ?? 'PriceCharting'} · {guideAnchor.grade || guideAnchor.selectedGrade || 'grade not specified'} · {formatRunSummaryPrice(Number(guideAnchor.value))}{guideAnchor.provenanceToken ? ' · server verified' : ' · reference context only'}</p>}
       </div>
       {valuationNotRun ? <p className="mt-2 text-xs text-amber-200">Final valuation analysis has not run yet; current valuation counts are 0.</p> : resolved < displayed.length && <p className="mt-2 text-xs text-amber-200">{displayed.length - resolved} candidate decisions have no resolved final valuation record; their cards explain what is known.</p>}</div>
