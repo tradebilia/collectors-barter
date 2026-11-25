@@ -8,11 +8,12 @@ import { hasMeaningfulTransactionIdentity } from './testAiEconomicIntegrity';
 import {
   decidingVisualEvidence, gradedVisualEvidenceIsConfirmed, conservativeGradedVisualReviews,
   hasCompletedCoinAdjudication, disneyPinsEvidenceIsExact,
-  buildVisualTargetMetadata, coinCandidateMintMark, coinMintMarkVisualAssessment, isSingleCoinMintMetadata,
+  buildVisualTargetMetadata, coinCandidateMintMark, coinCandidateMintYear, coinMintMarkVisualAssessment, isSingleCoinMintMetadata,
   type VisualEvidence, type VisualSourceReview,
 } from './testAiVisualSourceFilter';
 import { readServerNormalizationReport } from '../shared/testAiValuationUse';
 import { isCoinSetTarget } from '../shared/testAiItemType';
+import { compareCoinMintMarks, isUsCoinMintContext } from '../shared/testAiCoinMint';
 
 /**
  * Server-owned observation contract for the Test AI sandbox.
@@ -242,6 +243,9 @@ export type IdentityApprovalV1 = {
   /** Required on final-v2 Single Coin tokens: known mark or signed empty string
    * attesting no declared candidate mint. Never general metadata authority. */
   candidateMintMark?: string;
+  /** Optional four-digit provider issue year used only to resolve a deciding D
+   * mint observation when the signed title does not carry the same year. */
+  candidateMintYear?: string;
 };
 /** An opaque mint handle. Only this module's WeakMap establishes its brand. */
 export type ServerFinalIdentityApproval = Readonly<{ readonly kind: 'server-final-identity-approval' }>;
@@ -514,7 +518,7 @@ function metadataTarget(metadata: string): IdentityApprovalTargetInput | null {
     grade: field('grade'), certificationCompany: field('certificationCompany'), itemDetails: details };
 }
 
-function hardDecidingDifference(difference: NonNullable<VisualSourceReview['visualDifferences']>[number], category: string): boolean {
+function hardDecidingDifference(difference: NonNullable<VisualSourceReview['visualDifferences']>[number], category: string, targetFields?: Record<string, string>, candidateTitle = '', candidateMintYear = ''): boolean {
   if (!/hard|material|conflict|mismatch/i.test(difference.impact)
     || /serial|tracking|qr|barcode|(?:certification|certificate|cert)[ _-]*(?:id|number)/i.test(difference.field)) return false;
   // Disney Pins are identified by the primary pin itself. Generic backing
@@ -524,6 +528,11 @@ function hardDecidingDifference(difference: NonNullable<VisualSourceReview['visu
   if (category === 'disney_pins' && /^(?:(?:numeric[ _-]*)?grade|grader|grading[ _-]*company|certification[ _-]*company|slab|grading[ _-]*label|raw[ _-]*(?:or|versus|vs)[ _-]*graded|graded[ _-]*state|is[ _-]*graded)$/i.test(difference.field.trim())) return false;
   const left = difference.targetObservation.trim(), right = difference.candidateObservation.trim();
   if (left.normalize('NFKC').toLowerCase().replace(/[_\s-]+/g, ' ') === right.normalize('NFKC').toLowerCase().replace(/[_\s-]+/g, ' ')) return false;
+  if (category === 'coins' && (!targetFields?.itemType || targetFields.itemType === 'single coin')
+    && /^(?:mint|mintmark)$/.test(difference.field.toLowerCase().replace(/[^a-z]/g, ''))
+    && isUsCoinMintContext(targetFields?.country)
+    && compareCoinMintMarks(left, right, { country: targetFields?.country, year: targetFields?.year },
+      { country: targetFields?.country, year: candidateMintYear || candidateTitle.match(/\b(?:16|17|18|19|20)\d{2}\b/)?.[0] }) === 'match') return false;
   if (/^(numeric[ _-]*)?grade$/i.test(difference.field)
     && canonicalIdentityApprovalGrade(left) === canonicalIdentityApprovalGrade(right)) return false;
   if (/grader|grading company|certification company/i.test(difference.field)
@@ -534,6 +543,11 @@ function hardDecidingDifference(difference: NonNullable<VisualSourceReview['visu
     if (/\b(?:sealed\s+)?A\+{1,3}(?!\+)/i.test(`${left} ${right}`) && suffixOnly(left) === suffixOnly(right)) return false;
   }
   return true;
+}
+function hasCandidateDObservation(differences: VisualSourceReview['visualDifferences']): boolean {
+  return Array.isArray(differences) && differences.some(difference => difference && typeof difference.field === 'string'
+    && /^(?:mint|mintmark)$/.test(difference.field.toLowerCase().replace(/[^a-z]/g, ''))
+    && typeof difference.candidateObservation === 'string' && difference.candidateObservation.trim().toUpperCase() === 'D');
 }
 
 export type ServerFinalIdentityApprovalOptions = {
@@ -615,6 +629,9 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
   if (mint.state === 'conflict') return reject(`APPROVAL_COIN_MINT_MARK_CONFLICT: ${mint.reason}`);
   if (mint.state === 'unresolved') return reject(`APPROVAL_COIN_MINT_MARK_UNRESOLVED: ${mint.reason}`);
   if (mint.candidateMintMark.length > 40) return reject('APPROVAL_COIN_MINT_MARK_INVALID: candidate mint observation exceeds the bounded limit.');
+  const mintYear = isSingleCoinMintMetadata(targetMetadata) && isUsCoinMintContext(canonical.fields.country)
+    && hasCandidateDObservation(review.visualDifferences) ? coinCandidateMintYear(sale as any) : '';
+  const candidateMintYear = mintYear && mintYear !== coinCandidateMintYear({ title: facts.title }) ? mintYear : '';
   const graded = canonical.fields.category !== 'disney_pins' && canonical.fields.gradedState === 'graded';
   if (!visualIsFinal && graded && !gradedVisualEvidenceIsConfirmed(evidence)) return reject('APPROVAL_GRADED_EVIDENCE_INCOMPLETE: slab, label, grader, numeric grade and grade match were not all confirmed.');
   if (!visualIsFinal && canonical.fields.category !== 'disney_pins' && canonical.fields.gradedState === 'raw' && (evidence.rawOrLooseVisible !== true || evidence.slabVisible === true)) return reject('APPROVAL_UNGRADED_STATE_UNCONFIRMED: the target is ungraded, but deciding evidence did not confirm rawOrLooseVisible=true with no visible slab.');
@@ -637,7 +654,7 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
     field: clip(difference.field, 80) ?? '', targetObservation: clip(difference.targetObservation, 300) ?? '',
     candidateObservation: clip(difference.candidateObservation, 300) ?? '', impact: clip(difference.impact, 120) ?? '',
   }));
-  if (!visualIsFinal && differences.some((difference) => hardDecidingDifference(difference, canonical.fields.category))) return reject(`APPROVAL_MATERIAL_VISUAL_DIFFERENCE: ${differences.filter(difference => hardDecidingDifference(difference, canonical.fields.category)).map(difference => difference.field).join(', ')} conflicts with the target.`);
+  if (!visualIsFinal && differences.some((difference) => hardDecidingDifference(difference, canonical.fields.category, canonical.fields, facts.title ?? '', candidateMintYear))) return reject(`APPROVAL_MATERIAL_VISUAL_DIFFERENCE: ${differences.filter(difference => hardDecidingDifference(difference, canonical.fields.category, canonical.fields, facts.title ?? '', candidateMintYear)).map(difference => difference.field).join(', ')} conflicts with the target.`);
   const rationale = clip(decidingRationale, 600) ?? '';
   const approval: IdentityApprovalV1 = immutableCopy({
     version: IDENTITY_APPROVAL_VERSION, policyVersion: visualIsFinal ? FINAL_VISUAL_ACCEPTANCE_POLICY : IDENTITY_APPROVAL_POLICY, status: 'approved',
@@ -652,6 +669,7 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
     sourceFactsHash: sourceFactsHash(facts), acquiredAt, decidingEvidence: evidence, decidingRationale: rationale, visualDifferences: differences,
     ...(candidate ? { candidateIdentityFields: candidate.fields } : {}),
     ...(visualIsFinal && isSingleCoinMintMetadata(targetMetadata) ? { candidateMintMark: mint.candidateMintMark } : {}),
+    ...(candidateMintYear ? { candidateMintYear } : {}),
   });
   if (!approval.adjudicationCompleted || JSON.stringify(approval).length > 7_000) return null;
   const handle: ServerFinalIdentityApproval = Object.freeze({ kind: 'server-final-identity-approval' });
@@ -676,6 +694,7 @@ function validApproval(approval: IdentityApprovalV1, facts: CanonicalObservation
     'acquiredAt', 'decidingEvidence', 'decidingRationale', 'visualDifferences'];
   if (Object.prototype.hasOwnProperty.call(approval, 'candidateIdentityFields')) keys.push('candidateIdentityFields');
   if (Object.prototype.hasOwnProperty.call(approval, 'candidateMintMark')) keys.push('candidateMintMark');
+  if (Object.prototype.hasOwnProperty.call(approval, 'candidateMintYear')) keys.push('candidateMintYear');
   if (Object.keys(approval).length !== keys.length || Object.keys(approval).some((key) => !keys.includes(key))) return false;
   if (approval.version !== IDENTITY_APPROVAL_VERSION || ![IDENTITY_APPROVAL_POLICY, FINAL_VISUAL_ACCEPTANCE_POLICY].includes(approval.policyVersion)
     || approval.status !== 'approved' || approval.origin !== 'server_final_visual' || approval.verdict !== 'match'
@@ -723,11 +742,15 @@ function validApproval(approval: IdentityApprovalV1, facts: CanonicalObservation
   if (Object.prototype.hasOwnProperty.call(approval, 'candidateMintMark') && (!visualIsFinal || !singleCoin
     || typeof approval.candidateMintMark !== 'string' || approval.candidateMintMark.length > 40
     || coinCandidateMintMark({ mintMark: approval.candidateMintMark }) !== approval.candidateMintMark)) return false;
+  if (Object.prototype.hasOwnProperty.call(approval, 'candidateMintYear') && (!singleCoin || !isUsCoinMintContext(fields.country)
+    || typeof approval.candidateMintYear !== 'string' || !/^\d{4}$/.test(approval.candidateMintYear)
+    || !hasCandidateDObservation(approval.visualDifferences))) return false;
   // Only signed title/target/mint facts can enforce this policy on cached tokens;
   // never trust client overlays or restore general metadata authorization.
   const mint = coinMintMarkVisualAssessment(buildVisualTargetMetadata({ title: fields.title, category: fields.category,
     itemType: fields.itemType, grade: fields.grade, certificationCompany: fields.certificationCompany, itemDetails: fields }),
-    { title: facts.title, ...(approval.candidateMintMark ? { mintMark: approval.candidateMintMark } : {}) }, evidence, approval.visualDifferences);
+    { title: facts.title, ...(approval.candidateMintMark ? { mintMark: approval.candidateMintMark } : {}),
+      ...(approval.candidateMintYear ? { year: approval.candidateMintYear } : {}) }, evidence, approval.visualDifferences);
   if (mint.state === 'conflict' || mint.state === 'unresolved') return false;
   if (!visualIsFinal && fields.category !== 'disney_pins' && (fields.gradedState === 'graded' && !gradedVisualEvidenceIsConfirmed(evidence)
     || fields.gradedState === 'raw' && (evidence.rawOrLooseVisible !== true || evidence.slabVisible === true))) return false;
@@ -740,7 +763,7 @@ function validApproval(approval: IdentityApprovalV1, facts: CanonicalObservation
     && Object.keys(difference).length === 4 && ['field', 'targetObservation', 'candidateObservation', 'impact']
       .every((key) => typeof difference[key as keyof typeof difference] === 'string'
         && difference[key as keyof typeof difference].length <= (key === 'field' ? 80 : key === 'impact' ? 120 : 300))
-    && (visualIsFinal || !hardDecidingDifference(difference, fields.category)));
+    && (visualIsFinal || !hardDecidingDifference(difference, fields.category, fields, facts.title ?? '', approval.candidateMintYear)));
 }
 
 function authorityStillBound(sale: MarketSale, authority: VerifiedApproval): boolean {
@@ -922,9 +945,10 @@ export function sealCanonicalObservation(
   const mintStillBound = !mint || mint.approval.policyVersion !== FINAL_VISUAL_ACCEPTANCE_POLICY
     || mint.approval.targetFields.category !== 'coins' || mint.approval.targetFields.itemType && mint.approval.targetFields.itemType !== 'single coin'
     || coinCandidateMintMark(sale as any) === mint.approval.candidateMintMark;
+  const mintYearStillBound = !mint?.approval.candidateMintYear || coinCandidateMintYear(sale as any) === mint.approval.candidateMintYear;
   const identityApproval = mint && adapterId === mint.approval.adapterId && mint.sale === sale
     && mint.approval.acquiredAt === acquiredAt && sourceFactsHash(facts) === mint.approval.sourceFactsHash
-    && candidateStillBound && mintStillBound && canonicalTransactionId === mint.approval.canonicalTransactionId ? mint.approval : undefined;
+    && candidateStillBound && mintStillBound && mintYearStillBound && canonicalTransactionId === mint.approval.canonicalTransactionId ? mint.approval : undefined;
   const provenance: CanonicalObservationProvenance = {
     version: CANONICAL_OBSERVATION_VERSION,
     policyVersion: CANONICAL_OBSERVATION_POLICY_VERSION,

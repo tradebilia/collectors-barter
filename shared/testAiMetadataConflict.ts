@@ -9,6 +9,7 @@ import { stampDenominationsEquivalent } from './testAiStampDenomination';
 import { stampCertificateMetadataFieldText, stampCertificateMetadataText } from './testAiStampCertificateDate';
 import { normalizeStampHingeFamily, stampHingeFamilyFromText, normalizeStampStatus as stampMintComparable } from './testAiStampStatus';
 import { attachedStampPairAssessment } from './testAiStampPair';
+import { compareCoinMintMarks, isUsCoinMintContext } from './testAiCoinMint';
 export type MetadataConflict = {
   field: string;
   targetValue: string;
@@ -641,6 +642,19 @@ export function findMaterialMetadataConflicts(
     }
     if (category === 'stamps' && /^(?:denomination|faceValue)$/i.test(field)
       && stampDenominationsEquivalent(targetValue, directCandidateValue)) continue;
+    if (category === 'coins' && /^(?:mintMark|mint)$/i.test(field)
+      && isUsCoinMintContext(readMetadataValue(target, ['country', 'issuingCountry']))) {
+      const context = { country: readMetadataValue(target, ['country', 'issuingCountry']), year: readMetadataValue(target, ['year', 'issueYear', 'mintYear']) };
+      const candidateYear = readMetadataValue(candidateRecord, ['year', 'issueYear', 'mintYear'])
+        || candidateTitle.match(/\b(?:16|17|18|19|20)\d{2}\b/)?.[0];
+      for (const alias of ['mintMark', 'mint']) {
+        const observed = firstValue(candidateRecord, alias);
+        if (compareCoinMintMarks(targetValue, observed, context, { country: context.country, year: candidateYear }) === 'different') {
+          conflicts.push({ field, targetValue, candidateValue: observed, reason: 'coin mint identity differs in explicit provider metadata' });
+        }
+      }
+      continue;
+    }
     if (category === 'coins' && field === 'denomination'
       && isUnitedStatesCountry(target.country)
       && usCoinOneDollarEquivalent(targetValue)

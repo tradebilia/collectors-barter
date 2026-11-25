@@ -315,3 +315,234 @@ describe('Single Coin mint-mark exclusion through actual Mercari approval and It
       .snapshot.profile.selectionDiagnostics.selectedForValuation).toBe(0);
   });
 });
+
+// Alias equivalence is an admission/scoring rule, not a signed-fact rewrite.
+// Keep the existing synthetic HTTP/model/env seams and actual route helpers.
+describe('U.S. mint aliases through genuine Mercari receipts and repeat Item A audits', () => {
+  const mintRows = (candidate: any) => (candidate.metadataFieldComparisons ?? []).filter((comparison: any) =>
+    /^(?:mint|mintmark)$/.test(String(comparison.fieldKey ?? comparison.targetField).toLowerCase().replace(/[^a-z]/g, '')));
+  function assertMintTen(candidate: any) {
+    const awards = (candidate.metadataScoreAwards ?? []).filter((award: any) => award.field === 'mintMark');
+    expect(awards).toHaveLength(1);
+    expect(awards[0]).toMatchObject({ awardedPoints: 10 });
+    const comparisons = mintRows(candidate);
+    expect(comparisons).toHaveLength(1);
+    expect(comparisons[0]).toMatchObject({ status: 'match', rankingContribution: { awardedPoints: 10 } });
+  }
+  const namedTarget = (name: string) => ({ ...TARGET,
+    itemDetails: JSON.stringify({ ...JSON.parse(TARGET.itemDetails), mintMark: name }) });
+  const positiveCases = [
+    { label: 'New Orleans Mint target versus title O', target: namedTarget('New Orleans Mint'),
+      candidate: row(), rawMint: 'O', targetMint: 'new orleans mint',
+      aliasDifference: [{ field: 'Mint Mark', targetObservation: 'New Orleans Mint', candidateObservation: 'O', impact: 'hard material identity difference' }] },
+    { label: 'New Orleans Mint target versus structured short New Orleans', target: namedTarget('New Orleans Mint'),
+      candidate: row({ title: TARGET.title, mint: 'New Orleans', itemDetails: { mint: 'New Orleans' } }),
+      rawMint: 'NEW ORLEANS', targetMint: 'new orleans mint' },
+    { label: '1854 Dahlonega Mint target versus historical title D',
+      // A Liberty Head half eagle is a five-dollar gold coin, not a Morgan dollar.
+      target: { ...TARGET, title: '1854 Liberty Head Gold Five Dollars PCGS MS65',
+        itemDetails: JSON.stringify({ year: '1854', country: 'United States', series: 'Liberty Head', variety: 'Liberty Head',
+          denomination: 'Five Dollars', composition: 'Gold', isGraded: 'yes', mintMark: 'Dahlonega Mint' }) },
+      candidate: row({ title: '1854-D Liberty Head Gold Five Dollars PCGS MS65',
+        itemDetails: { year: '1854', country: 'United States', variety: 'Liberty Head', denomination: 'Five Dollars', composition: 'Gold' } }),
+      rawMint: 'D', targetMint: 'dahlonega mint' },
+    { label: '1921 Denver Mint target versus current-branch title D',
+      target: { ...TARGET, title: '1921 Morgan Silver Dollar PCGS MS65',
+        itemDetails: JSON.stringify({ ...JSON.parse(TARGET.itemDetails), year: '1921', mintMark: 'Denver Mint' }) },
+      candidate: row({ title: '1921-D Morgan Silver Dollar PCGS MS65' }), rawMint: 'D', targetMint: 'denver mint' },
+  ];
+  it.each(positiveCases)('$label keeps the raw mint attestation, actual mint10 and one row across two final audits', async fixture => {
+    mint = true; rows = [fixture.candidate]; differences = fixture.aliasDifference;
+    const packet = await source(fixture.target);
+    expect(packet.audit.ledger).toHaveLength(1);
+    const candidate = packet.audit.ledger[0];
+    expect(candidate).toMatchObject({ valuationEligible: true, visualReviewStatus: 'match' });
+    expect(candidate.hardException).not.toBe(true);
+    expect(candidate.identityApproval).toMatchObject({ candidateMintMark: fixture.rawMint,
+      decidingEvidence: { mintMarkMatches: true }, targetFields: { mintMark: fixture.targetMint } });
+    expect(candidate.identityApproval.candidateIdentityFields).toBeUndefined();
+    assertMintTen(candidate);
+    expect(offline.model).toHaveBeenCalledTimes(1);
+    const callsBeforeAudits = { model: offline.model.mock.calls.length, http: offline.fetch.mock.calls.length };
+    const transported = buildMercariAnalysisSales(packet, true);
+    expect(transported).toHaveLength(1);
+    expect((transported[0].identityApproval as any).candidateMintMark).toBe(fixture.rawMint);
+    const token = transported[0].provenanceToken!;
+    const [encoded, signature] = token.split('.');
+    expect(signature).toBe(createHmac('sha256', 'synthetic-coin-mint-signing-key').update(encoded).digest('base64url'));
+    const signed = JSON.parse(Buffer.from(encoded, 'base64url').toString());
+    expect(signed.identityApproval.candidateMintMark).toBe(fixture.rawMint);
+    expect(signed.identityApproval.targetFields.mintMark).toBe(fixture.targetMint);
+    expect(signed.facts.price).toBe(1299.99);
+    expect(transported[0].price).toBe(1299.99);
+    const verified = verifyCanonicalObservation(transported[0]);
+    expect(verified.verified).toBe(true);
+    expect(verified.sale.price).toBe(1299.99);
+    expect((verified.sale as any).identityApproval.candidateMintMark).toBe(fixture.rawMint);
+    for (const audit of [await finalAudit(packet, fixture.target), await finalAudit(packet, fixture.target)]) {
+      expect(audit.snapshot.profile.selectionDiagnostics.selectedForValuation).toBe(1);
+      expect(audit.snapshot.profile.primaryValue).toBe(1300); // Existing whole-dollar valuation rounding.
+      expect(audit.snapshot.profile.comparables).toHaveLength(1);
+      // Audit transports may omit scorer diagnostics; when exposed, they must
+      // retain the actual source award and one canonical Mint mark row.
+      const comparable = audit.snapshot.profile.comparables[0];
+      if (comparable.metadataScoreAwards !== undefined || comparable.metadataFieldComparisons !== undefined) assertMintTen(comparable);
+    }
+    expect(offline.model).toHaveBeenCalledTimes(callsBeforeAudits.model);
+    expect(offline.fetch).toHaveBeenCalledTimes(callsBeforeAudits.http);
+    expect(transported[0].provenanceToken).toBe(token);
+    expect(candidate.identityApproval.candidateMintMark).toBe(fixture.rawMint);
+    expect(JSON.parse(Buffer.from(token.split('.')[0], 'base64url').toString())).toEqual(signed);
+  });
+
+  it('keeps genuine S versus named New Orleans/O rejected previsual with no model or valuation on repeat audits', async () => {
+    mint = true; const target = namedTarget('New Orleans Mint');
+    rows = [row({ title: '1903-S Morgan Silver Dollar PCGS MS65', mint: 'San Francisco' })];
+    const packet = await source(target); const candidate = packet.audit.ledger[0];
+    expect(offline.model).not.toHaveBeenCalled();
+    expect(buildDeclaredIdentityReviews(rows, buildVisualTargetMetadata(target))).toMatchObject([{ verdict: 'mismatch' }]);
+    expect(buildDeclaredIdentityReviews(rows, buildVisualTargetMetadata(target))[0].rationale).toMatch(/Coin mintMark differs.*New Orleans Mint.*San Francisco/i);
+    expect(candidate.visualReviewRationale ?? candidate.visualAdmissionReason ?? candidate.evidenceReasons?.join(';')).toMatch(/mintMark differs/i);
+    expect(candidate.valuationEligible).toBe(false);
+    expect(candidate.identityApproval).toBeUndefined();
+    for (const audit of [await finalAudit(packet, target), await finalAudit(packet, target)]) {
+      expect(audit.snapshot.profile.selectionDiagnostics.selectedForValuation).toBe(0);
+      expect(audit.snapshot.profile.primaryValue).toBeNull();
+    }
+    expect(offline.model).not.toHaveBeenCalled();
+  });
+
+  it('does not turn a visually false short-name alias into approval or valuation', async () => {
+    mint = false; const target = namedTarget('New Orleans Mint');
+    rows = [row({ title: TARGET.title, mint: 'New Orleans', itemDetails: { mint: 'New Orleans' } })];
+    const packet = await source(target); const candidate = packet.audit.ledger[0];
+    expect(offline.model).toHaveBeenCalledTimes(1);
+    expect(candidate).toMatchObject({ valuationEligible: false, hardException: true, visualReviewStatus: 'mismatch',
+      visualAudit: { initialVerdict: 'match', initialEvidence: { mintMarkMatches: false } } });
+    expect(candidate.identityApproval).toBeUndefined();
+    for (const audit of [await finalAudit(packet, target), await finalAudit(packet, target)]) {
+      expect(audit.snapshot.profile.selectionDiagnostics.selectedForValuation).toBe(0);
+      expect(audit.snapshot.profile.primaryValue).toBeNull();
+    }
+    expect(offline.model).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not replay a full-name target token for the equivalent short-name target: the raw fingerprint remains bound', async () => {
+    mint = true; const full = namedTarget('New Orleans Mint'), short = namedTarget('New Orleans');
+    rows = [row({ title: TARGET.title, mint: 'New Orleans' })];
+    const packet = await source(full), sale = buildMercariAnalysisSales(packet, true)[0];
+    const token = sale.provenanceToken!, signed = JSON.parse(Buffer.from(token.split('.')[0], 'base64url').toString());
+    expect(verifyCanonicalObservation(sale).verified).toBe(true);
+    expect(signed.identityApproval.targetFields.mintMark).toBe('new orleans mint');
+    expect(signed.identityApproval.candidateMintMark).toBe('NEW ORLEANS');
+    const { canonicalizeIdentityApprovalTarget } = await import('../shared/testAiIdentityApprovalTarget');
+    const fullFingerprint = createHash('sha256').update(canonicalizeIdentityApprovalTarget(full).serialized).digest('hex');
+    const shortFingerprint = createHash('sha256').update(canonicalizeIdentityApprovalTarget(short).serialized).digest('hex');
+    expect(signed.identityApproval.targetFingerprint).toBe(fullFingerprint);
+    expect(shortFingerprint).not.toBe(fullFingerprint);
+    const calls = offline.model.mock.calls.length;
+    expect((await finalAudit(packet, full)).snapshot.profile.selectionDiagnostics.selectedForValuation).toBe(1);
+    for (const audit of [await finalAudit(packet, short), await finalAudit(packet, short)]) {
+      expect(audit.snapshot.profile.selectionDiagnostics.selectedForValuation).toBe(0);
+      expect(audit.snapshot.profile.primaryValue).toBeNull();
+    }
+    expect((await finalAudit(packet, full)).snapshot.profile.selectionDiagnostics.selectedForValuation).toBe(1);
+    expect(offline.model).toHaveBeenCalledTimes(calls);
+    expect(sale.provenanceToken).toBe(token);
+    expect(JSON.parse(Buffer.from(token.split('.')[0], 'base64url').toString())).toEqual(signed);
+  });
+
+  it('issues and verifies a genuine legacy retry adjudication with an alias-only deciding mint difference, but rejects signed S versus O', () => {
+    const target = namedTarget('New Orleans Mint');
+    const sale: MarketSale = { title: CANDIDATE, price: 1299.99, currency: 'USD', date: '2026-11-20',
+      sourceId: 'sold_comps', sourceAdapter: 'sold_comps', originMarketplace: 'ebay', saleId: '123456789012',
+      url: 'https://www.ebay.com/itm/123456789012', saleStatus: 'completed', priceBasis: 'sold',
+      visualRequirement: 'required', visualReviewStatus: 'match', evidenceDisposition: 'valuation_eligible', evidenceReasons: [] };
+    const deciding = { ...evidence, mintMarkMatches: true };
+    const aliasOnly = [{ field: 'Mint Mark', targetObservation: 'New Orleans Mint', candidateObservation: 'O',
+      impact: 'hard material identity difference' }];
+    const reviewed: VisualSourceReview = { ...review(true), visualDifferences: aliasOnly,
+      visualAudit: { imageCount: 2, initialVerdict: 'unreadable', initialConfidence: 'low',
+        initialEvidence: { ...evidence, mintMarkMatches: false }, retryStatus: 'performed',
+        retryVerdict: 'match', retryConfidence: 'high', retryRationale: 'Synthetic independent retry confirms visible O/New Orleans identity.',
+        finalEvidence: deciding, adjudicationStatus: 'confirmed', finalPass: 'high_resolution_retry' } };
+    const options = { sale, target, reviewedTarget: target, targetMetadata: buildVisualTargetMetadata(target),
+      targetImageReference: IMAGE, expectedImageReference: IMAGE, review: reviewed };
+    const rejected: string[] = [];
+    const approval = createServerFinalIdentityApproval({ ...options, onRejected: reason => rejected.push(reason) });
+    expect(rejected).toEqual([]); expect(approval).toBeTruthy();
+    const sealed = sealCanonicalObservation('sold_comps', sale, { identityApproval: approval });
+    expect(sealed.identityApproval).toMatchObject({ decidingPass: 'high_resolution_retry', requiredAdjudication: true,
+      adjudicationCompleted: true, decidingEvidence: { mintMarkMatches: true }, visualDifferences: aliasOnly });
+    // This is the real legacy issuer path, not a final-v2 token relabeled by the test.
+    expect(sealed.identityApproval?.policyVersion).toBe('sold-comps-final-visual-v1');
+    expect(sealed.identityApproval?.candidateMintMark).toBeUndefined();
+    const [encoded, signature] = sealed.provenanceToken!.split('.');
+    expect(signature).toBe(createHmac('sha256', 'synthetic-coin-mint-signing-key').update(encoded).digest('base64url'));
+    expect(verifyCanonicalObservation({ ...sale, ...sealed }).verified).toBe(true);
+    const genuineConflict = [{ ...aliasOnly[0], candidateObservation: 'S' }];
+    expect(createServerFinalIdentityApproval({ ...options, review: { ...reviewed, visualDifferences: genuineConflict } })).toBeNull();
+    // Authenticate an old cached conflict with the known synthetic key so the
+    // verifier regression exercises policy, not a malformed signature/hash.
+    const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString());
+    payload.identityApproval.visualDifferences = genuineConflict;
+    payload.provenance.payloadHash = createHash('sha256').update(JSON.stringify({ adapterId: 'sold_comps', facts: payload.facts,
+      acquiredAt: payload.provenance.acquiredAt, identityApproval: payload.identityApproval })).digest('hex');
+    const changed = Buffer.from(JSON.stringify(payload)).toString('base64url');
+    const signedConflict = `${changed}.${createHmac('sha256', 'synthetic-coin-mint-signing-key').update(changed).digest('base64url')}`;
+    expect(verifyCanonicalObservation({ ...sale, provenanceToken: signedConflict }).verified).toBe(false);
+    expect(offline.model).not.toHaveBeenCalled(); expect(offline.fetch).not.toHaveBeenCalled();
+  });
+  it('retains the structured-only D issue year in a bounded signed mint context through two real final audits', async () => {
+    mint = true;
+    const fixture = positiveCases[2], title = 'Liberty Gold Five Dollars PCGS MS65';
+    rows = [row({ ...fixture.candidate, title, mintMark: 'D' })];
+    differences = [{ field: 'Mint Mark', targetObservation: 'Dahlonega Mint', candidateObservation: 'D', impact: 'hard material identity difference' }];
+    const packet = await source(fixture.target), candidate = packet.audit.ledger[0];
+    expect(candidate.identityApproval).toMatchObject({ candidateMintMark: 'D', candidateMintYear: '1854' });
+    assertMintTen(candidate);
+    const sale = buildMercariAnalysisSales(packet, true)[0];
+    expect(verifyCanonicalObservation(sale).verified).toBe(true);
+    expect(verifyCanonicalObservation({ ...sale, year: '1950', itemDetails: { year: '1950', mintMark: 'D' } } as any).verified).toBe(true);
+    const calls = offline.model.mock.calls.length;
+    for (const audit of [await finalAudit(packet, fixture.target), await finalAudit(packet, fixture.target)]) {
+      expect(audit.snapshot.profile.selectionDiagnostics.selectedForValuation).toBe(1);
+      expect(audit.snapshot.profile.primaryValue).toBe(1300);
+    }
+    expect(offline.model).toHaveBeenCalledTimes(calls);
+  });
+  it.each(['1950', '1880', '1854-11-20', ''])('rejects an authentically signed wrong-era or malformed D mint year %s without reading client overlays', async wrongYear => {
+    mint = true; const fixture = positiveCases[2];
+    rows = [row({ ...fixture.candidate, title: 'Liberty Gold Five Dollars PCGS MS65', mintMark: 'D' })];
+    differences = [{ field: 'mintMark', targetObservation: 'Dahlonega Mint', candidateObservation: 'D', impact: 'hard material identity difference' }];
+    const packet = await source(fixture.target), sale = buildMercariAnalysisSales(packet, true)[0];
+    const [encoded] = sale.provenanceToken!.split('.'), payload = JSON.parse(Buffer.from(encoded, 'base64url').toString());
+    expect(payload.identityApproval.candidateMintYear).toBe('1854');
+    payload.identityApproval.candidateMintYear = wrongYear;
+    payload.provenance.payloadHash = createHash('sha256').update(JSON.stringify({ adapterId: 'mercari_sold_comps', facts: payload.facts,
+      acquiredAt: payload.provenance.acquiredAt, identityApproval: payload.identityApproval })).digest('hex');
+    const changed = Buffer.from(JSON.stringify(payload)).toString('base64url');
+    const token = `${changed}.${createHmac('sha256', 'synthetic-coin-mint-signing-key').update(changed).digest('base64url')}`;
+    expect(verifyCanonicalObservation({ ...sale, year: '1854', provenanceToken: token } as any).verified).toBe(false);
+  });
+  it('refuses to seal a minted D approval after its genuine structured mint year changes', () => {
+    const target = positiveCases[2].target;
+    const sale: MarketSale & { itemDetails: Record<string, string> } = { title: 'Liberty Gold Five Dollars PCGS MS65',
+      itemDetails: { year: '1854', country: 'United States', mintMark: 'D' }, price: 1299.99, currency: 'USD', date: '2026-11-20',
+      sourceId: 'sold_comps', sourceAdapter: 'sold_comps', originMarketplace: 'ebay', saleId: '123456789012',
+      url: 'https://www.ebay.com/itm/123456789012', saleStatus: 'completed', priceBasis: 'sold', visualRequirement: 'required',
+      visualReviewStatus: 'match', evidenceDisposition: 'valuation_eligible', evidenceReasons: [] };
+    const deciding = { ...evidence, mintMarkMatches: true };
+    const reviewed: VisualSourceReview = { ...review(true), visualDifferences: [
+      { field: 'Mint Mark', targetObservation: 'Dahlonega Mint', candidateObservation: 'D', impact: 'hard material identity difference' },
+    ], visualEvidence: deciding, visualAudit: { imageCount: 1, initialVerdict: 'match', initialConfidence: 'high',
+      initialEvidence: deciding, retryStatus: 'not_needed', finalPass: 'initial' } };
+    const approval = createServerFinalIdentityApproval({ sale, target, reviewedTarget: target, targetMetadata: buildVisualTargetMetadata(target),
+      targetImageReference: IMAGE, expectedImageReference: IMAGE, review: reviewed, visualAcceptanceIsFinal: true });
+    const valid = sealCanonicalObservation('sold_comps', sale, { identityApproval: approval });
+    expect(valid.identityApproval?.candidateMintYear).toBe('1854');
+    expect(verifyCanonicalObservation({ ...sale, ...valid }).verified).toBe(true);
+    sale.itemDetails.year = '1950';
+    expect(sealCanonicalObservation('sold_comps', sale, { identityApproval: approval }).identityApproval).toBeUndefined();
+  });
+});

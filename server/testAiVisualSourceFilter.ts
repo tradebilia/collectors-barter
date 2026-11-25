@@ -35,6 +35,7 @@ import { normalizeStampHingeFamily, normalizeStampHingeStatus as stampHingeCompa
 import { stampCountryFromTitle } from '../shared/testAiStampCountry';
 import { stampCertificateMetadataFieldText, stampCertificateMetadataText } from "../shared/testAiStampCertificateDate";
 import { isCoinSetMetadataTarget } from '../shared/testAiItemType';
+import { compareCoinMintMarks, coinMintMarkFromTitle, coinMintMarksFromTitle, isUsCoinMintContext, type CoinMintContext } from '../shared/testAiCoinMint';
 export type VisualSourceCandidate = {
   title?: string | null;
   imageUrl?: string | null;
@@ -1064,13 +1065,20 @@ export function coinMintMarkVisualAssessment(targetMetadata: string, candidate: 
     && typeof difference.targetObservation === "string" && typeof difference.candidateObservation === "string"
     && typeof difference.impact === "string" && !/\bmetadata\b/i.test(difference.impact));
   const uncertain = (text: string) => /\b(?:unknown|unresolved|unreadable|unclear|uncertain|obscured|cropped|missing|unavailable|not visible|not readable|cannot|can't|unable|possibly|maybe)\b/i.test(text);
+  const mintContext = coinMintTargetContext(targetMetadata);
+  const candidateContext = coinMintCandidateContext(typeof candidate === 'string' ? { title: candidate } : candidate, mintContext);
+  const mintComparison = (difference: VisualDifference) => compareCoinMintMarks(difference.targetObservation, difference.candidateObservation, mintContext, candidateContext);
+  const ambiguousDifference = isUsCoinMintContext(mintContext.country) && mintDifferences.some(difference =>
+    coinKnownMintMark(difference.targetObservation) && coinKnownMintMark(difference.candidateObservation) && mintComparison(difference) === 'unknown');
   const hardDifference = mintDifferences.find(difference => /\b(?:hard|material|mandatory|conflict|mismatch)\b/i.test(difference.impact)
     && !uncertain(`${difference.targetObservation} ${difference.candidateObservation} ${difference.impact}`)
     && difference.targetObservation.trim() && difference.candidateObservation.trim()
+    && !(isUsCoinMintContext(mintContext.country) && (mintComparison(difference) === 'match'
+      || coinKnownMintMark(difference.targetObservation) && coinKnownMintMark(difference.candidateObservation) && mintComparison(difference) === 'unknown'))
     && normalizedChoice(difference.targetObservation) !== normalizedChoice(difference.candidateObservation));
   if (hardDifference) return { state: "conflict", candidateMintMark,
     reason: `Hard coin identity exclusion: deciding visual mint-mark observations conflict — target: ${hardDifference.targetObservation}; candidate: ${hardDifference.candidateObservation}.` };
-  if (mintDifferences.some(difference => uncertain(`${difference.targetObservation} ${difference.candidateObservation} ${difference.impact}`))) return {
+  if (ambiguousDifference || mintDifferences.some(difference => uncertain(`${difference.targetObservation} ${difference.candidateObservation} ${difference.impact}`))) return {
     state: "unresolved", candidateMintMark,
     reason: "Coin mint mark is unresolved in deciding visual observations; cropped, obscured or unreadable evidence requires manual visual review, not valuation.",
   };
@@ -1096,7 +1104,8 @@ function enforceCoinMintMarkReview(review: VisualSourceReview, targetMetadata: s
   return review;
 }
 
-function coinVisualEvidenceConflicts(review: VisualSourceReview, evidence: VisualEvidence, candidateTitle = ""): boolean {
+function coinVisualEvidenceConflicts(review: VisualSourceReview, evidence: VisualEvidence, candidateTitle = "", targetMetadata = ""): boolean {
+  const mintContext = coinMintTargetContext(targetMetadata);
   return [evidence.identityMatches, evidence.dateMatches, evidence.varietyMatches,
     evidence.denominationMatches, evidence.artworkMatches].some((value) => value === false)
     || (evidence.gradeMatches === false && evidence.numericGradeVisible === true)
@@ -1105,13 +1114,17 @@ function coinVisualEvidenceConflicts(review: VisualSourceReview, evidence: Visua
     || (review.visualDifferences ?? []).some((difference) =>
       /identity|date|year|variety|denomination|mint|grade/i.test(difference.field)
       && /material|hard|conflict|mismatch/i.test(difference.impact)
+      && !(isSingleCoinMintMetadata(targetMetadata) && isUsCoinMintContext(mintContext.country)
+        && /^(?:mint|mintmark)$/.test(difference.field.toLowerCase().replace(/[^a-z]/g, ''))
+        && compareCoinMintMarks(difference.targetObservation, difference.candidateObservation, mintContext,
+          coinMintCandidateContext({ title: candidateTitle }, mintContext)) === 'match')
       && normalizedChoice(difference.targetObservation) !== normalizedChoice(difference.candidateObservation));
 }
 
 export function coinVisualEvidenceIsExact(review: VisualSourceReview, targetMetadata: string, candidateTitle = "", evidenceOverride?: VisualEvidence): boolean {
   if (!isCoinMetadata(targetMetadata) || review.verdict !== "match") return false;
   const evidence = evidenceOverride ?? decidingVisualEvidence(review);
-  if (!evidence || coinVisualEvidenceConflicts(review, evidence, candidateTitle)) return false;
+  if (!evidence || coinVisualEvidenceConflicts(review, evidence, candidateTitle, targetMetadata)) return false;
   const mint = coinMintMarkVisualAssessment(targetMetadata, candidateTitle, evidence, review.visualDifferences);
   if (mint.state === "conflict" || mint.state === "unresolved") return false;
   const rationale = decidingVisualRationale(review);
@@ -2552,6 +2565,7 @@ function comparisonMetadataAliases(key: string, category = ''): string[] {
   const groups = [
     ...(category === 'stamps' ? [["hinged", "hingeStatus"]] : []),
     ...(category === 'coins' ? [["variety", "varietyName", "coin", "coinType", "series", "coinSeries"]] : []),
+    ...(category === 'coins' ? [["mintMark", "mint"]] : []),
     ["grade", "numericGrade", "professionalGrade", "finalGrade"],
     ["certificationCompany", "gradingCompany", "grader"],
     ["isGraded", "graded", "gradingStatus", "gradingState"],
@@ -2861,6 +2875,10 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
         return denomination ? `${denomination} (detected in title)` : "Unknown";
       }
       if (/^(?:mintMark|mint)$/i.test(key)) {
+        if (isUsCoinMintContext(stampCountry)) {
+          const observed = coinMintMarkFromTitle(title, stampCountry);
+          return observed ? `${observed} (detected in title)` : 'Unknown';
+        }
         const mintMark = title.match(/\b(?:19|20)\d{2}\s*[-–—]\s*([A-Z])\b/)?.[1];
         return mintMark ? `${mintMark} (detected in title)` : "Unknown";
       }
@@ -3058,6 +3076,9 @@ function rankingContributionForField(listing: VisualSourceCandidate, key: string
         return movieIdentityTitleWitness || movieValuesAgree(displayed, evidence.value);
       }
       if (coinSetField) return coinSetComparisonStatus(coinSetField, displayed, evidence.value) === 'match';
+      if (category === 'coins' && /^(?:mint|mintmark)$/i.test(rowKey)) {
+        return displayed.normalize('NFKC').trim().toLowerCase() === evidence.value!.normalize('NFKC').trim().toLowerCase();
+      }
       const a = metadataBooleanState(displayed), b = metadataBooleanState(evidence.value);
       if (a && b) return a === b;
       const left = comparisonComparable(displayed), right = comparisonComparable(evidence.value!);
@@ -3109,8 +3130,9 @@ function normalizeModelPotentialPoints(rows: MetadataFieldComparison[], category
   }
   return result;
 }
-function comparisonStatus(targetValue: string, candidateValue: string, category = "", key = "", country = ""): MetadataFieldComparison["status"] {
+function comparisonStatus(targetValue: string, candidateValue: string, category = "", key = "", country = "", mintContext?: { target: CoinMintContext; candidate: CoinMintContext }): MetadataFieldComparison["status"] {
 		if (!meaningfulMetadataText(targetValue) || !meaningfulMetadataText(candidateValue)) return "unknown";
+    if (mintContext && /^(?:mintMark|mint)$/i.test(key)) return compareCoinMintMarks(targetValue, candidateValue, mintContext.target, mintContext.candidate);
 		if (category === "disney_pins" && /^(?:pinName|name)$/i.test(key)) {
 			const candidate = candidateValue.replace(/\s*\((?:detected|inferred)\s+(?:in|from)\s+title\)\s*$/i, "");
 			return disneyPinsPinNameTitleValue(targetValue, undefined, candidate) ? "match" : "different";
@@ -3219,6 +3241,8 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
   const structuredStampPair = stampPair.targetPair
     && attachedStampPairAssessment(targetMetadata, listing, { ignoreTitle: true }).compatible;
   const coinSetContext = isCoinSetTarget(targetMetadata);
+  const usMintContext = isSingleCoinMintMetadata(targetMetadata) && isUsCoinMintContext(coinMintTargetContext(targetMetadata).country)
+    ? { target: coinMintTargetContext(targetMetadata), candidate: coinMintCandidateContext(listing, coinMintTargetContext(targetMetadata)) } : undefined;
   const movieContext = category === 'movies' || normalizedFieldKey(targetType).includes('movie');
   const originalArtContext = category === 'comics' && /original(?:[_\s-]?art|artwork)/i.test(normalizedFieldKey(targetType));
   const comparisonCategory = originalArtContext ? 'original_art' : category;
@@ -3255,6 +3279,10 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
   if (category === 'stamps') {
     if (keys.has('hinged')) keys.add('hingeStatus');
     keys.delete('hinged');
+  }
+  if (usMintContext) {
+    for (const key of keys) if (/^(?:mint|mintMark)$/i.test(key)) keys.delete(key);
+    keys.add('mintMark');
   }
   // Autographs use authenticationIncluded in the inventory form while the
   // scorer historically called the same fact authenticated. Keep one visible
@@ -3310,6 +3338,14 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
       const coinSetStructured = coinSetStructuredValues[0] ?? null;
       const coinSetConflicted = coinSetField && coinSetStructuredValues.some(value => coinSetComparisonStatus(coinSetField, coinSetStructured?.value, value.value) === 'different');
       const coinSetTitle = coinSetField ? coinSetTitleEvidence(listing, coinSetField, coinSetTarget) : null;
+      const mintValues = usMintContext && key === 'mintMark' ? coinMintCandidateEvidence(listing, usMintContext.target.country) : [];
+      const mintExpected = readMetadataValue(targetDetails, ['mintMark', 'mint']);
+      const mintCompare = (value: ScoreEvidence) => compareCoinMintMarks(mintExpected, value.value, usMintContext!.target, usMintContext!.candidate);
+      const mintConflicted = mintValues.some(value => mintCompare(value) === 'different');
+      const mintStructuredValues = mintValues.filter(value => value.source === 'structured');
+      const mintStructured = mintStructuredValues.find(value => mintCompare(value) === 'match') ?? mintStructuredValues[0];
+      const mintTitleValues = mintValues.filter(value => value.source === 'title');
+      const mintTitle = mintTitleValues.find(value => mintCompare(value) === 'match') ?? mintTitleValues[0];
       const targetRaw = coinSetField ? coinSetTarget
         : category === "music" && /^(?:format|mediaFormat)$/i.test(key)
         ? (musicItemTypeLabel(targetDetails.format) || musicItemTypeLabel(targetType) || undefined)?.replace(/\b\w/g, (letter) => letter.toUpperCase())
@@ -3334,12 +3370,15 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
         && !readMetadataValue(candidateDetails, ['quantity']) && listing.quantity != null && Number(listing.quantity) <= 1;
       const candidateValue = stateDisplay(states?.candidate, coinSetField ? coinSetConflicted
         ? `Conflicted (${coinSetStructuredValues.map(value => `${value.field}=${value.value}`).join('; ')})`
-        : comparisonValue(coinSetStructured?.value) : movieIdentity
+        : comparisonValue(coinSetStructured?.value) : usMintContext && key === 'mintMark'
+          ? mintConflicted && mintStructuredValues.length > 1
+            ? `Conflicted (${mintStructuredValues.map(value => `${value.field}=${value.value}`).join('; ')})` : comparisonValue(mintStructured?.value) : movieIdentity
         ? comparisonValue(canonicalCandidateTitle(listing)) : stockOnlyQuantity ? 'Unknown'
           : structuredStampPair && /^format$/i.test(key) ? 'Attached stamp pair'
           : comparisonCandidateFieldValue(listing, candidateDetails, key, comparisonCategory));
           const titleDerivedValue = coinSetField ? coinSetTitle
             ? `${coinSetDisplayValue(coinSetField, coinSetTitle.value)} (detected in title)` : 'Unknown'
+            : usMintContext && key === 'mintMark' ? mintTitle ? `${mintTitle.value} (detected in title)` : 'Unknown'
             : isBoardGameTarget
           && /^(?:year|releaseYear)$/i.test(key)
           ? "Unknown" : comparisonTitleDerivedValue(listing, key, targetValue, comparisonCategory,
@@ -3353,7 +3392,7 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
               const rankingContributionBase = rankingContributionForField(listing, key, fieldLabel, candidateValue, titleDerivedValue, comparisonCategory, targetType);
                         const titleDerivedStatus = states?.candidate.state === 'conflicted' || states?.target.state === 'conflicted'
               ? 'unknown' : coinSetField ? coinSetComparisonStatus(coinSetField, coinSetTarget, coinSetTitle?.value)
-                : comparisonStatus(targetValue, titleDerivedValue, comparisonCategory, key, String(targetDetails.country ?? targetDetails.issuingCountry ?? ""));
+                : comparisonStatus(targetValue, titleDerivedValue, comparisonCategory, key, String(targetDetails.country ?? targetDetails.issuingCountry ?? ""), usMintContext);
 						const rankingContribution = titleDerivedStatus === 'match' && rankingContributionBase?.matched && (rankingContributionBase.sources ?? []).includes('title')
               ? { ...rankingContributionBase, titleDerived: true } : rankingContributionBase;
           // Single Stamp is the inventory/provider category, not evidence that
@@ -3361,12 +3400,12 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
           const broadStampFormat = stampPair.compatible && /^format$/i.test(key) && /^(?:single[_\s-]?stamp|single)$/i.test(candidateValue);
           const structuredStatus = broadStampFormat ? 'unknown' : coinSetField
             ? coinSetStructuredStatus(listing, coinSetField, coinSetTarget)
-            : comparisonStatus(targetValue, candidateValue, category, key, String(targetDetails.country ?? targetDetails.issuingCountry ?? ""));
+            : comparisonStatus(targetValue, candidateValue, category, key, String(targetDetails.country ?? targetDetails.issuingCountry ?? ""), usMintContext);
 							const envelopeObject = category === 'autographs' && /^(?:signedItemType|autographItemType)$/i.test(key)
               && /\benvelopes?\b/i.test(canonicalCandidateTitle(listing));
             // Keep raw provider metadata visible, but compare the signed surface
             // identified by the envelope title, just as scoring/admission do.
-          const finalStatus = envelopeObject ? titleDerivedStatus
+          const finalStatus = mintConflicted ? 'different' : envelopeObject ? titleDerivedStatus
               : category === 'music' && /^(?:condition|mediaCondition)$/i.test(key) && structuredStatus !== 'unknown'
                 ? structuredStatus
               : category === 'disney_pins' && /^(?:condition|mediaCondition)$/i.test(key) && structuredStatus === 'different'
@@ -3445,6 +3484,7 @@ export function withMetadataFieldComparisons<T extends Record<string, any>>(targ
   const canonicalComparisonKey = (field: string): string => movieContext
     && /^(?:title|movieTitle|boxSetName|seriesName)$/i.test(field) ? 'movieTitle'
     : category === 'stamps' && /^(?:hinged|hingeStatus)$/i.test(field) ? normalizedFieldKey('hingeStatus')
+      : isSingleCoinMintMetadata(targetMetadata) && isUsCoinMintContext(coinMintTargetContext(targetMetadata).country) && /^(?:mintMark|mint)$/i.test(field) ? normalizedFieldKey('mintMark')
       : coinSetContext ? normalizedFieldKey(coinSetIdentityField(field) ?? field) : normalizedFieldKey(field);
   const comparisonQuality = (row: MetadataFieldComparison): number => [row.targetValue, row.candidateValue, row.titleDerivedStatus === 'match' ? row.titleDerivedValue : ''].filter(value => meaningfulMetadataText(value)).length;
   const freshByKey = new Map(fresh.map((row) => [normalizedFieldKey(row.fieldKey ?? row.targetField), row]));
@@ -3457,7 +3497,7 @@ export function withMetadataFieldComparisons<T extends Record<string, any>>(targ
       || freshByLabel.has(normalizedFieldKey(previous.targetField)))
     .map((previous) => {
     const key = previous.fieldKey ?? previous.targetField;
-    const replacement = freshByKey.get(category === 'stamps' ? canonicalComparisonKey(key) : normalizedFieldKey(key)) ?? freshByLabel.get(normalizedFieldKey(previous.targetField));
+    const replacement = freshByKey.get(canonicalComparisonKey(key)) ?? freshByLabel.get(normalizedFieldKey(previous.targetField));
     const row = replacement ? { ...previous, ...replacement } : { ...previous };
     return { ...row, rankingContribution: rankingContributionForField(projectionListing as VisualSourceCandidate,
       row.fieldKey ?? row.targetField, row.targetField, row.candidateValue, row.titleDerivedValue, category, itemType) };
@@ -4893,6 +4933,41 @@ function isPaperMoneyTarget(targetMetadata: string): boolean {
 function coinComparable(value: unknown): string {
   return normalizedChoice(value).replace(/[^a-z0-9]+/g, " ").trim();
 }
+function coinMintTargetContext(metadata: string): CoinMintContext {
+  const details = extractTargetItemDetails(metadata);
+  return { country: readMetadataValue(details, ['country', 'issuingCountry']), year: readMetadataValue(details, ['year', 'issueYear', 'mintYear']) };
+}
+function coinMintCandidateContext(listing: VisualSourceCandidate, targetContext: CoinMintContext): CoinMintContext {
+  const details = candidateStructuredDetails(listing);
+  return { country: readMetadataValue(details, ['country', 'issuingCountry']) || targetContext.country,
+    year: readMetadataValue(details, ['year', 'issueYear', 'mintYear']) || canonicalCandidateTitle(listing).match(/\b(?:16|17|18|19|20)\d{2}\b/)?.[0] };
+}
+/** Bounded issue-year context for mint comparison only; never a transaction date. */
+export function coinCandidateMintYear(listing: VisualSourceCandidate): string {
+  const year = String(coinMintCandidateContext(listing, {}).year ?? '');
+  return /^\d{4}$/.test(year) ? year : '';
+}
+function coinMintCandidateEvidence(listing: VisualSourceCandidate, country?: unknown): ScoreEvidence[] {
+  const details = candidateStructuredDetails(listing);
+  const observed: ScoreEvidence[] = [];
+  for (const alias of ['mintMark', 'mint']) {
+    for (const value of [readMetadataValue(listing, [alias]), readMetadataValue(details, [alias])]) {
+      if (coinKnownMintMark(value) && !observed.some(witness => witness.field === alias && witness.value === value)) observed.push({ value, field: alias, source: 'structured' });
+    }
+  }
+  for (const title of coinMintMarksFromTitle(canonicalCandidateTitle(listing), country)) observed.push({ value: title, field: 'mintMark', source: 'title' });
+  return observed;
+}
+function coinMintScore(listing: VisualSourceCandidate, metadata: string): ScorePredicate {
+  const target = extractTargetItemDetails(metadata), context = coinMintTargetContext(metadata);
+  const targetValue = readMetadataValue(target, ['mintMark', 'mint']);
+  const evidence = coinMintCandidateEvidence(listing, context.country);
+  if (!coinKnownMintMark(targetValue) || !evidence.length) return null;
+  const statuses = evidence.map(value => compareCoinMintMarks(targetValue, value.value, context, coinMintCandidateContext(listing, context)));
+  if (statuses.includes('different')) return scoreMatch(false, evidence[0]);
+  const matchIndex = statuses.indexOf('match');
+  return scoreMatch(matchIndex >= 0 ? true : null, evidence[matchIndex >= 0 ? matchIndex : 0]);
+}
 function isMexicanCoinCountry(value: unknown): boolean {
   return /^(?:mexico|mexican|mx)$/.test(coinComparable(value));
 }
@@ -4930,13 +5005,22 @@ function coinSingleIdentityConflict(targetMetadata: string, listing: VisualSourc
       /\b((?:hong[-\s\u2010-\u2015]+kong|new[-\s\u2010-\u2015]+zealand|jamaican|canadian|australian|singapore(?:an)?|new[-\s\u2010-\u2015]+taiwan|taiwan(?:ese)?|bahamian|bermudian|barbadian|belize|fijian|guyanese|trinidad[-\s\u2010-\u2015]+and[-\s\u2010-\u2015]+tobago|zimbabwe(?:an)?)[-\s\u2010-\u2015]+(?:(?:\$\s*)?(?:half|quarter|\d+(?:[.,]\d+)?(?:\s+\d+\/\d+|\/\d+)?[½¼¾]?|[½¼¾]|one|two|three|four|five|six|seven|eight|nine|ten|twenty|fifty|hundred)[-\s\u2010-\u2015]+)?dollars?)\b/i,
       COIN_TITLE_DENOMINATION_PATTERN,
     ]],
-    [target.mintMark ?? target.mint, "mintMark", ["mintMark", "mint"], [/(?:mint\s*mark|\b(?:19|20)\d{2})[-\s]*([PDSO])\b/i]],
+    [readMetadataValue(target, ['mintMark', 'mint']), "mintMark", ["mintMark", "mint"], [/(?:mint\s*mark|\b(?:19|20)\d{2})[-\s]*([PDSO])\b/i]],
     [target.composition ?? target.metal, "composition", ["composition", "metal"], [/\b(silver|gold|copper|bronze|clad|nickel)\b/i]],
     [target.strike ?? target.finish ?? target.designation, "strike/finish", ["strike", "finish", "designation"], [/\b(reverse proof|proof|business strike|uncirculated|commemorative)\b/i]],
     [target.variety ?? target.varietyName, "variety", ["variety", "varietyName"], [/\b(VAM\s*\d+|doubled die|double die|overdate|wide|narrow)\b/i]],
   ];
   for (const [targetValue, label, aliases, patterns] of checks) {
     const candidateValue = coinExplicitValue(listing, aliases, patterns);
+    if (label === 'mintMark' && usCoin) {
+      const context = coinMintTargetContext(targetMetadata);
+      for (const observation of coinMintCandidateEvidence(listing, context.country)) {
+        if (compareCoinMintMarks(targetValue, observation.value, context, coinMintCandidateContext(listing, context)) === 'different') {
+          return `Coin mintMark differs: target explicitly declares ${String(targetValue)}, but the candidate explicitly declares ${observation.value}.`;
+        }
+      }
+      continue;
+    }
     if (label === 'denomination' && isMexicanCoinCountry(target.country ?? target.issuingCountry)) {
       const targetOneOnza = mexicanCoinOneOnzaEquivalent(targetValue);
       const candidateOneOnza = mexicanCoinOneOnzaEquivalent(candidateValue);
@@ -6515,7 +6599,7 @@ export function coinsSingleVisualScore(listing: VisualSourceCandidate, targetMet
     coinScoreTargetValue(targetDetails, ['denomination', 'coinDenomination']), listing,
     ['denomination', 'coinDenomination'], [COIN_TITLE_DENOMINATION_PATTERN], value => coinDenominationComparable(value, targetDetails.country ?? targetDetails.issuingCountry),
   ));
-  add('mintMark', 10, coinScoreValueMatches(
+  add('mintMark', 10, isUsCoinMintContext(coinMintTargetContext(targetMetadata).country) ? coinMintScore(listing, targetMetadata) : coinScoreValueMatches(
     coinScoreTargetValue(targetDetails, ['mintMark', 'mint']), listing,
     ['mintMark', 'mint'], [/(?:mint\s*mark|\b(?:17|18|19|20)\d{2})[-\s]*([PDSO])\b/i],
   ));
