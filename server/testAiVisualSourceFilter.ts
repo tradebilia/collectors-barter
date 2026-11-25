@@ -2733,7 +2733,8 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
     }
     if (category === "coins") {
       if (/^(?:denomination)$/i.test(key)) {
-        const denomination = targetValue.match(/\$?\s*(?:1|one)\s*(?:dollar|usd)/i) && /\b(?:dollar|\$1)\b/i.test(title)
+        const titleDenomination = title.match(COIN_TITLE_DENOMINATION_PATTERN)?.[1] ?? "";
+        const denomination = coinOneDollarEquivalent(targetValue) && coinOneDollarEquivalent(titleDenomination)
           ? targetValue : "";
         return denomination ? `${denomination} (detected in title)` : "Unknown";
       }
@@ -4727,6 +4728,11 @@ function isPaperMoneyTarget(targetMetadata: string): boolean {
 function coinComparable(value: unknown): string {
   return normalizedChoice(value).replace(/[^a-z0-9]+/g, " ").trim();
 }
+function coinOneDollarEquivalent(value: unknown): boolean {
+  const text = String(value ?? '').trim().toLowerCase().replace(/[-‐‑‒–—―]+/g, ' ').replace(/\s+/g, ' ');
+  return /^(?:\$\s*1(?:\.0+)?|1(?:\.0+)?(?:\s+dollars?)?|1d|one\s+dollars?|dollar)$/.test(text);
+}
+const COIN_TITLE_DENOMINATION_PATTERN = /(?:^|[^a-z0-9])((?:half|quarter|\d+(?:[.,]\d+)?(?:\s+\d+\/\d+|\/\d+)?[½¼¾]?|[½¼¾]|one|two|three|four|five|six|seven|eight|nine|ten|twenty|fifty|hundred)[-\s\u2010-\u2015]+dollars?|dollar|half[-\s\u2010-\u2015]+dime|dime|nickel|penny|cent|\$\s*\d+(?:\.\d+)?)(?=$|[^a-z0-9])/i;
 function coinExplicitValue(listing: VisualSourceCandidate, aliases: string[], titlePatterns: RegExp[] = []): string {
   const details = candidateStructuredDetails(listing);
   const structured = aliases.map((key) => listing[key] ?? details[key] ?? labeledCandidateValue(details, [key])).find((value) => String(value ?? "").trim());
@@ -4749,12 +4755,7 @@ function coinSingleIdentityConflict(targetMetadata: string, listing: VisualSourc
   // Documented U.S. inventory convention: denomination "1" means one dollar.
   // Keep other amounts and foreign/unknown-country numeric units distinct.
   const usCoin = /^(?:us|u s|usa|u s a|united states|united states of america)$/.test(coinComparable(target.country ?? target.issuingCountry));
-  const usOneDollar = (value: unknown): boolean => {
-    // Match the original complete value: removing symbols would erase ½/¼.
-    const text = String(value ?? '').trim();
-    return /^(?:\$\s*)?1(?:\.0+)?$/.test(text)
-      || /^(?:(?:1(?:\.0+)?|one)[-\s\u2010-\u2015]+dollars?|dollar)$/i.test(text);
-  };
+  const usOneDollar = coinOneDollarEquivalent;
   const checks: Array<[unknown, string, string[], RegExp[]]> = [
     [target.country ?? target.issuingCountry, "country/issuing authority", ["country", "issuingCountry"], [/\b(United States|Canada|Mexico|Australia|United Kingdom|Great Britain)\b/i]],
     // Marketplace `date` is a transaction/end date, never the coin's issue year.
@@ -4762,7 +4763,7 @@ function coinSingleIdentityConflict(targetMetadata: string, listing: VisualSourc
     [target.denomination ?? target.coinDenomination, "denomination", ["denomination", "coinDenomination"], [
       // Prefer complete explicit units over a later bare "Dollar" token.
       /\b((?:hong[-\s\u2010-\u2015]+kong|new[-\s\u2010-\u2015]+zealand|jamaican|canadian|australian|singapore(?:an)?|new[-\s\u2010-\u2015]+taiwan|taiwan(?:ese)?|bahamian|bermudian|barbadian|belize|fijian|guyanese|trinidad[-\s\u2010-\u2015]+and[-\s\u2010-\u2015]+tobago|zimbabwe(?:an)?)[-\s\u2010-\u2015]+(?:(?:\$\s*)?(?:half|quarter|\d+(?:[.,]\d+)?(?:\s+\d+\/\d+|\/\d+)?[½¼¾]?|[½¼¾]|one|two|three|four|five|six|seven|eight|nine|ten|twenty|fifty|hundred)[-\s\u2010-\u2015]+)?dollars?)\b/i,
-      /(?:^|[^a-z0-9])((?:half|quarter|\d+(?:[.,]\d+)?(?:\s+\d+\/\d+|\/\d+)?[½¼¾]?|[½¼¾]|one|two|three|four|five|ten|twenty)[-\s\u2010-\u2015]+dollars?|dollar|half[-\s\u2010-\u2015]+dime|dime|nickel|penny|cent)\b/i,
+      COIN_TITLE_DENOMINATION_PATTERN,
     ]],
     [target.mintMark ?? target.mint, "mintMark", ["mintMark", "mint"], [/(?:mint\s*mark|\b(?:19|20)\d{2})[-\s]*([PDSO])\b/i]],
     [target.composition ?? target.metal, "composition", ["composition", "metal"], [/\b(silver|gold|copper|bronze|clad|nickel)\b/i]],
@@ -6269,6 +6270,7 @@ function coinScoreValueMatches(
   return scoreMatch(Boolean(candidate && (candidate === target || candidate.includes(target) || target.includes(candidate))), witness);
 }
 function coinDenominationComparable(value: unknown): string {
+  if (coinOneDollarEquivalent(value)) return 'dollar';
   const normalized = coinComparable(value).replace(/usd|us dollars?/g, 'dollar');
   if (/\bhalf dollar\b|\b50 cents?\b/.test(normalized)) return 'half dollar';
   if (/\bquarter\b|\b25 cents?\b/.test(normalized)) return 'quarter';
@@ -6328,7 +6330,7 @@ export function coinsSingleVisualScore(listing: VisualSourceCandidate, targetMet
   ));
   add('denomination', 15, coinScoreValueMatches(
     coinScoreTargetValue(targetDetails, ['denomination', 'coinDenomination']), listing,
-    ['denomination', 'coinDenomination'], [/\b(half dollar|quarter dollar|dollar|half dime|dime|nickel|penny|cent|\$\s*\d+(?:\.\d+)?)\b/i], coinDenominationComparable,
+    ['denomination', 'coinDenomination'], [COIN_TITLE_DENOMINATION_PATTERN], coinDenominationComparable,
   ));
   add('mintMark', 10, coinScoreValueMatches(
     coinScoreTargetValue(targetDetails, ['mintMark', 'mint']), listing,

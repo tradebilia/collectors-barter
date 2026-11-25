@@ -73,7 +73,7 @@ describe('Coin issue year is independent of marketplace transaction dates', () =
     const candidate = { title: TITLE, [key]: ENDED_AT };
     expect(buildDeclaredIdentityReviews([candidate], metadata)).toEqual([]);
     expect(coinsSingleVisualScore(candidate, metadata).awards).toEqual(coinsSingleVisualScore({ title: TITLE }, metadata).awards);
-    expect(coinsSingleVisualScore(candidate, metadata).score).toBe(60);
+    expect(coinsSingleVisualScore(candidate, metadata).score).toBe(75);
   });
 
   it.each(['2026-10-31', '1888-10-31', '1888', '2099-01-01', 'not-a-date'])('does not invent a Coin year from date=%s when the title omits year', date => {
@@ -137,9 +137,21 @@ describe('Coin issue year is independent of marketplace transaction dates', () =
 });
 
 describe('U.S. one-dollar inventory convention is exact, not a global numeric shortcut', () => {
-  it.each(['1', '1.0', '1.00', '$1', '$ 1.00', '1 Dollar', 'one dollar', 'Dollar'])('recognizes U.S. denomination %s against the reported Dollar title', denomination => {
+  it.each(['1', '1.0', '1.00', '1d', '$1', '$ 1.00', '1 Dollar', 'one dollar', 'Dollar'])('recognizes U.S. denomination %s against the reported Dollar title', denomination => {
     const target = buildVisualTargetMetadata({ ...TARGET, itemDetails: JSON.stringify({ country: 'United States', year: '1888', denomination }) });
     expect(buildDeclaredIdentityReviews([{ title: TITLE, date: ENDED_AT }], target)).toEqual([]);
+  });
+  it.each(['1', '1.00', '1d'])('uses Dollar and $1 title evidence for target alias %s in comparison and scoring', denomination => {
+    const target = buildVisualTargetMetadata({ ...TARGET, itemDetails: JSON.stringify({ country: 'United States', year: '1888', denomination }) });
+    for (const title of ['1888 Morgan Silver Dollar MS66', '1888 Morgan Silver $1 MS66', '1888 Morgan Silver 1 Dollar MS66']) {
+      const candidate = { title, date: ENDED_AT };
+      expect(buildMetadataFieldComparisons(target, candidate).find(field => field.fieldKey === 'denomination')).toMatchObject({
+        targetValue: denomination,
+        titleDerivedValue: `${denomination} (detected in title)`,
+        status: 'match',
+      });
+      expect(coinsSingleVisualScore(candidate, target).awards?.find(award => award.field === 'denomination')).toMatchObject({ awardedPoints: 15 });
+    }
   });
   it.each(['2', '2 Dollar', '10 Dollar', 'Half Dollar', 'Quarter Dollar', '1 Cent', '1 Pound', '1½ Dollar', '1¼ Dollar', '1/2 Dollar', '1 1/2 Dollars'])('does not normalize explicit denomination %s to one dollar', denomination => {
     const reviews = buildDeclaredIdentityReviews([{ title: TITLE, denomination, date: ENDED_AT }], metadata);
@@ -183,7 +195,7 @@ describe('Actual eBay Sold-Comps source, signed transport, and final-use boundar
     expect(offline.model).toHaveBeenCalledTimes(1);
     expect(result.listings).toHaveLength(1);
     const row = result.listings[0];
-    expect(row).toMatchObject({ title: TITLE, price: 325, date: ENDED_AT, endedAt: ENDED_AT, metadataMatchScore: 60, metadataMatchRank: 1, visualReviewStatus: 'match' });
+    expect(row).toMatchObject({ title: TITLE, price: 325, date: ENDED_AT, endedAt: ENDED_AT, metadataMatchScore: 75, metadataMatchRank: 1, visualReviewStatus: 'match' });
     expect(row.identityApproval?.policyVersion).toBe(FINAL_VISUAL_ACCEPTANCE_POLICY);
     const verified = verifyCanonicalObservation(row);
     expect(verified.verified).toBe(true);
@@ -197,10 +209,10 @@ describe('Actual eBay Sold-Comps source, signed transport, and final-use boundar
     const markup = renderToStaticMarkup(createElement(TestAiCandidateMasterList, { listings: [{ ...row, valuationUse: comparable.valuationUse }], sourceLabel: 'eBay Sold-Comps', reconciled: true }));
     expect(markup).toContain('USED IN VALUATION');
     expect(markup).toContain('Rank #1');
-    expect(markup).toContain('Score 60/100');
+    expect(markup).toContain('Score 75/100');
     expect(markup).not.toContain('Coin year/date differs');
     expect(row.rawMetadata).toEqual(SOURCE);
-    expect(row.metadataRanking.score).toBe(60);
+    expect(row.metadataRanking.score).toBe(75);
     expect(row.metadataScoreAwards.find((award: any) => award.field === 'yearDate')).toMatchObject({ source: 'title', awardedPoints: 15 });
     expect(audit.snapshot.profile.primaryValue).toBe(325);
     const repeated = await caller().auditItemValuation({ item: TARGET, sales: payload });
@@ -217,7 +229,7 @@ describe('Actual eBay Sold-Comps source, signed transport, and final-use boundar
 
   it('also preserves a title-derived award when the provider directly supplies date', async () => {
     const result = await sourceRun([{ ...SOURCE, date: ENDED_AT }]);
-    expect(result.listings[0]).toMatchObject({ metadataMatchScore: 60, visualReviewStatus: 'match', date: ENDED_AT });
+    expect(result.listings[0]).toMatchObject({ metadataMatchScore: 75, visualReviewStatus: 'match', date: ENDED_AT });
     expect(result.listings[0].metadataScoreAwards.find((award: any) => award.field === 'yearDate')).toMatchObject({ source: 'title', awardedPoints: 15 });
     expect(verifyCanonicalObservation(result.listings[0]).verified).toBe(true);
   });
