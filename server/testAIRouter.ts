@@ -45,7 +45,8 @@ import { evaluateVisionImpact, type VisionReview, VISUAL_IDENTITY_RESPONSE_FORMA
 import { buildVisualComparableContext, buildVisualComparableQuery, VISUAL_COMPARABLE_QUERY_NOTE, type VisualComparableQuery } from './testAiVisualComparable';
 import { annotatePreVisualComparableScores, applyDeclaredIdentityFilter, autographMarketExclusionReason, autographMarketRelevanceScore, autographValuationEligibility, buildMetadataFieldComparisons, buildVisualTargetMetadata, decidingVisualEvidence, filterVisualSourceCandidates, prepareVisualSourceReviewOpportunity, gradedVisualEvidenceIsConfirmed, hasExplicitlyUngradedTarget, isAutographSignedItemTarget, originalArtMarketRelevanceScore, promoteEbayImageUrl, visualSourceCandidateImage, VISUAL_REVIEW_MAX_CANDIDATES, withMetadataFieldComparisons, type VisualSourceReview, videoGameTargetTypeLabel } from './testAiVisualSourceFilter';
 import { autographReplicaReasonFromText } from '../shared/testAiAutographEvidence';
-import { findMaterialMetadataConflicts, metadataConflictReviewReason } from '../shared/testAiMetadataConflict';
+import { metadataConflictReviewReason } from '../shared/testAiMetadataConflict';
+import { coinSetMaterialMetadataConflicts } from './testAiVisualSourceFilter';
 import { extractCandidateStructuredMetadata, readMetadataValue } from '../shared/testAiMetadataValues';
 import { isAttachedStampPairTarget } from '../shared/testAiStampPair';
 import { computeHipstampMetrics, lookupHipstampListings } from './hipstampMarketData';
@@ -758,7 +759,7 @@ export function assessSoldCompsPreVisionCandidates(args: {
   const assessments = args.listings.map((item) => {
     const metadata = normalizeSoldCompsMetadata(item);
     const reasons: string[] = [];
-    const conflicts = findMaterialMetadataConflicts(args.targetMetadata, soldCompsCandidateForMetadataConflict(item, metadata, args.targetMetadata), {
+    const conflicts = coinSetMaterialMetadataConflicts(args.targetMetadata, soldCompsCandidateForMetadataConflict(item, metadata, args.targetMetadata), {
       ignoreSubjectiveConditionDifferences: args.ignoreSubjectiveConditionDifferences,
     });
     for (const conflict of conflicts) reasons.push(metadataConflictReviewReason([conflict]));

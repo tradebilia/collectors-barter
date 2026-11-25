@@ -322,3 +322,121 @@ describe('actual sold source to signed transport, repeated Item A audit and rend
     expect(audit.snapshot.profile.comparables[0]?.valuationUse?.sourceAdmission.blockerCodes).toContain('TRANSACTION_LOT_CONFLICT');
   });
 });
+
+// Reported scoring/alignment regression. Provider response has no invented
+// country/year/setType/count metadata; all four score witnesses come from title.
+const ALIGNMENT_TITLE = '1950 MINT SILVER SET of U.S. COINS LUSTROUS CHOICE/GEM BRILLIANT UNCIRCULATED';
+const ALIGNMENT_DETAILS = { setName: 'Silver Set', year: '1950', country: 'United States', setType: 'Mint Set', numberOfCoins: 5, originalPackagingIncluded: 'No', quantity: 1 };
+const ALIGNMENT_TARGET = { ...TARGET, title: ALIGNMENT_TITLE, condition: 'mint', itemDetails: JSON.stringify(ALIGNMENT_DETAILS) };
+const alignmentSold = (overrides: Row = {}) => sold({ title: ALIGNMENT_TITLE, soldPrice: '220', endedAt: '2026-11-18T17:00:00.000Z', rawLotQuantity: undefined, lotQuantity: undefined, saleForm: undefined, ...overrides });
+
+describe('actual Coin Set score and comparison alignment screenshot replay', () => {
+  it('sold metadata 75 dispatches visual once, signs the completed set and survives two final audits at USD220', async () => {
+    const result = await soldRun([alignmentSold()], ALIGNMENT_TARGET);
+    expect(result.error).toBeNull(); expect(result.listings).toHaveLength(1);
+    const row = result.listings[0];
+    expect(row).toMatchObject({ title: ALIGNMENT_TITLE, metadataMatchScore: 75, metadataMatchRank: 1, visualReviewStatus: 'match', price: 220 });
+    expect(row.metadataRanking).toMatchObject({ score: 75, rank: 1 });
+    expect(offline.model).toHaveBeenCalledTimes(1);
+    for (const [fieldKey, value, points] of [['setName', 'Silver Set', 25], ['year', '1950', 20], ['country', 'United States', 15], ['setType', 'Mint Set', 15]]) {
+      const rows = row.metadataFieldComparisons.filter((comparison: Row) => comparison.fieldKey === fieldKey);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ targetValue: value, candidateValue: 'Unknown', status: 'match', rankingContribution: { awardedPoints: points, potentialPoints: points, titleDerived: true } });
+    }
+    expect(row.rawMetadata.country).toBeUndefined(); expect(row.rawMetadata.setType).toBeUndefined();
+    expect(row.rawMetadata.year).toBeUndefined(); expect(row.rawMetadata.lotQuantity).toBeUndefined();
+    expect(verifyCanonicalObservation(wire(row), { now: NOW }).verified).toBe(true);
+    const fetchCount = offline.fetch.mock.calls.length;
+    for (let repeat = 0; repeat < 2; repeat++) {
+      const intake = buildItemAuditSubmission([{ id: 'sold_comps', label: 'eBay Sold-Comps', kind: 'market_completed', packet: result }]);
+      expect(intake.submitted).toHaveLength(1);
+      const audit = await caller().auditItemValuation({ item: ALIGNMENT_TARGET, sales: wire(intake.submitted) });
+      expect(audit.snapshot.profile.primaryValue).toBe(220);
+      expect(audit.snapshot.profile.comparables[0].valuationUse?.use.code).toBe('CURRENT_SALES_PRIMARY');
+    }
+    expect(offline.model).toHaveBeenCalledTimes(1); expect(offline.fetch).toHaveBeenCalledTimes(fetchCount);
+  });
+  it('the same 75-point Active item remains asking-only after its real visual match', async () => {
+    const result = await activeRun([active({ title: ALIGNMENT_TITLE, price: { value: '220', currency: 'USD' } })], ALIGNMENT_TARGET);
+    expect(result.listings[0]).toMatchObject({ metadataMatchScore: 75, visualReviewStatus: 'match', price: 220 });
+    expect(offline.model).toHaveBeenCalledTimes(1);
+    expect(result.listings[0].identityApproval).toBeUndefined();
+    const intake = buildItemAuditSubmission([{ id: 'ebay_active', label: 'eBay Active', kind: 'market_current', packet: result }]);
+    expect(intake.submitted).toEqual([]);
+    expect(candidateFinalDecision(intake.sources[0].rows[0]).code).toBe('ACTIVE_MARKET_CONTEXT_MATCH');
+    expect(summarizeUsedValuationPrices(intake.sources[0].rows)).toEqual(EMPTY_PRICES);
+  });
+  it.each([
+    ['Proof instead of Mint', ALIGNMENT_TITLE.replace('MINT', 'PROOF'), /set type/i],
+    ['Canadian instead of U.S.', ALIGNMENT_TITLE.replace('U.S.', 'Canada'), /country/i],
+    ['wrong coin year', ALIGNMENT_TITLE.replace('1950', '1951'), /year/i],
+  ])('keeps %s excluded before visual review in the actual sold route', async (_name, title, reason) => {
+    const result = await soldRun([alignmentSold({ title })], ALIGNMENT_TARGET);
+    expect(result.listings).toEqual([]); expect(offline.model).not.toHaveBeenCalled();
+    expect(result.audit.ledger.flatMap((row: Row) => [...(row.evidenceReasons ?? []), row.visualReviewRationale ?? '']).join(' ')).toMatch(reason);
+  });
+  it('a corrected metadata score is not itself a visual or valuation approval', async () => {
+    visualVerdict = 'mismatch';
+    const result = await soldRun([alignmentSold()], ALIGNMENT_TARGET);
+    expect(offline.model).toHaveBeenCalled();
+    expect(result.listings.some((row: Row) => row.identityApproval)).toBe(false);
+    const intake = buildItemAuditSubmission([{ id: 'sold_comps', label: 'eBay Sold-Comps', kind: 'market_completed', packet: result }]);
+    const audit = await caller().auditItemValuation({ item: ALIGNMENT_TARGET, sales: wire(intake.submitted) });
+    expect(audit.snapshot.profile.primaryValue).toBeNull();
+  });
+});
+
+describe('newly recognized Coin Set aliases remain signed target identity', () => {
+  it.each([
+    ['setName', 'setNameSeries', 'Silver Set', 'Gold Set'],
+    ['year', 'yearDate', '1950', '1951'],
+    ['country', 'countryIssuingAuthority', 'United States', 'Canada'],
+    ['setType', 'setForm', 'Mint Set', 'Proof Set'],
+  ])('rejects approval replay after changing %s through %s', async (canonical, alias, value, changedValue) => {
+    const details: Row = { ...ALIGNMENT_DETAILS, [canonical]: undefined, [alias]: value };
+    const target = { ...ALIGNMENT_TARGET, itemDetails: JSON.stringify(details) };
+    const result = await soldRun([alignmentSold()], target);
+    expect(result.listings).toHaveLength(1);
+    const approved = result.listings[0];
+    expect(approved.metadataMatchScore).toBe(75);
+    expect(verifyCanonicalObservation(wire(approved), { now: NOW }).verified).toBe(true);
+    const intake = buildItemAuditSubmission([{ id: 'sold_comps', label: 'eBay Sold-Comps', kind: 'market_completed', packet: result }]);
+    const good = await caller().auditItemValuation({ item: target, sales: wire(intake.submitted) });
+    expect(good.snapshot.profile.primaryValue).toBe(220);
+    const changed = { ...target, itemDetails: JSON.stringify({ ...details, [alias]: changedValue }) };
+    const rejected = await caller().auditItemValuation({ item: changed, sales: wire(intake.submitted) });
+    expect(rejected.snapshot.profile.primaryValue).toBeNull();
+    expect(rejected.snapshot.profile.comparables.every((row: Row) => row.valuationUse?.use.code !== 'CURRENT_SALES_PRIMARY')).toBe(true);
+    expect(offline.model).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('actual structured Coin Set evidence admission agrees with scorer/display', () => {
+  it.each([
+    ['US country', { country: 'US', setType: 'Mint Set' }],
+    ['U.S. country', { country: 'U.S.', setType: 'Mint Set' }],
+    ['USA country', { country: 'USA', setType: 'Mint Set' }],
+    ['Mint Silver Set type', { country: 'United States', setType: 'Mint Silver Set' }],
+  ])('retains %s through visual, genuine signing and final Item A audit', async (_name, fields) => {
+    const provider = alignmentSold({ title: 'Collector item', itemDetails: { setName: 'Silver Set', year: '1950', ...fields } });
+    const result = await soldRun([provider], ALIGNMENT_TARGET);
+    expect(result.listings, JSON.stringify(result.audit.ledger.map((row: Row) => ({ reasons: row.evidenceReasons, rationale: row.visualReviewRationale, score: row.metadataMatchScore })))).toHaveLength(1);
+    const row = result.listings[0];
+    expect(row).toMatchObject({ metadataMatchScore: 75, visualReviewStatus: 'match', price: 220 });
+    expect(offline.model).toHaveBeenCalledTimes(1);
+    expect(verifyCanonicalObservation(wire(row), { now: NOW }).verified).toBe(true);
+    const intake = buildItemAuditSubmission([{ id: 'sold_comps', label: 'eBay Sold-Comps', kind: 'market_completed', packet: result }]);
+    const audit = await caller().auditItemValuation({ item: ALIGNMENT_TARGET, sales: wire(intake.submitted) });
+    expect(audit.snapshot.profile.primaryValue).toBe(220);
+    expect(audit.snapshot.profile.comparables[0].valuationUse?.use.code).toBe('CURRENT_SALES_PRIMARY');
+    expect(offline.model).toHaveBeenCalledTimes(1);
+  });
+  it.each([
+    ['set type', { country: 'United States', setForm: 'Mint Set', type: 'Proof Set' }],
+    ['country', { countryIssuingAuthority: 'United States', issuingCountry: 'Canada', setType: 'Mint Set' }],
+  ])('retains an independently contradictory %s alias before actual visual dispatch', async (_name, fields) => {
+    const result = await soldRun([alignmentSold({ title: 'Collector item', itemDetails: { setName: 'Silver Set', year: '1950', ...fields } })], ALIGNMENT_TARGET);
+    expect(result.listings).toEqual([]); expect(offline.model).not.toHaveBeenCalled();
+    expect(result.audit.ledger.flatMap((row: Row) => [...(row.evidenceReasons ?? []), row.visualReviewRationale ?? '']).join(' ')).toMatch(/Canada|Proof Set/);
+  });
+});

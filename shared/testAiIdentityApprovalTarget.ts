@@ -111,7 +111,9 @@ export function canonicalizeIdentityApprovalTarget(input: IdentityApprovalTarget
   // New whole-set approvals must not replay after the target's declared set
   // identity changes. These fields bind the target, not browser candidate facts.
   if (isCoinSetTarget(category, fields.itemType)) Object.assign(aliases, {
-    setName: ['setName'], setType: ['setType'],
+    setName: ['setName', 'setNameSeries', 'coinType'], setType: ['setType', 'setForm', 'type'],
+    year: ['year', 'issueYear', 'mintYear', 'yearDate'],
+    country: ['country', 'issuingCountry', 'issuingAuthority', 'countryIssuingAuthority'],
     numberOfCoins: ['numberOfCoins', 'numberOfCoinsInSet', 'coinCount'],
     originalPackagingIncluded: ['originalPackagingIncluded', 'originalPackaging'],
   });
