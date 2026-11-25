@@ -78,6 +78,11 @@ export function usCoinOneDollarEquivalent(value: unknown): boolean {
   const text = String(value ?? '').trim().toLowerCase().replace(/[-‐‑‒–—―]+/g, ' ').replace(/\s+/g, ' ');
   return /^(?:\$\s*1(?:\.0+)?|1(?:\.0+)?(?:\s+dollars?)?|1d|one\s+dollars?|dollar)$/.test(text);
 }
+/** Mexico-specific bullion convention: inventory denomination `1` may mean one Onza. */
+export function mexicanCoinOneOnzaEquivalent(value: unknown): boolean {
+  const text = String(value ?? '').trim().toLowerCase().replace(/[-‐‑‒–—―]+/g, ' ').replace(/\s+/g, ' ');
+  return /^(?:1(?:\.0+)?|one|1\s*(?:oz|ounce|ounces|onza|onzas)|one\s*(?:oz|ounce|ounces|onza|onzas))$/.test(text);
+}
 function isUnitedStatesCountry(value: unknown): boolean {
   return /^(?:us|u s|usa|u s a|united states|united states of america)$/.test(key(value));
 }

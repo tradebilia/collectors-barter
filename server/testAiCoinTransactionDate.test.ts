@@ -314,3 +314,32 @@ describe('Actual eBay Sold-Comps source, signed transport, and final-use boundar
     expect(JSON.stringify(result.audit.ledger)).toMatch(/lot|bundle/i);
   });
 });
+
+describe('Mexico 1 Onza denomination convention', () => {
+  const target = buildVisualTargetMetadata({
+    title: '1982 Mexico Silver Libertad', category: 'coins', itemType: 'single_coin',
+    fullItemDetails: { country: 'Mexico', year: '1982', denomination: '1', composition: 'Silver' },
+  });
+  const title = '1982-MO Mexico Silver Libertad .999 Fine Silver 1 Onza BU Mexico City Mint Coin';
+
+  it('parses 1 Onza from the candidate title, compares it to target 1, and awards denomination points', () => {
+    expect(buildDeclaredIdentityReviews([{ title }], target)).toEqual([]);
+    const comparison = buildMetadataFieldComparisons(target, { title }).find(field => field.fieldKey === 'denomination');
+    expect(comparison).toMatchObject({ targetValue: '1', candidateValue: 'Unknown', titleDerivedValue: '1 (detected in title)', status: 'match', titleDerivedStatus: 'match' });
+    expect(coinsSingleVisualScore({ title }, target).awards?.find(award => award.field === 'denomination')).toMatchObject({ awardedPoints: 15, source: 'title' });
+  });
+
+  it.each(['1 Peso', '2 Onzas', '1 Dollar'])('does not treat Mexican denomination %s as target 1 Onza', denomination => {
+    const reviews = buildDeclaredIdentityReviews([{ title: `1982 Mexico Silver Libertad ${denomination}`, itemDetails: { denomination } }], target);
+    expect(reviews).toHaveLength(1);
+    expect(reviews[0].rationale).toContain('denomination differs');
+  });
+
+  it('does not apply the Mexican Onza convention to another country', () => {
+    const otherCountry = buildVisualTargetMetadata({ title: '1982 Silver Libertad', category: 'coins', itemType: 'single_coin', fullItemDetails: { country: 'United States', year: '1982', denomination: '1' } });
+    const candidate = { title: '1982 Silver Libertad 1 Onza' };
+    const comparison = buildMetadataFieldComparisons(otherCountry, candidate).find(field => field.fieldKey === 'denomination');
+    expect(comparison?.titleDerivedValue).toBe('Unknown');
+    expect(coinsSingleVisualScore(candidate, otherCountry).awards?.some(award => award.field === 'denomination')).toBe(false);
+  });
+});

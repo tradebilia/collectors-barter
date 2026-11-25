@@ -1,7 +1,7 @@
 import { invokeLLM, type ImageContent, type TextContent, type LlmProvider } from "./_core/llm";
 import { parseAnalyzerResponse } from "./testAiResponse";
 import { diagnoseVisualResponse } from "../shared/testAiVisualFailure";
-import { autographAuthenticationCompaniesEquivalent, findMaterialMetadataConflicts, metadataConflictReviewReason, usCoinOneDollarEquivalent, videoGamePlatformComparable, videoGamePlatformFromTitle } from "../shared/testAiMetadataConflict";
+import { autographAuthenticationCompaniesEquivalent, findMaterialMetadataConflicts, metadataConflictReviewReason, mexicanCoinOneOnzaEquivalent, usCoinOneDollarEquivalent, videoGamePlatformComparable, videoGamePlatformFromTitle } from "../shared/testAiMetadataConflict";
 import { findAutographAuthenticatorInText, normalizeAutographAuthenticator } from "../shared/testAiAutographAuthentication";
 import { buildSoldReviewBudget } from "../shared/testAiSalesEvidencePolicy";
 import {
@@ -2852,9 +2852,11 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
 	        const composition = title.match(/\b(?:silver|gold|copper|bronze|clad|nickel)\b/i)?.[0];
 	        return composition ? `${composition.replace(/\b\w/g, (letter) => letter.toUpperCase())} (detected in title)` : "Unknown";
 	      }
-	      if (/^(?:denomination)$/i.test(key)) {
+      if (/^(?:denomination)$/i.test(key)) {
         const titleDenomination = title.match(COIN_TITLE_DENOMINATION_PATTERN)?.[1] ?? "";
-        const denomination = coinOneDollarEquivalent(targetValue) && coinOneDollarEquivalent(titleDenomination)
+        const mexicanOnza = isMexicanCoinCountry(stampCountry)
+          && mexicanCoinOneOnzaEquivalent(targetValue) && mexicanCoinOneOnzaEquivalent(titleDenomination);
+        const denomination = mexicanOnza || coinOneDollarEquivalent(targetValue) && coinOneDollarEquivalent(titleDenomination)
           ? targetValue : "";
         return denomination ? `${denomination} (detected in title)` : "Unknown";
       }
@@ -3107,7 +3109,7 @@ function normalizeModelPotentialPoints(rows: MetadataFieldComparison[], category
   }
   return result;
 }
-function comparisonStatus(targetValue: string, candidateValue: string, category = "", key = ""): MetadataFieldComparison["status"] {
+function comparisonStatus(targetValue: string, candidateValue: string, category = "", key = "", country = ""): MetadataFieldComparison["status"] {
 		if (!meaningfulMetadataText(targetValue) || !meaningfulMetadataText(candidateValue)) return "unknown";
 		if (category === "disney_pins" && /^(?:pinName|name)$/i.test(key)) {
 			const candidate = candidateValue.replace(/\s*\((?:detected|inferred)\s+(?:in|from)\s+title\)\s*$/i, "");
@@ -3125,6 +3127,10 @@ function comparisonStatus(targetValue: string, candidateValue: string, category 
 		if (category === "coins" && /^denomination$/i.test(key)
 		  && usCoinOneDollarEquivalent(targetValue)
 		  && usCoinOneDollarEquivalent(candidateValue)) return "match";
+		if (category === "coins" && /^denomination$/i.test(key)
+		  && isMexicanCoinCountry(country)
+		  && mexicanCoinOneOnzaEquivalent(targetValue)
+		  && mexicanCoinOneOnzaEquivalent(candidateValue)) return "match";
 			if (category === "music" && /^(?:format|mediaFormat)$/i.test(key)) return musicFormatsAgree(targetValue, candidateValue) ? "match" : "different";
 		if (category === "music" && /^(?:recordSize|record_size|size)$/i.test(key)) return musicRecordSizesAgree(targetValue, candidateValue) ? "match" : "different";
 			if (category === "music" && /^recordLabel$/i.test(key)) return musicRecordLabelsAgree(targetValue, candidateValue) ? "match" : "different";
@@ -3347,7 +3353,7 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
               const rankingContributionBase = rankingContributionForField(listing, key, fieldLabel, candidateValue, titleDerivedValue, comparisonCategory, targetType);
                         const titleDerivedStatus = states?.candidate.state === 'conflicted' || states?.target.state === 'conflicted'
               ? 'unknown' : coinSetField ? coinSetComparisonStatus(coinSetField, coinSetTarget, coinSetTitle?.value)
-                : comparisonStatus(targetValue, titleDerivedValue, comparisonCategory, key);
+                : comparisonStatus(targetValue, titleDerivedValue, comparisonCategory, key, String(targetDetails.country ?? targetDetails.issuingCountry ?? ""));
 						const rankingContribution = titleDerivedStatus === 'match' && rankingContributionBase?.matched && (rankingContributionBase.sources ?? []).includes('title')
               ? { ...rankingContributionBase, titleDerived: true } : rankingContributionBase;
           // Single Stamp is the inventory/provider category, not evidence that
@@ -3355,7 +3361,7 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
           const broadStampFormat = stampPair.compatible && /^format$/i.test(key) && /^(?:single[_\s-]?stamp|single)$/i.test(candidateValue);
           const structuredStatus = broadStampFormat ? 'unknown' : coinSetField
             ? coinSetStructuredStatus(listing, coinSetField, coinSetTarget)
-            : comparisonStatus(targetValue, candidateValue, category, key);
+            : comparisonStatus(targetValue, candidateValue, category, key, String(targetDetails.country ?? targetDetails.issuingCountry ?? ""));
 							const envelopeObject = category === 'autographs' && /^(?:signedItemType|autographItemType)$/i.test(key)
               && /\benvelopes?\b/i.test(canonicalCandidateTitle(listing));
             // Keep raw provider metadata visible, but compare the signed surface
@@ -4887,8 +4893,11 @@ function isPaperMoneyTarget(targetMetadata: string): boolean {
 function coinComparable(value: unknown): string {
   return normalizedChoice(value).replace(/[^a-z0-9]+/g, " ").trim();
 }
+function isMexicanCoinCountry(value: unknown): boolean {
+  return /^(?:mexico|mexican|mx)$/.test(coinComparable(value));
+}
 const coinOneDollarEquivalent = usCoinOneDollarEquivalent;
-const COIN_TITLE_DENOMINATION_PATTERN = /(?:^|[^a-z0-9])((?:half|quarter|\d+(?:[.,]\d+)?(?:\s+\d+\/\d+|\/\d+)?[½¼¾]?|[½¼¾]|one|two|three|four|five|six|seven|eight|nine|ten|twenty|fifty|hundred)[-\s\u2010-\u2015]+dollars?|dollar|half[-\s\u2010-\u2015]+dime|dime|nickel|penny|cent|\$\s*\d+(?:\.\d+)?)(?=$|[^a-z0-9])/i;
+const COIN_TITLE_DENOMINATION_PATTERN = /(?:^|[^a-z0-9])((?:half|quarter|\d+(?:[.,]\d+)?(?:\s+\d+\/\d+|\/\d+)?[½¼¾]?|[½¼¾]|one|two|three|four|five|six|seven|eight|nine|ten|twenty|fifty|hundred)[-\s\u2010-\u2015]+dollars?|dollar|half[-\s\u2010-\u2015]+dime|dime|nickel|penny|cent|\$\s*\d+(?:\.\d+)?|\d+(?:[.,]\d+)?[-\s\u2010-\u2015]+onzas?)(?=$|[^a-z0-9])/i;
 function coinExplicitValue(listing: VisualSourceCandidate, aliases: string[], titlePatterns: RegExp[] = []): string {
   const details = candidateStructuredDetails(listing);
   const structured = aliases.map((key) => listing[key] ?? details[key] ?? labeledCandidateValue(details, [key])).find((value) => String(value ?? "").trim());
@@ -4928,6 +4937,16 @@ function coinSingleIdentityConflict(targetMetadata: string, listing: VisualSourc
   ];
   for (const [targetValue, label, aliases, patterns] of checks) {
     const candidateValue = coinExplicitValue(listing, aliases, patterns);
+    if (label === 'denomination' && isMexicanCoinCountry(target.country ?? target.issuingCountry)) {
+      const targetOneOnza = mexicanCoinOneOnzaEquivalent(targetValue);
+      const candidateOneOnza = mexicanCoinOneOnzaEquivalent(candidateValue);
+      if (targetOneOnza || candidateOneOnza) {
+        if (String(targetValue ?? '').trim() && candidateValue && !(targetOneOnza && candidateOneOnza)) {
+          return `Coin denomination differs: target explicitly declares ${String(targetValue)}, but the candidate explicitly declares ${String(candidateValue)}.`;
+        }
+        continue;
+      }
+    }
     if (label === 'denomination' && usCoin) {
       const targetOneDollar = usOneDollar(targetValue);
       const candidateOneDollar = usOneDollar(candidateValue);
@@ -6432,7 +6451,8 @@ function coinScoreValueMatches(
   const candidate = normalizer(candidateValue);
   return scoreMatch(Boolean(candidate && (candidate === target || candidate.includes(target) || target.includes(candidate))), witness);
 }
-function coinDenominationComparable(value: unknown): string {
+function coinDenominationComparable(value: unknown, country?: unknown): string {
+  if (isMexicanCoinCountry(country) && mexicanCoinOneOnzaEquivalent(value)) return 'mexican_onza_1';
   if (coinOneDollarEquivalent(value)) return 'dollar';
   const normalized = coinComparable(value).replace(/usd|us dollars?/g, 'dollar');
   if (/\bhalf dollar\b|\b50 cents?\b/.test(normalized)) return 'half dollar';
@@ -6493,7 +6513,7 @@ export function coinsSingleVisualScore(listing: VisualSourceCandidate, targetMet
   ));
   add('denomination', 15, coinScoreValueMatches(
     coinScoreTargetValue(targetDetails, ['denomination', 'coinDenomination']), listing,
-    ['denomination', 'coinDenomination'], [COIN_TITLE_DENOMINATION_PATTERN], coinDenominationComparable,
+    ['denomination', 'coinDenomination'], [COIN_TITLE_DENOMINATION_PATTERN], value => coinDenominationComparable(value, targetDetails.country ?? targetDetails.issuingCountry),
   ));
   add('mintMark', 10, coinScoreValueMatches(
     coinScoreTargetValue(targetDetails, ['mintMark', 'mint']), listing,
