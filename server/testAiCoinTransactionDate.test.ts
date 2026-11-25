@@ -55,7 +55,7 @@ beforeEach(() => {
     return { choices: [{ message: { content: JSON.stringify({ reviews: [{ candidateIndex: Number(index), verdict: 'match', confidence: 'high',
       rationale: 'Synthetic deciding image result confirms the same Coin.', visualDifferences: [],
       visualEvidence: { identityMatches: true, artworkMatches: true, slabVisible: true, gradingLabelVisible: true,
-        graderVisible: true, numericGradeVisible: true, gradeMatches: true, rawOrLooseVisible: false } }] }) } }] };
+        graderVisible: true, numericGradeVisible: true, gradeMatches: true, rawOrLooseVisible: false, mintMarkMatches: true } }] }) } }] };
   });
 });
 afterEach(() => { expect(offline.db).not.toHaveBeenCalled(); vi.useRealTimers(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });

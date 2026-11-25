@@ -8,6 +8,7 @@ import { hasMeaningfulTransactionIdentity } from './testAiEconomicIntegrity';
 import {
   decidingVisualEvidence, gradedVisualEvidenceIsConfirmed, conservativeGradedVisualReviews,
   hasCompletedCoinAdjudication, disneyPinsEvidenceIsExact,
+  buildVisualTargetMetadata, coinCandidateMintMark, coinMintMarkVisualAssessment, isSingleCoinMintMetadata,
   type VisualEvidence, type VisualSourceReview,
 } from './testAiVisualSourceFilter';
 import { readServerNormalizationReport } from '../shared/testAiValuationUse';
@@ -235,6 +236,9 @@ export type IdentityApprovalV1 = {
   visualDifferences: NonNullable<VisualSourceReview['visualDifferences']>;
   /** Canonical subset of actual server-parsed provider facts, never copied from the target. */
   candidateIdentityFields?: Readonly<Record<string, string>>;
+  /** Required on final-v2 Single Coin tokens: known mark or signed empty string
+   * attesting no declared candidate mint. Never general metadata authority. */
+  candidateMintMark?: string;
 };
 /** An opaque mint handle. Only this module's WeakMap establishes its brand. */
 export type ServerFinalIdentityApproval = Readonly<{ readonly kind: 'server-final-identity-approval' }>;
@@ -598,6 +602,10 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
   if (!isRetry && audit.finalEvidence && review.visualEvidence
     && JSON.stringify(boundedEvidence(audit.finalEvidence)) !== JSON.stringify(boundedEvidence(review.visualEvidence))) return reject('APPROVAL_EVIDENCE_CONFLICT: final audit evidence differs from the returned review evidence.');
   const evidence = boundedEvidence(decidingVisualEvidence({ visualEvidence: ownEvidence, visualAudit: audit }));
+  const mint = coinMintMarkVisualAssessment(targetMetadata, sale as any, evidence, review.visualDifferences);
+  if (mint.state === 'conflict') return reject(`APPROVAL_COIN_MINT_MARK_CONFLICT: ${mint.reason}`);
+  if (mint.state === 'unresolved') return reject(`APPROVAL_COIN_MINT_MARK_UNRESOLVED: ${mint.reason}`);
+  if (mint.candidateMintMark.length > 40) return reject('APPROVAL_COIN_MINT_MARK_INVALID: candidate mint observation exceeds the bounded limit.');
   const graded = canonical.fields.category !== 'disney_pins' && canonical.fields.gradedState === 'graded';
   if (!visualIsFinal && graded && !gradedVisualEvidenceIsConfirmed(evidence)) return reject('APPROVAL_GRADED_EVIDENCE_INCOMPLETE: slab, label, grader, numeric grade and grade match were not all confirmed.');
   if (!visualIsFinal && canonical.fields.category !== 'disney_pins' && canonical.fields.gradedState === 'raw' && (evidence.rawOrLooseVisible !== true || evidence.slabVisible === true)) return reject('APPROVAL_UNGRADED_STATE_UNCONFIRMED: the target is ungraded, but deciding evidence did not confirm rawOrLooseVisible=true with no visible slab.');
@@ -634,6 +642,7 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
     sourceRecordId: facts.sourceRecordId, canonicalTransactionId: transactionId(adapterId, facts)!,
     sourceFactsHash: sourceFactsHash(facts), acquiredAt, decidingEvidence: evidence, decidingRationale: rationale, visualDifferences: differences,
     ...(candidate ? { candidateIdentityFields: candidate.fields } : {}),
+    ...(visualIsFinal && isSingleCoinMintMetadata(targetMetadata) ? { candidateMintMark: mint.candidateMintMark } : {}),
   });
   if (!approval.adjudicationCompleted || JSON.stringify(approval).length > 7_000) return null;
   const handle: ServerFinalIdentityApproval = Object.freeze({ kind: 'server-final-identity-approval' });
@@ -657,6 +666,7 @@ function validApproval(approval: IdentityApprovalV1, facts: CanonicalObservation
     'adapterId', 'adapterVersion', 'originMarketplace', 'sourceRecordId', 'canonicalTransactionId', 'sourceFactsHash',
     'acquiredAt', 'decidingEvidence', 'decidingRationale', 'visualDifferences'];
   if (Object.prototype.hasOwnProperty.call(approval, 'candidateIdentityFields')) keys.push('candidateIdentityFields');
+  if (Object.prototype.hasOwnProperty.call(approval, 'candidateMintMark')) keys.push('candidateMintMark');
   if (Object.keys(approval).length !== keys.length || Object.keys(approval).some((key) => !keys.includes(key))) return false;
   if (approval.version !== IDENTITY_APPROVAL_VERSION || ![IDENTITY_APPROVAL_POLICY, FINAL_VISUAL_ACCEPTANCE_POLICY].includes(approval.policyVersion)
     || approval.status !== 'approved' || approval.origin !== 'server_final_visual' || approval.verdict !== 'match'
@@ -695,6 +705,20 @@ function validApproval(approval: IdentityApprovalV1, facts: CanonicalObservation
   const evidence = approval.decidingEvidence;
   if (!evidence || typeof evidence !== 'object' || Array.isArray(evidence)
     || Object.keys(evidence).some((key) => !EVIDENCE_KEYS.includes(key as keyof VisualEvidence) || typeof evidence[key as keyof VisualEvidence] !== 'boolean')) return false;
+  const singleCoin = fields.category === 'coins' && (!fields.itemType || fields.itemType === 'single coin');
+  // Old scoped tokens cannot distinguish a genuine provider omission from an
+  // unbound structured-only mark. Require a fresh signed presence/absence
+  // attestation; all other categories/types retain their existing token policy.
+  if (visualIsFinal && singleCoin && !Object.prototype.hasOwnProperty.call(approval, 'candidateMintMark')) return false;
+  if (Object.prototype.hasOwnProperty.call(approval, 'candidateMintMark') && (!visualIsFinal || !singleCoin
+    || typeof approval.candidateMintMark !== 'string' || approval.candidateMintMark.length > 40
+    || coinCandidateMintMark({ mintMark: approval.candidateMintMark }) !== approval.candidateMintMark)) return false;
+  // Only signed title/target/mint facts can enforce this policy on cached tokens;
+  // never trust client overlays or restore general metadata authorization.
+  const mint = coinMintMarkVisualAssessment(buildVisualTargetMetadata({ title: fields.title, category: fields.category,
+    itemType: fields.itemType, grade: fields.grade, certificationCompany: fields.certificationCompany, itemDetails: fields }),
+    { title: facts.title, ...(approval.candidateMintMark ? { mintMark: approval.candidateMintMark } : {}) }, evidence, approval.visualDifferences);
+  if (mint.state === 'conflict' || mint.state === 'unresolved') return false;
   if (!visualIsFinal && fields.category !== 'disney_pins' && (fields.gradedState === 'graded' && !gradedVisualEvidenceIsConfirmed(evidence)
     || fields.gradedState === 'raw' && (evidence.rawOrLooseVisible !== true || evidence.slabVisible === true))) return false;
   if (!visualIsFinal && (fields.category !== 'disney_pins' && evidence.identityMatches !== true
@@ -884,9 +908,12 @@ export function sealCanonicalObservation(
     ? canonicalizeIdentityApprovalCandidateFields(mint.approval.targetFields.category, structured as Record<string, string>) : undefined;
   const candidateStillBound = !currentCandidate || currentCandidate.conflicts.length === 0
     && JSON.stringify(currentCandidate.fields) === JSON.stringify(mint?.approval.candidateIdentityFields);
+  const mintStillBound = !mint || mint.approval.policyVersion !== FINAL_VISUAL_ACCEPTANCE_POLICY
+    || mint.approval.targetFields.category !== 'coins' || mint.approval.targetFields.itemType && mint.approval.targetFields.itemType !== 'single coin'
+    || coinCandidateMintMark(sale as any) === mint.approval.candidateMintMark;
   const identityApproval = mint && adapterId === mint.approval.adapterId && mint.sale === sale
     && mint.approval.acquiredAt === acquiredAt && sourceFactsHash(facts) === mint.approval.sourceFactsHash
-    && candidateStillBound && canonicalTransactionId === mint.approval.canonicalTransactionId ? mint.approval : undefined;
+    && candidateStillBound && mintStillBound && canonicalTransactionId === mint.approval.canonicalTransactionId ? mint.approval : undefined;
   const provenance: CanonicalObservationProvenance = {
     version: CANONICAL_OBSERVATION_VERSION,
     policyVersion: CANONICAL_OBSERVATION_POLICY_VERSION,

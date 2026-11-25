@@ -996,7 +996,7 @@ export function isCoinMetadata(metadata: string): boolean {
 
 function coinTargetRequiresMintMark(metadata: string): boolean {
   const details = metadataDetails(metadata);
-  return Boolean(String(details.mintMark ?? details.mint ?? "").trim());
+  return [details.mintMark, details.mint].some(value => Boolean(coinKnownMintMark(value)));
 }
 
 function titleConfirmsCoinGrade(title: string, targetMetadata: string): boolean {
@@ -1026,26 +1026,80 @@ function hasExplicitCoinRawConflict(title: string, rationale = ""): boolean {
   return /\b(?:raw|ungraded|loose)\s+(?:coin|item|listing)\b|\b(?:appears?|is|shown|identified|declared|labeled)\s+(?:as\s+)?(?:raw|ungraded|loose)\b|\bno\s+(?:slab|holder|grade)\b/i.test(`${title} ${rationale}`);
 }
 
-function coinCandidateMintMark(listingOrTitle: VisualSourceCandidate | string): string {
-  if (typeof listingOrTitle === "string") {
-    return listingOrTitle.match(/\b(?:19|20)\d{2}\s*[-–—]\s*([A-Z])\b/i)?.[1]?.toUpperCase() ?? "";
-  }
-  return coinExplicitValue(listingOrTitle, ["mintMark", "mint"], [/(?:mint\s*mark|\b(?:19|20)\d{2})[-\s]*([PDSO])\b/i])
-    .trim().toUpperCase();
+function coinKnownMintMark(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const mark = meaningfulMetadataText(value);
+  return /^(?:no|none|0|unmarked|no[ _-]*mint[ _-]*mark|not[ _-]*applicable)$/i.test(mark) ? "" : mark.toUpperCase();
 }
 
-function coinVisualMintMarkConflict(evidence: VisualEvidence | undefined, candidate: VisualSourceCandidate | string): boolean {
-  // Candidate-only mint evidence is a hard conflict only when the deciding
-  // image review explicitly says the target does not show that mint mark.
-  // Omitted or unreadable mint evidence remains unknown and reviewable.
-  return Boolean(coinCandidateMintMark(candidate)) && evidence?.mintMarkMatches === false;
+export function coinCandidateMintMark(candidate: VisualSourceCandidate | string): string {
+  const listing = typeof candidate === "string" ? { title: candidate } : candidate;
+  const details = candidateStructuredDetails(listing);
+  const structured = ["mintMark", "mint"].flatMap(key => [listing[key], details[key], labeledCandidateValue(details, [key])])
+    .map(coinKnownMintMark).find(Boolean);
+  if (structured) return structured;
+  const title = canonicalCandidateTitle(listing);
+  return title.match(/\b(?:16|17|18|19|20)\d{2}\s*[-\s\u2010-\u2015]\s*(CC|[PDSOW])\b/i)?.[1]?.toUpperCase()
+    ?? title.match(/\bmint\s*mark\s*[:=-]?\s*(CC|[PDSOW])\b/i)?.[1]?.toUpperCase() ?? "";
+}
+
+export function isSingleCoinMintMetadata(targetMetadata: string): boolean {
+  const itemType = targetItemTypeValue(targetMetadata);
+  return isCoinMetadata(targetMetadata) && (!itemType || itemType === "single_coin");
+}
+
+export function coinMintMarkVisualAssessment(targetMetadata: string, candidate: VisualSourceCandidate | string, evidence: VisualEvidence | undefined,
+  differences?: readonly VisualDifference[]): {
+  state: "not_required" | "match" | "conflict" | "unresolved"; candidateMintMark: string; reason?: string;
+} {
+  // Legacy coin metadata can omit itemType; explicit Set/Paper Money types
+  // and all other categories must never inherit the Single Coin rule.
+  if (!isSingleCoinMintMetadata(targetMetadata)) return { state: "not_required", candidateMintMark: "" };
+  const candidateMintMark = coinCandidateMintMark(candidate);
+  // Only the named, deciding IMAGE observations are a narrow final-match
+  // exception. Metadata differences and unrelated fields stay diagnostic.
+  const mintDifferences = (Array.isArray(differences) ? differences : []).filter(difference => difference
+    && typeof difference.field === "string" && /^(?:mint|mintmark)$/.test(difference.field.toLowerCase().replace(/[^a-z]/g, ""))
+    && typeof difference.targetObservation === "string" && typeof difference.candidateObservation === "string"
+    && typeof difference.impact === "string" && !/\bmetadata\b/i.test(difference.impact));
+  const uncertain = (text: string) => /\b(?:unknown|unresolved|unreadable|unclear|uncertain|obscured|cropped|missing|unavailable|not visible|not readable|cannot|can't|unable|possibly|maybe)\b/i.test(text);
+  const hardDifference = mintDifferences.find(difference => /\b(?:hard|material|mandatory|conflict|mismatch)\b/i.test(difference.impact)
+    && !uncertain(`${difference.targetObservation} ${difference.candidateObservation} ${difference.impact}`)
+    && difference.targetObservation.trim() && difference.candidateObservation.trim()
+    && normalizedChoice(difference.targetObservation) !== normalizedChoice(difference.candidateObservation));
+  if (hardDifference) return { state: "conflict", candidateMintMark,
+    reason: `Hard coin identity exclusion: deciding visual mint-mark observations conflict — target: ${hardDifference.targetObservation}; candidate: ${hardDifference.candidateObservation}.` };
+  if (mintDifferences.some(difference => uncertain(`${difference.targetObservation} ${difference.candidateObservation} ${difference.impact}`))) return {
+    state: "unresolved", candidateMintMark,
+    reason: "Coin mint mark is unresolved in deciding visual observations; cropped, obscured or unreadable evidence requires manual visual review, not valuation.",
+  };
+  if (!candidateMintMark && !coinTargetRequiresMintMark(targetMetadata)) return { state: "not_required", candidateMintMark };
+  if (evidence?.mintMarkMatches === true) return { state: "match", candidateMintMark };
+  if (candidateMintMark && evidence?.mintMarkMatches === false) return {
+    state: "conflict", candidateMintMark,
+    reason: `Hard coin identity exclusion: candidate explicitly identifies mint mark ${candidateMintMark}, but deciding visual review confirms that it differs from or is visibly absent on the target.`,
+  };
+  return { state: "unresolved", candidateMintMark,
+    reason: `Coin mint mark is unresolved${candidateMintMark ? ` for candidate mint mark ${candidateMintMark}` : " for the target's declared mint mark"}; the mint-mark area may be cropped, obscured or unreadable. Retained for manual visual review, not valuation.` };
+}
+
+function enforceCoinMintMarkReview(review: VisualSourceReview, targetMetadata: string, candidate: VisualSourceCandidate | string): VisualSourceReview {
+  const mint = coinMintMarkVisualAssessment(targetMetadata, candidate, decidingVisualEvidence(review), review.visualDifferences);
+  if (mint.state === "conflict") {
+    if (review.visualAudit?.normalizations?.some(n => n.rule === "coin_mint_mark_conflict") && review.verdict === "mismatch") return review;
+    return withVisualNormalization(review, { verdict: "mismatch", confidence: review.confidence,
+      rationale: `${review.rationale} ${mint.reason}` }, "coin_mint_mark_conflict");
+  }
+  if (mint.state === "unresolved" && review.verdict === "match") return withVisualNormalization(review,
+    { verdict: "unreadable", confidence: "low", rationale: `${review.rationale} ${mint.reason}` }, "coin_mint_mark_unresolved");
+  return review;
 }
 
 function coinVisualEvidenceConflicts(review: VisualSourceReview, evidence: VisualEvidence, candidateTitle = ""): boolean {
   return [evidence.identityMatches, evidence.dateMatches, evidence.varietyMatches,
     evidence.denominationMatches, evidence.artworkMatches].some((value) => value === false)
     || (evidence.gradeMatches === false && evidence.numericGradeVisible === true)
-    || coinVisualMintMarkConflict(evidence, candidateTitle)
+    || Boolean(coinCandidateMintMark(candidateTitle) && evidence.mintMarkMatches === false)
     || /\b(?:date|year|variety|denomination|coin identity)\b[^.]{0,80}\b(?:differs?|different|mismatch|does not match)\b|\bdifferent\s+(?:coin|date|year|variety|denomination)\b/i.test(review.rationale)
     || (review.visualDifferences ?? []).some((difference) =>
       /identity|date|year|variety|denomination|mint|grade/i.test(difference.field)
@@ -1057,6 +1111,8 @@ export function coinVisualEvidenceIsExact(review: VisualSourceReview, targetMeta
   if (!isCoinMetadata(targetMetadata) || review.verdict !== "match") return false;
   const evidence = evidenceOverride ?? decidingVisualEvidence(review);
   if (!evidence || coinVisualEvidenceConflicts(review, evidence, candidateTitle)) return false;
+  const mint = coinMintMarkVisualAssessment(targetMetadata, candidateTitle, evidence, review.visualDifferences);
+  if (mint.state === "conflict" || mint.state === "unresolved") return false;
   const rationale = decidingVisualRationale(review);
   if (hasExplicitNumericGradeConflict(rationale, metadataValue(targetMetadata, "grade"))
     || hasExplicitGraderConflict(rationale, targetMetadata)) return false;
@@ -1080,14 +1136,8 @@ export function coinVisualEvidenceIsExact(review: VisualSourceReview, targetMeta
 
 export function enforceCoinExactEvidence(review: VisualSourceReview, targetMetadata: string, candidateTitle = ""): VisualSourceReview {
   if (!isCoinMetadata(targetMetadata)) return review;
-  const decidingEvidence = decidingVisualEvidence(review);
-  if (review.verdict === "match" && coinVisualMintMarkConflict(decidingEvidence, candidateTitle)) {
-    return withVisualNormalization(review, {
-      verdict: "mismatch",
-      confidence: "high",
-      rationale: `${review.rationale} The candidate explicitly identifies mint mark ${coinCandidateMintMark(candidateTitle)}, but the target image does not show that mint mark; this is a hard coin identity exclusion.`,
-    }, "coin_mint_mark_conflict");
-  }
+  const mintReview = enforceCoinMintMarkReview(review, targetMetadata, candidateTitle);
+  if (mintReview !== review) return mintReview;
   const titleIdentity = titleConfirmsCoinIdentity(candidateTitle, targetMetadata);
   const titleGrade = titleConfirmsCoinGrade(candidateTitle, targetMetadata);
   const candidateMatch = { ...review, verdict: "match" as const };
@@ -1950,7 +2000,9 @@ function finalizeVisualIdentityReviews(reviews: VisualSourceReview[], listings: 
   const recovered = normalizeExplicitUngradedVisualReviews(conservativeCoinVisualReviews(
     conservativeGradedVisualReviews(conservativeComicVisualReviews(unresolved, listings, targetMetadata), listings, targetMetadata),
     listings, targetMetadata), targetMetadata);
-  return reviews.map(review => accepted(review) ? review : recovered.find(other => other.candidateIndex === review.candidateIndex) ?? review);
+  return reviews.map(review => enforceCoinMintMarkReview(accepted(review) ? review
+    : recovered.find(other => other.candidateIndex === review.candidateIndex) ?? review,
+    targetMetadata, listings[review.candidateIndex] ?? ""));
 }
 
 export function applyVisualSourceReviews<T extends VisualSourceCandidate>(
@@ -1969,9 +2021,10 @@ export function applyVisualSourceReviews<T extends VisualSourceCandidate>(
     // review provenance; only a separately established objective identity
     // conflict may exclude the candidate from deterministic valuation.
     listings: listings.map((listing, index) => {
-      const review = reviewsByIndex.get(index);
-      if (!review) return { ...listing, visualExecution: options?.executionReceipts?.get(index)
+      const suppliedReview = reviewsByIndex.get(index);
+      if (!suppliedReview) return { ...listing, visualExecution: options?.executionReceipts?.get(index)
         ?? { ...undispatchedVisualExecution("legacy_unknown"), state: "unknown" as const } } as T;
+      const review = options?.targetMetadata ? enforceCoinMintMarkReview(suppliedReview, options.targetMetadata, listing) : suppliedReview;
       // Once a Disney candidate has reached vision and received an explicit
       // match, the visual stage has already done its job. Do not require a
       // second redundant structured-evidence gate before valuation.
@@ -2005,12 +2058,15 @@ export function applyVisualSourceReviews<T extends VisualSourceCandidate>(
         ? ` Differences found: ${allDifferences.map((difference) => `${difference.field}: target “${difference.targetObservation}” vs candidate “${difference.candidateObservation}” (${difference.impact})`).join("; ")}.`
         : "";
       // Evaluate the existing attachment predicate exactly once, preserving its short circuit.
-      const hardCoinMintMarkConflict = Boolean(options?.targetMetadata && coinVisualMintMarkConflict(decidingVisualEvidence(review), listing));
+      const mintAssessment = options?.targetMetadata ? coinMintMarkVisualAssessment(options.targetMetadata, listing, decidingVisualEvidence(review), review.visualDifferences) : undefined;
+      const hardCoinMintMarkConflict = mintAssessment?.state === "conflict";
+      const unresolvedCoinMintMark = mintAssessment?.state === "unresolved";
       const warningReview = review.verdict === "mismatch" || hardCoinMintMarkConflict || (options?.requireExactMatch && review.verdict !== "match") || (!options?.visualAcceptanceIsFinal && options?.requireCoinExactMatch && options.targetMetadata && !hasCompletedCoinAdjudication(review, options.targetMetadata, String(listing.title ?? "")));
       const executorReceipt = options?.executionReceipts?.get(index);
       const actualResponse = executorReceipt?.attempts.some((attempt) => attempt.outcome === "usable_review") === true;
       const visualExecution: VisualExecution = {
         ...(executorReceipt ?? { ...undispatchedVisualExecution("legacy_unknown"), state: "unknown" as const }),
+        ...(hardCoinMintMarkConflict ? { hardExclusion: true } : {}),
         identity: {
           result: !actualResponse && executorReceipt ? "manual_unknown"
             : review.verdict === "mismatch" ? "mismatch"
@@ -2019,7 +2075,10 @@ export function applyVisualSourceReviews<T extends VisualSourceCandidate>(
           reviewVerdict: review.verdict,
         },
       };
-      if (executorReceipt) executorReceipt.identity = visualExecution.identity;
+      if (executorReceipt) {
+        executorReceipt.identity = visualExecution.identity;
+        if (hardCoinMintMarkConflict) executorReceipt.hardExclusion = true;
+      }
       return {
         ...cleanConfirmedDisneyListing,
         visualExecution,
@@ -2028,15 +2087,16 @@ export function applyVisualSourceReviews<T extends VisualSourceCandidate>(
         ...(allDifferences.length > 0 ? { visualDifferences: allDifferences } : {}),
         ...(review.visualAudit ? { visualAudit: review.visualAudit } : {}),
         ...(decidingVisualEvidence(review) ? { visualEvidence: decidingVisualEvidence(review) } : {}),
-        ...(warningReview
+        ...(warningReview || unresolvedCoinMintMark
           ? {
               evidenceDisposition: hardCoinMintMarkConflict ? "rejected_objective_conflict" : "warning_review",
               ...(hardCoinMintMarkConflict ? {
                 hardException: true,
                 valuationEligible: false,
-                visualAdmissionReason: `Hard coin identity exclusion: candidate explicitly identifies mint mark ${coinCandidateMintMark(listing)}, but the target image does not show that mint mark.`,
+                visualAdmissionReason: mintAssessment.reason,
               } : {}),
-              ...(!hardCoinMintMarkConflict && options?.requireCoinExactMatch && options.targetMetadata
+              ...(unresolvedCoinMintMark ? { valuationEligible: false, visualAdmissionReason: mintAssessment.reason } : {}),
+              ...(!hardCoinMintMarkConflict && !unresolvedCoinMintMark && options?.requireCoinExactMatch && options.targetMetadata
                 ? { visualAdmissionReason: coinAdmissionReason(review, options.targetMetadata, String(listing.title ?? "")) }
                 : options?.requireExactMatch && hasUnavailableDisneyPinsAdjudication(review)
                 ? { visualAdmissionReason: "The independent Disney Pin image comparison did not complete; the initial AI result is retained for context only and cannot enter valuation." }
@@ -2104,6 +2164,12 @@ function coinVisualInstruction(metadata: string): string {
     ? " The target declares a mint mark, so mintMarkMatches must also be true; if it is not visible or does not match, use unreadable/manual review."
     : "";
   return ` COIN IDENTITY POLICY: A coin visual match requires exact visible identity confirmation, not merely a similar-looking round coin or a matching marketplace title. Set identityMatches, dateMatches, varietyMatches, and denominationMatches only from visible image evidence. Date and variety/series are mandatory. Compare raw-versus-graded status exactly. A close crop showing only the coin face does not prove the item is raw; set rawOrLooseVisible true only when the image explicitly shows an exposed raw/loose coin or clearly states there is no holder. For a graded target, a visible grade match or an exact grader-and-grade marketplace title may supplement a holder cropped out of frame, but an explicit raw conflict must fail. For a raw target, rawOrLooseVisible must be true and no slab/holder may be visible.${mintMarkRule} Generic stock photos, unreadable dates, obscured varieties, or ambiguous identity evidence are unreadable/manual review, never match.`;
+}
+
+function coinMintMarkInstruction(metadata: string, candidate: VisualSourceCandidate): string {
+  const mint = coinMintMarkVisualAssessment(metadata, candidate, undefined);
+  if (mint.state === "not_required") return "";
+  return ` SINGLE COIN MINT MARK POLICY: ${mint.candidateMintMark ? `The candidate explicitly identifies mint mark ${mint.candidateMintMark}.` : "The target explicitly identifies a mint mark."} Inspect the mint-mark location on both coins, including the reverse when supplied. Set mintMarkMatches=true only when the same required mint mark is visually confirmed. Set mintMarkMatches=false and verdict=mismatch when the mark differs or the relevant area is clearly visible and that mark is visibly absent on the target. If the mint-mark area is cropped, obscured, missing, or unreadable, omit mintMarkMatches and use unreadable/manual review; never turn missing pixels into confirmed absence, a matching mint mark, or an inferred Philadelphia mint. An omitted target metadata field does not establish absence.`;
 }
 
 export function sportsCardSetInstruction(metadata: string): string {
@@ -8425,7 +8491,8 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
                       mintMarkMatches: { type: "boolean" },
                       denominationMatches: { type: "boolean" },
                     },
-                    required: ["slabVisible", "gradingLabelVisible", "graderVisible", "numericGradeVisible", "gradeMatches", "rawOrLooseVisible", "identityMatches", "dateMatches", "varietyMatches", "mintMarkMatches", "denominationMatches"],
+                    required: ["slabVisible", "gradingLabelVisible", "graderVisible", "numericGradeVisible", "gradeMatches", "rawOrLooseVisible", "identityMatches", "dateMatches", "varietyMatches",
+                      ...(isCoinMetadata(targetMetadata) && (!targetItemTypeValue(targetMetadata) || targetItemTypeValue(targetMetadata) === "single_coin") ? [] : ["mintMarkMatches"]), "denominationMatches"],
                     additionalProperties: false,
                   },
                 },
@@ -8492,6 +8559,8 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
       if (moviesInstruction) content.splice(1, 0, { type: "text", text: moviesInstruction });
       content.push({ type: "text", text: `CANDIDATE ${candidate.candidateIndex}: title=${candidate.item.title ?? "unknown"}` });
       content.push({ type: "image_url", image_url: { url: promoteEbayImageUrl(candidate.imageUrl) ?? candidate.imageUrl, detail: "high" } });
+      const mintMarkInstruction = coinMintMarkInstruction(targetMetadata, candidate.item);
+      if (mintMarkInstruction) content.push({ type: "text", text: mintMarkInstruction });
       const stampCertificateInstruction = stampNumericCertificateInstruction(targetMetadata, candidate.item);
       if (stampCertificateInstruction) content.push({ type: "text", text: stampCertificateInstruction });
       let text = "";
@@ -8644,6 +8713,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
       if (stampCertificateInstruction) {
         galleryContent.push({ type: "text", text: `CANDIDATE ${candidate.candidateIndex}: title=${candidate.item.title ?? "unknown"}\n${stampCertificateInstruction}` });
       }
+      if (mintMarkInstruction) galleryContent.push({ type: "text", text: mintMarkInstruction });
       let galleryReviews: VisualSourceReview[] = [];
       let galleryError: unknown;
       let galleryTimedOut = false;
@@ -8920,8 +8990,11 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
         ? [index]
         : []),
     );
-    const postVisualHardExclusionIndexes = new Set(applied.listings.flatMap((listing, index) =>
-      listing.hardException === true && listing.evidenceDisposition === "rejected_objective_conflict" ? [index] : []));
+    const postVisualHardExclusionIndexes = new Set(applied.listings.flatMap((listing, index) => {
+      const mint = coinMintMarkVisualAssessment(targetMetadata, listing, decidingVisualEvidence(listing as any), listing.visualDifferences as VisualDifference[] | undefined);
+      return listing.hardException === true && listing.evidenceDisposition === "rejected_objective_conflict"
+        || mint.state === "conflict" || mint.state === "unresolved" ? [index] : [];
+    }));
     const contextIndexes = new Set([...preVisualUniversalReasons.keys(), ...declaredConflictIndexes, ...preVisualLotReasons.keys(), ...preVisualScoreExcludedIndexes, ...imageLessIndexes, ...postVisualHardExclusionIndexes]);
     for (const index of completedDisneyMatchIndexes) contextIndexes.delete(index);
     const contextListings = applied.listings.filter((_, index) => contextIndexes.has(index));

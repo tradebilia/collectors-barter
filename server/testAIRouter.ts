@@ -49,7 +49,7 @@ import { findMaterialMetadataConflicts, metadataConflictReviewReason } from '../
 import { extractCandidateStructuredMetadata, readMetadataValue } from '../shared/testAiMetadataValues';
 import { isAttachedStampPairTarget } from '../shared/testAiStampPair';
 import { computeHipstampMetrics, lookupHipstampListings } from './hipstampMarketData';
-import { isStampNumericCertificateMetadata } from './testAiVisualSourceFilter';
+import { isStampNumericCertificateMetadata, coinMintMarkVisualAssessment } from './testAiVisualSourceFilter';
 import { mercariObservedCurrency, type MercariObservationReport } from '../shared/testAiMercariObservation';
 import { structuredApprovalRejection } from '../shared/testAiValuationUse';
 import { lookupPokemonPriceTracker } from './pokemonPriceTracker';
@@ -910,6 +910,15 @@ function sealMercariFinalVisualListing(row: any, original: AdditionalSoldCompsLi
   };
   if (!report) return blocked(['MERCARI_OBSERVATION_MISSING: private original provider observation is unavailable.']);
   if (report.requestedMode !== 'sold') return blocked(['MERCARI_REQUEST_NOT_SOLD: the provider request was not sold=true.']);
+  const mint = coinMintMarkVisualAssessment(context.targetMetadata, row, decidingVisualEvidence(row), row.visualDifferences);
+  if (mint.state === 'conflict' || mint.state === 'unresolved') return {
+    ...blocked([`APPROVAL_COIN_MINT_MARK_${mint.state === 'conflict' ? 'CONFLICT' : 'UNRESOLVED'}: ${mint.reason}`]),
+    visualReviewStatus: mint.state === 'conflict' ? 'mismatch' as const : 'unreadable' as const,
+    visualAdmissionReason: mint.reason, valuationEligible: false,
+    evidenceDisposition: mint.state === 'conflict' ? 'rejected_objective_conflict' as const : 'warning_review' as const,
+    ...(mint.state === 'conflict' ? { hardException: true, visualExecution: { ...row.visualExecution, hardExclusion: true,
+      identity: { ...row.visualExecution?.identity, result: 'mismatch' as const } } } : {}),
+  };
   if (row.visualExecution?.hardExclusion === true) return blocked([`MERCARI_HARD_EXCLUSION: ${row.visualReviewRationale || 'A deterministic identity/safety exclusion was recorded.'}`]);
   // A visual exemption must not bypass the original transaction safeguards.
   // Run these once, before either visual or signed-object policy can seal a row.
@@ -1645,6 +1654,17 @@ export function annotateSoldComparableCandidate(
     visualReviewRationale: carriedVisualRationale,
     visualAudit: carriedVisualAudit,
     visualEvidence: recordHasBoundReview ? item?.visualEvidence : context.visualReview?.visualEvidence,
+    visualDifferences: recordHasBoundReview ? item?.visualDifferences : context.visualReview?.visualDifferences,
+  };
+  const mint = coinMintMarkVisualAssessment(context.targetMetadata ?? '', item, decidingVisualEvidence(reviewEvidenceItem), reviewEvidenceItem.visualDifferences);
+  if (mint.state === 'conflict' || mint.state === 'unresolved') return {
+    ...item, visualReviewStatus: mint.state === 'conflict' ? 'mismatch' : 'unreadable',
+    visualReviewRationale: carriedVisualRationale, visualAudit: carriedVisualAudit,
+    ...(decidingVisualEvidence(reviewEvidenceItem) ? { visualEvidence: decidingVisualEvidence(reviewEvidenceItem) } : {}),
+    valuationEligible: false, visualAdmissionReason: mint.reason, evidenceReasons: [mint.reason],
+    evidenceDisposition: mint.state === 'conflict' ? 'rejected_objective_conflict' : 'warning_review',
+    ...(mint.state === 'conflict' ? { hardException: true, visualExecution: { ...item.visualExecution, hardExclusion: true,
+      identity: { ...item.visualExecution?.identity, result: 'mismatch' } } } : {}),
   };
   const targetIsGraded = targetRequiresGradedEvidence(context);
 

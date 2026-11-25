@@ -2436,10 +2436,10 @@ describe("visual source filter", () => {
 
     const confirmedAbsent = enforceCoinExactEvidence({ candidateIndex: 0, verdict: "match", confidence: "high", rationale: "The coin matches.", visualEvidence: { ...baseEvidence, mintMarkMatches: false } }, targetWithoutMint, candidateO);
     expect(confirmedAbsent).toMatchObject({ verdict: "mismatch", confidence: "high" });
-    expect(confirmedAbsent.rationale).toContain("hard coin identity exclusion");
+    expect(confirmedAbsent.rationale).toMatch(/hard coin identity exclusion/i);
 
     expect(enforceCoinExactEvidence({ candidateIndex: 0, verdict: "match", confidence: "high", rationale: "The coin matches.", visualEvidence: baseEvidence }, targetWithoutMint, candidateO).verdict).toBe("match");
-    expect(enforceCoinExactEvidence({ candidateIndex: 0, verdict: "match", confidence: "high", rationale: "The coin matches.", visualEvidence: { ...baseEvidence, mintMarkMatches: undefined } }, targetWithoutMint, candidateO).verdict).toBe("match");
+    expect(enforceCoinExactEvidence({ candidateIndex: 0, verdict: "match", confidence: "high", rationale: "The coin matches.", visualEvidence: { ...baseEvidence, mintMarkMatches: undefined } }, targetWithoutMint, candidateO).verdict).toBe("unreadable");
     expect(enforceCoinExactEvidence({ candidateIndex: 0, verdict: "match", confidence: "high", rationale: "The coin matches.", visualEvidence: { ...baseEvidence, mintMarkMatches: false } }, targetWithoutMint, "1903 Morgan Silver Dollar").verdict).toBe("match");
   });
 
