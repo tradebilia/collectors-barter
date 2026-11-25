@@ -6113,7 +6113,7 @@ export function paperMoneyVisualCap(score: number): number {
   if (score >= 90) return 8;
   if (score >= 80) return 6;
   if (score >= 70) return 4;
-  if (score >= 60) return 2;
+  if (score >= 60) return 4;
   return 0;
 }
 const STAMPS_SINGLE_SCORE_FIELDS = [
@@ -6360,7 +6360,7 @@ export function coinsSingleVisualCap(score: number): number {
   if (score >= 90) return 8;
   if (score >= 80) return 6;
   if (score >= 70) return 4;
-  if (score >= 60) return 2;
+  if (score >= 60) return 4;
   return 0;
 }
 const COIN_SET_SCORE_FIELDS = [
@@ -6414,7 +6414,7 @@ export function coinsSetVisualCap(score: number): number {
   if (score >= 90) return 8;
   if (score >= 80) return 6;
   if (score >= 70) return 4;
-  if (score >= 60) return 2;
+  if (score >= 60) return 4;
   return 0;
 }
 function comicScoreText(value: unknown): string {

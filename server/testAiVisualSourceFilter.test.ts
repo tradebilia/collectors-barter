@@ -1331,7 +1331,9 @@ describe("visual source filter", () => {
     expect(coinsSingleVisualCap(95)).toBe(8);
     expect(coinsSingleVisualCap(85)).toBe(6);
     expect(coinsSingleVisualCap(75)).toBe(4);
-    expect(coinsSingleVisualCap(65)).toBe(2);
+    expect(coinsSingleVisualCap(60)).toBe(4);
+    expect(coinsSingleVisualCap(65)).toBe(4);
+    expect(coinsSingleVisualCap(69)).toBe(4);
     expect(coinsSingleVisualCap(59)).toBe(0);
   });
 
@@ -1371,7 +1373,9 @@ describe("visual source filter", () => {
     expect(coinsSetVisualCap(95)).toBe(8);
     expect(coinsSetVisualCap(85)).toBe(6);
     expect(coinsSetVisualCap(75)).toBe(4);
-    expect(coinsSetVisualCap(65)).toBe(2);
+    expect(coinsSetVisualCap(60)).toBe(4);
+    expect(coinsSetVisualCap(65)).toBe(4);
+    expect(coinsSetVisualCap(69)).toBe(4);
     expect(coinsSetVisualCap(59)).toBe(0);
   });
 
@@ -1408,7 +1412,9 @@ describe("visual source filter", () => {
     expect(paperMoneyVisualCap(95)).toBe(8);
     expect(paperMoneyVisualCap(85)).toBe(6);
     expect(paperMoneyVisualCap(75)).toBe(4);
-    expect(paperMoneyVisualCap(65)).toBe(2);
+    expect(paperMoneyVisualCap(60)).toBe(4);
+    expect(paperMoneyVisualCap(65)).toBe(4);
+    expect(paperMoneyVisualCap(69)).toBe(4);
     expect(paperMoneyVisualCap(59)).toBe(0);
   });
 
