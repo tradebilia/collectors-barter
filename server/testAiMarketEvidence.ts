@@ -332,6 +332,8 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
     canonicalTransactionId: verification.verified ? trustedInput.canonicalTransactionId ?? null : null,
     duplicateStatus: trustedInput.duplicateStatus ?? 'unique',
     provenance: verification.verified ? trustedInput.provenance ?? null : null,
+    ...(verification.verified && sourceId === 'pcgs_auction_results' && trustedInput.pcgsIdentityScope
+      ? { pcgsIdentityScope: trustedInput.pcgsIdentityScope } : {}),
     evidenceDisposition,
     evidenceReasons: uniqueReasons(reasons),
     ...(identityApproval ? { identityApproval } : {}),

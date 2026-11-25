@@ -4793,6 +4793,10 @@ export const testAIRouter = router({
         const inheritedTargetGrade = Boolean(targetScopedHistory && !rowGrade);
         return {
         ...auction,
+        // This scope is signed with the row. It lets final analysis distinguish
+        // certificate/grade-scoped history from the broader public View All
+        // fallback; the browser cannot self-authorize the exemption.
+        pcgsIdentityScope: result.data.historyScope,
         // View All may mix grades. Carry the row’s displayed service/grade in
         // the canonical title so the comparable engine can reject MS69 rows
         // when the certified target is MS70.

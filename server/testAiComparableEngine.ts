@@ -113,6 +113,8 @@ export interface MarketSale {
   displayCorrelation?: FinalDisplayCorrelation | null;
   /** Inbound JSON never establishes this server-owned reporting receipt. */
   analysisIntake?: FinalIntakeReport;
+  /** Server-signed PCGS lookup scope; never supplied as browser authority. */
+  pcgsIdentityScope?: 'certificate' | 'pcgs_number_grade' | 'pcgs_public_view_all';
   /** Structured server-final rejection; reporting only and never an approval input. */
   approvalFailure?: FinalRejectionReason;
   valuationUse?: FinalValuationUse;
@@ -1996,6 +1998,18 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
       && !assessed.conflicts.some((conflict) => /model\s*\/\s*upc|catalog code|model number|upc/i.test(conflict))) {
       return { ...assessed, unconfirmedFields: assessed.unconfirmedFields.filter(field => !/model\s*\/\s*upc/i.test(field)),
         status: assessed.unconfirmedFields.some(field => !/model\s*\/\s*upc/i.test(field)) ? assessed.status : 'direct_confirmed' as const };
+    }
+    // A PCGS certificate/grade-scoped lookup is authoritative for the slab's
+    // coin identity. Marketplace titles commonly omit the variety even when
+    // CoinFacts supplied it. Clear only that omission, and only after the
+    // server-signed PCGS scope has been verified; explicit denomination, year,
+    // mint-mark, grade, or other category conflicts remain unchanged.
+    const pcgsScope = sale.sourceId === 'pcgs_auction_results' && sale.sourceAdapter === 'pcgs_auction_results'
+      ? sale.pcgsIdentityScope : undefined;
+    if (categoryKey === 'coins' && (pcgsScope === 'certificate' || pcgsScope === 'pcgs_number_grade')
+      && assessed.status === 'needs_review'
+      && assessed.unconfirmedFields.every((field) => /^variety$/i.test(field))) {
+      return { ...assessed, status: 'direct_confirmed' as const, unconfirmedFields: [] };
     }
     return assessed;
   })();

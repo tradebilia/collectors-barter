@@ -422,4 +422,42 @@ describe('Stage 5 actual final-use reporting — real synthetic pipeline', () =>
     expect(profile.finalUseReport?.priceGroups.every((group) => group.currency === 'USD')).toBe(true);
     expect(profile.finalUseReport?.coverage).toMatchObject({ availableSourceIngress: 'unmeasured', retrievedObservations: 'unmeasured', notAllRetrievedReachIntake: true });
   });
+  it('admits signed PCGS certificate/grade-scoped rows despite a listing title that omits variety', () => {
+    const coinTarget: ComparableTarget = { title: '1881 Morgan Dollar PCGS MS65', category: 'coins', itemType: 'single_coin',
+      grade: 'MS65', certificationCompany: 'PCGS', itemDetails: JSON.stringify({ year: '1881', country: 'United States', denomination: '$1', variety: 'Morgan' }) };
+    const pcgsSale = (scope: 'certificate' | 'pcgs_number_grade' | 'pcgs_public_view_all', date: string, overrides: Partial<MarketSale> = {}): MarketSale => {
+      const sale: MarketSale = { title: '1881 $1 Silver Dollar PCGS MS65', price: 325, currency: 'USD', date,
+        marketplace: 'Heritage', originMarketplace: 'Heritage', sourceId: 'pcgs_auction_results', sourceAdapter: 'pcgs_auction_results',
+        saleId: `26778474-${scope}-${date}`, url: `https://example.com/pcgs/${scope}/${date}`, saleStatus: 'completed', priceBasis: 'realized',
+        buyerPremium: 'unknown', visualRequirement: 'not_required', visualReviewStatus: 'not_reviewed', evidenceDisposition: 'valuation_eligible',
+        pcgsIdentityScope: scope, ...overrides };
+      const sealed = sealCanonicalObservation('pcgs_auction_results', sale, { acquiredAt: now, signingKey });
+      return { ...sale, provenanceToken: sealed.provenanceToken, provenance: sealed.provenance };
+    };
+    const recent = normalizeAnalysisMarketSale(pcgsSale('certificate', '2026-09-01T00:00:00.000Z'), now, { signingKey, target: coinTarget, category: 'coins' }).sale;
+    const recentProfile = buildMarketProfile(coinTarget, [recent], null, now);
+    expect(recent.pcgsIdentityScope).toBe('certificate');
+    expect(recentProfile.comparables[0]?.valuationUse).toMatchObject({ identityAdmission: { accepted: true }, use: { code: 'CURRENT_SALES_PRIMARY' } });
+
+    const historic = normalizeAnalysisMarketSale(pcgsSale('pcgs_number_grade', '2024-01-01T00:00:00.000Z'), now, { signingKey, target: coinTarget, category: 'coins' }).sale;
+    const historicProfile = buildMarketProfile(coinTarget, [historic], null, now);
+    expect(historicProfile.comparables[0]?.valuationUse).toMatchObject({ identityAdmission: { accepted: true }, use: { code: 'HISTORIC_MARKET_CONTEXT' } });
+
+    const publicFallback = normalizeAnalysisMarketSale(pcgsSale('pcgs_public_view_all', '2026-09-01T00:00:00.000Z'), now, { signingKey, target: coinTarget, category: 'coins' }).sale;
+    const fallbackProfile = buildMarketProfile(coinTarget, [publicFallback], null, now);
+    expect(fallbackProfile.comparables[0]?.valuationUse?.use.code).toBe('REVIEW_REQUIRED');
+    expect(fallbackProfile.comparables[0]?.valuationUse?.identityAdmission.blockerCodes).toContain('CATEGORY_REVIEW_REQUIRED');
+
+    const unsigned = normalizeAnalysisMarketSale(pcgsSale('certificate', '2026-09-01T00:00:00.000Z', { provenanceToken: null }), now, { target: coinTarget, category: 'coins' }).sale;
+    expect(buildMarketProfile(coinTarget, [unsigned], null, now).comparables[0]?.valuationUse?.use.code).toBe('REVIEW_REQUIRED');
+
+    const conflicting = normalizeAnalysisMarketSale(pcgsSale('certificate', '2026-09-01T00:00:00.000Z', { title: '1882 $1 Silver Dollar PCGS MS65' }), now, { signingKey, target: coinTarget, category: 'coins' }).sale;
+    const conflictUse = buildMarketProfile(coinTarget, [conflicting], null, now).comparables[0]?.valuationUse;
+    expect(conflictUse?.identityAdmission).toMatchObject({ accepted: false, identityRelationship: 'conflict' });
+    expect(conflictUse?.use.code).toBe('FINAL_HARD_EXCLUDED');
+
+    const undated = normalizeAnalysisMarketSale(pcgsSale('certificate', null), now, { signingKey, target: coinTarget, category: 'coins' }).sale;
+    expect(undated.analysisIntake?.sourceAdmission.blockerCodes).toContain('INVALID_DATE');
+    expect(buildMarketProfile(coinTarget, [undated], null, now).comparables[0]?.valuationUse?.use.code).toBe('CONTEXT_ONLY');
+  });
 });

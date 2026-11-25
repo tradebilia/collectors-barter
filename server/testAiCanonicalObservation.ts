@@ -169,6 +169,8 @@ export type CanonicalObservationFacts = {
   date: string | null;
   /** Additive signed exception; omitted entirely from legacy adapter payloads. */
   saleDatePolicy?: typeof MERCARI_UNDATED_SALE_POLICY;
+  /** Additive signed PCGS lookup scope; omitted for every other adapter. */
+  pcgsIdentityScope?: 'certificate' | 'pcgs_number_grade' | 'pcgs_public_view_all';
   sourceRecordId: string | null;
   canonicalUrl: string | null;
   originMarketplace: string;
@@ -408,6 +410,9 @@ function normalizedFacts(
     lotQuantity: Number.isInteger(Number(options?.lotQuantity ?? sale.lotQuantity)) && Number(options?.lotQuantity ?? sale.lotQuantity) > 0
       ? Number(options?.lotQuantity ?? sale.lotQuantity)
       : null,
+    ...(adapter.id === 'pcgs_auction_results' && ['certificate', 'pcgs_number_grade', 'pcgs_public_view_all'].includes(String((sale as MarketSale & { pcgsIdentityScope?: string }).pcgsIdentityScope))
+      ? { pcgsIdentityScope: (sale as MarketSale & { pcgsIdentityScope: 'certificate' | 'pcgs_number_grade' | 'pcgs_public_view_all' }).pcgsIdentityScope }
+      : {}),
     validationErrors: [],
   };
   if (!facts.title) facts.validationErrors.push('provider record is missing a title');
@@ -856,6 +861,7 @@ function asMarketSale(facts: CanonicalObservationFacts, provenance: CanonicalObs
     currency: facts.currency,
     date: facts.date,
     ...(facts.saleDatePolicy ? { saleDatePolicy: facts.saleDatePolicy } : {}),
+    ...(facts.pcgsIdentityScope ? { pcgsIdentityScope: facts.pcgsIdentityScope } : {}),
     marketplace: facts.originMarketplace,
     originMarketplace: facts.originMarketplace,
     sourceId: provenance.adapterId,
