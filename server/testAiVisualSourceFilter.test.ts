@@ -2425,6 +2425,42 @@ describe("visual source filter", () => {
     expect(explicitRaw.verdict).not.toBe("match");
   });
 
+  it("treats candidate-only mint marks as directional visual evidence", () => {
+    const targetWithO = "title=1903 Morgan Dollar O; category=coins; fullItemDetails={\"year\":\"1903\",\"variety\":\"Morgan\",\"mintMark\":\"O\"}";
+    const targetWithoutMint = "title=1903 Morgan Dollar; category=coins; fullItemDetails={\"year\":\"1903\",\"variety\":\"Morgan\"}";
+    const baseEvidence = { identityMatches: true, dateMatches: true, varietyMatches: true, denominationMatches: true, mintMarkMatches: true, rawOrLooseVisible: true };
+    const candidateO = "1903-O Morgan Silver Dollar";
+
+    expect(enforceCoinExactEvidence({ candidateIndex: 0, verdict: "match", confidence: "high", rationale: "The coin matches.", visualEvidence: baseEvidence }, targetWithO, candidateO).verdict).toBe("match");
+    expect(enforceCoinExactEvidence({ candidateIndex: 0, verdict: "match", confidence: "high", rationale: "The coin matches.", visualEvidence: { ...baseEvidence, mintMarkMatches: false } }, targetWithO, "1903-S Morgan Silver Dollar").verdict).not.toBe("match");
+
+    const confirmedAbsent = enforceCoinExactEvidence({ candidateIndex: 0, verdict: "match", confidence: "high", rationale: "The coin matches.", visualEvidence: { ...baseEvidence, mintMarkMatches: false } }, targetWithoutMint, candidateO);
+    expect(confirmedAbsent).toMatchObject({ verdict: "mismatch", confidence: "high" });
+    expect(confirmedAbsent.rationale).toContain("hard coin identity exclusion");
+
+    expect(enforceCoinExactEvidence({ candidateIndex: 0, verdict: "match", confidence: "high", rationale: "The coin matches.", visualEvidence: baseEvidence }, targetWithoutMint, candidateO).verdict).toBe("match");
+    expect(enforceCoinExactEvidence({ candidateIndex: 0, verdict: "match", confidence: "high", rationale: "The coin matches.", visualEvidence: { ...baseEvidence, mintMarkMatches: undefined } }, targetWithoutMint, candidateO).verdict).toBe("match");
+    expect(enforceCoinExactEvidence({ candidateIndex: 0, verdict: "match", confidence: "high", rationale: "The coin matches.", visualEvidence: { ...baseEvidence, mintMarkMatches: false } }, targetWithoutMint, "1903 Morgan Silver Dollar").verdict).toBe("match");
+  });
+
+  it("surfaces a confirmed candidate-only mint-mark contradiction as a hard context exclusion", () => {
+    const metadata = "title=1903 Morgan Dollar; category=coins; fullItemDetails={\"year\":\"1903\",\"variety\":\"Morgan\"}";
+    const result = applyVisualSourceReviews(
+      [{ title: "1903-O Morgan Silver Dollar" }],
+      [{ candidateIndex: 0, verdict: "match", confidence: "high", rationale: "The coin matches except the target has no visible mint mark.", visualEvidence: {
+        identityMatches: true, dateMatches: true, varietyMatches: true, denominationMatches: true, mintMarkMatches: false,
+      } }],
+      1,
+      { requireCoinExactMatch: true, targetMetadata: metadata },
+    );
+    expect(result.listings[0]).toMatchObject({
+      evidenceDisposition: "rejected_objective_conflict",
+      hardException: true,
+      valuationEligible: false,
+    });
+    expect(result.listings[0].visualAdmissionReason).toContain("mint mark O");
+  });
+
   it("reconciles an exact Mercari coin title before deciding whether to run the required second review", () => {
     const metadata = "title=1896 Morgan PCGS MS63; category=coins; grade=MS63; certificationCompany=PCGS; fullItemDetails={\"year\":\"1896\",\"variety\":\"Morgan\"}";
     const firstPass = {
