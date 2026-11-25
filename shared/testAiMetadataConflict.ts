@@ -73,6 +73,15 @@ function compact(value: unknown): string {
   return key(value).replace(/[^a-z0-9]+/g, '');
 }
 
+/** U.S. inventory convention: bare 1 and Dollar labels are one dollar. */
+export function usCoinOneDollarEquivalent(value: unknown): boolean {
+  const text = String(value ?? '').trim().toLowerCase().replace(/[-‐‑‒–—―]+/g, ' ').replace(/\s+/g, ' ');
+  return /^(?:\$\s*1(?:\.0+)?|1(?:\.0+)?(?:\s+dollars?)?|1d|one\s+dollars?|dollar)$/.test(text);
+}
+function isUnitedStatesCountry(value: unknown): boolean {
+  return /^(?:us|u s|usa|u s a|united states|united states of america)$/.test(key(value));
+}
+
 function isBroadSingleStampFormat(value: unknown): boolean {
   if (/^(?:single|single(?:hinged|unhinged)|singlestamp|singlestamp(?:hinged|unhinged|mnh)|rawstamp|rawsinglestamp|stamp)$/.test(compact(value))) return true;
   // A known hinge detail does not turn a generic single-stamp category into
@@ -627,6 +636,10 @@ export function findMaterialMetadataConflicts(
     }
     if (category === 'stamps' && /^(?:denomination|faceValue)$/i.test(field)
       && stampDenominationsEquivalent(targetValue, directCandidateValue)) continue;
+    if (category === 'coins' && field === 'denomination'
+      && isUnitedStatesCountry(target.country)
+      && usCoinOneDollarEquivalent(targetValue)
+      && usCoinOneDollarEquivalent(directCandidateValue)) continue;
     if (category === 'video_games' && field === 'platform'
       && videoGamePlatformComparable(targetValue)
       && videoGamePlatformComparable(targetValue) === videoGamePlatformComparable(directCandidateValue)) continue;

@@ -1,7 +1,7 @@
 import { invokeLLM, type ImageContent, type TextContent, type LlmProvider } from "./_core/llm";
 import { parseAnalyzerResponse } from "./testAiResponse";
 import { diagnoseVisualResponse } from "../shared/testAiVisualFailure";
-import { autographAuthenticationCompaniesEquivalent, findMaterialMetadataConflicts, metadataConflictReviewReason, videoGamePlatformComparable, videoGamePlatformFromTitle } from "../shared/testAiMetadataConflict";
+import { autographAuthenticationCompaniesEquivalent, findMaterialMetadataConflicts, metadataConflictReviewReason, usCoinOneDollarEquivalent, videoGamePlatformComparable, videoGamePlatformFromTitle } from "../shared/testAiMetadataConflict";
 import { findAutographAuthenticatorInText, normalizeAutographAuthenticator } from "../shared/testAiAutographAuthentication";
 import { buildSoldReviewBudget } from "../shared/testAiSalesEvidencePolicy";
 import {
@@ -3009,8 +3009,11 @@ function comparisonStatus(targetValue: string, candidateValue: string, category 
 		};
 		return normalizedType(targetValue) === normalizedType(candidateValue) ? "match" : "different";
 	}
-	if (category === "movies" && /^(?:title|movieTitle|boxSetName|seriesName)$/i.test(key)) return movieValuesAgree(targetValue, candidateValue) ? "match" : "different";
-		if (category === "music" && /^(?:format|mediaFormat)$/i.test(key)) return musicFormatsAgree(targetValue, candidateValue) ? "match" : "different";
+		if (category === "movies" && /^(?:title|movieTitle|boxSetName|seriesName)$/i.test(key)) return movieValuesAgree(targetValue, candidateValue) ? "match" : "different";
+		if (category === "coins" && /^denomination$/i.test(key)
+		  && usCoinOneDollarEquivalent(targetValue)
+		  && usCoinOneDollarEquivalent(candidateValue)) return "match";
+			if (category === "music" && /^(?:format|mediaFormat)$/i.test(key)) return musicFormatsAgree(targetValue, candidateValue) ? "match" : "different";
 		if (category === "music" && /^(?:recordSize|record_size|size)$/i.test(key)) return musicRecordSizesAgree(targetValue, candidateValue) ? "match" : "different";
 			if (category === "music" && /^recordLabel$/i.test(key)) return musicRecordLabelsAgree(targetValue, candidateValue) ? "match" : "different";
 			if (category === "music" && /^(?:edition|variant|pressing|pressingDetails)$/i.test(key)) return musicEditionsAgree(targetValue, candidateValue) ? "match" : "different";
@@ -4747,10 +4750,7 @@ function isPaperMoneyTarget(targetMetadata: string): boolean {
 function coinComparable(value: unknown): string {
   return normalizedChoice(value).replace(/[^a-z0-9]+/g, " ").trim();
 }
-function coinOneDollarEquivalent(value: unknown): boolean {
-  const text = String(value ?? '').trim().toLowerCase().replace(/[-‐‑‒–—―]+/g, ' ').replace(/\s+/g, ' ');
-  return /^(?:\$\s*1(?:\.0+)?|1(?:\.0+)?(?:\s+dollars?)?|1d|one\s+dollars?|dollar)$/.test(text);
-}
+const coinOneDollarEquivalent = usCoinOneDollarEquivalent;
 const COIN_TITLE_DENOMINATION_PATTERN = /(?:^|[^a-z0-9])((?:half|quarter|\d+(?:[.,]\d+)?(?:\s+\d+\/\d+|\/\d+)?[½¼¾]?|[½¼¾]|one|two|three|four|five|six|seven|eight|nine|ten|twenty|fifty|hundred)[-\s\u2010-\u2015]+dollars?|dollar|half[-\s\u2010-\u2015]+dime|dime|nickel|penny|cent|\$\s*\d+(?:\.\d+)?)(?=$|[^a-z0-9])/i;
 function coinExplicitValue(listing: VisualSourceCandidate, aliases: string[], titlePatterns: RegExp[] = []): string {
   const details = candidateStructuredDetails(listing);

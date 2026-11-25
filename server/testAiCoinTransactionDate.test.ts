@@ -141,6 +141,18 @@ describe('U.S. one-dollar inventory convention is exact, not a global numeric sh
     const target = buildVisualTargetMetadata({ ...TARGET, itemDetails: JSON.stringify({ country: 'United States', year: '1888', denomination }) });
     expect(buildDeclaredIdentityReviews([{ title: TITLE, date: ENDED_AT }], target)).toEqual([]);
   });
+  it('treats structured Dollar and target 1 as equivalent in comparison and identity gates', () => {
+    const target = buildVisualTargetMetadata({ ...TARGET, itemDetails: JSON.stringify({ country: 'United States', year: '1888', denomination: '1' }) });
+    const candidate = { title: TITLE, date: ENDED_AT, itemDetails: { denomination: 'Dollar' } };
+    expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
+    expect(buildMetadataFieldComparisons(target, candidate).find(field => field.fieldKey === 'denomination')).toMatchObject({
+      targetValue: '1',
+      candidateValue: 'Dollar',
+      titleDerivedValue: '1 (detected in title)',
+      status: 'match',
+      titleDerivedStatus: 'match',
+    });
+  });
   it.each(['1', '1.00', '1d'])('uses Dollar and $1 title evidence for target alias %s in comparison and scoring', denomination => {
     const target = buildVisualTargetMetadata({ ...TARGET, itemDetails: JSON.stringify({ country: 'United States', year: '1888', denomination }) });
     for (const title of ['1888 Morgan Silver Dollar MS66', '1888 Morgan Silver $1 MS66', '1888 Morgan Silver 1 Dollar MS66']) {
