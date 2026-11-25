@@ -25,6 +25,7 @@ import { stampDenominationEvidenceFromTitle, normalizeStampDenomination } from '
 import { stampCountryFromTitle, stampCountriesEquivalent } from '../shared/testAiStampCountry';
 import { getCategoryEvidenceThresholds, type CategoryEvidenceThresholds } from '../shared/testAiSalesEvidencePolicy';
 import { stampCertificateMetadataText } from '../shared/testAiStampCertificateDate';
+import { isCoinSetTarget } from '../shared/testAiItemType';
 export { getCategoryEvidenceThresholds } from '../shared/testAiSalesEvidencePolicy';
 export type { CategoryEvidenceThresholds } from '../shared/testAiSalesEvidencePolicy';
 export type EvidenceState =
@@ -1947,7 +1948,9 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   // and object. A title need not repeat signed/autographed for market relevance;
   // do not invent candidate authentication or an exact visual identity.
   const blockingUniversalConflicts = universalIdentityConflicts.filter(reason =>
-    !(autographMarketPolicy?.eligible && reason === 'autograph status is not stated'));
+    !(autographMarketPolicy?.eligible && reason === 'autograph status is not stated')
+    && !(isCoinSetTarget(target.category, target.itemType)
+      && ['single item versus lot/bundle differs', 'negative listing signal: lot/bundle'].includes(reason)));
   const identity = buildTestAiP0Identity(target);
   const targetTokens = new Set(textTokens(target.title));
   const saleTokens = new Set(textTokens(title));

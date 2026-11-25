@@ -1,5 +1,5 @@
 import type { ComparableTarget, MarketSale } from './testAiComparableEngine';
-import { isCollectionLotItemType } from '../shared/testAiItemType';
+import { isCoinSetTarget, isCollectionLotItemType } from '../shared/testAiItemType';
 import { meaningfulMetadataText } from '../shared/testAiMetadataValues';
 
 function key(value: unknown): string {
@@ -121,10 +121,15 @@ export function hasMeaningfulTransactionIdentity(sale: MarketSale): boolean {
 }
 
 /** Only signed transaction fields: never stock, generic quantity or title counts. */
-export function signedTransactionLotConflict(target: Pick<ComparableTarget, 'itemType'> | undefined, sale: Pick<MarketSale, 'lotQuantity' | 'saleForm'>): boolean {
+export function signedTransactionLotConflict(target: (Pick<ComparableTarget, 'itemType'> & Partial<Pick<ComparableTarget, 'category'>>) | undefined, sale: Pick<MarketSale, 'lotQuantity' | 'saleForm'>): boolean {
   if (isCollectionLotItemType(target?.itemType)) return true;
-  if (typeof sale.lotQuantity === 'number' && Number.isInteger(sale.lotQuantity) && sale.lotQuantity > 1) return true;
   const form = meaningfulMetadataText(sale.saleForm).toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  // A complete matched set uses its original whole-set price. Partial products
+  // are still incompatible; no per-coin amount or quantity is manufactured.
+  if (isCoinSetTarget(target?.category, target?.itemType)) {
+    return /\b(?:components? only|accessory only|manual only|box only)\b/.test(form);
+  }
+  if (typeof sale.lotQuantity === 'number' && Number.isInteger(sale.lotQuantity) && sale.lotQuantity > 1) return true;
   // An auction's "lot" noun alone identifies an archive record, not item count.
   // Product collection/series/set names and factory box-set contents are not lots.
   return /^(?:bundle|collection lot|multi ?pack|pair|multi ?item(?: lot| bundle| transaction)?|mixed lot|mixed bundle|assortment|components? only)$/.test(form)

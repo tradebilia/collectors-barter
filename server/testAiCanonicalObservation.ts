@@ -12,6 +12,7 @@ import {
   type VisualEvidence, type VisualSourceReview,
 } from './testAiVisualSourceFilter';
 import { readServerNormalizationReport } from '../shared/testAiValuationUse';
+import { isCoinSetTarget } from '../shared/testAiItemType';
 
 /**
  * Server-owned observation contract for the Test AI sandbox.
@@ -485,7 +486,12 @@ function usableTransaction(facts: CanonicalObservationFacts): boolean {
     && /[a-z0-9]/i.test(facts.sourceRecordId));
   return usableRecord || Boolean(facts.canonicalUrl && /^ebay\.[a-z.]+\/itm\/(?:[^/?]+\/)?\d+(?:\?|$)/i.test(facts.canonicalUrl));
 }
-function approvalFactsAreEligible(facts: CanonicalObservationFacts, acquiredAt: string, adapterId: FinalIdentityAdapterId): boolean {
+function approvalTransactionFormConflict(target: Pick<IdentityApprovalTargetInput, 'category' | 'itemType'>, quantity: number | null, form: string | null): boolean {
+  if (/\b(?:components?|accessory[- ]only|manual[- ]only|box[- ]only)\b/i.test(form ?? '')) return true;
+  return !isCoinSetTarget(target.category, target.itemType)
+    && (quantity !== null && quantity > 1 || /\b(?:lot|bundle)\b/i.test(form ?? ''));
+}
+function approvalFactsAreEligible(facts: CanonicalObservationFacts, acquiredAt: string, adapterId: FinalIdentityAdapterId, target: Pick<IdentityApprovalTargetInput, 'category' | 'itemType'>): boolean {
   const date = facts.date ? Date.parse(facts.date) : NaN, acquisition = Date.parse(acquiredAt);
   const mercari = adapterId === 'mercari_sold_comps';
   const transactionUsable = mercari ? hasMeaningfulTransactionIdentity({ title: facts.title, price: facts.price, saleId: facts.sourceRecordId })
@@ -498,8 +504,7 @@ function approvalFactsAreEligible(facts: CanonicalObservationFacts, acquiredAt: 
     && dateEligible && Number.isFinite(acquisition)
     && facts.saleStatus === 'completed' && facts.priceBasis === 'sold'
     && facts.visualRequirement === 'required' && facts.visualReviewStatus === 'match' && facts.evidenceDisposition === 'valuation_eligible'
-    && facts.evidenceReasons.length === 0 && !(facts.lotQuantity !== null && facts.lotQuantity > 1)
-    && !/\b(?:lot|bundle|components?|accessory[- ]only|manual[- ]only|box[- ]only)\b/i.test(facts.saleForm ?? '');
+    && facts.evidenceReasons.length === 0 && !approvalTransactionFormConflict(target, facts.lotQuantity, facts.saleForm);
 }
 function metadataTarget(metadata: string): IdentityApprovalTargetInput | null {
   const details = metadata.match(/(?:^|;)\s*fullItemDetails=(.*)$/s)?.[1];
@@ -581,10 +586,9 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
     return reject(`APPROVAL_VISUAL_REVIEW_NOT_MATCH: ${detail}`);
   }
   if (!review.visualAudit) return reject('APPROVAL_VISUAL_AUDIT_MISSING: a matched visual review did not preserve its required audit.');
-  if (!approvalFactsAreEligible(facts, acquiredAt, adapterId)) return reject('APPROVAL_FACTS_OR_REVIEW_INVALID: source facts failed the approval policy.');
+  if (!approvalFactsAreEligible(facts, acquiredAt, adapterId, canonical.fields)) return reject('APPROVAL_FACTS_OR_REVIEW_INVALID: source facts failed the approval policy.');
   if (!visualIsFinal && !identityApprovalCandidateFieldsCompatible(canonical.fields, { saleForm: facts.saleForm ?? '' })
-    || candidate && (Number(candidate.fields.lotQuantity) > 1
-      || /\b(?:lot|bundle|components?|accessory[- ]only|manual[- ]only|box[- ]only)\b/i.test(candidate.fields.saleForm ?? candidate.fields.productForm ?? ''))) return reject('APPROVAL_TRANSACTION_FORM_CONFLICT: lot, bundle or partial-product form conflicts with the target.');
+    || candidate && approvalTransactionFormConflict(canonical.fields, Number(candidate.fields.lotQuantity), candidate.fields.saleForm ?? candidate.fields.productForm ?? null)) return reject('APPROVAL_TRANSACTION_FORM_CONFLICT: lot, bundle or partial-product form conflicts with the target.');
   const audit = review.visualAudit;
   const isRetry = audit.finalPass === 'high_resolution_retry';
   const confidence = isRetry ? audit.retryConfidence : audit.initialConfidence;
@@ -684,7 +688,7 @@ function validApproval(approval: IdentityApprovalV1, facts: CanonicalObservation
     || approval.sourceRecordId !== facts.sourceRecordId || approval.acquiredAt !== provenance.acquiredAt
     || approval.canonicalTransactionId !== transactionId(provenance.adapterId, facts)
     || approval.canonicalTransactionId !== provenance.canonicalTransactionId
-    || approval.sourceFactsHash !== sourceFactsHash(facts) || !approvalFactsAreEligible(facts, provenance.acquiredAt, approval.adapterId)) return false;
+    || approval.sourceFactsHash !== sourceFactsHash(facts)) return false;
   if (!approval.targetFields || typeof approval.targetFields !== 'object' || Array.isArray(approval.targetFields)
     || Object.keys(approval.targetFields).length > 100 || !approval.targetFields.category
     || Object.values(approval.targetFields).some((value) => typeof value !== 'string' || !value || value.length > 2_000)) return false;
@@ -696,13 +700,14 @@ function validApproval(approval: IdentityApprovalV1, facts: CanonicalObservation
     certificationCompany: fields.certificationCompany, condition: fields.hardCondition, itemDetails: fields,
   });
   if (reconstructedTarget.conflicts.length || sha256(reconstructedTarget.serialized) !== approval.targetFingerprint) return false;
+  if (!approvalFactsAreEligible(facts, provenance.acquiredAt, approval.adapterId, fields)) return false;
   if (fields.category === 'autographs' || /original art|signed item|reference/.test(fields.itemType ?? '')) return false;
   if (Object.prototype.hasOwnProperty.call(approval, 'candidateIdentityFields')) {
     if (visualIsFinal) return false; // Final-visual tokens deliberately carry no metadata authorization.
     const candidate = canonicalizeIdentityApprovalCandidateFields(fields.category, approval.candidateIdentityFields!);
     if (candidate.conflicts.length || JSON.stringify(candidate.fields) !== JSON.stringify(approval.candidateIdentityFields)
-      || !identityApprovalCandidateFieldsCompatible(fields, candidate.fields) || Number(candidate.fields.lotQuantity) > 1
-      || /\b(?:lot|bundle|components?|accessory[- ]only|manual[- ]only|box[- ]only)\b/i.test(candidate.fields.saleForm ?? candidate.fields.productForm ?? '')) return false;
+      || !identityApprovalCandidateFieldsCompatible(fields, candidate.fields)
+      || approvalTransactionFormConflict(fields, Number(candidate.fields.lotQuantity), candidate.fields.saleForm ?? candidate.fields.productForm ?? null)) return false;
   }
   if (!visualIsFinal && !identityApprovalCandidateFieldsCompatible(fields, { saleForm: facts.saleForm ?? '' })) return false;
   if (!visualIsFinal && fields.category === 'coins' && (!approval.requiredAdjudication || approval.decidingPass !== 'high_resolution_retry')

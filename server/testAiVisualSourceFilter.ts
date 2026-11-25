@@ -34,6 +34,7 @@ import { normalizeStampDenomination, stampDenominationEvidenceFromTitle, stampDe
 import { normalizeStampHingeFamily, normalizeStampHingeStatus as stampHingeComparable, normalizeStampStatus as stampMintComparable } from '../shared/testAiStampStatus';
 import { stampCountryFromTitle } from '../shared/testAiStampCountry';
 import { stampCertificateMetadataFieldText, stampCertificateMetadataText } from "../shared/testAiStampCertificateDate";
+import { isCoinSetMetadataTarget } from '../shared/testAiItemType';
 export type VisualSourceCandidate = {
   title?: string | null;
   imageUrl?: string | null;
@@ -3576,7 +3577,7 @@ function universalCandidateConflict(targetMetadata: string, candidate: Normalize
   const target = targetText(targetMetadata);
   const source = sourceText(candidate);
   const targetQuantity = targetNumericQuantity(targetMetadata);
-  if (targetQuantity === 1 && (candidate.quantity ?? 1) > 1) {
+  if (!isCoinSetMetadataTarget(targetMetadata) && targetQuantity === 1 && (candidate.quantity ?? 1) > 1) {
     return `Universal quantity filter: candidate declares ${candidate.quantity} items while the target quantity is 1.`;
   }
   const gradingConflict = explicitGradingStateConflict(targetMetadata, candidate);

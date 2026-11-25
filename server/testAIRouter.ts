@@ -68,7 +68,7 @@ import { buildPayPalAuthorizationUrl, createPayPalOauthState, getPayPalIdentityR
 import { setProviderOauthStateCookie } from './_core/providerOauthState';
 import { getMercariObservedFacts, lookupMercariSoldComps, lookupTcgplayerSoldComps, type AdditionalSoldCompsInput, type AdditionalSoldCompsListing } from './soldCompsAdditionalMarketData';
 import { retrieveItemsAttempt, retrievalIssue, unavailableRetrievalAttempt, type RetrievalAttempt, type RetrievalIssue } from '../shared/testAiRetrievalAttempt';
-import { collectionLotGuard, collectionLotNotComparable, isCollectionLotItemType } from '../shared/testAiItemType';
+import { collectionLotGuard, collectionLotNotComparable, isCollectionLotItemType, isCoinSetTarget, isCoinSetMetadataTarget, COIN_SET_WHOLE_PRODUCT_POLICY } from '../shared/testAiItemType';
 import { bindMetadataRankingPopulation, freezeMetadataRankingPopulation, overlayMetadataRankingPopulation, type MetadataRankingPopulation, type MetadataScorerRole } from '../shared/testAiRankingPopulation';
 import { compareComparableGrades, hasExcludedSourceTitleGradeClaim, parseComparableGrade, parseSourceGradeFromTitle, readSourceGradeClaimsFromTitle, TITLE_GRADE_OBSERVATION_PATTERN, type ComparableGrade } from '../shared/testAiGradeComparison';
 import { buildEffectiveApprovalTarget, normalizeRequiredApprovalTargetImageReference, normalizeVisualTargetImageReference } from '../shared/testAiSoldCompsTransport';
@@ -785,7 +785,8 @@ export function assessSoldCompsPreVisionCandidates(args: {
       && explicitRawOrUngradedPattern.test(`${String(item?.title ?? '')} ${String(item?.condition ?? '')} ${String(item?.conditionDescription ?? item?.condition_description ?? '')}`)) {
       reasons.push('graded target: candidate explicitly declares raw/ungraded status and has no grader or graded-item evidence');
     }
-    if (isExplicitMultiItemListing(item, args.targetMetadata) && !isMovieBoxSetTarget(args.category, args.targetMetadata)) {
+    if (isExplicitMultiItemListing(item, args.targetMetadata) && !isMovieBoxSetTarget(args.category, args.targetMetadata)
+      && !isCoinSetMetadataTarget(args.targetMetadata)) {
       reasons.push('candidate is an explicit lot, bundle, multipack, or collection; total price is not directly comparable to one target item');
     }
     const priceSafety = evaluateSoldCompPriceSafety(args.statedTradeValue, marketplaceCandidatePrice(item));
@@ -936,8 +937,10 @@ function sealMercariFinalVisualListing(row: any, original: AdditionalSoldCompsLi
   const sourceConflict = report.economicIssues.includes('marketplace_conflict')
     || report.fields.originMarketplace?.present && report.fields.originMarketplace.value !== 'mercari';
   const originalMetadata = original.rawMetadata ?? original.providerMetadata ?? {};
-  const originalLotConflict = mercariSafeNumber(originalMetadata.lotQuantity ?? row.lotQuantity) > 1
-    || /\b(?:lot|bundle|components?|accessory[- ]only|manual[- ]only|box[- ]only)\b/i.test(mercariSafeScalarText(originalMetadata.saleForm ?? row.saleForm));
+  const originalForm = mercariSafeScalarText(originalMetadata.saleForm ?? row.saleForm);
+  const originalLotConflict = /\b(?:components?|accessory[- ]only|manual[- ]only|box[- ]only)\b/i.test(originalForm)
+    || !isCoinSetTarget(context.effectiveTarget.category, context.effectiveTarget.itemType)
+      && (mercariSafeNumber(originalMetadata.lotQuantity ?? row.lotQuantity) > 1 || /\b(?:lot|bundle)\b/i.test(originalForm));
   if (originalLotConflict) return blocked(['MERCARI_TRANSACTION_LOT_CONFLICT: this transaction is an explicit lot, bundle or partial product, not one comparable item.']);
   if (!Number.isFinite(price) || price <= 0 || currency !== 'USD' || hasUnvalidatedDate || cancelled || priceConflict || sourceConflict) {
     return blocked([
@@ -1004,7 +1007,14 @@ function sealMercariFinalVisualListing(row: any, original: AdditionalSoldCompsLi
     ?? usableMercariProviderId(original.providerMetadata?.itemId)
     ?? usableMercariProviderId(original.rawMetadata?.itemId);
   const serverOwnedReference = !providerId && !providerUrl ? mercariServerOwnedReference(row, price, currency) : null;
-  const sale = prepareSourceTransactionIdentity({ ...row, price, currency, date: null, endedAt: null,
+  // The normalized Mercari display row can omit these fields. Bind only the
+  // original provider's set transaction facts, never mutable display overrides.
+  const originalSetQuantity = mercariSafeNumber(originalMetadata.lotQuantity);
+  const setTransactionFacts = isCoinSetTarget(target.category, target.itemType) ? {
+    lotQuantity: Number.isSafeInteger(originalSetQuantity) && originalSetQuantity > 0 ? originalSetQuantity : null,
+    saleForm: mercariSafeScalarText(originalMetadata.saleForm) || null,
+  } : {};
+  const sale = prepareSourceTransactionIdentity({ ...row, ...setTransactionFacts, price, currency, date: null, endedAt: null,
     soldAt: null, saleDate: null, soldDate: null, recency: 'undated' as const,
     saleDatePolicy: 'mercari_undated_sold_v1' as const,
     saleId: providerId ?? serverOwnedReference, url: providerUrl, sourceId: 'mercari_sold_comps', sourceAdapter: 'mercari_sold_comps',
@@ -1668,7 +1678,8 @@ export function annotateSoldComparableCandidate(
   };
   const targetIsGraded = targetRequiresGradedEvidence(context);
 
-  if (isExplicitMultiItemListing(item, context.targetMetadata ?? '') && !isMovieBoxSetTarget(context.category, context.targetItemType)) {
+  if (isExplicitMultiItemListing(item, context.targetMetadata ?? '') && !isMovieBoxSetTarget(context.category, context.targetItemType)
+    && !isCoinSetTarget(context.category, context.targetItemType)) {
     reasons.push(lotQuantity
       ? `candidate is a multi-item lot of ${lotQuantity}; total lot price is not directly comparable to one target item and is retained as context only`
       : 'candidate is a multi-item lot or bundle; total lot price is not directly comparable to one target item and is retained as context only');
@@ -1716,7 +1727,8 @@ export function annotateSoldComparableCandidate(
     // Identity was already decided on this server-owned row. Only transaction
     // lot and price/security reasons survive; economics are verified at sealing.
     const securityReasons = reasons.filter(reason => reason.startsWith('candidate is a multi-item lot') || reason === priceSafety.reason);
-    if (Number(item?.lotQuantity) > 1 && !securityReasons.some(reason => reason.startsWith('candidate is a multi-item lot'))) {
+    if (!isCoinSetTarget(context.category, context.targetItemType) && Number(item?.lotQuantity) > 1
+      && !securityReasons.some(reason => reason.startsWith('candidate is a multi-item lot'))) {
       securityReasons.push('candidate is a multi-item lot; total lot price is not comparable to one item');
     }
     const { visualAdmissionReason: _superseded, ...acceptedRow } = item ?? {};
@@ -2349,6 +2361,8 @@ export const testAIRouter = router({
     .input(z.object({
       title: z.string(),
       category: z.string(),
+      // Client cache discriminator only; it never changes provider queries or admission authority.
+      coinSetPolicyVersion: z.literal(COIN_SET_WHOLE_PRODUCT_POLICY).optional(),
       grade: z.string().optional(),
       condition: z.string().optional(),
       certificationCompany: z.string().optional(),

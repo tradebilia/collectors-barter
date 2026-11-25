@@ -1,6 +1,7 @@
 import { buildTestAiP0Identity } from './testAiP0Evidence';
 import { parseTestAiDetails, resolveTestAiDetailValue } from './testAiCriteria';
 import { canonicalVideoGameGrader } from './videoGameGraderEquivalence';
+import { isCoinSetTarget } from './testAiItemType';
 
 export const IDENTITY_APPROVAL_TARGET_VERSION = 'identity-target-v1' as const;
 export type IdentityApprovalTargetInput = {
@@ -107,6 +108,13 @@ export function canonicalizeIdentityApprovalTarget(input: IdentityApprovalTarget
   if ([input.itemType, details.itemType].some((value) => value !== undefined && value !== null
     && !['string', 'number', 'boolean'].includes(typeof value))) conflicts.push('malformed itemType');
   collect('itemType', [input.itemType, resolveTestAiDetailValue(details, 'itemType')]);
+  // New whole-set approvals must not replay after the target's declared set
+  // identity changes. These fields bind the target, not browser candidate facts.
+  if (isCoinSetTarget(category, fields.itemType)) Object.assign(aliases, {
+    setName: ['setName'], setType: ['setType'],
+    numberOfCoins: ['numberOfCoins', 'numberOfCoinsInSet', 'coinCount'],
+    originalPackagingIncluded: ['originalPackagingIncluded', 'originalPackaging'],
+  });
   for (const [key, readers] of Object.entries(aliases)) {
     // The established pin workflow ignores stale grading declarations before
     // collecting conflicts, not merely after requiring fabricated slab facts.

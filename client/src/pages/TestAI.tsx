@@ -39,7 +39,7 @@ import { isSandboxSiteBlockedSource } from '@shared/sandboxBlockedSources';
 import { HIGH_VALUE_SOLD_COMP_MAX_RATIO, HIGH_VALUE_SOLD_COMP_MIN_RATIO, HIGH_VALUE_SOLD_COMP_TRADE_VALUE_THRESHOLD } from '@shared/testAiSoldCompSafety';
 import { buildApprovalTargetImageInput, buildSoldCompsAnalysisSales, buildSoldCompsApprovalInput } from '@shared/testAiSoldCompsTransport';
 import { buildMercariAnalysisSales, hasMercariUndatedSoldAdmission, mercariMeasuredPopulation, mercariPriceContextLabel } from '@shared/testAiMercariTransport';
-import { COLLECTION_LOT_NOT_COMPARABLE_MESSAGE, isCollectionLotItemType } from '@shared/testAiItemType';
+import { COLLECTION_LOT_NOT_COMPARABLE_MESSAGE, isCollectionLotItemType, isCoinSetTarget, COIN_SET_WHOLE_PRODUCT_POLICY } from '@shared/testAiItemType';
 
 function TestAiDecisionSection({
   number,
@@ -4842,11 +4842,11 @@ export default function TestAI() {
   const effectiveRightItem = rightSearchItem ?? rightItem;
 
   const leftEbayQuery = trpc.testAI.getEbayData.useQuery(
-    leftSearchItem ? { title: leftSearchItem.title, category: leftSearchItem.category, itemType: leftSearchItem.itemType, grade: leftSearchItem.grade, condition: leftSearchItem.condition, certificationCompany: leftSearchItem.certificationCompany, itemDetails: leftSearchItem.itemDetails, imageUrl: leftSearchItem.primaryPhotoUrl, includeVisualReview: true, visualProvider, statedTradeValue: Number(leftSearchItem.estimatedValue) || undefined } : { title: '', category: '' },
+    leftSearchItem ? { title: leftSearchItem.title, category: leftSearchItem.category, itemType: leftSearchItem.itemType, grade: leftSearchItem.grade, condition: leftSearchItem.condition, certificationCompany: leftSearchItem.certificationCompany, itemDetails: leftSearchItem.itemDetails, imageUrl: leftSearchItem.primaryPhotoUrl, includeVisualReview: true, visualProvider, statedTradeValue: Number(leftSearchItem.estimatedValue) || undefined, coinSetPolicyVersion: isCoinSetTarget(leftSearchItem.category, leftSearchItem.itemType) ? COIN_SET_WHOLE_PRODUCT_POLICY : undefined } : { title: '', category: '' },
     { enabled: !leftIsCollectionLot && !!leftSearchItem && leftSourcesEnabled.has('ebay_active') }
   );
   const rightEbayQuery = trpc.testAI.getEbayData.useQuery(
-    rightSearchItem ? { title: rightSearchItem.title, category: rightSearchItem.category, itemType: rightSearchItem.itemType, grade: rightSearchItem.grade, condition: rightSearchItem.condition, certificationCompany: rightSearchItem.certificationCompany, itemDetails: rightSearchItem.itemDetails, imageUrl: rightSearchItem.primaryPhotoUrl, includeVisualReview: true, visualProvider, statedTradeValue: Number(rightSearchItem.estimatedValue) || undefined } : { title: '', category: '' },
+    rightSearchItem ? { title: rightSearchItem.title, category: rightSearchItem.category, itemType: rightSearchItem.itemType, grade: rightSearchItem.grade, condition: rightSearchItem.condition, certificationCompany: rightSearchItem.certificationCompany, itemDetails: rightSearchItem.itemDetails, imageUrl: rightSearchItem.primaryPhotoUrl, includeVisualReview: true, visualProvider, statedTradeValue: Number(rightSearchItem.estimatedValue) || undefined, coinSetPolicyVersion: isCoinSetTarget(rightSearchItem.category, rightSearchItem.itemType) ? COIN_SET_WHOLE_PRODUCT_POLICY : undefined } : { title: '', category: '' },
     { enabled: !rightIsCollectionLot && !!rightSearchItem && rightSourcesEnabled.has('ebay_active') }
   );
 
