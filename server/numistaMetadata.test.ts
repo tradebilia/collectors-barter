@@ -371,3 +371,24 @@ describe('Numista coin metadata adapter', () => {
     expect(result.message).toContain('Coins only');
   });
 });
+
+describe('Numista raw catalogue estimate wording', () => {
+  it.each([
+    ['UNC', 'exact'], ['MS65', 'mapped'],
+  ])('describes the %s reference as raw without altering its selection or amount', async (grade, matchType) => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ access_token: 'synthetic-token' }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ types: [{ id: 123, title: '1921 Peace Dollar', min_year: 1921, max_year: 1921 }] }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ id: 123, title: '1921 Peace Dollar', min_year: 1921, max_year: 1921 }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ([{ id: 456, year: 1921 }]) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ currency: 'USD', prices: [{ grade: 'UNC', price: 102.39 }] }) });
+    const result = await lookupNumistaCoin({ category: 'coins', title: '1921 Peace Dollar', grade,
+      itemDetails: JSON.stringify({ year: '1921' }) }, fetchMock as typeof fetch,
+      { NUMISTA_API_KEY: 'synthetic-key', NUMISTA_CLIENT_ID: 'synthetic-id', NUMISTA_CLIENT_NAME: 'Synthetic' });
+    expect(result.data).toMatchObject({ guideValue: 102.39, guideCurrency: 'USD', guideGrade: 'UNC', guideSelectedGrade: grade, guideMatchType: matchType });
+    expect(result.data?.matchNote).toContain('raw/ungraded catalogue estimate');
+    expect(result.data?.matchNote).toContain('not a certified-grade price');
+    expect(result.data?.matchNote).toContain('not a completed sale');
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
+});

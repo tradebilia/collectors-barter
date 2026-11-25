@@ -23,6 +23,7 @@ import { candidateDisplayKey, collectEbayCandidateDisplayOccurrences, mergeCandi
 import { testAiAnalysisLifecycleKey, isCurrentTestAiFinalRequest } from '@shared/testAiAnalysisLifecycle';
 import { sourceRetainedDisplayGroups, sourceRetainedEmptyMessage, sourceEvidenceStatus, sourceEvidenceMessage, sourceVisualDisplayGroups, sourceReviewedGoldinSales, sourceRecordBucketLabel, sourceMetricDisplay, sourceRetrievalRows } from '@shared/testAiSourceDisplay';
 import { hasActualVisualResponse, formatCandidateDisplayPrice } from '@shared/testAiCandidateStatus';
+import { numistaRawConditionReference } from '@/lib/numistaRawConditionReference';
 import { toast } from 'sonner';
 import { buildComicsOriginalArtQueries, buildPriceChartingVideoGameSearchInput, buildStructuredItemQuery, isComicsOriginalArt, normalizeTestAiGrade, parseTestAiDetails, resolveTestAiGradingCompany, resolveTestAiManufacturer } from '@shared/testAiCriteria';
 import { buildMarketplaceSearchDefinition } from '@shared/marketplaceSearchDefinition';
@@ -2703,7 +2704,7 @@ function NumistaSection({ item, side }: { item: SelectedItem; side: 'left' | 'ri
     <div className="flex items-center justify-between"><p className={`text-[11px] font-bold uppercase ${accentColor}`}>🪙 Numista Coin Catalog</p>{isLoading && <Spinner className="h-3 w-3" />}</div>
     <MarketplaceQueryBanner item={item} query={data?.data?.query ?? null} isLoading={isLoading} />
     {Boolean(data?.guideWarnings?.length) && <p className="text-[9px] text-amber-300">Guide fallback not verified: {data?.guideWarnings?.join(' ')}</p>}
-    <p className="text-[10px] text-gray-500">Structured Numista metadata plus a direct or documented mapped grade-band catalogue estimate in USD only. A server-verified applicable estimate may be used alone as a guide fallback when current market evidence is insufficient; sufficient comparable sales are used alone, with no blend or added sale counts.</p>
+    <p className="text-[10px] text-gray-500">Structured Numista metadata plus raw/ungraded catalogue estimates in USD only. Approximate US-grade equivalents describe condition, not certified-grade prices; no certification premium is added. A server-verified applicable estimate may be used alone as a guide fallback when current market evidence is insufficient; sufficient comparable sales are used alone, with no blend or added sale counts.</p>
     {data?.status === 'error' && <p className="rounded border border-red-700/30 bg-red-900/20 p-2 text-[10px] text-red-400">{data.message}</p>}
     {data?.status === 'not_found' && <p className="rounded border border-amber-700/30 bg-amber-900/20 p-2 text-[10px] text-amber-300">{data.message}</p>}
     {data?.visualFallback && data.visualFallback.status !== 'not_needed' && <div className={`rounded border p-2 text-[10px] ${data.visualFallback.status === 'confirmed_by_numista' ? 'border-violet-700/40 bg-violet-950/25 text-violet-100' : data.visualFallback.status === 'manual_review_required' || data.visualFallback.status === 'candidate_not_confirmed' ? 'border-amber-700/40 bg-amber-950/25 text-amber-100' : 'border-slate-700/50 bg-slate-950/30 text-slate-200'}`}>
@@ -2720,11 +2721,14 @@ function NumistaSection({ item, side }: { item: SelectedItem; side: 'left' | 'ri
         <a href={data.data.sourceUrl} target="_blank" rel="noopener noreferrer" className="text-[12px] font-semibold text-blue-300 hover:underline">{data.data.title}</a>
         <p className="text-[10px] text-amber-200/90">{data.data.matchNote}</p>
         {data.data.guideValue && <div className="rounded border border-sky-700/40 bg-sky-950/25 p-2 text-[10px]">
-          <p className="font-semibold uppercase text-sky-300">Catalogue reference · verified-guide fallback candidate</p>
-          <p className="mt-1 text-gray-200">{guideIsMapped ? <>Selected {data.data.guideSelectedGrade} → Numista {data.data.guideGrade}</> : <>Direct Numista grade {data.data.guideGrade}</>} · {data.data.guideCurrency} {Number(data.data.guideValue).toLocaleString()}</p>
-          <p className="mt-1 text-gray-500">{data.data.guideSource ?? 'Numista catalogue estimate'}. {guideIsMapped ? 'This is a documented coarse-grade association, not an exact certified-grade value. ' : ''}It is not a sale and does not count toward completed-sale totals. If no accepted market baseline exists, Tradebilia labels the result provisional and not market-supported.</p>
+          <p className="font-semibold uppercase text-sky-300">Raw catalogue reference · guide fallback candidate</p>
+          <p className="mt-1 text-gray-200">{guideIsMapped ? <>Target {data.data.guideSelectedGrade} → raw Numista condition {data.data.guideGrade}</> : <>Raw Numista condition {data.data.guideGrade}</>} · {data.data.guideCurrency} {Number(data.data.guideValue).toLocaleString()}</p>
+          <p className="mt-1 text-gray-500">{data.data.guideSource ?? 'Numista catalogue estimate'}. Raw/ungraded estimate, not an exact certified-grade value. It is not a sale and does not count toward completed-sale totals. If no accepted market baseline exists, Tradebilia labels the result provisional and not market-supported.</p>
         </div>}
-        {Array.isArray(data.data.guidePrices) && data.data.guidePrices.length > 0 && <details className="rounded border border-gray-700/30 p-2 text-[10px]"><summary className="cursor-pointer text-gray-400">All returned catalogue grades ({data.data.guidePrices.length})</summary><div className="mt-1 grid grid-cols-2 gap-1">{data.data.guidePrices.map((price: any) => <span key={`${price.grade}-${price.currency}`} className="text-gray-300">{price.grade}: {price.currency} {Number(price.value).toLocaleString()}</span>)}</div></details>}
+        {Array.isArray(data.data.guidePrices) && data.data.guidePrices.length > 0 && <details className="rounded border border-gray-700/30 p-2 text-[10px]"><summary className="cursor-pointer text-gray-400">All returned raw / ungraded conditions ({data.data.guidePrices.length})</summary><div className="mt-1 grid grid-cols-2 gap-1">{data.data.guidePrices.map((price: any) => {
+          const condition = numistaRawConditionReference(price.grade);
+          return <span key={`${price.grade}-${price.currency}`} className="text-gray-300">{price.grade}: {price.currency} {Number(price.value).toLocaleString()}{condition && <span className="block text-gray-400">{condition.meaning} · Approx. US condition: {condition.approximateUsGrade}</span>}</span>;
+        })}</div></details>}
         {data.data.facts.length > 0 && <div className="grid grid-cols-2 gap-1.5 text-[10px]">{data.data.facts.map((fact: any) => <div key={fact.label} className="rounded bg-gray-800/60 p-1.5"><p className="text-[8px] uppercase text-gray-500">{fact.label}</p><p className="break-words font-semibold text-white">{fact.value}</p></div>)}</div>}
       </div>
     </div>}

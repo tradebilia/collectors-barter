@@ -288,10 +288,10 @@ function gradeMatches(targetGrade: string, catalogueGrade: string): boolean {
   return Boolean(target && candidate && target === candidate);
 }
 
-// Numista exposes broad G/VG/F/VF/XF/AU/UNC price bands, while certified
-// listings can contain a numeric Sheldon grade. These are the owner-approved
-// associations for displaying a clearly labeled Numista guide estimate. The
-// guide remains a capped 25% secondary analyzer anchor, never a completed sale.
+// Numista exposes raw/ungraded G/VG/F/VF/XF/AU/UNC condition price bands,
+// while target listings can contain a numeric Sheldon grade. These existing
+// owner-approved associations select a raw catalogue reference, not a certified
+// grade price. Financial eligibility is separately verified by the guide issuer.
 // Grades absent from this list intentionally do not map.
 const NUMISTA_GRADE_BANDS: Readonly<Record<string, string>> = {
   VERYGOOD: 'VG',
@@ -560,8 +560,8 @@ export async function lookupNumistaCoin(
         query: queryDescription,
         matchNote: guideMatch
           ? guideMatch.matchType === 'exact'
-            ? `Structured-field Numista catalogue match. Exact Numista grade ${guideMatch.price.grade} has a ${guideMatch.price.currency} ${guideMatch.price.value.toLocaleString()} catalogue estimate; verified applicable guide fallback may be used only when recent sale evidence is insufficient. It is not a completed sale.`
-            : `Structured-field Numista catalogue match. Selected grade ${guideMatch.selectedGrade} maps to Numista's ${guideMatch.price.grade} grade band, which has a ${guideMatch.price.currency} ${guideMatch.price.value.toLocaleString()} catalogue estimate; verified applicable guide fallback may be used only when recent sale evidence is insufficient. It is not a completed sale.`
+            ? `Structured-field Numista catalogue match. Direct Numista condition ${guideMatch.price.grade} has a ${guideMatch.price.currency} ${guideMatch.price.value.toLocaleString()} raw/ungraded catalogue estimate, not a certified-grade price; verified applicable guide fallback may be used only when recent sale evidence is insufficient. It is not a completed sale.`
+            : `Structured-field Numista catalogue match. Selected grade ${guideMatch.selectedGrade} maps to Numista's raw ${guideMatch.price.grade} condition band, which has a ${guideMatch.price.currency} ${guideMatch.price.value.toLocaleString()} raw/ungraded catalogue estimate. This is approximate condition correspondence, not a certified-grade price; verified applicable guide fallback may be used only when recent sale evidence is insufficient. It is not a completed sale.`
           : guide.error
             ? `Structured-field Numista catalogue match. Catalogue guide prices could not be read: ${guide.error}`
             : 'Structured-field Numista catalogue match. No direct or approved mapped grade-band value was returned; catalogue records do not enter Tradebilia valuation as completed sales.',

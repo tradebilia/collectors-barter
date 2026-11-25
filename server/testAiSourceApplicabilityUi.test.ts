@@ -714,8 +714,8 @@ describe('manual Test AI selector boundary', () => {
     expect(source).toContain('guideRecordedSales: 0, guideTotalRecordedSales: 0, ...guideAnchorFields(numistaEvidenceData?.guideAnchor)');
     expect(source).toContain('A server-verified applicable estimate may be used alone as a guide fallback when current market evidence is insufficient; sufficient comparable sales are used alone, with no blend or added sale counts.');
     expect(source).toContain('Guide fallback not verified: {data?.guideWarnings?.join(\' \')}');
-    expect(source).toContain('<p className="font-semibold uppercase text-sky-300">Catalogue reference · verified-guide fallback candidate</p>');
-    expect(source).toContain('This is a documented coarse-grade association, not an exact certified-grade value.');
+    expect(source).toContain('<p className="font-semibold uppercase text-sky-300">Raw catalogue reference · guide fallback candidate</p>');
+    expect(source).toContain('Raw/ungraded estimate, not an exact certified-grade value.');
     expect(source).toContain('It is not a sale and does not count toward completed-sale totals. If no accepted market baseline exists, Tradebilia labels the result provisional and not market-supported.');
     expect(source).not.toContain('enters the analyzer as a secondary guide anchor at a maximum 25% weight');
     expect(source).not.toContain('Catalogue estimate · analyzer guide · max 25%');

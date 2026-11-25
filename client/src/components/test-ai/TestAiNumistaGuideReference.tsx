@@ -1,4 +1,5 @@
 import React from 'react';
+import { numistaRawConditionReference } from '@/lib/numistaRawConditionReference';
 
 export type NumistaGuideReferencePacket = {
   status?: string;
@@ -40,22 +41,30 @@ export function TestAiNumistaGuideReference({ packet }: { packet?: NumistaGuideR
     && gradeKey(anchor.grade) === gradeKey(selected.grade) && gradeKey(anchor.selectedGrade) === gradeKey(data.guideSelectedGrade)
     && anchor.value === selected.value && !packet?.guideWarnings?.length);
   return <div className="mt-3 border-t border-violet-800/40 pt-2" aria-label="Numista catalogue guide values">
-    <p className="text-[11px] font-semibold text-violet-200">Numista Coin Catalog · all returned grades ({prices.length})</p>
+    <p className="text-[11px] font-semibold text-violet-200">Numista Coin Catalog · raw / ungraded values ({prices.length})</p>
+    <p className="mt-1 text-[10px] text-slate-400">Numista estimates are for raw/ungraded coins, not certified-grade prices. The US equivalents describe approximate condition only. No certification premium is added.</p>
     <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
-      {prices.map((price, index) => <div key={`${price.grade}-${index}`} data-guide-grade={price.grade} data-guide-selected={index === selectedIndex ? 'true' : 'false'}
-        className={`rounded border p-2 text-center ${index === selectedIndex
-          ? verified ? 'border-emerald-500/70 bg-emerald-950/50 text-emerald-100' : 'border-amber-500/70 bg-amber-950/50 text-amber-100'
-          : 'border-violet-800/30 bg-slate-900/40 text-violet-100'}`}>
-        <p className="text-sm font-semibold">{dollars(price.value)}</p>
-        <p className="text-[10px]">{price.grade} · USD</p>
-        {index === selectedIndex && <p className="mt-1 text-[9px] font-semibold">Target-grade reference</p>}
-      </div>)}
+      {prices.map((price, index) => {
+        const condition = numistaRawConditionReference(price.grade);
+        return <div key={`${price.grade}-${index}`} data-guide-grade={price.grade} data-guide-selected={index === selectedIndex ? 'true' : 'false'}
+          className={`rounded border p-2 text-center ${index === selectedIndex
+            ? verified ? 'border-emerald-500/70 bg-emerald-950/50 text-emerald-100' : 'border-amber-500/70 bg-amber-950/50 text-amber-100'
+            : 'border-violet-800/30 bg-slate-900/40 text-violet-100'}`}>
+          <p className="text-sm font-semibold">{dollars(price.value)}</p>
+          <p className="text-[10px]">{price.grade} · USD</p>
+          {condition && <>
+            <p className="mt-1 text-[10px]">{condition.meaning}</p>
+            <p className="text-[9px]">Approx. US condition: {condition.approximateUsGrade}</p>
+          </>}
+          {index === selectedIndex && <p className="mt-1 text-[9px] font-semibold">Selected raw-condition reference</p>}
+        </div>;
+      })}
     </div>
     {selected ? <>
-      <p className="mt-2 text-[10px] text-violet-100">Selected reference: {data.guideSelectedGrade}{data.guideMatchType === 'mapped' ? ` → ${selected.grade}` : ''} · {dollars(selected.value)} · USD.</p>
-      {data.guideMatchType === 'mapped' && <p className="mt-1 text-[10px] text-slate-400">Documented coarse grade-band association, not an exact certified-grade price.</p>}
+      <p className="mt-2 text-[10px] text-violet-100">Selected raw-condition reference: {data.guideSelectedGrade}{data.guideMatchType === 'mapped' ? ` → ${selected.grade}` : ''} · {dollars(selected.value)} · USD.</p>
+      {data.guideMatchType === 'mapped' && <p className="mt-1 text-[10px] text-slate-400">Approximate condition correspondence, not an exact certified-grade price.</p>}
       <p className={`mt-1 text-[10px] ${verified ? 'text-emerald-200' : 'text-amber-200'}`}>{verified
-        ? 'Server-verified guide candidate — reference only unless the final audit selects it as a provisional fallback.'
+        ? 'Server-verified guide candidate on a raw catalogue basis — reference only unless the final audit selects it as a provisional fallback.'
         : 'Reference only — not verified for valuation.'}</p>
     </> : <p className="mt-2 text-[10px] text-slate-400">No exact or approved mapped reference was returned for the target grade; no value is highlighted.</p>}
     {packet?.guideWarnings?.map((warning, index) => <p key={index} className="mt-1 text-[10px] text-amber-200">{warning}</p>)}

@@ -48,7 +48,26 @@ describe('Numista actual DataColumn -> Run Summary grade references', () => {
     expect(highlighted()[0].className).toContain('bg-amber-950');
     expect(numista()?.textContent).toContain('MS65 → UNC');
     expect(numista()?.textContent).toContain('not an exact certified-grade price');
+    expect(numista()?.textContent).toContain('raw / ungraded');
+    expect(numista()?.textContent).toContain('not certified-grade prices');
+    expect(numista()?.textContent).toContain('No certification premium is added');
+    expect(highlighted()[0].textContent).toContain('Uncirculated');
+    expect(highlighted()[0].textContent).toContain('Approx. US condition: MS-60 or better');
+    expect(highlighted()[0].textContent).toContain('Selected raw-condition reference');
+    expect(numista()?.querySelector('[data-guide-grade="F"]')?.textContent).toContain('Approx. US condition: F-12');
+    expect(numista()?.textContent).not.toContain('Target-grade reference');
     expect(guide()?.textContent).not.toContain('No guide-price fields were returned');
+  });
+  it('uses the same raw condition correspondence in the technical provider panel', async () => {
+    await render();
+    const heading = Array.from(container.querySelectorAll('p')).find(p => p.textContent === 'Raw catalogue reference · guide fallback candidate');
+    expect(heading).toBeTruthy();
+    expect(heading?.parentElement?.textContent).toContain('Target MS65 → raw Numista condition UNC');
+    expect(heading?.parentElement?.textContent).toContain('Raw/ungraded estimate, not an exact certified-grade value');
+    const catalogue = Array.from(container.querySelectorAll('details')).find(details => details.querySelector('summary')?.textContent === 'All returned raw / ungraded conditions (5)');
+    expect(catalogue?.textContent).toContain('Fine · Approx. US condition: F-12');
+    expect(catalogue?.textContent).toContain('Uncirculated · Approx. US condition: MS-60 or better');
+    expect(catalogue?.textContent).toContain('UNC: USD 102.39');
   });
   it('preserves the year/mint warning and never describes an unverified estimate as used for valuation', async () => {
     await render();

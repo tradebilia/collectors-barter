@@ -58,3 +58,39 @@ describe('Numista reference presentation is separate from actual guide authority
     expect(html({ status: 'success', data: { guidePrices: [] } })).toBe('');
   });
 });
+
+describe('Numista prices use raw condition correspondence, not certified pricing', () => {
+  it.each([
+    ['G', 'Good', 'G-4'], ['VG', 'Very Good', 'VG-8'], ['F', 'Fine', 'F-12'],
+    ['VF', 'Very Fine', 'VF-20'], ['XF', 'Extremely Fine', 'XF-40'],
+    ['AU', 'About Uncirculated', 'AU-50'], ['UNC', 'Uncirculated', 'MS-60 or better'],
+  ])('shows the raw %s meaning and approximate US equivalent without altering its price', (grade, meaning, approximateUsGrade) => {
+    const markup = html({ status: 'success', data: {
+      guidePrices: [{ grade, value: 102.39, currency: 'USD' }],
+      guideGrade: grade, guideSelectedGrade: grade, guideMatchType: 'exact', guideValue: 102.39, guideCurrency: 'USD',
+    } });
+    expect(markup).toContain('raw / ungraded');
+    expect(markup).toContain(meaning);
+    expect(markup).toContain(`Approx. US condition: ${approximateUsGrade}`);
+    expect(markup).toContain('$102.39');
+    expect(markup).toContain('Selected raw-condition reference');
+    expect(markup).toContain('not certified-grade prices');
+    expect(markup).toContain('No certification premium is added');
+    expect(markup).not.toContain('Target-grade reference');
+  });
+  it('does not invent a US grade equivalent for a provider condition outside the supplied table', () => {
+    const markup = html({ status: 'success', data: { guidePrices: [{ grade: 'BAND1', value: 77, currency: 'USD' }] } });
+    expect(markup).toContain('raw / ungraded');
+    expect(markup).toContain('BAND1'); expect(markup).toContain('$77');
+    expect(markup).not.toContain('Approx. US condition:');
+    expect(markup).not.toContain('data-guide-selected="true"');
+  });
+  it('an exact raw UNC match remains raw and never claims an exact certified MS60 price', () => {
+    const markup = html({ ...result, data: { ...result.data, guideSelectedGrade: 'UNC', guideMatchType: 'exact' } });
+    expect(markup).toContain('Selected raw-condition reference: UNC');
+    expect(markup).toContain('Approx. US condition: MS-60 or better');
+    expect(markup).toContain('not certified-grade prices');
+    expect(markup).not.toContain('→');
+    expect(markup).not.toContain('Target-grade reference');
+  });
+});
