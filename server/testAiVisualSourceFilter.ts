@@ -2739,6 +2739,10 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
 	        const variety = title.match(/\b(?:Morgan|Peace|Eagle|Buffalo|Mercury|Walking\s+Liberty|Franklin|Indian\s+Head|Liberty)\b/i)?.[0];
 	        return variety ? `${variety} (detected in title)` : "Unknown";
 	      }
+	      if (/^(?:composition|compositionMetal|metal)$/i.test(key)) {
+	        const composition = title.match(/\b(?:silver|gold|copper|bronze|clad|nickel)\b/i)?.[0];
+	        return composition ? `${composition.replace(/\b\w/g, (letter) => letter.toUpperCase())} (detected in title)` : "Unknown";
+	      }
 	      if (/^(?:denomination)$/i.test(key)) {
         const titleDenomination = title.match(COIN_TITLE_DENOMINATION_PATTERN)?.[1] ?? "";
         const denomination = coinOneDollarEquivalent(targetValue) && coinOneDollarEquivalent(titleDenomination)

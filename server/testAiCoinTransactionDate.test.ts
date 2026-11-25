@@ -165,6 +165,17 @@ describe('U.S. one-dollar inventory convention is exact, not a global numeric sh
     });
     expect(comparisons.some(field => field.targetField === 'Coin')).toBe(false);
   });
+  it('shows Silver from the candidate title as composition evidence', () => {
+    const target = buildVisualTargetMetadata({ ...TARGET, itemDetails: JSON.stringify({ country: 'United States', year: '1888', denomination: '1', composition: 'Silver' }) });
+    const comparisons = buildMetadataFieldComparisons(target, { title: TITLE });
+    expect(comparisons.find(field => field.fieldKey === 'composition')).toMatchObject({
+      targetField: 'Composition',
+      targetValue: 'Silver',
+      candidateValue: 'Unknown',
+      titleDerivedValue: 'Silver (detected in title)',
+      status: 'match',
+    });
+  });
   it.each(['2', '2 Dollar', '10 Dollar', 'Half Dollar', 'Quarter Dollar', '1 Cent', '1 Pound', '1½ Dollar', '1¼ Dollar', '1/2 Dollar', '1 1/2 Dollars'])('does not normalize explicit denomination %s to one dollar', denomination => {
     const reviews = buildDeclaredIdentityReviews([{ title: TITLE, denomination, date: ENDED_AT }], metadata);
     expect(reviews).toHaveLength(1);
