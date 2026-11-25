@@ -153,6 +153,18 @@ describe('U.S. one-dollar inventory convention is exact, not a global numeric sh
       expect(coinsSingleVisualScore(candidate, target).awards?.find(award => award.field === 'denomination')).toMatchObject({ awardedPoints: 15 });
     }
   });
+  it('maps legacy Morgan coin values to the canonical Variety comparison row', () => {
+    const target = buildVisualTargetMetadata({ ...TARGET, itemDetails: JSON.stringify({ country: 'United States', year: '1888', denomination: '1', coin: 'Morgan' }) });
+    const comparisons = buildMetadataFieldComparisons(target, { title: TITLE, itemDetails: JSON.stringify({ coin: 'Morgan' }) });
+    expect(comparisons.find(field => field.fieldKey === 'variety')).toMatchObject({
+      targetField: 'Variety',
+      targetValue: 'Morgan',
+      candidateValue: 'Morgan',
+      titleDerivedValue: 'Morgan (detected in title)',
+      status: 'match',
+    });
+    expect(comparisons.some(field => field.targetField === 'Coin')).toBe(false);
+  });
   it.each(['2', '2 Dollar', '10 Dollar', 'Half Dollar', 'Quarter Dollar', '1 Cent', '1 Pound', '1½ Dollar', '1¼ Dollar', '1/2 Dollar', '1 1/2 Dollars'])('does not normalize explicit denomination %s to one dollar', denomination => {
     const reviews = buildDeclaredIdentityReviews([{ title: TITLE, denomination, date: ENDED_AT }], metadata);
     expect(reviews).toHaveLength(1);

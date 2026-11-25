@@ -2371,6 +2371,8 @@ function comparisonFieldLabel(key: string): string {
     certificationCompany: "Certification company",
     authenticationIncluded: "Authentication included",
     authenticated: "Authentication included",
+    coin: "Variety",
+    coinType: "Variety",
   };
   if (labels[key]) return labels[key];
   return key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").replace(/^./, (value) => value.toUpperCase());
@@ -2440,6 +2442,7 @@ function musicMaterialConflicts(targetMetadata: string, listing: VisualSourceCan
 function comparisonMetadataAliases(key: string, category = ''): string[] {
   const groups = [
     ...(category === 'stamps' ? [["hinged", "hingeStatus"]] : []),
+    ...(category === 'coins' ? [["variety", "varietyName", "coin", "coinType", "series", "coinSeries"]] : []),
     ["grade", "numericGrade", "professionalGrade", "finalGrade"],
     ["certificationCompany", "gradingCompany", "grader"],
     ["isGraded", "graded", "gradingStatus", "gradingState"],
@@ -2731,8 +2734,12 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
     if (category === "pokemon" && /^(?:fromASealedCase|fromSealedCase)$/i.test(key)) {
       return /\b(?:FASC|from\s+(?:a\s+)?sealed\s+case)\b/i.test(title) ? "Yes (inferred from title)" : "Unknown";
     }
-    if (category === "coins") {
-      if (/^(?:denomination)$/i.test(key)) {
+		if (category === "coins") {
+	      if (/^(?:variety|varietyName|coin|coinType|coinTitleSeriesType)$/i.test(key)) {
+	        const variety = title.match(/\b(?:Morgan|Peace|Eagle|Buffalo|Mercury|Walking\s+Liberty|Franklin|Indian\s+Head|Liberty)\b/i)?.[0];
+	        return variety ? `${variety} (detected in title)` : "Unknown";
+	      }
+	      if (/^(?:denomination)$/i.test(key)) {
         const titleDenomination = title.match(COIN_TITLE_DENOMINATION_PATTERN)?.[1] ?? "";
         const denomination = coinOneDollarEquivalent(targetValue) && coinOneDollarEquivalent(titleDenomination)
           ? targetValue : "";
@@ -3131,6 +3138,14 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
       if (/^(?:authenticated|authenticationStatus|isAuthenticated)$/i.test(key)) keys.delete(key);
     }
     keys.add("authenticationIncluded");
+  }
+  // Legacy coin payloads sometimes call the variety/series value `coin` or
+  // `coinType`. Render one canonical Variety row instead of a generic Coin row.
+  if (category === 'coins' && [...keys].some(key => /^(?:variety|varietyName|coin|coinType)$/i.test(key))) {
+    for (const key of [...keys]) {
+      if (/^(?:varietyName|coin|coinType)$/i.test(key)) keys.delete(key);
+    }
+    keys.add('variety');
   }
   // The listing title supplies evidence for specific metadata fields; it is
   // not itself a scored metadata field. Movie identity is the one deliberate
@@ -6321,7 +6336,7 @@ export function coinsSingleVisualScore(listing: VisualSourceCandidate, targetMet
     else if (scoreResult(result) === null) unknown.push(field);
   };
   add('coinTitleSeriesType', 20, coinTitleSeriesTypeMatches(
-    coinScoreTargetValue(targetDetails, ['series', 'coinSeries', 'coinType', 'type', 'name', 'subject'], extractTargetTitle(targetMetadata)),
+    coinScoreTargetValue(targetDetails, ['series', 'coinSeries', 'coinType', 'coin', 'type', 'name', 'subject'], extractTargetTitle(targetMetadata)),
     candidateText,
   ));
   add('yearDate', 15, coinScoreValueMatches(
@@ -6337,8 +6352,8 @@ export function coinsSingleVisualScore(listing: VisualSourceCandidate, targetMet
     ['mintMark', 'mint'], [/(?:mint\s*mark|\b(?:17|18|19|20)\d{2})[-\s]*([PDSO])\b/i],
   ));
   add('variety', 10, coinScoreValueMatches(
-    coinScoreTargetValue(targetDetails, ['variety', 'varietyName', 'series', 'coinSeries']), listing,
-    ['variety', 'varietyName', 'series', 'coinSeries', 'coinType'], [/\b(VAM\s*\d+|doubled die|double die|overdate|wide|narrow|morgan|peace|eagle|buffalo|mercury)\b/i],
+    coinScoreTargetValue(targetDetails, ['variety', 'varietyName', 'coin', 'series', 'coinSeries']), listing,
+    ['variety', 'varietyName', 'coin', 'series', 'coinSeries', 'coinType'], [/\b(VAM\s*\d+|doubled die|double die|overdate|wide|narrow|morgan|peace|eagle|buffalo|mercury)\b/i],
   ));
   add('numericGrade', 12, coinNumericGradeMatches(targetMetadata, candidate));
   add('gradingCompany', 8, coinGradingCompanyMatches(targetMetadata, candidate));
