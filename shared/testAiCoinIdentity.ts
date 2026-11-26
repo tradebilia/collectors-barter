@@ -8,7 +8,7 @@ export const COIN_IDENTITY_ALIASES = ['series', 'coinSeries', 'coinType', 'coin'
 const SUBTYPE_ALIASES = ['coinSubtype', 'subtype', 'typeNumber'];
 const normalize = (value: unknown) => meaningfulMetadataText(value).normalize('NFKC').toLowerCase().replace(/[_‐‑‒–—―-]+/g, ' ').replace(/⁄/g, '/').replace(/\s+/g, ' ').trim();
 const FAMILIES: readonly [RegExp, string][] = [
-  [/\bindian\s*head\b/g, 'Indian Head'], [/\bwalking\s+liberty\b/g, 'Walking Liberty'],
+  [/\bindian\s*head\b/g, 'Indian Head'], [/\b(?:walking\s+liberty|liberty\s+walking)\b/g, 'Walking Liberty'],
   [/\bstanding\s+liberty\b/g, 'Standing Liberty'], [/\bflying\s+eagle\b/g, 'Flying Eagle'],
   [/\bmorgan\b/g, 'Morgan'], [/\bpeace\b/g, 'Peace'], [/\bbuffalo\b/g, 'Buffalo'],
   [/\bmercury\b/g, 'Mercury'], [/\bfranklin\b/g, 'Franklin'], [/\blincoln\b/g, 'Lincoln'],
@@ -20,6 +20,21 @@ const FAMILIES: readonly [RegExp, string][] = [
 const LABELS: Record<string, string> = { cent: 'Cent', nickel: 'Nickel', dime: 'Dime', quarter: 'Quarter', 'half dollar': 'Half Dollar', dollar: 'Dollar' };
 function negated(text: string, index: number): boolean {
   return /\b(?:not|no|except|excluding|without)(?:\s+(?:a|an|the))?\s*$/.test(text.slice(Math.max(0, index - 40), index));
+}
+
+/** Exact complete-series alias only; never sorts arbitrary names or erases qualifiers. */
+export function isWalkingLibertySeries(value: unknown): boolean {
+  return /^(?:walking liberty|liberty walking)$/.test(normalize(value));
+}
+
+/** Keep the actual unnegated title spelling as the selected Variety witness. */
+export function walkingLibertySeriesFromTitle(value: unknown): string {
+  const text = meaningfulMetadataText(value);
+  if (!text || text.length > 4096) return '';
+  for (const match of text.matchAll(/\b(?:walking\s+liberty|liberty\s+walking)\b/gi)) {
+    if (!negated(text.toLowerCase(), match.index!)) return match[0];
+  }
+  return '';
 }
 
 /** Only explicit Type N/I/II/III claims. Bare year, quantity, VAM and Variety N are not Type claims. */

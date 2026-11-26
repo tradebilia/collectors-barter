@@ -30,24 +30,28 @@ const identityAward = (input = candidate(), target = metadata()) => coinsSingleV
 beforeEach(() => { model.mockReset(); vi.stubGlobal('fetch', () => { throw new Error('No network'); }); });
 
 describe('Single Coin core identity actual scorer → builder → projector → SSR', () => {
-  it('awards the supported screenshot identity once: 53+20=73, while Type 2 remains unconfirmed', () => {
+  it('keeps the supported screenshot at 73 from year20+denomination15+mint15+variety20+metal3, with informational core and unconfirmed Type 2', () => {
     const { score, direct, listing, rows } = pipeline();
     expect(score.score).toBe(73);
-    expect(score.matched).toEqual(['coinTitleSeriesType', 'yearDate', 'denomination', 'mintMark', 'variety', 'compositionMetal']);
-    expect(identityAward()).toEqual([{ field: 'coinTitleSeriesType', source: 'structured', awardedPoints: 20, evidence: [
-      { field: 'series', source: 'structured', value: 'Indian Head' }, { field: 'denomination', source: 'structured', value: 'Small Cent' },
-    ] }]);
+    expect(score.matched).toEqual(['yearDate', 'denomination', 'mintMark', 'variety', 'compositionMetal']);
+    expect(identityAward()).toEqual([]);
+    expect(score.unknown).not.toContain('coinTitleSeriesType');
     for (const comparisons of [direct, rows]) {
-      expect(row(comparisons)).toMatchObject({ targetValue: TARGET_TITLE, candidateValue: 'Indian Head', titleDerivedValue: 'Indian Head Cent (detected in title)', status: 'match', titleDerivedStatus: 'match', rankingContribution: { potentialPoints: 20, awardedPoints: 20, structured: true, titleDerived: false } });
+      expect(row(comparisons)).toMatchObject({ targetValue: TARGET_TITLE, candidateValue: 'Indian Head', titleDerivedValue: 'Indian Head Cent (detected in title)', status: 'match', titleDerivedStatus: 'match', rankingContribution: { potentialPoints: 0, awardedPoints: 0, structured: false, titleDerived: false, matched: false, awards: [], sources: [], scoringEvidence: [] } });
       expect(row(comparisons, 'coinSubtype')).toMatchObject({ targetValue: 'Type 2', candidateValue: 'Unknown', titleDerivedValue: 'Unknown', status: 'unknown', rankingContribution: { potentialPoints: 0, awardedPoints: 0, matched: false } });
       expect(comparisons.reduce((sum, value) => sum + (value.rankingContribution?.potentialPoints ?? 0), 0)).toBe(100);
       expect(comparisons.reduce((sum, value) => sum + (value.rankingContribution?.awardedPoints ?? 0), 0)).toBe(73);
-      expect(row(comparisons, 'year').rankingContribution?.awardedPoints).toBe(15);
+      expect(row(comparisons, 'year').rankingContribution?.awardedPoints).toBe(20);
       expect(row(comparisons, 'composition').rankingContribution?.awardedPoints).toBe(3);
     }
     const html = renderToStaticMarkup(createElement(MetadataComparisonTable, { listing }));
     expect(html).toContain('data-ranking-score-total="true">73<');
     expect(html).toContain('Coin subtype'); expect(html).toContain('Type 2');
+    const renderedRows = [...(html.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1] ?? '').matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)];
+    const coreCells = renderedRows[rows.findIndex(value => value.fieldKey === 'coinTitleSeriesType')]![1]!;
+    expect(coreCells).toContain(TARGET_TITLE);
+    expect(coreCells).not.toContain('bg-cyan');
+    expect(coreCells).not.toContain('bg-violet');
     expect(findMaterialMetadataConflicts(metadata(), candidate())).toEqual([]);
     expect(buildDeclaredIdentityReviews([candidate()], metadata())).toEqual([]);
   });
@@ -59,8 +63,8 @@ describe('Single Coin core identity actual scorer → builder → projector → 
 
   it('keeps a title-only identity witness genuinely title-derived rather than inventing structured series', () => {
     const { score, rows } = pipeline(candidate({ itemDetails: {} }));
-    expect(score.awards.filter(value => value.field === 'coinTitleSeriesType')).toEqual([{ field: 'coinTitleSeriesType', source: 'title', awardedPoints: 20, evidence: [{ field: 'coinTitleSeriesType', source: 'title', value: 'Indian Head Cent' }] }]);
-    expect(row(rows)).toMatchObject({ candidateValue: 'Unknown', status: 'match', rankingContribution: { structured: false, titleDerived: true } });
+    expect(score.awards.filter(value => value.field === 'coinTitleSeriesType')).toEqual([]);
+    expect(row(rows)).toMatchObject({ candidateValue: 'Unknown', status: 'match', rankingContribution: { potentialPoints: 0, awardedPoints: 0, matched: false, structured: false, titleDerived: false, awards: [], sources: [], scoringEvidence: [] } });
     expect(row(rows, 'coinSubtype').status).toBe('unknown');
   });
 
@@ -78,7 +82,7 @@ describe('Single Coin core identity actual scorer → builder → projector → 
   ] as const)('blocks %s in score, Result, shared material and declared identity', (_label, patch) => {
     const input = candidate(patch); const { score, rows } = pipeline(input);
     expect(score.awards.some(value => value.field === 'coinTitleSeriesType')).toBe(false);
-    expect(row(rows)).toMatchObject({ status: 'different', rankingContribution: { potentialPoints: 20, awardedPoints: 0 } });
+    expect(row(rows)).toMatchObject({ status: 'different', rankingContribution: { potentialPoints: 0, awardedPoints: 0 } });
     expect(row(rows, 'coinSubtype').status).toBe('different');
     expect(findMaterialMetadataConflicts(metadata(), input).some(value => value.field === 'coinSubtype')).toBe(true);
     expect(buildDeclaredIdentityReviews([input], metadata())[0]?.rationale).toMatch(/subtype|coinSubtype/);
@@ -100,7 +104,7 @@ describe('Single Coin core identity actual scorer → builder → projector → 
   it('requires a supported full core, not just the partial Indian Head family', () => {
     const input = candidate({ title: '1886 Indian Head', itemDetails: { series: 'Indian Head' } });
     const { score, rows } = pipeline(input);
-    expect(identityAward(input)).toEqual([]); expect(score.unknown).toContain('coinTitleSeriesType');
+    expect(identityAward(input)).toEqual([]); expect(score.unknown).not.toContain('coinTitleSeriesType');
     expect(row(rows).status).toBe('unknown'); expect(buildDeclaredIdentityReviews([input], metadata())).toEqual([]);
   });
 
@@ -128,7 +132,7 @@ describe('Single Coin core identity actual scorer → builder → projector → 
     // metadata instead has a genuinely empty field; keep that scope distinct.
     const target = metadata({}, TARGET_TITLE, 'coins', '').replace('itemType=unknown;', 'itemType=;');
     const { rows } = pipeline(candidate(), target);
-    expect(identityAward(candidate(), target)).toHaveLength(1); expect(row(rows).status).toBe('match');
+    expect(identityAward(candidate(), target)).toHaveLength(0); expect(row(rows).status).toBe('match');
     expect(findMaterialMetadataConflicts(target, candidate({ title: `${TITLE} Type 1` })).some(value => value.field === 'coinSubtype')).toBe(true);
   });
 });

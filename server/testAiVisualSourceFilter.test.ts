@@ -1322,9 +1322,11 @@ describe("visual source filter", () => {
     }, target);
     expect(score.score).toBe(100);
     expect(score.matched).toEqual(expect.arrayContaining([
-      "coinTitleSeriesType", "yearDate", "denomination", "mintMark", "variety",
+      "yearDate", "denomination", "mintMark", "variety",
       "numericGrade", "gradingCompany", "designationStrikeFinish", "compositionMetal", "countryIssuingAuthority",
     ]));
+    expect(score.matched).not.toContain("coinTitleSeriesType");
+    expect(score.awards.some(award => award.field === "coinTitleSeriesType")).toBe(false);
   });
 
   it("uses the approved Coins / Single Coin score-band visual caps", () => {
@@ -1467,7 +1469,8 @@ describe("visual source filter", () => {
     expect(result.listings).toEqual([]);
     expect(result.contextListings).toHaveLength(2);
     expect(result.contextListings?.[0]).toMatchObject({ metadataMatchRank: 1, visualReviewStatus: "not_reviewed", visualRequirement: "not_required_no_target_image" });
-    expect(result.contextListings?.[1]).toMatchObject({ metadataMatchRank: 2, metadataMatchScore: 45, visualReviewStatus: "not_reviewed" });
+    // Denomination15 + Variety20; the combined identity no longer earns20.
+    expect(result.contextListings?.[1]).toMatchObject({ metadataMatchRank: 2, metadataMatchScore: 35, visualReviewStatus: "not_reviewed" });
     expect(result.contextListings?.[1]?.visualReviewRationale).toContain("below the visual-review minimum of 60");
   });
 

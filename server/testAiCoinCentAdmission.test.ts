@@ -120,7 +120,7 @@ describe('U.S. cent aliases agree across actual score, comparison and hard-ident
 
   it('adds exactly 15, never twice, when both title and provider declare the same one-cent identity', () => {
     // Omit Cent from this synthetic target title so removing the denomination
-    // does not also remove the independent 20-point title/type overlap award.
+    // does not also change the informational core identity observation.
     const scoreMetadata = buildVisualTargetMetadata({ title: '1886 Indian Head', category: 'coins', itemType: 'single_coin',
       isGraded: false, fullItemDetails: { country: 'United States', denomination: '1c', year: '1886', variety: 'IndianHead', series: 'IndianHeadCent', isGraded: 'No' } });
     const both = candidate({ itemDetails: { denomination: 'Small Cent', variety: 'IndianHead', series: 'IndianHeadCent' } });
@@ -209,21 +209,29 @@ describe('Actual filter selects the repaired raw cent and emits real execution r
       sale: { saleStatus: 'unknown', priceBasis: 'unknown', evidenceDisposition: 'context_only' } });
   });
 
-  it('recovers the exact 45-to-60 threshold without lowering the 60 minimum or filling unknown facts', async () => {
-    // A supplemental intake title intentionally cannot earn title/type points;
-    // year 15 + recorded variety 10 + observed Raw 20 are the original 45.
+  it('uses redistributed 40/60/75 arithmetic without lowering the 60 minimum or filling unknown facts', async () => {
+    // Core identity is informational. Variety20 + observed Raw20 =40;
+    // adding an observed Year20 reaches60; denomination15 then reaches75.
     const thresholdTarget = buildVisualTargetMetadata({ title: 'Synthetic inventory cent record', category: 'coins', itemType: 'single_coin',
       isGraded: false, fullItemDetails: { country: 'United States', year: '1886', denomination: '1c', variety: 'IndianHead', isGraded: 'No' } });
-    const absent = candidate({ title: '1886 Indian Head Raw Coin', itemDetails: { variety: 'IndianHead' } });
-    expect(coinsSingleVisualScore(absent, thresholdTarget).score).toBe(45);
-    expect(coinsSingleVisualScore(candidate(), thresholdTarget).score).toBe(60);
+    const absent = candidate({ title: 'Indian Head Raw Coin', itemDetails: { variety: 'IndianHead' } });
+    const exactMinimum = candidate({ title: '1886 Indian Head Raw Coin', itemDetails: { variety: 'IndianHead' } });
+    expect(coinsSingleVisualScore(absent, thresholdTarget).score).toBe(40);
+    expect(coinsSingleVisualScore(exactMinimum, thresholdTarget).score).toBe(60);
+    expect(coinsSingleVisualScore(candidate(), thresholdTarget).score).toBe(75);
     const held = await run([absent], { targetMetadata: thresholdTarget });
     expect(model).not.toHaveBeenCalled();
     expect(held.listings).toEqual([]);
     expect(rows(held)[0].visualExecution?.attempts).toEqual([]);
+    model.mockResolvedValue(reply());
+    const admittedAtMinimum = await run([exactMinimum], { targetMetadata: thresholdTarget });
+    expect(model).toHaveBeenCalledTimes(1);
+    expect(admittedAtMinimum.listings[0]).toMatchObject({ metadataMatchScore: 60, visualReviewStatus: 'match' });
+    expect(admittedAtMinimum.listings[0].visualExecution?.identity.result).toBe('match');
+    model.mockClear();
     const repaired = await run([candidate()], { targetMetadata: thresholdTarget });
     expect(model).toHaveBeenCalledTimes(1);
-    expect(repaired.listings[0]).toMatchObject({ metadataMatchScore: 60, visualReviewStatus: 'match' });
+    expect(repaired.listings[0]).toMatchObject({ metadataMatchScore: 75, visualReviewStatus: 'match' });
     expect(repaired.listings[0].visualExecution?.identity.result).toBe('match');
   });
 

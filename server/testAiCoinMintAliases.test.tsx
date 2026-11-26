@@ -33,15 +33,15 @@ describe('User supplied U.S. letter/full/short mint reference', () => {
           expect(buildDeclaredIdentityReviews([listing], metadata)).toEqual([]);
           const score = coinsSingleVisualScore(listing, metadata);
           expect(score.awards?.filter(award => award.field === 'mintMark')).toEqual([
-            { field: 'mintMark', awardedPoints: 10, source: 'structured', evidence: [{ field: 'mintMark', source: 'structured', value: candidateValue }] },
+            { field: 'mintMark', awardedPoints: 15, source: 'structured', evidence: [{ field: 'mintMark', source: 'structured', value: candidateValue }] },
           ]);
           const rows = project(metadata, listing).metadataFieldComparisons.filter(row => row.fieldKey === 'mintMark');
           expect(rows).toHaveLength(1);
-          expect(rows[0]).toMatchObject({ targetValue, candidateValue, status: 'match', rankingContribution: { structured: true, awardedPoints: 10, potentialPoints: 10 } });
+          expect(rows[0]).toMatchObject({ targetValue, candidateValue, status: 'match', rankingContribution: { structured: true, awardedPoints: 15, potentialPoints: 15 } });
         }
       }
     });
-    it(`${mint.id}: title letter and title mint name both match a named target and earn 10`, () => {
+    it(`${mint.id}: title letter and title mint name both match a named target and earn 15`, () => {
       const metadata = target(mint.fullName, year);
       for (const title of [`${year}-${mint.letter} Example Coin`, `${year} Example Coin ${mint.fullName}`]) {
         const listing = { title };
@@ -50,7 +50,7 @@ describe('User supplied U.S. letter/full/short mint reference', () => {
         const rows = projected.metadataFieldComparisons.filter(row => row.fieldKey === 'mintMark');
         expect(rows).toHaveLength(1);
         expect(rows[0]).toMatchObject({ candidateValue: 'Unknown', status: 'match', titleDerivedStatus: 'match',
-          rankingContribution: { titleDerived: true, awardedPoints: 10, potentialPoints: 10 } });
+          rankingContribution: { titleDerived: true, awardedPoints: 15, potentialPoints: 15 } });
         expect(rows[0].titleDerivedValue).not.toBe('Unknown');
       }
     });
@@ -60,13 +60,13 @@ describe('User supplied U.S. letter/full/short mint reference', () => {
     const html = renderToStaticMarkup(createElement(MetadataComparisonTable, { listing }));
     expect(html).toContain('New Orleans Mint'); expect(html).toContain('O (detected in title)');
     const row = listing.metadataFieldComparisons.find(row => row.fieldKey === 'mintMark');
-    expect(row?.rankingContribution).toMatchObject({ awardedPoints: 10, titleDerived: true });
+    expect(row?.rankingContribution).toMatchObject({ awardedPoints: 15, titleDerived: true });
   });
   it('canonicalizes mint aliases into one scored Mint Mark row', () => {
     const metadata = buildVisualTargetMetadata({ title: '1903 Example Coin', category: 'coins', itemType: 'single_coin', fullItemDetails: { country: 'United States', year: '1903', mint: 'New Orleans' } });
     const listing = project(metadata, { title: '1903-O Example Coin', itemDetails: { mint: 'O' } });
     const rows = listing.metadataFieldComparisons.filter(row => /^(?:mint|mintMark)$/.test(row.fieldKey ?? ''));
-    expect(rows).toHaveLength(1); expect(rows[0]).toMatchObject({ targetValue: 'New Orleans', candidateValue: 'O', status: 'match', rankingContribution: { awardedPoints: 10 } });
+    expect(rows).toHaveLength(1); expect(rows[0]).toMatchObject({ targetValue: 'New Orleans', candidateValue: 'O', status: 'match', rankingContribution: { awardedPoints: 15 } });
   });
 });
 describe('Mint alias safeguards', () => {
@@ -137,7 +137,7 @@ describe('Mint alias pipeline consistency controls', () => {
     const metadata = buildVisualTargetMetadata({ title: '1903 Example Coin', category: 'coins', itemType: 'single_coin',
       fullItemDetails: { country: 'United States', year: '1903', mintMark: 'Unknown', mint: 'New Orleans' } });
     expect(buildDeclaredIdentityReviews([{ title: '1903-O Example Coin' }], metadata)).toEqual([]);
-    expect(coinsSingleVisualScore({ title: '1903-O Example Coin' }, metadata).awards?.find(award => award.field === 'mintMark')?.awardedPoints).toBe(10);
+    expect(coinsSingleVisualScore({ title: '1903-O Example Coin' }, metadata).awards?.find(award => award.field === 'mintMark')?.awardedPoints).toBe(15);
   });
   it('deduplicates pre-existing mint and mintMark rows before applying the one recorded award', () => {
     const metadata = target('New Orleans');
@@ -147,7 +147,7 @@ describe('Mint alias pipeline consistency controls', () => {
       { ...mintRow, fieldKey: 'mint', targetValue: 'Unknown', candidateValue: 'Unknown' }, mintRow,
     ] });
     expect(refreshed.metadataFieldComparisons.filter(row => /^(?:mint|mintMark)$/.test(row.fieldKey ?? ''))).toHaveLength(1);
-    expect(refreshed.metadataFieldComparisons.find(row => row.fieldKey === 'mintMark')?.rankingContribution?.awardedPoints).toBe(10);
+    expect(refreshed.metadataFieldComparisons.find(row => row.fieldKey === 'mintMark')?.rankingContribution?.awardedPoints).toBe(15);
   });
   it('never highlights P as the source witness for a recorded West Point value', () => {
     const metadata = target('West Point', '2000');
@@ -179,12 +179,12 @@ describe('Mint alias pipeline consistency controls', () => {
     const metadata = target('Denver', '');
     const listing = project(metadata, { title: 'Example Coin', itemDetails: { mintMark: 'D', mint: 'Denver Mint' } });
     expect(listing.metadataScoreAwards?.find(award => award.field === 'mintMark')?.evidence).toEqual([{ field: 'mint', value: 'Denver Mint', source: 'structured' }]);
-    expect(listing.metadataFieldComparisons.find(row => row.fieldKey === 'mintMark')).toMatchObject({ candidateValue: 'Denver Mint', status: 'match', rankingContribution: { structured: true, awardedPoints: 10 } });
+    expect(listing.metadataFieldComparisons.find(row => row.fieldKey === 'mintMark')).toMatchObject({ candidateValue: 'Denver Mint', status: 'match', rankingContribution: { structured: true, awardedPoints: 15 } });
   });
   it('displays the scored named title witness instead of an earlier unresolved D', () => {
     const metadata = target('Denver Mint', '');
     const listing = project(metadata, { title: 'Example Coin mint mark D Denver Mint' });
     expect(listing.metadataScoreAwards?.find(award => award.field === 'mintMark')?.evidence).toEqual([{ field: 'mintMark', value: 'Denver Mint', source: 'title' }]);
-    expect(listing.metadataFieldComparisons.find(row => row.fieldKey === 'mintMark')).toMatchObject({ titleDerivedValue: 'Denver Mint (detected in title)', status: 'match', titleDerivedStatus: 'match', rankingContribution: { titleDerived: true, awardedPoints: 10 } });
+    expect(listing.metadataFieldComparisons.find(row => row.fieldKey === 'mintMark')).toMatchObject({ titleDerivedValue: 'Denver Mint (detected in title)', status: 'match', titleDerivedStatus: 'match', rankingContribution: { titleDerived: true, awardedPoints: 15 } });
   });
 });

@@ -91,7 +91,7 @@ const fixtures: Fixture[] = [
   fixture({ name: "Coin single", category: "coins", itemType: "single_coin", scorer: coinsSingleVisualScore,
     title: "1903-S Morgan Silver Dollar PCGS MS63 First Strike", grade: "MS63", grader: "PCGS",
     details: { series: "Morgan Dollar", year: "1903", denomination: "1 Dollar", mintMark: "S", variety: "Morgan", designation: "First Strike", composition: "Silver", country: "United States" },
-    weights: { coinTitleSeriesType: 20, yearDate: 15, denomination: 15, mintMark: 10, variety: 10, numericGrade: 12, gradingCompany: 8, designationStrikeFinish: 5, compositionMetal: 3, countryIssuingAuthority: 2 } }),
+    weights: { coinTitleSeriesType: 0, yearDate: 20, denomination: 15, mintMark: 15, variety: 20, numericGrade: 12, gradingCompany: 8, designationStrikeFinish: 5, compositionMetal: 3, countryIssuingAuthority: 2 } }),
   fixture({ name: "Coin set", category: "coins", itemType: "coin_set", scorer: coinsSetVisualScore,
     title: "1999 United States Silver Proof Set of 5 Coins Original Packaging",
     details: { setName: "Silver Proof Set", country: "United States", year: "1999", setType: "Proof Set", numberOfCoins: "5", originalPackagingIncluded: "Yes" },

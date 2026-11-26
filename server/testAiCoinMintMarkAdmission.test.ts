@@ -321,13 +321,13 @@ describe('Single Coin mint-mark exclusion through actual Mercari approval and It
 describe('U.S. mint aliases through genuine Mercari receipts and repeat Item A audits', () => {
   const mintRows = (candidate: any) => (candidate.metadataFieldComparisons ?? []).filter((comparison: any) =>
     /^(?:mint|mintmark)$/.test(String(comparison.fieldKey ?? comparison.targetField).toLowerCase().replace(/[^a-z]/g, '')));
-  function assertMintTen(candidate: any) {
+  function assertMintFifteen(candidate: any) {
     const awards = (candidate.metadataScoreAwards ?? []).filter((award: any) => award.field === 'mintMark');
     expect(awards).toHaveLength(1);
-    expect(awards[0]).toMatchObject({ awardedPoints: 10 });
+    expect(awards[0]).toMatchObject({ awardedPoints: 15 });
     const comparisons = mintRows(candidate);
     expect(comparisons).toHaveLength(1);
-    expect(comparisons[0]).toMatchObject({ status: 'match', rankingContribution: { awardedPoints: 10 } });
+    expect(comparisons[0]).toMatchObject({ status: 'match', rankingContribution: { awardedPoints: 15 } });
   }
   const namedTarget = (name: string) => ({ ...TARGET,
     itemDetails: JSON.stringify({ ...JSON.parse(TARGET.itemDetails), mintMark: name }) });
@@ -351,7 +351,7 @@ describe('U.S. mint aliases through genuine Mercari receipts and repeat Item A a
         itemDetails: JSON.stringify({ ...JSON.parse(TARGET.itemDetails), year: '1921', mintMark: 'Denver Mint' }) },
       candidate: row({ title: '1921-D Morgan Silver Dollar PCGS MS65' }), rawMint: 'D', targetMint: 'denver mint' },
   ];
-  it.each(positiveCases)('$label keeps the raw mint attestation, actual mint10 and one row across two final audits', async fixture => {
+  it.each(positiveCases)('$label keeps the raw mint attestation, actual mint15 and one row across two final audits', async fixture => {
     mint = true; rows = [fixture.candidate]; differences = fixture.aliasDifference;
     const packet = await source(fixture.target);
     expect(packet.audit.ledger).toHaveLength(1);
@@ -361,7 +361,7 @@ describe('U.S. mint aliases through genuine Mercari receipts and repeat Item A a
     expect(candidate.identityApproval).toMatchObject({ candidateMintMark: fixture.rawMint,
       decidingEvidence: { mintMarkMatches: true }, targetFields: { mintMark: fixture.targetMint } });
     expect(candidate.identityApproval.candidateIdentityFields).toBeUndefined();
-    assertMintTen(candidate);
+    assertMintFifteen(candidate);
     expect(offline.model).toHaveBeenCalledTimes(1);
     const callsBeforeAudits = { model: offline.model.mock.calls.length, http: offline.fetch.mock.calls.length };
     const transported = buildMercariAnalysisSales(packet, true);
@@ -386,7 +386,7 @@ describe('U.S. mint aliases through genuine Mercari receipts and repeat Item A a
       // Audit transports may omit scorer diagnostics; when exposed, they must
       // retain the actual source award and one canonical Mint mark row.
       const comparable = audit.snapshot.profile.comparables[0];
-      if (comparable.metadataScoreAwards !== undefined || comparable.metadataFieldComparisons !== undefined) assertMintTen(comparable);
+      if (comparable.metadataScoreAwards !== undefined || comparable.metadataFieldComparisons !== undefined) assertMintFifteen(comparable);
     }
     expect(offline.model).toHaveBeenCalledTimes(callsBeforeAudits.model);
     expect(offline.fetch).toHaveBeenCalledTimes(callsBeforeAudits.http);
@@ -500,7 +500,7 @@ describe('U.S. mint aliases through genuine Mercari receipts and repeat Item A a
     differences = [{ field: 'Mint Mark', targetObservation: 'Dahlonega Mint', candidateObservation: 'D', impact: 'hard material identity difference' }];
     const packet = await source(fixture.target), candidate = packet.audit.ledger[0];
     expect(candidate.identityApproval).toMatchObject({ candidateMintMark: 'D', candidateMintYear: '1854' });
-    assertMintTen(candidate);
+    assertMintFifteen(candidate);
     const sale = buildMercariAnalysisSales(packet, true)[0];
     expect(verifyCanonicalObservation(sale).verified).toBe(true);
     expect(verifyCanonicalObservation({ ...sale, year: '1950', itemDetails: { year: '1950', mintMark: 'D' } } as any).verified).toBe(true);

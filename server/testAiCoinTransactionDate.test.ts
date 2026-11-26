@@ -73,7 +73,7 @@ describe('Coin issue year is independent of marketplace transaction dates', () =
     const candidate = { title: TITLE, [key]: ENDED_AT };
     expect(buildDeclaredIdentityReviews([candidate], metadata)).toEqual([]);
     expect(coinsSingleVisualScore(candidate, metadata).awards).toEqual(coinsSingleVisualScore({ title: TITLE }, metadata).awards);
-    expect(coinsSingleVisualScore(candidate, metadata).score).toBe(75);
+    expect(coinsSingleVisualScore(candidate, metadata).score).toBe(70);
   });
 
   it.each(['2026-10-31', '1888-10-31', '1888', '2099-01-01', 'not-a-date'])('does not invent a Coin year from date=%s when the title omits year', date => {
@@ -86,7 +86,7 @@ describe('Coin issue year is independent of marketplace transaction dates', () =
   it.each(['year', 'issueYear', 'mintYear'])('uses genuine %s even when a transaction date is present', key => {
     const candidate = { title: 'Morgan Silver Dollar MS66', date: ENDED_AT, [key]: '1888' };
     const award = coinsSingleVisualScore(candidate, metadata).awards?.find(value => value.field === 'yearDate');
-    expect(award).toMatchObject({ awardedPoints: 15, source: 'structured', evidence: [{ field: key, value: '1888', source: 'structured' }] });
+    expect(award).toMatchObject({ awardedPoints: 20, source: 'structured', evidence: [{ field: key, value: '1888', source: 'structured' }] });
   });
 
   it.each(['itemDetails', 'fullItemDetails', 'normalizedStructuredMetadata', 'details'])('preserves explicit wrong year in %s despite matching title and end date', wrapper => {
@@ -230,7 +230,7 @@ describe('Actual eBay Sold-Comps source, signed transport, and final-use boundar
     expect(offline.model).toHaveBeenCalledTimes(1);
     expect(result.listings).toHaveLength(1);
     const row = result.listings[0];
-    expect(row).toMatchObject({ title: TITLE, price: 325, date: ENDED_AT, endedAt: ENDED_AT, metadataMatchScore: 75, metadataMatchRank: 1, visualReviewStatus: 'match' });
+    expect(row).toMatchObject({ title: TITLE, price: 325, date: ENDED_AT, endedAt: ENDED_AT, metadataMatchScore: 70, metadataMatchRank: 1, visualReviewStatus: 'match' });
     expect(row.identityApproval?.policyVersion).toBe(FINAL_VISUAL_ACCEPTANCE_POLICY);
     const verified = verifyCanonicalObservation(row);
     expect(verified.verified).toBe(true);
@@ -244,11 +244,11 @@ describe('Actual eBay Sold-Comps source, signed transport, and final-use boundar
     const markup = renderToStaticMarkup(createElement(TestAiCandidateMasterList, { listings: [{ ...row, valuationUse: comparable.valuationUse }], sourceLabel: 'eBay Sold-Comps', reconciled: true }));
     expect(markup).toContain('USED IN VALUATION');
     expect(markup).toContain('Rank #1');
-    expect(markup).toContain('Score 75/100');
+    expect(markup).toContain('Score 70/100');
     expect(markup).not.toContain('Coin year/date differs');
     expect(row.rawMetadata).toEqual(SOURCE);
-    expect(row.metadataRanking.score).toBe(75);
-    expect(row.metadataScoreAwards.find((award: any) => award.field === 'yearDate')).toMatchObject({ source: 'title', awardedPoints: 15 });
+    expect(row.metadataRanking.score).toBe(70);
+    expect(row.metadataScoreAwards.find((award: any) => award.field === 'yearDate')).toMatchObject({ source: 'title', awardedPoints: 20 });
     expect(audit.snapshot.profile.primaryValue).toBe(325);
     const repeated = await caller().auditItemValuation({ item: TARGET, sales: payload });
     expect(repeated.snapshot.profile.primaryValue).toBe(325);
@@ -264,8 +264,8 @@ describe('Actual eBay Sold-Comps source, signed transport, and final-use boundar
 
   it('also preserves a title-derived award when the provider directly supplies date', async () => {
     const result = await sourceRun([{ ...SOURCE, date: ENDED_AT }]);
-    expect(result.listings[0]).toMatchObject({ metadataMatchScore: 75, visualReviewStatus: 'match', date: ENDED_AT });
-    expect(result.listings[0].metadataScoreAwards.find((award: any) => award.field === 'yearDate')).toMatchObject({ source: 'title', awardedPoints: 15 });
+    expect(result.listings[0]).toMatchObject({ metadataMatchScore: 70, visualReviewStatus: 'match', date: ENDED_AT });
+    expect(result.listings[0].metadataScoreAwards.find((award: any) => award.field === 'yearDate')).toMatchObject({ source: 'title', awardedPoints: 20 });
     expect(verifyCanonicalObservation(result.listings[0]).verified).toBe(true);
   });
   it.each(['year', 'issueYear', 'mintYear'])('keeps a real provider %s conflict through outer source preparation', async key => {

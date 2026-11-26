@@ -74,7 +74,7 @@ describe('Single Coin qualifier boundaries across scorer, builder, projector, sh
     expect(result.score.awards.some(award => award.field === 'coinTitleSeriesType')).toBe(false);
     expect(coreRow(listing, targetMetadata)).toMatchObject({
       status: 'different',
-      rankingContribution: { potentialPoints: 20, awardedPoints: 0 },
+      rankingContribution: { potentialPoints: 0, awardedPoints: 0 },
     });
     for (const rows of [result.direct, result.listing.metadataFieldComparisons]) {
       expect(rows.find(row => row.fieldKey === 'coinTitleSeriesType')?.status).toBe('different');
@@ -87,11 +87,12 @@ describe('Single Coin qualifier boundaries across scorer, builder, projector, sh
     const targetMetadata = target('1886 Morgan Dollar VAM 2', { series: 'Morgan Dollar VAM 2', denomination: 'Dollar' });
     const listing = candidate('1886 Morgan Dollar VAM 2', { series: 'Morgan Dollar VAM 2', denomination: 'Dollar' });
     const result = projected(listing, targetMetadata);
-    expect(coreAwards(listing, targetMetadata)).toHaveLength(1);
-    expect(coreAwards(listing, targetMetadata)[0]).toMatchObject({ awardedPoints: 20 });
+    expect(coreAwards(listing, targetMetadata)).toHaveLength(0);
+    expect(coreRow(listing, targetMetadata)).toMatchObject({ status: 'match', rankingContribution: { potentialPoints: 0, awardedPoints: 0, matched: false, structured: false, titleDerived: false, awards: [], sources: [], scoringEvidence: [] } });
+    expect(coreAwards(listing, targetMetadata)[0]).toBeUndefined();
     expect(coreRow(listing, targetMetadata)).toMatchObject({ status: 'match' });
     expect(result.direct.find(row => row.fieldKey === 'coinTitleSeriesType'))
-      .toMatchObject({ status: 'match', rankingContribution: { awardedPoints: 20 } });
+      .toMatchObject({ status: 'match', rankingContribution: { potentialPoints: 0, awardedPoints: 0 } });
     expect(sharedConflicts(targetMetadata, listing)).toEqual([]);
     expect(declared(targetMetadata, listing)).toEqual([]);
     expect(JSON.stringify(result)).not.toMatch(/Morgan 2 dollar/i);
@@ -100,7 +101,8 @@ describe('Single Coin qualifier boundaries across scorer, builder, projector, sh
   it('treats an unknown VAM qualifier as neutral, while an explicit VAM difference remains blocking', () => {
     const targetMetadata = target('1886 Morgan Dollar VAM 1', { series: 'Morgan Dollar VAM 1', denomination: 'Dollar' });
     const unknown = candidate('1886 Morgan Dollar VAM', { denomination: 'Dollar' });
-    expect(coreAwards(unknown, targetMetadata)).toHaveLength(1);
+    expect(coreAwards(unknown, targetMetadata)).toHaveLength(0);
+    expect(coreRow(unknown, targetMetadata)).toMatchObject({ status: 'match', rankingContribution: { potentialPoints: 0, awardedPoints: 0, matched: false, structured: false, titleDerived: false } });
     expect(sharedConflicts(targetMetadata, unknown)).toEqual([]);
     expect(declared(targetMetadata, unknown)).toEqual([]);
 
@@ -125,7 +127,8 @@ describe('Single Coin qualifier boundaries across scorer, builder, projector, sh
     for (const title of ['1886 Indian Head Cent not a Type 1', '1886 Indian Head Cent not Type 1']) {
       const listing = candidate(title);
       const result = projected(listing, targetMetadata);
-      expect(result.score.awards.some(award => award.field === 'coinTitleSeriesType')).toBe(true);
+      expect(result.score.awards.some(award => award.field === 'coinTitleSeriesType')).toBe(false);
+      expect(result.direct.find(row => row.fieldKey === 'coinTitleSeriesType')).toMatchObject({ status: 'match', rankingContribution: { potentialPoints: 0, awardedPoints: 0, matched: false, structured: false, titleDerived: false } });
       expect(result.direct.find(row => row.fieldKey === 'coinSubtype')).toMatchObject({ status: 'unknown' });
       expect(sharedConflicts(targetMetadata, listing).some(conflict => /subtype/i.test(conflict.field))).toBe(false);
       expect(declared(targetMetadata, listing)).toEqual([]);
@@ -135,7 +138,8 @@ describe('Single Coin qualifier boundaries across scorer, builder, projector, sh
   it('does not infer a contrary Lincoln family from an explicitly negated family', () => {
     const targetMetadata = target('1886 Indian Head Cent', { denomination: 'Cent' });
     const listing = candidate('1886 Indian Head Cent not Lincoln');
-    expect(coreAwards(listing, targetMetadata)).toHaveLength(1);
+    expect(coreAwards(listing, targetMetadata)).toHaveLength(0);
+    expect(coreRow(listing, targetMetadata)).toMatchObject({ status: 'match', rankingContribution: { potentialPoints: 0, awardedPoints: 0, matched: false, structured: false, titleDerived: false, awards: [], sources: [], scoringEvidence: [] } });
     expect(coreRow(listing, targetMetadata)?.status).toBe('match');
     expect(sharedConflicts(targetMetadata, listing)).toEqual([]);
     expect(declared(targetMetadata, listing)).toEqual([]);
@@ -182,8 +186,9 @@ describe('Single Coin qualifier boundaries across scorer, builder, projector, sh
   it('accepts a genuine Morgan Dollar title with an asking price that is not its denomination', () => {
     const targetMetadata = target('1886 Morgan Dollar', { denomination: 'Dollar' });
     const listing = candidate('1886 Morgan Dollar asking $50');
-    expect(coreAwards(listing, targetMetadata)).toHaveLength(1);
-    expect(coreAwards(listing, targetMetadata)[0]).toMatchObject({ awardedPoints: 20 });
+    expect(coreAwards(listing, targetMetadata)).toHaveLength(0);
+    expect(coreRow(listing, targetMetadata)).toMatchObject({ status: 'match', rankingContribution: { potentialPoints: 0, awardedPoints: 0, matched: false, structured: false, titleDerived: false, awards: [], sources: [], scoringEvidence: [] } });
+    expect(coreAwards(listing, targetMetadata)[0]).toBeUndefined();
     expect(coreRow(listing, targetMetadata)?.status).toBe('match');
     expect(sharedConflicts(targetMetadata, listing)).toEqual([]);
     expect(declared(targetMetadata, listing)).toEqual([]);
@@ -207,8 +212,9 @@ describe('qualifier positive and scope boundaries', () => {
       series: 'Indian Head', denomination: 'Small Cent',
     });
     const result = projected(listing, targetMetadata);
-    expect(result.score.awards.filter(award => award.field === 'coinTitleSeriesType')).toHaveLength(1);
-    expect(result.score.awards.find(award => award.field === 'coinTitleSeriesType')).toMatchObject({ awardedPoints: 20, source: 'structured' });
+    expect(result.score.awards.filter(award => award.field === 'coinTitleSeriesType')).toHaveLength(0);
+    expect(result.score.awards.find(award => award.field === 'coinTitleSeriesType')).toBeUndefined();
+    for (const rows of [result.direct, result.listing.metadataFieldComparisons]) expect(rows.find(row => row.fieldKey === 'coinTitleSeriesType')).toMatchObject({ status: 'match', rankingContribution: { potentialPoints: 0, awardedPoints: 0, matched: false, structured: false, titleDerived: false, awards: [], sources: [], scoringEvidence: [] } });
     expect(result.direct.find(row => row.fieldKey === 'coinSubtype')?.status).toBe('unknown');
     expect(sharedConflicts(targetMetadata, listing)).toEqual([]);
     expect(declared(targetMetadata, listing)).toEqual([]);
@@ -236,7 +242,8 @@ describe('unsupported structured names retain conservative authority', () => {
   it('retains the conservative exact unsupported-name positive with an explicit matching Type', () => {
     const targetMetadata = target('Festival Dragon Type 2', { series: 'Festival Dragon Type 2', denomination: 'Dollar' });
     const listing = candidate('Festival Dragon Type II', { series: 'Festival Dragon Type 2', denomination: 'Dollar' });
-    expect(coreAwards(listing, targetMetadata)).toHaveLength(1);
+    expect(coreAwards(listing, targetMetadata)).toHaveLength(0);
+    expect(coreRow(listing, targetMetadata)).toMatchObject({ status: 'match', rankingContribution: { potentialPoints: 0, awardedPoints: 0, matched: false, structured: false, titleDerived: false, awards: [], sources: [], scoringEvidence: [] } });
     expect(sharedConflicts(targetMetadata, listing)).toEqual([]);
     expect(declared(targetMetadata, listing)).toEqual([]);
   });

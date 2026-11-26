@@ -155,7 +155,7 @@ describe('Coin Set comparison refresh and scope safeguards', () => {
     expect(before.some(r => r.fieldKey === 'yearDate')).toBe(itemType === 'paper_money');
     if (itemType === 'single_coin') {
       expect(before.filter(r => r.fieldKey === 'year')).toHaveLength(1);
-      expect(before.find(r => r.fieldKey === 'year')).toMatchObject({ scoreComponent: 'yearDate', targetValue: '1950', rankingContribution: { potentialPoints: 15 } });
+      expect(before.find(r => r.fieldKey === 'year')).toMatchObject({ scoreComponent: 'yearDate', targetValue: '1950', rankingContribution: { potentialPoints: 20 } });
     }
   });
 });
