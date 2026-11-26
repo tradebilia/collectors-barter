@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { annotateSoldComparableCandidate, applyAutographPriceTailGate, applyIsolatedMarketPriceTailGate, assessSoldCompsPreVisionCandidates, buildEbayBrowseQuery, buildSoldCompsQueryCandidates, deriveEbaySoldRowFingerprint, extractGradeFromQuery, extractGradeFromTitle, extractSoldCompLotQuantity, filterListingsByCertificationCompany, filterListingsByGrade, filterListingsByNumber, getSoldCompsApiKey, hasExplicitSoldCompLot, hasSingleSportsCardForm, normalizeSearchGrade, normalizeSoldCompsMetadata, resolveEbaySoldSourceIdentity } from './testAIRouter';
 import { evaluateSoldCompPriceSafety } from '../shared/testAiSoldCompSafety';
 import { isExplicitMultiItemListing } from '../shared/testAiMarketplaceCandidate';
-import { applyVisualSourceReviews, conservativeGradedVisualReviews } from './testAiVisualSourceFilter';
+import { applyVisualSourceReviews, buildMetadataFieldComparisons, conservativeGradedVisualReviews, withMetadataFieldComparisons } from './testAiVisualSourceFilter';
 
 const confirmedGradedEvidence = { slabVisible: true, gradingLabelVisible: true, graderVisible: true, numericGradeVisible: true, gradeMatches: true, rawOrLooseVisible: false, identityMatches: true, artworkMatches: true };
 
@@ -938,5 +938,39 @@ describe('Stage 1 composed grading admission', () => {
   it('respects an explicitly ungraded target instead of stale grade context', () => {
     const result = annotateSoldComparableCandidate({ ...item, visualEvidence: { rawOrLooseVisible: true }, visualReviewRationale: 'Both items are raw and match.' }, { ...context, targetMetadata: 'title=The Legend of Zelda; category=video_games; isGraded=No' });
     expect(result.evidenceDisposition).toBe('valuation_eligible');
+  });
+});
+
+describe('Sold-Comps ranking comparison performance safeguards', () => {
+  it('keeps comparison output stable across a repeated 405-row population and does not mutate inputs', () => {
+    const targetMetadata = 'title=2025 American Silver Eagle - PCGS MS 70; category=coins; itemType=single_coin; year=2025; country=United States; denomination=1; mintMark=W; variety=American Silver Eagle; grade=MS70; certificationCompany=PCGS; isGraded=Yes; fullItemDetails={"year":"2025","country":"United States","denomination":"1","mintMark":"W","variety":"American Silver Eagle","grade":"MS70","certificationCompany":"PCGS","isGraded":"Yes"}';
+    const baseListing = {
+      title: '2025 $1 American Silver Eagle PCGS MS70 First Strike West Point Mint',
+      soldPrice: 129.99,
+      currency: 'USD',
+      itemSpecifics: [
+        { name: 'Year', value: '2025' },
+        { name: 'Country', value: 'United States' },
+        { name: 'Denomination', value: '$1' },
+        { name: 'Mint Mark', value: 'W' },
+        { name: 'Variety', value: 'American Silver Eagle' },
+        { name: 'Grade', value: 'MS70' },
+        { name: 'Certification Company', value: 'PCGS' },
+      ],
+    };
+    const listings = Array.from({ length: 405 }, (_, index) => ({
+      ...baseListing,
+      itemUrl: `https://example.test/sold/${index}`,
+      saleId: `sale-${index}`,
+    }));
+    const original = structuredClone(listings);
+    const first = listings.map((listing) => withMetadataFieldComparisons(targetMetadata, listing));
+    const second = listings.map((listing) => withMetadataFieldComparisons(targetMetadata, listing));
+
+    expect(second).toEqual(first);
+    expect(listings).toEqual(original);
+    expect(first.every((listing) => Array.isArray(listing.metadataFieldComparisons))).toBe(true);
+    expect(first[0].metadataFieldComparisons).toEqual(buildMetadataFieldComparisons(targetMetadata, listings[0]));
+    expect(first[0].metadataFieldComparisons.some((row) => row.status === 'match')).toBe(true);
   });
 });

@@ -1543,8 +1543,24 @@ export function conservativeComicVisualReviews(
   });
 }
 
+const TARGET_METADATA_FIELD_CACHE_LIMIT = 32;
+const targetMetadataFieldCache = new Map<string, Map<string, string>>();
+
 function metadataValue(metadata: string, key: string): string {
-  return metadata.match(new RegExp(`(?:^|;)\\s*${key}=([^;]*)`, "i"))?.[1]?.trim() ?? "";
+  let fields = targetMetadataFieldCache.get(metadata);
+  if (!fields) {
+    fields = new Map<string, string>();
+    for (const match of metadata.matchAll(/(?:^|;)\s*([A-Za-z][A-Za-z0-9_]*)=([^;]*)/g)) {
+      const normalizedKey = match[1].toLowerCase();
+      if (!fields.has(normalizedKey)) fields.set(normalizedKey, match[2].trim());
+    }
+    if (targetMetadataFieldCache.size >= TARGET_METADATA_FIELD_CACHE_LIMIT) {
+      const oldest = targetMetadataFieldCache.keys().next().value;
+      if (oldest !== undefined) targetMetadataFieldCache.delete(oldest);
+    }
+    targetMetadataFieldCache.set(metadata, fields);
+  }
+  return fields.get(key.toLowerCase()) ?? "";
 }
 
 function metadataDetails(metadata: string): Record<string, unknown> {
@@ -2140,17 +2156,28 @@ const DECLARED_VARIANT_PATTERNS = [
 ];
 
 function extractTargetTitle(metadata: string): string {
-  return metadata.match(/(?:^|;)\s*title=([^;]*)/i)?.[1]?.trim() ?? "";
+	return metadataValue(metadata, "title");
 }
 
+const TARGET_ITEM_DETAILS_CACHE_LIMIT = 16;
+const targetItemDetailsCache = new Map<string, Readonly<Record<string, unknown>>>();
+
 function extractTargetItemDetails(metadata: string): Record<string, unknown> {
+	const cached = targetItemDetailsCache.get(metadata);
+	if (cached) return { ...cached };
   const raw = metadata.match(/(?:^|;)\s*(?:fullItemDetails|itemDetails|details|catalog)=(.*)$/i)?.[1]?.trim();
-  if (!raw || raw.toLowerCase() === "unknown") return {};
+	if (!raw || raw.toLowerCase() === "unknown") return {};
   try {
-    const parsed = parseTestAiDetails(raw);
-    return { ...parsed, ...extractCandidateStructuredMetadata({ fullItemDetails: parsed }) };
+		const parsed = parseTestAiDetails(raw);
+		const details = Object.freeze({ ...parsed, ...extractCandidateStructuredMetadata({ fullItemDetails: parsed }) });
+		if (targetItemDetailsCache.size >= TARGET_ITEM_DETAILS_CACHE_LIMIT) {
+			const oldest = targetItemDetailsCache.keys().next().value;
+			if (oldest !== undefined) targetItemDetailsCache.delete(oldest);
+		}
+		targetItemDetailsCache.set(metadata, details);
+		return { ...details };
   } catch {
-    return {};
+		return {};
   }
 }
 
@@ -2981,6 +3008,9 @@ function compactRankingReason(value: unknown): string {
 function rankingScoreFieldsForCategory(category: string, itemType: string): readonly (readonly [string, number])[] {
   const categoryKey = normalizedChoice(category);
   const typeKey = normalizedChoice(itemType);
+  const cacheKey = `${categoryKey}\u0000${typeKey}`;
+  const cached = rankingScoreFieldsCache.get(cacheKey);
+  if (cached) return cached;
   let fields: readonly (readonly [string, number])[] = [];
   if (categoryKey === 'autographs') fields = AUTOGRAPH_SCORE_FIELDS;
   else if (categoryKey === 'video_games') fields = typeKey === 'console' ? VIDEO_GAME_CONSOLE_SCORE_FIELDS : typeKey === 'accessory' ? VIDEO_GAME_ACCESSORY_SCORE_FIELDS : VIDEO_GAME_GAME_SCORE_FIELDS;
@@ -2997,13 +3027,21 @@ function rankingScoreFieldsForCategory(category: string, itemType: string): read
   else if (categoryKey === 'stamps') fields = typeKey.includes('set') ? STAMPS_SET_SCORE_FIELDS : STAMPS_SINGLE_SCORE_FIELDS;
   else if (categoryKey === 'comics') fields = COMICS_SINGLE_SCORE_FIELDS;
   else if (categoryKey === 'original_art') fields = ORIGINAL_ART_SCORE_FIELDS;
+  rankingScoreFieldsCache.set(cacheKey, fields);
   return fields;
 }
+const rankingScoreFieldsCache = new Map<string, readonly (readonly [string, number])[]>();
+const rankingPotentialPointsCache = new Map<string, number>();
 function rankingPotentialPointsForField(category: string, itemType: string, field: string): number {
+  const cacheKey = `${normalizedChoice(category)}\u0000${normalizedChoice(itemType)}\u0000${field}`;
+  const cached = rankingPotentialPointsCache.get(cacheKey);
+  if (cached !== undefined) return cached;
   const fields = rankingScoreFieldsForCategory(category, itemType);
   const fieldKey = rankingAwardFieldKey(field, category, itemType);
-  return fields.filter(([candidateField]) => rankingAwardFieldKey(candidateField, category, itemType) === fieldKey)
+  const points = fields.filter(([candidateField]) => rankingAwardFieldKey(candidateField, category, itemType) === fieldKey)
     .reduce((sum, [, points]) => sum + points, 0);
+  rankingPotentialPointsCache.set(cacheKey, points);
+  return points;
 }
 function rankingContributionForField(listing: VisualSourceCandidate, key: string, _fieldLabel: string, candidateValue: string, titleDerivedValue: string, category = "", itemType = ""): MetadataFieldComparison["rankingContribution"] {
   const contribution = rankingAwardContribution(listing.metadataScoreAwards, key, category, itemType);
