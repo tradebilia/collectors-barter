@@ -108,6 +108,13 @@ export function canonicalizeIdentityApprovalTarget(input: IdentityApprovalTarget
   if ([input.itemType, details.itemType].some((value) => value !== undefined && value !== null
     && !['string', 'number', 'boolean'].includes(typeof value))) conflicts.push('malformed itemType');
   collect('itemType', [input.itemType, resolveTestAiDetailValue(details, 'itemType')]);
+  // Single Coin core/subtype checks read these declarations independently. Bind
+  // each raw alias without merging it into series or stripping explicit Type.
+  // Keep this target-only extension out of the shared candidate alias catalog.
+  if (category === 'coins' && (!fields.itemType || fields.itemType === 'single coin')) Object.assign(aliases, {
+    coinType: ['coinType'], coin: ['coin'], type: ['type'], name: ['name'], subject: ['subject'],
+    coinSubtype: ['coinSubtype'], subtype: ['subtype'], typeNumber: ['typeNumber'],
+  });
   // New whole-set approvals must not replay after the target's declared set
   // identity changes. These fields bind the target, not browser candidate facts.
   if (isCoinSetTarget(category, fields.itemType)) Object.assign(aliases, {
@@ -148,6 +155,10 @@ export function canonicalizeIdentityApprovalTarget(input: IdentityApprovalTarget
   const hasBaseIdentity = ['player', 'cardName', 'gameTitle', 'comicTitle', 'denomination', 'scottNumber', 'toyName', 'pinName', 'releaseTitle', 'title']
     .some((key) => fields[key]);
   if (!hasBaseIdentity && known(input.title)) fields.title = semantic(input.title);
+  // Single Coin title can carry a core identity or explicit subtype even when
+  // denomination already supplies the base identity. Bind it in the existing
+  // field so a Type 2 receipt cannot replay against a Type 1 target.
+  if (category === 'coins' && (!fields.itemType || fields.itemType === 'single coin') && known(input.title)) fields.title = semantic(input.title);
   if (fields.isGraded === 'yes') fields.isGraded = 'graded';
   if (fields.isGraded === 'no') fields.isGraded = 'raw';
   const states = (category === 'disney_pins' ? [] : [fields.gradedState, semantic(input.condition), semantic(details.condition), semantic(input.grade), semantic(input.certificationCompany), semantic(fields.grade), semantic(fields.certificationCompany)])

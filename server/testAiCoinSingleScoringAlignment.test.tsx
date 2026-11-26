@@ -162,25 +162,25 @@ describe('Coins / single_coin actual scorer → canonical comparison → actual 
     }
   });
 
-  it('keeps title/series/type 20 points distinct from Variety 10 and does not invent a selected combined witness', () => {
+  it('keeps title/series/type 20 points distinct from Variety 10 with a real structured series witness', () => {
     const { score, rows, listing } = pipeline();
-    expect(score.awards.find(award => award.field === 'coinTitleSeriesType')).toEqual({ field: 'coinTitleSeriesType', source: 'combined', awardedPoints: 20 });
+    expect(score.awards.find(award => award.field === 'coinTitleSeriesType')).toEqual({ field: 'coinTitleSeriesType', source: 'structured', awardedPoints: 20, evidence: [{ field: 'series', source: 'structured', value: 'Morgan Dollar' }] });
     const identity = one(rows, 'coinTitleSeriesType');
     expect(identity.targetValue).toBe('Morgan Dollar');
-    expect(identity.rankingContribution).toMatchObject({ potentialPoints: 20, awardedPoints: 20, structured: false, titleDerived: false,
-      sources: ['combined'], scoringEvidence: [{ awardField: 'coinTitleSeriesType', source: 'combined', awardedPoints: 20, evidence: [] }] });
+    expect(identity.rankingContribution).toMatchObject({ potentialPoints: 20, awardedPoints: 20, structured: true, titleDerived: false,
+      sources: ['structured'], scoringEvidence: [{ awardField: 'coinTitleSeriesType', source: 'structured', awardedPoints: 20, evidence: [{ field: 'series', source: 'structured', value: 'Morgan Dollar' }] }] });
     expect(one(rows, 'variety')).toMatchObject({ targetValue: 'Morgan', candidateValue: 'Morgan', rankingContribution: { potentialPoints: 10, awardedPoints: 10 } });
     const cells = renderedField(listing, 'coinTitleSeriesType');
-    expect(cells[2]).not.toMatch(/bg-cyan|bg-violet/);
-    expect(cells[4]).not.toMatch(/bg-cyan|bg-violet/);
+    expect(cells[2]).toContain('bg-cyan');
+    expect(cells[4]).not.toContain('bg-violet');
   });
 
   it('uses the real scorer fallback target title for title/series/type, never the separate Variety value', () => {
     const { score, rows } = pipeline(candidate({ title: `${SCREEN_TITLE} US raw`, itemDetails: {} }), screenTarget());
-    expect(score.awards.find(award => award.field === 'coinTitleSeriesType')).toMatchObject({ awardedPoints: 20, source: 'combined' });
+    expect(score.awards.find(award => award.field === 'coinTitleSeriesType')).toMatchObject({ awardedPoints: 20, source: 'title' });
     expect(one(rows, 'coinTitleSeriesType').targetValue).toBe(SCREEN_TITLE);
     expect(one(rows, 'variety').targetValue).toBe('Indian Head');
-    expect(one(rows, 'coinTitleSeriesType').rankingContribution?.scoringEvidence?.[0]?.evidence).toEqual([]);
+    expect(one(rows, 'coinTitleSeriesType').rankingContribution).toMatchObject({ structured: false, titleDerived: true, sources: ['title'], scoringEvidence: [{ awardField: 'coinTitleSeriesType', source: 'title', awardedPoints: 20, evidence: [{ field: 'coinTitleSeriesType', source: 'title', value: 'Indian Head Cent' }] }] });
   });
 
   it('reads meaningful accepted provider aliases behind Unknown primaries, without duplicate or fabricated source rows', () => {
@@ -479,52 +479,59 @@ describe('independent-review single-coin display regressions, unchanged scorer a
     expect(listing.metadataScoreAwards).toBe(score.awards);
   });
 
-  it('lets equal structured whole identity MATCH despite a partial Morgan title hint, while a true structured mismatch stays DIFFERENT', () => {
+  it('lets matching structured Morgan identity MATCH while explicit Peace identity stays DIFFERENT despite the independent title match', () => {
     const metadata = target({ series: 'Morgan Dollar' }, 'Morgan Dollar');
     for (const [series, status] of [['Morgan Dollar', 'match'], ['Peace Dollar', 'different']] as const) {
       const input = candidate({ title: 'Morgan Dollar', itemDetails: { series } });
       const before = coinsSingleVisualScore(input, metadata);
       const { score, direct, listing } = pipeline(input, metadata);
       expect(score).toEqual(before);
-      // This combined scorer term deliberately records no selected field witness.
-      expect(score.awards.find(award => award.field === 'coinTitleSeriesType'))
-        .toEqual({ field: 'coinTitleSeriesType', source: 'combined', awardedPoints: 20 });
+      const award = score.awards.find(award => award.field === 'coinTitleSeriesType');
+      if (series === 'Morgan Dollar') expect(award).toEqual({ field: 'coinTitleSeriesType', source: 'structured', awardedPoints: 20, evidence: [{ field: 'series', source: 'structured', value: 'Morgan Dollar' }] });
+      else expect(award).toBeUndefined();
       for (const rows of [direct, listing.metadataFieldComparisons]) {
-        expect(one(rows, 'coinTitleSeriesType')).toMatchObject({ targetValue: 'Morgan Dollar', candidateValue: series,
-          titleDerivedValue: 'Morgan (detected in title)', titleDerivedStatus: 'unknown', status,
-          rankingContribution: { potentialPoints: 20, awardedPoints: 20, structured: false, titleDerived: false,
-            sources: ['combined'], scoringEvidence: [{ awardField: 'coinTitleSeriesType', source: 'combined', awardedPoints: 20, evidence: [] }] } });
+        if (series === 'Morgan Dollar') {
+          expect(one(rows, 'coinTitleSeriesType')).toMatchObject({ targetValue: 'Morgan Dollar', candidateValue: 'Morgan Dollar',
+            titleDerivedValue: 'Morgan Dollar (detected in title)', titleDerivedStatus: 'match', status: 'match',
+            rankingContribution: { potentialPoints: 20, awardedPoints: 20, structured: true, titleDerived: false, sources: ['structured'] } });
+          expect(one(rows, 'coinTitleSeriesType').rankingContribution?.scoringEvidence).toMatchObject([{ awardField: 'coinTitleSeriesType', source: 'structured', awardedPoints: 20,
+            evidence: [{ field: 'series', source: 'structured', value: 'Morgan Dollar' }] }]);
+        } else {
+          expect(one(rows, 'coinTitleSeriesType')).toMatchObject({ targetValue: 'Morgan Dollar', candidateValue: 'Peace Dollar',
+            titleDerivedValue: 'Morgan Dollar (detected in title)', titleDerivedStatus: 'match', status: 'different',
+            rankingContribution: { potentialPoints: 20, awardedPoints: 0, structured: false, titleDerived: false, sources: [], scoringEvidence: [] } });
+        }
         expectAccounting(rows, score.score);
       }
       const cells = renderedField(listing, 'coinTitleSeriesType');
-      expect(cells[2]).not.toMatch(/bg-cyan|bg-violet/);
-      expect(cells[4]).not.toMatch(/bg-cyan|bg-violet/);
-      expect(plain(cells[4]!)).toBe('Morgan (detected in title)');
-      expect(cells.map(plain).slice(5)).toEqual(['20', '20', status]);
+      if (series === 'Morgan Dollar') expect(cells[2]).toContain('bg-cyan');
+      else expect(cells[2]).not.toContain('bg-cyan');
+      expect(cells[4]).not.toContain('bg-violet');
+      expect(plain(cells[4]!)).toBe('Morgan Dollar (detected in title)');
+      expect(cells.map(plain).slice(5)).toEqual(series === 'Morgan Dollar' ? ['20', '20', status] : ['20', '0', status]);
       expect(listing.metadataScoreAwards).toBe(score.awards);
     }
   });
-
-  it('keeps title-only partial whole identity UNKNOWN while retaining the real combined 20-point award without a fake witness', () => {
+  it('makes title-only whole identity MATCH with a title witness, while structured identity stays Unknown and unhighlighted', () => {
     const metadata = target({ series: 'Morgan Dollar' }, 'Morgan Dollar');
     const { score, direct, listing } = pipeline(candidate({ title: 'Morgan Dollar', itemDetails: {} }), metadata);
-    const award = { field: 'coinTitleSeriesType', source: 'combined', awardedPoints: 20 };
+    const award = { field: 'coinTitleSeriesType', source: 'title', awardedPoints: 20, evidence: [{ field: 'coinTitleSeriesType', source: 'title' as const, value: 'Morgan Dollar' }] };
     expect(score.awards.find(entry => entry.field === 'coinTitleSeriesType')).toEqual(award);
     for (const rows of [direct, listing.metadataFieldComparisons]) {
       expect(one(rows, 'coinTitleSeriesType')).toMatchObject({ targetValue: 'Morgan Dollar', candidateValue: 'Unknown',
-        titleDerivedValue: 'Morgan (detected in title)', titleDerivedStatus: 'unknown', status: 'unknown',
-        rankingContribution: { potentialPoints: 20, awardedPoints: 20, structured: false, titleDerived: false,
-          awards: [award], sources: ['combined'], scoringEvidence: [{ awardField: 'coinTitleSeriesType', source: 'combined', awardedPoints: 20, evidence: [] }] } });
+        titleDerivedValue: 'Morgan Dollar (detected in title)', titleDerivedStatus: 'match', status: 'match',
+        rankingContribution: { potentialPoints: 20, awardedPoints: 20, structured: false, titleDerived: true,
+          awards: [award], sources: ['title'], scoringEvidence: [{ awardField: 'coinTitleSeriesType', source: 'title', awardedPoints: 20,
+            evidence: [{ field: 'coinTitleSeriesType', source: 'title', value: 'Morgan Dollar' }] }] } });
       expectAccounting(rows, score.score);
     }
     const cells = renderedField(listing, 'coinTitleSeriesType');
-    expect(cells[2]).not.toMatch(/bg-cyan|bg-violet/);
-    expect(cells[4]).not.toMatch(/bg-cyan|bg-violet/);
-    expect(cells.map(plain).slice(5)).toEqual(['20', '20', 'unknown']);
+    expect(cells[2]).not.toContain('bg-cyan');
+    expect(cells[4]).toContain('bg-violet');
+    expect(cells.map(plain).slice(5)).toEqual(['20', '20', 'match']);
     expect(listing.metadataScoreAwards).toBe(score.awards);
     expect(listing.metadataMatchScore).toBe(score.score);
   });
-
   it('does not highlight independently matching 1903 as the retained scorer-selected 1904 title witness', () => {
     const oldInput = candidate({ title: '1904 Morgan Dollar', itemDetails: {} });
     const oldScore = coinsSingleVisualScore(oldInput, target({ year: '1904' }, 'Morgan Dollar'));
@@ -668,18 +675,19 @@ describe('controlled 53-point coin arithmetic, not a recovered user payload', ()
     const before = coinsSingleVisualScore(input, metadata);
     const { score, scored, direct } = pipeline(input, metadata);
     expect(score).toEqual(before);
-    expect(score.score).toBe(53);
-    expect(score.matched).toEqual(['yearDate', 'denomination', 'mintMark', 'variety', 'compositionMetal']);
+    expect(score.score).toBe(73);
+    expect(score.matched).toEqual(['coinTitleSeriesType', 'yearDate', 'denomination', 'mintMark', 'variety', 'compositionMetal']);
     expect(score.awards.map(award => [award.field, award.awardedPoints])).toEqual([
-      ['yearDate', 15], ['denomination', 15], ['mintMark', 10], ['variety', 10], ['compositionMetal', 3],
+      ['coinTitleSeriesType', 20], ['yearDate', 15], ['denomination', 15], ['mintMark', 10], ['variety', 10], ['compositionMetal', 3],
     ]);
-    expect(score.awards.some(award => ['coinTitleSeriesType', 'countryIssuingAuthority', 'isGraded'].includes(award.field))).toBe(false);
+    expect(score.awards.some(award => ['countryIssuingAuthority', 'isGraded'].includes(award.field))).toBe(false);
     const retained = { ...scored, metadataMatchReasons: score.matched, metadataUnknownFields: score.unknown,
       metadataFieldComparisons: direct };
     const snapshot = structuredClone(retained);
     const listing = withMetadataFieldComparisons(metadata, retained);
     for (const rows of [direct, listing.metadataFieldComparisons]) {
-      expectAccounting(rows, 53);
+      expectAccounting(rows, 73);
+      expect(one(rows, 'coinSubtype')).toMatchObject({ candidateValue: 'Unknown', status: 'unknown', rankingContribution: { potentialPoints: 0, awardedPoints: 0 } });
       expect(one(rows, 'year')).toMatchObject({ targetValue: '1886', candidateValue: '1886', status: 'match',
         rankingContribution: { potentialPoints: 15, awardedPoints: 15, structured: true } });
       expect(one(rows, 'composition')).toMatchObject({ targetValue: 'Bronze', candidateValue: 'Bronze', status: 'match',
@@ -689,10 +697,10 @@ describe('controlled 53-point coin arithmetic, not a recovered user payload', ()
     expect(renderedField(listing, 'year').map(plain).slice(5)).toEqual(['15', '15', 'match']);
     expect(renderedField(listing, 'composition').map(plain).slice(5)).toEqual(['3', '3', 'match']);
     const { html, cells } = rendered(listing);
-    expect(cells.reduce((sum, row) => sum + Number(plain(row[6]!)), 0)).toBe(53);
+    expect(cells.reduce((sum, row) => sum + Number(plain(row[6]!)), 0)).toBe(73);
     expect(html).toContain('potential 100/100');
-    expect(html).toContain('data-ranking-score-total="true">53<');
-    expect(listing.metadataMatchScore).toBe(53);
+    expect(html).toContain('data-ranking-score-total="true">73<');
+    expect(listing.metadataMatchScore).toBe(73);
     expect(listing.metadataMatchReasons).toBe(score.matched);
     expect(listing.metadataUnknownFields).toBe(score.unknown);
     expect(listing.metadataScoreAwards).toBe(score.awards);

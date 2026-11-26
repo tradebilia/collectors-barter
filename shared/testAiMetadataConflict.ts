@@ -11,6 +11,7 @@ import { normalizeStampHingeFamily, stampHingeFamilyFromText, normalizeStampStat
 import { attachedStampPairAssessment } from './testAiStampPair';
 import { compareCoinMintMarks, isUsCoinMintContext } from './testAiCoinMint';
 import { coinDenominationObservations, isUsCoinOneCentDenomination } from './testAiCoinDenomination';
+import { assessSingleCoinIdentity, parseCoinCoreIdentities, coinSubtypeValues, COIN_IDENTITY_ALIASES } from './testAiCoinIdentity';
 export type MetadataConflict = {
   field: string;
   targetValue: string;
@@ -521,6 +522,8 @@ export function findMaterialMetadataConflicts(
   const conflicts: MetadataConflict[] = [];
   const centCountry = readMetadataValue(target, ['country', 'issuingCountry']);
   const centTarget = readMetadataValue(target, ['denomination', 'coinDenomination']);
+  const singleCoin = category === 'coins' && (!normalizeCategory(String(target.itemType ?? '')) || normalizeCategory(String(target.itemType ?? '')) === 'single_coin');
+  const coinIdentity = singleCoin ? assessSingleCoinIdentity(target, target.title, candidate, originalCandidateTitle, centCountry) : null;
   if (category === 'coins' && isUsCoinOneCentDenomination(centTarget, centCountry)) {
     for (const value of coinDenominationObservations(candidate)) {
       if (!isUsCoinOneCentDenomination(value, centCountry)) conflicts.push({ field: 'denomination',
@@ -671,6 +674,16 @@ export function findMaterialMetadataConflicts(
       && isUnitedStatesCountry(target.country)
       && usCoinOneDollarEquivalent(targetValue)
       && usCoinOneDollarEquivalent(directCandidateValue)) continue;
+    // The shared assessment retains all known family, form, VAM/material and
+    // Type contradictions. Unknown structured names/varieties keep the old
+    // conservative gate; recognizing only the target cannot erase a contrary
+    // unrecognized candidate identity.
+    if (coinIdentity && ([...COIN_IDENTITY_ALIASES, 'variety', 'varietyName', 'coinSubtype', 'subtype', 'typeNumber'] as readonly string[]).includes(field)
+      && (/^(?:coinSubtype|subtype|typeNumber)$/.test(field)
+        || (coinSubtypeValues(targetValue).length && !parseCoinCoreIdentities(targetValue, '', centCountry).length
+          && (!directCandidateValue || (coinSubtypeValues(directCandidateValue).length && !parseCoinCoreIdentities(directCandidateValue, '', centCountry).length)))
+        || (parseCoinCoreIdentities(targetValue, centTarget, centCountry).some(core => !core.generic)
+          && (!directCandidateValue || parseCoinCoreIdentities(directCandidateValue, '', centCountry).some(core => !core.generic))))) continue;
     if (category === 'video_games' && field === 'platform'
       && videoGamePlatformComparable(targetValue)
       && videoGamePlatformComparable(targetValue) === videoGamePlatformComparable(directCandidateValue)) continue;
@@ -714,6 +727,7 @@ export function findMaterialMetadataConflicts(
       }
     }
   }
+  if (coinIdentity?.conflict) conflicts.push(coinIdentity.conflict);
   return conflicts;
 }
 

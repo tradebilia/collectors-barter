@@ -122,9 +122,9 @@ describe('U.S. cent aliases agree across actual score, comparison and hard-ident
     // Omit Cent from this synthetic target title so removing the denomination
     // does not also remove the independent 20-point title/type overlap award.
     const scoreMetadata = buildVisualTargetMetadata({ title: '1886 Indian Head', category: 'coins', itemType: 'single_coin',
-      isGraded: false, fullItemDetails: { country: 'United States', denomination: '1c', year: '1886', variety: 'IndianHead', isGraded: 'No' } });
-    const both = candidate();
-    const absent = candidate({ title: '1886 Indian Head Raw Coin', itemDetails: { variety: 'IndianHead' } });
+      isGraded: false, fullItemDetails: { country: 'United States', denomination: '1c', year: '1886', variety: 'IndianHead', series: 'IndianHeadCent', isGraded: 'No' } });
+    const both = candidate({ itemDetails: { denomination: 'Small Cent', variety: 'IndianHead', series: 'IndianHeadCent' } });
+    const absent = candidate({ title: '1886 Indian Head Raw Coin', itemDetails: { variety: 'IndianHead', series: 'IndianHeadCent' } });
     expect(coinsSingleVisualScore(both, scoreMetadata).score - coinsSingleVisualScore(absent, scoreMetadata).score).toBe(15);
     expect(denominationAwards(absent)).toEqual([]);
     expect(denominationAwards(both)).toHaveLength(1);

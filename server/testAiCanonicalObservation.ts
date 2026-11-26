@@ -14,6 +14,8 @@ import {
 import { readServerNormalizationReport } from '../shared/testAiValuationUse';
 import { isCoinSetTarget } from '../shared/testAiItemType';
 import { compareCoinMintMarks, isUsCoinMintContext } from '../shared/testAiCoinMint';
+import { assessSingleCoinIdentity } from '../shared/testAiCoinIdentity';
+import { parseTestAiDetails } from '../shared/testAiCriteria';
 
 /**
  * Server-owned observation contract for the Test AI sandbox.
@@ -590,6 +592,15 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
   const facts = normalizedFacts(CANONICAL_ADAPTER_REGISTRY[adapterId], sale, {
     serverOwnedIdentity: adapterId === 'mercari_sold_comps',
   });
+  if (canonical.fields.category === 'coins' && (!canonical.fields.itemType || canonical.fields.itemType === 'single coin')) {
+    // Preserve every original provider declaration independently of the preferred
+    // projection. This is only an explicit core/subtype contradiction guard;
+    // unknown identities/subtypes do not add post-visual metadata requirements.
+    const coinIdentity = assessSingleCoinIdentity(parseTestAiDetails(target.itemDetails), target.title,
+      { ...sale, structuredMetadata: [(sale as MarketSale & { structuredMetadata?: unknown }).structuredMetadata,
+        options.candidateIdentityFields] }, sale.title, canonical.fields.country);
+    if (coinIdentity.conflict) return reject(`APPROVAL_COIN_CORE_IDENTITY_CONFLICT: ${coinIdentity.conflict.reason} (${coinIdentity.conflict.targetValue} versus ${coinIdentity.conflict.candidateValue}).`);
+  }
   if (review.verdict !== 'match') {
     const audit = review.visualAudit;
     const rationale = audit?.decidingRationale
@@ -735,6 +746,10 @@ function validApproval(approval: IdentityApprovalV1, facts: CanonicalObservation
   if (!evidence || typeof evidence !== 'object' || Array.isArray(evidence)
     || Object.keys(evidence).some((key) => !EVIDENCE_KEYS.includes(key as keyof VisualEvidence) || typeof evidence[key as keyof VisualEvidence] !== 'boolean')) return false;
   const singleCoin = fields.category === 'coins' && (!fields.itemType || fields.itemType === 'single coin');
+  // Re-check the same narrow contradiction policy using signed facts only.
+  // Final-v2 has no candidate metadata authority; client overlays are irrelevant.
+  if (singleCoin && assessSingleCoinIdentity(fields, fields.title,
+    { normalizedStructuredMetadata: approval.candidateIdentityFields }, facts.title, fields.country).conflict) return false;
   // Old scoped tokens cannot distinguish a genuine provider omission from an
   // unbound structured-only mark. Require a fresh signed presence/absence
   // attestation; all other categories/types retain their existing token policy.
