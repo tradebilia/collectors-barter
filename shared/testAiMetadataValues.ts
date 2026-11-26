@@ -3,8 +3,23 @@ export type TestAiMetadataRecord = Record<string, unknown>;
 /** Primary display order only; independent aliases remain separate observations. */
 export const STRUCTURED_GRADE_ALIASES = ['grade', 'numericGrade', 'finalGrade', 'professionalGrade'] as const;
 
+// Pure label normalization only: never retain provider values or object views.
+const FIELD_KEY_CACHE_LIMIT = 2048;
+const FIELD_KEY_CACHE_MAX_LENGTH = 256;
+const fieldKeyCache = new Map<string, string>();
+
 function fieldKey(value: string): string {
-  return value.normalize('NFKC').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const cacheable = value.length <= FIELD_KEY_CACHE_MAX_LENGTH;
+  if (cacheable) {
+    const cached = fieldKeyCache.get(value);
+    if (cached !== undefined) return cached;
+  }
+  const normalized = value.normalize('NFKC').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  if (cacheable && normalized.length <= FIELD_KEY_CACHE_MAX_LENGTH) {
+    if (fieldKeyCache.size >= FIELD_KEY_CACHE_LIMIT) fieldKeyCache.clear();
+    fieldKeyCache.set(value, normalized);
+  }
+  return normalized;
 }
 
 const PLACEHOLDER = /^(?:unknown|other|n\s*\/?\s*a|not\s+applicable|not\s+(?:available|provided|specified)|null|undefined|none|unspecified|unavailable|missing|not\s+known|unreadable|[-–—?]+)$/i;

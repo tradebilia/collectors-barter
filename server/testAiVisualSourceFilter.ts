@@ -3500,10 +3500,16 @@ export function withMetadataFieldComparisons<T extends Record<string, any>>(targ
   const existing = category === 'video_games' || coinSetContext
     ? fresh
     : existingComparisonRows.length ? existingComparisonRows as MetadataFieldComparison[] : fresh;
+  // Target-only and invocation-local; lazy evaluation keeps branch precedence.
+  let singleUsCoinMintContext: boolean | undefined;
+  const hasSingleUsCoinMintContext = (): boolean => singleUsCoinMintContext ?? (
+    singleUsCoinMintContext = isSingleCoinMintMetadata(targetMetadata)
+      && isUsCoinMintContext(coinMintTargetContext(targetMetadata).country)
+  );
   const canonicalComparisonKey = (field: string): string => movieContext
     && /^(?:title|movieTitle|boxSetName|seriesName)$/i.test(field) ? 'movieTitle'
     : category === 'stamps' && /^(?:hinged|hingeStatus)$/i.test(field) ? normalizedFieldKey('hingeStatus')
-      : isSingleCoinMintMetadata(targetMetadata) && isUsCoinMintContext(coinMintTargetContext(targetMetadata).country) && /^(?:mintMark|mint)$/i.test(field) ? normalizedFieldKey('mintMark')
+      : hasSingleUsCoinMintContext() && /^(?:mintMark|mint)$/i.test(field) ? normalizedFieldKey('mintMark')
       : coinSetContext ? normalizedFieldKey(coinSetIdentityField(field) ?? field) : normalizedFieldKey(field);
   const comparisonQuality = (row: MetadataFieldComparison): number => [row.targetValue, row.candidateValue, row.titleDerivedStatus === 'match' ? row.titleDerivedValue : ''].filter(value => meaningfulMetadataText(value)).length;
   const freshByKey = new Map(fresh.map((row) => [normalizedFieldKey(row.fieldKey ?? row.targetField), row]));
