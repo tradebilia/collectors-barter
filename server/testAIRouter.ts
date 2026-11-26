@@ -59,6 +59,7 @@ import { lookupTheCardApi } from './theCardApi';
 import { lookupCardsightAi } from './cardsightAi';
 import { evaluateSoldCompPriceSafety, HIGH_VALUE_SOLD_COMP_MAX_RATIO, HIGH_VALUE_SOLD_COMP_MIN_RATIO, HIGH_VALUE_SOLD_COMP_TRADE_VALUE_THRESHOLD } from '../shared/testAiSoldCompSafety';
 import { normalizeEbayMarketplaceCandidate } from './ebayMarketplaceCandidate';
+import { toEbayActiveVisualFilterResponse } from './ebayActiveResponseDto';
 import { lookupCollectAuctions, lookupLelandsAuctions, lookupPristineAuctions } from './parseAuctionMarketData';
 import { lookupSiriusSportsAuctions } from './siriusSportsAuctionMarketData';
 import { lookupComcListings } from './parseComcMarketData';
@@ -379,6 +380,18 @@ export function normalizeSearchGrade(value: string | undefined, category: string
   const isPcgsCoin = category === 'coins' && /^pcgs$/i.test(certificationCompany.trim());
   if (isPcgsCoin && /^[A-Za-z]{1,8}\s*\d{1,3}(?:\+)?(?:\s*[A-Za-z]{1,12})?$/i.test(normalized)) {
     return normalized.replace(/\s+/g, '').toUpperCase();
+  }
+  const isOtherKnownCoinGrader = category === 'coins'
+    && /^(?:NGC|ANACS|ICG|SEGS|SGS)$/i.test(certificationCompany.trim());
+  const isScalarNumeric = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(normalized);
+  if (isOtherKnownCoinGrader && !isScalarNumeric) {
+    // Validate the entire structured coin label, not a grade substring in a title.
+    // Keep independent qualifiers separated and never silently discard a plus.
+    if (!/^(?:(?:MS|PR|PF|SP|AU|AG|PO|FR|VG|VF|XF|EF|G|F)\s*)?\d/i.test(normalized)) return null;
+    const comparable = parseComparableGrade(normalized, { allowBareNumeric: true, category: 'coins' });
+    if (!comparable || comparable.qualifierUncertain || !/^\d+$/.test(comparable.numeric)
+      || Number(comparable.numeric) > 70) return null;
+    return normalized.replace(/^([A-Za-z]+)\s+(?=\d)/, '$1').replace(/\s+/g, ' ').toUpperCase();
   }
   const parsedGrade = parseFloat(normalized);
   return Number.isFinite(parsedGrade) && parsedGrade > 0 ? (normalized.includes('.') ? parsedGrade.toFixed(1) : String(parsedGrade)) : null;
@@ -2914,7 +2927,7 @@ export const testAIRouter = router({
           }),
           metrics,
           visualMatchMetrics,
-          visualFilter: combinedVisualFilter,
+          visualFilter: toEbayActiveVisualFilterResponse(combinedVisualFilter),
           preVisionFilter: {
             excludedCount: preVisionExcludedListings.length,
             excludedListings: preVisionExcludedListings.slice(0, 100).map((s: any) => ({
