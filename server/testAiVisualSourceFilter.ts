@@ -1544,23 +1544,45 @@ export function conservativeComicVisualReviews(
 }
 
 const TARGET_METADATA_FIELD_CACHE_LIMIT = 32;
+const TARGET_METADATA_FIELD_KEYS_LIMIT = 256;
+const TARGET_METADATA_CACHE_MAX_LENGTH = 200000;
+const TARGET_METADATA_KEY_MAX_LENGTH = 256;
+const TARGET_METADATA_VALUE_MAX_LENGTH = 4096;
 const targetMetadataFieldCache = new Map<string, Map<string, string>>();
 
-function metadataValue(metadata: string, key: string): string {
-  let fields = targetMetadataFieldCache.get(metadata);
-  if (!fields) {
-    fields = new Map<string, string>();
-    for (const match of metadata.matchAll(/(?:^|;)\s*([A-Za-z][A-Za-z0-9_]*)=([^;]*)/g)) {
-      const normalizedKey = match[1].toLowerCase();
-      if (!fields.has(normalizedKey)) fields.set(normalizedKey, match[2].trim());
-    }
-    if (targetMetadataFieldCache.size >= TARGET_METADATA_FIELD_CACHE_LIMIT) {
-      const oldest = targetMetadataFieldCache.keys().next().value;
-      if (oldest !== undefined) targetMetadataFieldCache.delete(oldest);
-    }
-    targetMetadataFieldCache.set(metadata, fields);
+// Bounds affect retention only; misses keep the original computation semantics.
+function retainBoundedCacheEntry<T>(cache: Map<string, T>, key: string, value: T, limit: number): void {
+  if (!cache.has(key) && cache.size >= limit) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
   }
-  return fields.get(key.toLowerCase()) ?? "";
+  cache.set(key, value);
+}
+
+function metadataValue(metadata: string, key: string): string {
+  const cacheable = metadata.length <= TARGET_METADATA_CACHE_MAX_LENGTH && key.length <= TARGET_METADATA_KEY_MAX_LENGTH;
+  let fields = cacheable ? targetMetadataFieldCache.get(metadata) : undefined;
+  const cached = fields?.get(key);
+  if (cached !== undefined) return cached;
+  // Preserve the archival requested-key regex, first match, case and delimiters.
+  let pattern: RegExp;
+  try { pattern = new RegExp(`(?:^|;)\\s*${key}=([^;]*)`, "i"); }
+  catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    // Dynamic field labels need not be valid regex syntax. A malformed pattern
+    // uses its literal spelling instead of reviving the archival SyntaxError.
+    const literalKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    pattern = new RegExp(`(?:^|;)\\s*${literalKey}=([^;]*)`, "i");
+  }
+  const value = metadata.match(pattern)?.[1]?.trim() ?? "";
+  if (cacheable && value.length <= TARGET_METADATA_VALUE_MAX_LENGTH) {
+    if (!fields) {
+      fields = new Map<string, string>();
+      retainBoundedCacheEntry(targetMetadataFieldCache, metadata, fields, TARGET_METADATA_FIELD_CACHE_LIMIT);
+    }
+    retainBoundedCacheEntry(fields, key, value, TARGET_METADATA_FIELD_KEYS_LIMIT);
+  }
+  return value;
 }
 
 function metadataDetails(metadata: string): Record<string, unknown> {
@@ -2162,20 +2184,33 @@ function extractTargetTitle(metadata: string): string {
 const TARGET_ITEM_DETAILS_CACHE_LIMIT = 16;
 const targetItemDetailsCache = new Map<string, Readonly<Record<string, unknown>>>();
 
+function copyTargetItemDetails(details: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  // Primitive-only targets keep the cheap path; arrays and nested JSON are owned.
+  return Object.values(details).some(value => value !== null && typeof value === "object")
+    ? structuredClone(details)
+    : { ...details };
+}
+
 function extractTargetItemDetails(metadata: string): Record<string, unknown> {
 	const cached = targetItemDetailsCache.get(metadata);
-	if (cached) return { ...cached };
+  if (cached) {
+    try { return copyTargetItemDetails(cached); }
+    catch { targetItemDetailsCache.delete(metadata); }
+  }
   const raw = metadata.match(/(?:^|;)\s*(?:fullItemDetails|itemDetails|details|catalog)=(.*)$/i)?.[1]?.trim();
 	if (!raw || raw.toLowerCase() === "unknown") return {};
   try {
 		const parsed = parseTestAiDetails(raw);
 		const details = Object.freeze({ ...parsed, ...extractCandidateStructuredMetadata({ fullItemDetails: parsed }) });
-		if (targetItemDetailsCache.size >= TARGET_ITEM_DETAILS_CACHE_LIMIT) {
-			const oldest = targetItemDetailsCache.keys().next().value;
-			if (oldest !== undefined) targetItemDetailsCache.delete(oldest);
-		}
-		targetItemDetailsCache.set(metadata, details);
-		return { ...details };
+    let result: Record<string, unknown>;
+    try { result = copyTargetItemDetails(details); }
+    // An exceptionally deep JSON graph may not be cloneable. It is freshly
+    // parsed and uncached, so returning it preserves behavior and isolation.
+    catch { return { ...details }; }
+    if (metadata.length <= TARGET_METADATA_CACHE_MAX_LENGTH) {
+      retainBoundedCacheEntry(targetItemDetailsCache, metadata, details, TARGET_ITEM_DETAILS_CACHE_LIMIT);
+    }
+    return result;
   } catch {
 		return {};
   }
@@ -3005,11 +3040,15 @@ function normalizedRankingReason(value: unknown): string {
 function compactRankingReason(value: unknown): string {
 	return normalizedRankingReason(value).replace(/\s+/g, "");
 }
+const RANKING_SCORE_FIELDS_CACHE_LIMIT = 256;
+const RANKING_POTENTIAL_POINTS_CACHE_LIMIT = 2048;
+const RANKING_CACHE_KEY_MAX_LENGTH = 512;
 function rankingScoreFieldsForCategory(category: string, itemType: string): readonly (readonly [string, number])[] {
   const categoryKey = normalizedChoice(category);
   const typeKey = normalizedChoice(itemType);
-  const cacheKey = `${categoryKey}\u0000${typeKey}`;
-  const cached = rankingScoreFieldsCache.get(cacheKey);
+  const cacheKey = JSON.stringify([categoryKey, typeKey]);
+  const cacheable = cacheKey.length <= RANKING_CACHE_KEY_MAX_LENGTH;
+  const cached = cacheable ? rankingScoreFieldsCache.get(cacheKey) : undefined;
   if (cached) return cached;
   let fields: readonly (readonly [string, number])[] = [];
   if (categoryKey === 'autographs') fields = AUTOGRAPH_SCORE_FIELDS;
@@ -3027,20 +3066,22 @@ function rankingScoreFieldsForCategory(category: string, itemType: string): read
   else if (categoryKey === 'stamps') fields = typeKey.includes('set') ? STAMPS_SET_SCORE_FIELDS : STAMPS_SINGLE_SCORE_FIELDS;
   else if (categoryKey === 'comics') fields = COMICS_SINGLE_SCORE_FIELDS;
   else if (categoryKey === 'original_art') fields = ORIGINAL_ART_SCORE_FIELDS;
-  rankingScoreFieldsCache.set(cacheKey, fields);
+  if (cacheable) retainBoundedCacheEntry(rankingScoreFieldsCache, cacheKey, fields, RANKING_SCORE_FIELDS_CACHE_LIMIT);
   return fields;
 }
 const rankingScoreFieldsCache = new Map<string, readonly (readonly [string, number])[]>();
 const rankingPotentialPointsCache = new Map<string, number>();
 function rankingPotentialPointsForField(category: string, itemType: string, field: string): number {
-  const cacheKey = `${normalizedChoice(category)}\u0000${normalizedChoice(itemType)}\u0000${field}`;
-  const cached = rankingPotentialPointsCache.get(cacheKey);
+  // All actual inputs participate; tuple encoding cannot alias embedded NULs.
+  const cacheKey = JSON.stringify([category, itemType, field]);
+  const cacheable = cacheKey.length <= RANKING_CACHE_KEY_MAX_LENGTH;
+  const cached = cacheable ? rankingPotentialPointsCache.get(cacheKey) : undefined;
   if (cached !== undefined) return cached;
   const fields = rankingScoreFieldsForCategory(category, itemType);
   const fieldKey = rankingAwardFieldKey(field, category, itemType);
   const points = fields.filter(([candidateField]) => rankingAwardFieldKey(candidateField, category, itemType) === fieldKey)
     .reduce((sum, [, points]) => sum + points, 0);
-  rankingPotentialPointsCache.set(cacheKey, points);
+  if (cacheable) retainBoundedCacheEntry(rankingPotentialPointsCache, cacheKey, points, RANKING_POTENTIAL_POINTS_CACHE_LIMIT);
   return points;
 }
 function rankingContributionForField(listing: VisualSourceCandidate, key: string, _fieldLabel: string, candidateValue: string, titleDerivedValue: string, category = "", itemType = ""): MetadataFieldComparison["rankingContribution"] {
