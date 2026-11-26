@@ -245,15 +245,18 @@ describe("Stage 5 actual visual execution receipts", () => {
   });
 
   it("retains completed operational receipts and unstarted selections after an unexpected outer catch", async () => {
-    let clockReads = 0;
-    // Actual filter completes its first batch; its next deadline read throws.
-    // This controls only the clock, not filter/module/adjudication logic.
+    let completedResponses = 0;
+    // Inject the fatal admission read after the initial four responses, not
+    // after a batch-specific number of clock reads. Rolling workers check each
+    // claim; all admitted peers must drain before the fail-closed result.
     vi.spyOn(Date, "now").mockImplementation(() => {
-      clockReads += 1;
-      if (clockReads === 3) throw new Error("isolated outer deadline read failure");
+      if (completedResponses >= 4) throw new Error("isolated outer deadline read failure");
       return 0;
     });
-    model.mockResolvedValue(response());
+    model.mockImplementation(() => Promise.resolve(response()).then(value => {
+      completedResponses += 1;
+      return value;
+    }));
     const result = await run(input(8));
     expect(model).toHaveBeenCalledTimes(4);
     expect(result.status).toBe("provider_unavailable");

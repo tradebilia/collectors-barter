@@ -1,6 +1,7 @@
 import { invokeLLM, type ImageContent, type TextContent, type LlmProvider } from "./_core/llm";
 import { parseAnalyzerResponse } from "./testAiResponse";
 import { diagnoseVisualResponse } from "../shared/testAiVisualFailure";
+import { runVisualReviewWindow } from "./testAiVisualReviewScheduler";
 import { candidateImageReferences } from "../shared/testAiCandidateImages";
 import { autographAuthenticationCompaniesEquivalent, findMaterialMetadataConflicts, metadataConflictReviewReason, mexicanCoinOneOnzaEquivalent, usCoinOneDollarEquivalent, videoGamePlatformComparable, videoGamePlatformFromTitle } from "../shared/testAiMetadataConflict";
 import { findAutographAuthenticatorInText, normalizeAutographAuthenticator } from "../shared/testAiAutographAuthentication";
@@ -8836,21 +8837,17 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
     let deadlineReached = false;
     let lastError: unknown;
 	    const reviewDeadline = Math.min(
-	      Date.now() + VISUAL_REVIEW_OVERALL_DEADLINE_MS,
-	      Number.isFinite(args.reviewDeadlineAt) ? Number(args.reviewDeadlineAt) : Number.POSITIVE_INFINITY,
-	    );
-    // Keep each comparison one-to-one and run four at a time. A later explicit
-    // review-more action can expand beyond this initial queue.
+		      Date.now() + VISUAL_REVIEW_OVERALL_DEADLINE_MS,
+		      Number.isFinite(args.reviewDeadlineAt) ? Number(args.reviewDeadlineAt) : Number.POSITIVE_INFINITY,
+		    );
+    // Keep one-to-one comparisons and four complete chains active. Refill only
+    // within the current adaptive window, preserving ordered finalization.
     for (let windowOffset = 0; windowOffset < reviewQueue.length; windowOffset += VISUAL_REVIEW_BATCH_SIZE) {
       const window = reviewQueue.slice(windowOffset, windowOffset + VISUAL_REVIEW_BATCH_SIZE);
-      for (let offset = 0; offset < window.length; offset += 4) {
-      if (Date.now() >= reviewDeadline) {
-        deadlineReached = true;
-        markUnreachedQueue("overall_deadline");
-        break;
-      }
-      const batch = window.slice(offset, offset + 4);
-      const batchResults = await Promise.all(batch.map(async (candidate) => {
+      const windowResult = await runVisualReviewWindow({
+        candidates: window,
+        canAdmit: () => Date.now() < reviewDeadline,
+        reviewCandidate: async (candidate) => {
       const content: Array<TextContent | ImageContent> = [
         {
           type: "text",
@@ -9157,8 +9154,9 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
           : review),
         error: null,
       };
-      }));
-      for (const result of batchResults) {
+        },
+      });
+      for (const result of windowResult.results) {
         reviews.push(...result.reviews);
         if (result.reviews.length) completedBatches += 1;
         if (result.error) {
@@ -9166,7 +9164,10 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
           if (result.error instanceof VisualReviewTimeoutError) timedOutCount += 1;
         }
       }
-      reviewedCandidateCount += batch.length;
+      reviewedCandidateCount += windowResult.admittedCount;
+      if (windowResult.deadlineReached) {
+        deadlineReached = true;
+        markUnreachedQueue("overall_deadline");
       }
       if (deadlineReached) break;
       const acceptedMatches = finalizeVisualIdentityReviews(reviews, preparedListings, targetMetadata)
