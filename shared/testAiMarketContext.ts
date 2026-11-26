@@ -1,5 +1,6 @@
 import type { CandidateDisplayRow } from './testAiCandidateLedger';
-import { candidateExecutionReceipt, hasActualVisualResponse } from './testAiCandidateStatus';
+import { candidateExecutionReceipt, formatCandidateDisplayPrice, hasActualVisualResponse, isHardCandidateDisplayException } from './testAiCandidateStatus';
+import { hasCandidateImageReference } from './testAiCandidateImages';
 import { meaningfulMetadataText, metadataBooleanState } from './testAiMetadataValues';
 import { parseComparableGrade, readSourceGradeClaimsFromTitle } from './testAiGradeComparison';
 import { isRetiredTestAiSource } from './testAiRetiredSources';
@@ -116,4 +117,54 @@ export function currentMarketContextGradingHold(row: CandidateDisplayRow): Gradi
     reason: gradingUnknownReason ?? details.find(reason => /grad(?:e|ed|ing)|certif/i.test(reason))
       ?? 'Required grading compatibility is not confirmed. Verify that both items have compatible grading status and any required grade and certification before including this listing in Current Market Context.' };
   return null;
+}
+
+/** Context cohort only, never completed-sale approval or signing authority.
+ * An earlier usable response cannot authorize an unresolved deciding attempt.
+ */
+export function isConfirmedCurrentMarketVisualMatch(row: CandidateDisplayRow): boolean {
+  const receipt = candidateExecutionReceipt(row);
+  if (!hasActualVisualResponse(row) || receipt?.state !== 'completed'
+    || receipt.identity?.origin !== 'visual' || receipt.identity.result !== 'match'
+    || receipt.identity.reviewVerdict !== 'match' || receipt.hardExclusion) return false;
+  const last = receipt.attempts[receipt.attempts.length - 1];
+  if (last?.outcome !== 'usable_review') return false;
+  if ([row.visualReviewStatus, row.visualIdentityResult].some(value => ['mismatch', 'rough_match', 'unreadable', 'manual_unknown'].includes(value))) return false;
+  const audit = row.visualAudit;
+  if (audit?.retryStatus === 'failed' || audit?.adjudicationStatus === 'unavailable') return false;
+  if (audit?.finalPass === 'high_resolution_retry') {
+    if (audit.retryVerdict !== 'match' || !receipt.attempts.some(attempt => attempt.stage === 'high_resolution_retry' && attempt.outcome === 'usable_review')) return false;
+  } else if (audit?.finalPass === 'initial' && audit.initialVerdict !== 'match') return false;
+  return true;
+}
+
+export type CurrentMarketContextAdmission = {
+  eligible: boolean;
+  basis: 'visual_match' | 'candidate_image_unavailable' | 'held';
+};
+
+/** One cohort for cards, Run Summary and asking-price metrics. No image means
+ * absent candidate references, not a failed fetch, missing target, pending review,
+ * score/cap exclusion or an unconfirmed response.
+ */
+export function currentMarketContextAdmission(row: CandidateDisplayRow): CurrentMarketContextAdmission {
+  const held: CurrentMarketContextAdmission = { eligible: false, basis: 'held' };
+  if (!isCurrentMarketContextSource({ ...row, role: row.sourceRole ?? row.sourceRelevance?.role ?? row.role })
+    || ['CURRENT_SALES_PRIMARY', 'HISTORIC_MARKET_CONTEXT', 'FINAL_HARD_EXCLUDED'].includes(row.valuationUse?.use?.code)
+    || isHardCandidateDisplayException(row) || candidateExecutionReceipt(row)?.hardExclusion
+    || row.evidenceDisposition === 'rejected_objective_conflict'
+    || row.evidenceDisposition === 'pre_vision_score_excluded'
+    || currentMarketContextGradingHold(row)) return held;
+  if (isConfirmedCurrentMarketVisualMatch(row)) return { eligible: true, basis: 'visual_match' };
+  if (hasCandidateImageReference(row) || formatCandidateDisplayPrice(row) === 'Price unavailable') return held;
+  if ([row.visualReviewStatus, row.visualIdentityResult].some(value => value && value !== 'not_reviewed')) return held;
+  const receipt = candidateExecutionReceipt(row);
+  if (receipt && (receipt.attempts.length || receipt.selectedForReview
+    || receipt.state !== 'not_dispatched'
+    || !['candidate_image_unavailable', 'workflow_context_only'].includes(receipt.reasonCode)
+    || receipt.identity?.origin === 'visual' || receipt.identity?.result === 'mismatch')) return held;
+  // A malformed/unknown receipt is not evidence of a missing candidate image.
+  if (row.visualExecution && !receipt) return held;
+  if (row.visualAudit) return held;
+  return { eligible: true, basis: 'candidate_image_unavailable' };
 }

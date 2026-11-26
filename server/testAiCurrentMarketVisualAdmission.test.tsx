@@ -1,0 +1,335 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+
+// Offline only: no setupFiles/.env, database, real HTTP or model invocation.
+// The actual visual executor/parser, display ledger, decisions and React render
+// remain real. Only explicit synthetic model replies may cross the model seam.
+const offline = vi.hoisted(() => ({
+  model: vi.fn<(...args: any[]) => Promise<any>>(async () => { throw new Error('Unconfigured model call forbidden'); }),
+  fetch: vi.fn(() => { throw new Error('Network forbidden'); }),
+  db: vi.fn(() => { throw new Error('Database forbidden'); }),
+}));
+vi.mock('./_core/llm', () => ({ invokeLLM: offline.model }));
+vi.mock('./_core/env', () => ({ ENV: { jwtSecret: 'visual-admission-offline-key', appId: 'offline' } }));
+vi.mock('./db', () => ({ getDb: offline.db, requireDb: offline.db }));
+
+import { candidateFinalDecision } from '../client/src/components/test-ai/candidateFinalDecision';
+import {
+  TestAiEvidenceReview, evidenceReviewCandidates, summarizeCurrentMarketPrices,
+  summarizeHistoricMarketContext, summarizeUsedValuationPrices,
+} from '../client/src/components/test-ai/TestAiEvidenceReview';
+import { TestAiCandidateDisplayProvider } from '../client/src/components/TestAiCandidateStatus';
+import { stampCandidateDisplayIntake } from '../shared/testAiCandidateLedger';
+import { candidateExecutionReceipt, hasActualVisualResponse } from '../shared/testAiCandidateStatus';
+import { normalizeMarketplaceCandidate } from '../shared/testAiMarketplaceCandidate';
+import { normalizeTestAiEvidence } from '../shared/testAiEvidenceNormalization';
+import { createNotDispatchedVisualExecution, type VisualExecution, type VisualExecutionReasonCode } from '../shared/testAiVisualExecution';
+import { buildMetadataFieldComparisons, buildVisualTargetMetadata, filterVisualSourceCandidates } from './testAiVisualSourceFilter';
+
+type Row = Record<string, any>;
+const TITLE = '1950 MINT SILVER SET of U.S. COINS LUSTROUS CHOICE/GEM BRILLIANT UNCIRCULATED';
+const IMAGE = 'https://example.test/current-market/candidate.jpg';
+const TARGET_IMAGE = 'https://example.test/current-market/target.jpg';
+const ITEM = { id: 1, title: TITLE, category: 'coins', itemType: 'coin_set', primaryPhotoUrl: TARGET_IMAGE };
+const EMPTY = { count: 0, low: null, high: null, average: null };
+const NO_IMAGE_LABEL = 'CURRENT MARKET CONTEXT — CANDIDATE IMAGE UNAVAILABLE';
+const clone = <T,>(value: T): T => structuredClone(value);
+const attempt = (stage: 'initial' | 'high_resolution_retry' = 'initial', outcome: 'usable_review' | 'error' | 'started' | 'no_decision' | 'timed_out' = 'usable_review') => ({
+  ordinal: stage === 'initial' ? 1 : 2, stage, format: 'json_schema' as const, outcome,
+});
+const receipt = (verdict: 'match' | 'rough_match' | 'unreadable' | 'mismatch' = 'match'): VisualExecution => ({
+  version: 1, state: 'completed', reasonCode: 'review_returned', selectedForReview: true, hardExclusion: false,
+  identity: { origin: 'visual', result: verdict === 'match' ? 'match' : verdict === 'mismatch' ? 'mismatch' : 'manual_unknown', reviewVerdict: verdict },
+  attempts: [attempt()],
+});
+const active = (name: string, patch: Row = {}): Row => ({
+  sourceId: 'ebay_active', sourceRole: 'asking_price_context', saleStatus: 'active', priceBasis: 'asking',
+  title: name, itemId: `offline-${name}`, metadataOriginOccurrenceKey: `ebay_active:offline:${name}`,
+  price: 200, currency: 'USD', imageUrl: IMAGE, metadataMatchScore: 75, metadataMatchRank: 1,
+  evidenceDisposition: 'context_only', visualReviewStatus: 'match', visualExecution: receipt(), ...patch,
+});
+const imageLess = (name = 'Genuine image-less candidate', patch: Row = {}) => active(name, {
+  imageUrl: undefined, visualReviewStatus: 'not_reviewed',
+  visualExecution: createNotDispatchedVisualExecution('candidate_image_unavailable'), ...patch,
+});
+const source = (rows: Row[], id = 'ebay_active') => ({ id, label: id === 'ebay_active' ? 'eBay Active' : id, packet: { listings: rows } });
+
+function render(rows: Row[], side: 'left' | 'right', outcome?: any, sources = [source(rows)]): string {
+  return renderToStaticMarkup(createElement(TestAiCandidateDisplayProvider, {
+    side: side === 'left' ? 'item_a' : 'item_b', outcome,
+    children: createElement(TestAiEvidenceReview, { item: ITEM, side, summary: normalizeTestAiEvidence(ITEM, []), sources }),
+  }));
+}
+function block(html: string, label: string): string {
+  const start = html.indexOf(`aria-label="${label}"`);
+  expect(start, `Rendered ${label} section`).toBeGreaterThanOrEqual(0);
+  const next = html.indexOf('aria-label=', start + label.length + 15);
+  return html.slice(start, next < 0 ? undefined : next);
+}
+function stat(html: string, label: string): string | undefined {
+  return html.match(new RegExp(`<p[^>]*>([^<]+)</p><p[^>]*>${label}</p>`))?.[1];
+}
+function cards(html: string): string[] {
+  return html.split(/<li[^>]*data-candidate-card="true"[^>]*>/).slice(1);
+}
+function expectAskingSummary(html: string, expected: { count: number; low: string; high: string; average: string }) {
+  const prices = block(html, 'Prices from current market context');
+  expect(stat(prices, 'Low Asking Price')).toBe(expected.low);
+  expect(stat(prices, 'High Asking Price')).toBe(expected.high);
+  expect(stat(prices, 'Average Asking Price')).toBe(expected.average);
+  expect(prices).toContain(`Based on ${expected.count} active listing`);
+  expect(prices).toContain('do not set the primary sold-comps value');
+}
+function expectHeld(row: Row) {
+  expect(candidateFinalDecision(row).code).not.toMatch(/^ACTIVE_MARKET_CONTEXT/);
+  expect(summarizeCurrentMarketPrices([row])).toEqual(EMPTY);
+  for (const side of ['left', 'right'] as const) {
+    const html = render([row], side);
+    expect(html).toContain(`aria-label="${side === 'left' ? 'Item A' : 'Item B'} evidence review"`);
+    expect(stat(html, 'Candidates')).toBe('1');
+    expect(stat(html, 'Current market context')).toBe('0');
+    expect(stat(html, 'Used in valuation')).toBe('0');
+    expect(cards(html)).toHaveLength(1);
+    expect(cards(html)[0]).toContain(row.title);
+    expect(cards(html)[0]).not.toMatch(/data-final-decision-code="ACTIVE_MARKET_CONTEXT/);
+    expectAskingSummary(html, { count: 0, low: 'Not available', high: 'Not available', average: 'Not available' });
+  }
+}
+
+beforeEach(() => { offline.model.mockReset(); offline.model.mockImplementation(() => { throw new Error('Unconfigured model call forbidden'); }); offline.fetch.mockClear(); offline.db.mockClear(); vi.stubGlobal('fetch', offline.fetch); });
+afterEach(() => { expect(offline.fetch).not.toHaveBeenCalled(); expect(offline.db).not.toHaveBeenCalled(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+describe('actual Item A/B CoinSet Current Market Context visual admission', () => {
+  it.each(['left', 'right'] as const)('%s retains screenshot rank 5/6 score 50 images but excludes not_reviewed rows from counts, prices and context cards', side => {
+    const rows = [5, 6].map(rank => active(`${TITLE} — retained rank ${rank}`, {
+      metadataMatchRank: rank, metadataMatchScore: 50, price: rank === 5 ? 1 : 999,
+      visualReviewStatus: 'not_reviewed', visualExecution: createNotDispatchedVisualExecution('selection_excluded'),
+    }));
+    const packet = { listings: rows, visualFilter: { contextListings: clone(rows) } };
+    const retained = evidenceReviewCandidates({ id: 'ebay_active', label: 'eBay Active', packet });
+    expect(retained).toHaveLength(2);
+    expect(retained.map(row => [row.metadataMatchRank, row.metadataMatchScore, row.imageUrl])).toEqual([[5, 50, IMAGE], [6, 50, IMAGE]]);
+    const html = render(retained, side);
+    expect(stat(html, 'Candidates')).toBe('2'); expect(stat(html, 'Not used')).toBe('2');
+    expect(cards(html)).toHaveLength(2);
+    expect(html).toContain('Rank #5'); expect(html).toContain('Rank #6');
+    expect(html.match(/Score 50\/100/g)).toHaveLength(2);
+    expect(html.match(/alt="Candidate item"/g)).toHaveLength(2);
+    expect(stat(html, 'Current market context')).toBe('0');
+    expect(html).not.toMatch(/data-final-decision-code="ACTIVE_MARKET_CONTEXT/);
+    expectAskingSummary(html, { count: 0, low: 'Not available', high: 'Not available', average: 'Not available' });
+  });
+
+  it('uses the actual executor/parser completed receipt for an exact match, asking-only on both item sides', async () => {
+    offline.model.mockResolvedValue({ choices: [{ message: { content: JSON.stringify({ reviews: [{
+      candidateIndex: 0, verdict: 'match', confidence: 'high', rationale: 'Synthetic comparison confirms the same complete raw set.',
+      visualDifferences: [], visualEvidence: { identityMatches: true, artworkMatches: true, rawOrLooseVisible: true, slabVisible: false },
+    }] }) } }] });
+    const metadata = buildVisualTargetMetadata({ title: TITLE, category: 'coins', itemType: 'coin_set', fullItemDetails: {
+      setName: 'Silver Set', year: '1950', country: 'United States', setType: 'Mint Set', numberOfCoins: 5, isGraded: 'No',
+    } });
+    const result = await filterVisualSourceCandidates({ sourceRole: 'marketplace', sourceLabel: 'Offline CoinSet',
+      targetImageUrl: TARGET_IMAGE, targetMetadata: metadata, visualProvider: 'openai',
+      listings: [active(TITLE, { visualExecution: undefined, visualReviewStatus: undefined, price: 220 })] });
+    expect(offline.model).toHaveBeenCalledTimes(1);
+    const row = result.listings[0];
+    expect(candidateExecutionReceipt(row)).toMatchObject({ state: 'completed', identity: { origin: 'visual', result: 'match', reviewVerdict: 'match' } });
+    expect(hasActualVisualResponse(row)).toBe(true);
+    expect(row.visualExecution?.attempts.at(-1)?.outcome).toBe('usable_review');
+    expect(candidateFinalDecision(row).code).toBe('ACTIVE_MARKET_CONTEXT_MATCH');
+    expect(summarizeCurrentMarketPrices([row])).toEqual({ count: 1, low: 220, high: 220, average: 220 });
+    expect(summarizeUsedValuationPrices([row])).toEqual(EMPTY);
+    for (const side of ['left', 'right'] as const) {
+      const html = render([row], side);
+      expect(stat(html, 'Candidates')).toBe('1'); expect(stat(html, 'Current market context')).toBe('1');
+      expect(stat(html, 'Used in valuation')).toBe('0');
+      expect(cards(html)[0]).toContain('data-final-decision-code="ACTIVE_MARKET_CONTEXT_MATCH"');
+      expect(cards(html)[0]).toContain('MATCH CONFIRMED — CURRENT MARKET CONTEXT');
+      expectAskingSummary(html, { count: 1, low: '$220', high: '$220', average: '$220' });
+      expect(block(html, 'Prices from items used in valuation')).toContain('Based only on 0 candidates');
+    }
+  });
+});
+
+const heldCases: Array<[string, Row]> = [
+  ['raw match flags without a receipt', { visualExecution: undefined, visualIdentityResult: 'match', visualMatchConfirmed: true }],
+  ['audit match and required flags without dispatch', { visualExecution: undefined, visualRequirement: 'required', visualAudit: { finalPass: 'initial', initialVerdict: 'match' } }],
+  ['legacy unknown receipt with stale match', { visualExecution: { ...receipt(), state: 'unknown', attempts: [] } }],
+  ['not reviewed with available image', { visualReviewStatus: 'not_reviewed', visualExecution: createNotDispatchedVisualExecution('workflow_context_only') }],
+  ['rough match response', { visualReviewStatus: 'rough_match', visualExecution: receipt('rough_match') }],
+  ['unreadable response', { visualReviewStatus: 'unreadable', visualExecution: receipt('unreadable') }],
+  ['mismatch response', { visualReviewStatus: 'mismatch', visualExecution: receipt('mismatch') }],
+  ['rough receipt despite raw match flags', { visualReviewStatus: 'match', visualExecution: receipt('rough_match'), visualIdentityResult: 'match' }],
+  ['unreadable receipt despite raw match flags', { visualReviewStatus: 'match', visualExecution: receipt('unreadable') }],
+  ['mismatch receipt despite raw match flags', { visualReviewStatus: 'match', visualExecution: receipt('mismatch') }],
+  ['contrary raw rough verdict despite completed match receipt', { visualReviewStatus: 'rough_match' }],
+  ['contrary raw unreadable verdict despite completed match receipt', { visualReviewStatus: 'unreadable' }],
+  ['contrary raw mismatch verdict despite completed match receipt', { visualReviewStatus: 'mismatch' }],
+  ['provider failed before any usable review', { visualExecution: { ...receipt(), state: 'dispatched_inconclusive', reasonCode: 'provider_error', attempts: [attempt('initial', 'error')] } }],
+  ['timed out before any usable review', { visualExecution: { ...receipt(), state: 'timed_out', reasonCode: 'candidate_timeout', attempts: [attempt('initial', 'timed_out')] } }],
+  ['pending initial call', { visualExecution: { ...receipt(), state: 'selected_pending', attempts: [attempt('initial', 'started')] } }],
+  ['selected but not dispatched', { visualExecution: { ...createNotDispatchedVisualExecution('selected_not_dispatched'), state: 'selected_pending', selectedForReview: true } }],
+  ['review cap', { visualReviewStatus: 'not_reviewed', visualExecution: createNotDispatchedVisualExecution('selection_excluded') }],
+  ['adaptive review window skip', { visualExecution: createNotDispatchedVisualExecution('adaptive_window_limit') }],
+  ['adaptive match-target skip', { visualExecution: createNotDispatchedVisualExecution('adaptive_match_target') }],
+  ['overall deadline skip', { visualExecution: createNotDispatchedVisualExecution('overall_deadline') }],
+  ['pre-vision score exclusion even without images', { imageUrl: undefined, visualReviewStatus: 'not_reviewed', evidenceDisposition: 'pre_vision_score_excluded', visualExecution: createNotDispatchedVisualExecution('candidate_image_unavailable') }],
+  ['usable retry without actual initial dispatch', { visualExecution: { ...receipt(), attempts: [attempt('high_resolution_retry')] } }],
+  ['non-visual identity origin', { visualExecution: { ...receipt(), identity: { origin: 'unknown', result: 'match', reviewVerdict: 'match' } } }],
+  ['missing exact receipt verdict', { visualExecution: { ...receipt(), identity: { origin: 'visual', result: 'match' } } }],
+  ['noncompleted state despite retained usable attempt', { visualExecution: { ...receipt(), state: 'dispatched_inconclusive' } }],
+  ['stale initial match with deciding retry rough', { visualAudit: { finalPass: 'high_resolution_retry', retryStatus: 'performed', initialVerdict: 'match', retryVerdict: 'rough_match' }, visualExecution: { ...receipt(), attempts: [attempt(), attempt('high_resolution_retry')] } }],
+  ['stale initial match with deciding retry unreadable', { visualAudit: { finalPass: 'high_resolution_retry', retryStatus: 'performed', initialVerdict: 'match', retryVerdict: 'unreadable' }, visualExecution: { ...receipt(), attempts: [attempt(), attempt('high_resolution_retry')] } }],
+  ['stale initial match with deciding retry mismatch', { visualAudit: { finalPass: 'high_resolution_retry', retryStatus: 'performed', initialVerdict: 'match', retryVerdict: 'mismatch' }, visualExecution: { ...receipt(), attempts: [attempt(), attempt('high_resolution_retry')] } }],
+  ['failed final retry cannot borrow a usable initial match', { visualAudit: { finalPass: 'high_resolution_retry', retryStatus: 'failed', initialVerdict: 'match' }, visualExecution: { ...receipt(), attempts: [attempt(), attempt('high_resolution_retry', 'error')] } }],
+  ['pending final retry cannot borrow a usable initial match', { visualAudit: { finalPass: 'high_resolution_retry', retryStatus: 'performed', initialVerdict: 'match' }, visualExecution: { ...receipt(), attempts: [attempt(), attempt('high_resolution_retry', 'started')] } }],
+  ['deciding initial unreadable despite stale receipt', { visualAudit: { finalPass: 'initial', initialVerdict: 'unreadable', retryStatus: 'not_needed' } }],
+  ['deciding retry match without a dispatched retry', { visualAudit: { finalPass: 'high_resolution_retry', retryStatus: 'performed', initialVerdict: 'match', retryVerdict: 'match' } }],
+  ['failed retry status despite stale matching final projection', { visualAudit: { finalPass: 'initial', initialVerdict: 'match', retryStatus: 'failed' } }],
+  ['unavailable adjudication despite stale matching projection', { visualAudit: { finalPass: 'initial', initialVerdict: 'match', adjudicationStatus: 'unavailable' } }],
+  ['contrary visualIdentityResult rough flag', { visualIdentityResult: 'rough_match' }],
+  ['contrary visualIdentityResult unreadable flag', { visualIdentityResult: 'unreadable' }],
+  ['contrary visualIdentityResult mismatch flag', { visualIdentityResult: 'mismatch' }],
+];
+describe('unconfirmed, unavailable, skipped and stale receipts stay visible outside Current Market Context', () => {
+  it.each(heldCases)('%s', (name, patch) => expectHeld(active(name, clone(patch))));
+  it('admits a successful actual deciding retry without counting it as another candidate', () => {
+    const row = active('Successful deciding retry', { visualAudit: { finalPass: 'high_resolution_retry', retryStatus: 'performed', initialVerdict: 'unreadable', retryVerdict: 'match' },
+      visualExecution: { ...receipt(), attempts: [attempt(), attempt('high_resolution_retry')] } });
+    expect(candidateFinalDecision(row).code).toBe('ACTIVE_MARKET_CONTEXT_MATCH');
+    expect(summarizeCurrentMarketPrices([row])).toEqual({ count: 1, low: 200, high: 200, average: 200 });
+  });
+});
+
+describe('candidate image genuinely unavailable is the narrow nonvisual exception', () => {
+  it.each(['candidate_image_unavailable', 'workflow_context_only', 'legacy_no_receipt'])('allows genuine missing images under %s with an explicit label and asking-only prices', reason => {
+    const row = imageLess(`Missing image ${reason}`, { visualExecution: reason === 'legacy_no_receipt' ? undefined : createNotDispatchedVisualExecution(reason as VisualExecutionReasonCode) });
+    expect(normalizeMarketplaceCandidate(row)).toMatchObject({ imageUrl: null, imageUrls: [], imageAvailability: 'missing' });
+    const decision = candidateFinalDecision(row);
+    expect(decision.code).toMatch(/^ACTIVE_MARKET_CONTEXT/); expect(decision.label).toBe(NO_IMAGE_LABEL);
+    expect(summarizeUsedValuationPrices([row])).toEqual(EMPTY);
+    for (const side of ['left', 'right'] as const) {
+      const html = render([row], side);
+      expect(stat(html, 'Current market context')).toBe('1'); expect(cards(html)).toHaveLength(1);
+      expect(cards(html)[0]).toContain(NO_IMAGE_LABEL); expect(cards(html)[0]).toContain('Candidate image unavailable');
+      expectAskingSummary(html, { count: 1, low: '$200', high: '$200', average: '$200' });
+    }
+  });
+  it.each([
+    ['imageUrl', { imageUrl: IMAGE }], ['thumbnailUrl', { thumbnailUrl: IMAGE }],
+    ['imageUrls gallery', { imageUrls: [IMAGE] }], ['images string gallery', { images: [IMAGE] }],
+    ['images URL objects', { images: [{ url: IMAGE }] }], ['images SRC objects', { images: [{ src: IMAGE }] }],
+  ] as Array<[string, Row]>)('does not trust unavailable receipt when canonical %s contains an image', (name, fields) => {
+    const row = imageLess(`Unavailable receipt but ${name}`, fields);
+    expect(normalizeMarketplaceCandidate(row).imageUrls).toEqual([IMAGE]);
+    expectHeld(row);
+  });
+  // Existing visual preparation accepts these transport/presentation aliases.
+  // A missing-image receipt must not bypass an image supplied in another shape.
+  it.each([
+    ['nested image.imageUrl', { image: { imageUrl: IMAGE } }],
+    ['image_url', { image_url: IMAGE }],
+    ['galleryImages', { galleryImages: [{ url: IMAGE }] }],
+    ['itemDetails images', { itemDetails: { images: [IMAGE] } }],
+    ['JSON fullItemDetails gallery', { fullItemDetails: JSON.stringify({ imageUrls: [IMAGE] }) }],
+    ['normalizedStructuredMetadata thumbnail', { normalizedStructuredMetadata: { thumbnailUrl: IMAGE } }],
+  ] as Array<[string, Row]>)('does not use the missing-image exception for available %s', (name, fields) => {
+    expectHeld(imageLess(`Available alias ${name}`, fields));
+  });
+  it.each([
+    ['target_image_unavailable', { visualExecution: createNotDispatchedVisualExecution('target_image_unavailable') }],
+    ['pending', { visualExecution: { ...createNotDispatchedVisualExecution('candidate_image_unavailable'), state: 'selected_pending', selectedForReview: true } }],
+    ['review cap', { visualExecution: createNotDispatchedVisualExecution('selection_excluded') }],
+    ['provider error', { visualExecution: createNotDispatchedVisualExecution('provider_error') }],
+    ['timeout', { visualExecution: createNotDispatchedVisualExecution('candidate_timeout') }],
+    ['failure attempts', { visualExecution: { ...createNotDispatchedVisualExecution('candidate_image_unavailable'), attempts: [attempt('initial', 'error')] } }],
+    ['contrary rough verdict', { visualReviewStatus: 'rough_match' }],
+    ['contrary unreadable verdict', { visualReviewStatus: 'unreadable' }],
+    ['contrary mismatch verdict', { visualReviewStatus: 'mismatch' }],
+    ['deterministic mismatch', { visualExecution: createNotDispatchedVisualExecution('candidate_image_unavailable', { identity: { origin: 'deterministic', result: 'mismatch' } }) }],
+    ['hard exclusion', { visualExecution: createNotDispatchedVisualExecution('candidate_image_unavailable', { hardExclusion: true }) }],
+    ['objective identity conflict', { evidenceDisposition: 'rejected_objective_conflict', evidenceReasons: ['Known set identity differs.'] }],
+    ['malformed missing-image receipt', { visualExecution: { version: 1, state: 'not_dispatched', reasonCode: 'candidate_image_unavailable', attempts: null } }],
+    ['stale review audit', { visualAudit: { finalPass: 'initial', initialVerdict: 'match' } }],
+  ] as Array<[string, Row]>)('no-image exception does not clear %s', (name, patch) => expectHeld(imageLess(`No image but ${name}`, patch)));
+
+  it.each(['conflicting raw/graded', 'unknown required grading'])('no-image exception does not clear %s comparisons', kind => {
+    const metadata = buildVisualTargetMetadata({ title: TITLE, category: 'coins', itemType: 'coin_set', isGraded: 'Yes', grade: 'MS65', certificationCompany: 'PCGS', fullItemDetails: { isGraded: 'Yes' } });
+    const row = imageLess(`No image ${kind}`, kind === 'conflicting raw/graded' ? { isGraded: 'No' } : { isGraded: 'Unknown' });
+    row.metadataFieldComparisons = buildMetadataFieldComparisons(metadata, row);
+    expectHeld(row);
+  });
+
+  it('produces genuine candidate-missing and target-missing receipts with the actual executor without any model call', async () => {
+    const run = (listings: Row[], targetImageUrl: string | null) => filterVisualSourceCandidates({
+      sourceRole: 'marketplace', sourceLabel: 'Offline missing-image receipt', targetMetadata: 'title=Example collectible; category=other',
+      targetImageUrl, visualProvider: 'openai', listings,
+    });
+    const candidateMissing = await run([imageLess('Example collectible')], TARGET_IMAGE);
+    const candidateRow = [...candidateMissing.listings, ...(candidateMissing.contextListings ?? [])][0];
+    expect(candidateRow.visualExecution).toMatchObject({ state: 'not_dispatched', reasonCode: 'candidate_image_unavailable', attempts: [] });
+    expect(candidateFinalDecision(candidateRow).label).toBe(NO_IMAGE_LABEL);
+    const targetMissing = await run([active('Example collectible', { visualExecution: undefined, visualReviewStatus: undefined })], null);
+    const targetRow = [...targetMissing.listings, ...(targetMissing.contextListings ?? [])][0];
+    expect(targetRow.visualExecution).toMatchObject({ reasonCode: 'target_image_unavailable', attempts: [] });
+    expectHeld(targetRow); expect(offline.model).not.toHaveBeenCalled();
+  });
+});
+
+describe('rendered price cohorts and final receipt controls', () => {
+  it.each(['left', 'right'] as const)('%s excludes held extreme prices without changing valid context low/high/average', side => {
+    const rows = [active('Exact matched ask', { price: 220 }), imageLess('Allowed no image ask', { price: 180 }),
+      active('Held cheap rough', { price: 1, visualReviewStatus: 'rough_match', visualExecution: receipt('rough_match') }),
+      active('Held expensive cap', { price: 10000, visualReviewStatus: 'not_reviewed', visualExecution: createNotDispatchedVisualExecution('selection_excluded') })];
+    const html = render(rows, side);
+    expect(stat(html, 'Candidates')).toBe('4'); expect(stat(html, 'Current market context')).toBe('2');
+    expect(cards(html)).toHaveLength(4); expect(stat(html, 'Used in valuation')).toBe('0');
+    expectAskingSummary(html, { count: 2, low: '$180', high: '$220', average: '$200' });
+  });
+
+  it.each(['left', 'right'] as const)('%s keeps actual current-request final sold and historic reports in separate cohorts', side => {
+    const scopeSide = side === 'left' ? 'item_a' : 'item_b';
+    const sold = active('Final primary sold control', { sourceId: 'sold_comps', sourceRole: 'completed_sale', saleStatus: 'completed', priceBasis: 'sold', price: 300 });
+    const historic = active('Final historic sold control', { sourceId: 'sold_comps', sourceRole: 'completed_sale', saleStatus: 'completed', priceBasis: 'sold', price: 120 });
+    const submitted = stampCandidateDisplayIntake([sold, historic], scopeSide, `request-${scopeSide}`);
+    const finalRows = submitted.map((row, intakeOrdinal) => ({ ...row, valuationUse: {
+      identityAdmission: { accepted: true },
+      use: intakeOrdinal === 0 ? { code: 'CURRENT_SALES_PRIMARY' } : { code: 'HISTORIC_MARKET_CONTEXT', historicPrice: 120, historicCurrency: 'USD', historicSaleDate: '2024-02-03' },
+      auditRef: { side: scopeSide, analysisRunId: 'actual-current-display-run', intakeOrdinal, displayCorrelation: row.displayCorrelation,
+        sourceCorrelation: { metadataOriginOccurrenceKey: row.metadataOriginOccurrenceKey } },
+    } }));
+    const outcome = { side: scopeSide, requestRunId: `request-${scopeSide}`, submitted, finalRows, analysisRunId: 'actual-current-display-run' };
+    const activeRows = [active('Independent asking control', { price: 220 })];
+    const html = render([], side, outcome, [source(submitted, 'sold_comps'), source(activeRows)]);
+    expect(stat(html, 'Candidates')).toBe('3'); expect(stat(html, 'Used in valuation')).toBe('1');
+    expect(stat(html, 'Historic market context')).toBe('1'); expect(stat(html, 'Current market context')).toBe('1');
+    expect(cards(html)).toHaveLength(3);
+    expect(html).toContain('data-final-decision-code="CURRENT_SALES_PRIMARY"');
+    expect(html).toContain('data-final-decision-code="HISTORIC_MARKET_CONTEXT"');
+    expectAskingSummary(html, { count: 1, low: '$220', high: '$220', average: '$220' });
+    const used = block(html, 'Prices from items used in valuation');
+    expect(stat(used, 'Low Price')).toBe('$300'); expect(stat(used, 'Average Price')).toBe('$300');
+    const history = block(html, 'Historic market context sold prices and sale dates');
+    expect(stat(history, 'Low Sold Price')).toBe('$120'); expect(history).toContain('2024-02-03');
+    expect(summarizeHistoricMarketContext(finalRows)).toMatchObject({ count: 1, low: 120, high: 120, average: 120 });
+  });
+
+  it('non-USD or unknown currencies never contaminate the USD asking-price cohort', () => {
+    const rows = [active('USD ask', { price: 220 }), active('CAD ask', { price: 5000, currency: 'CAD' }), active('Unknown currency ask', { price: 1, currency: undefined })];
+    expect(summarizeCurrentMarketPrices(rows)).toEqual({ count: 1, low: 220, high: 220, average: 220 });
+    for (const side of ['left', 'right'] as const) {
+      const html = render(rows, side); expect(cards(html)).toHaveLength(3);
+      expectAskingSummary(html, { count: 1, low: '$220', high: '$220', average: '$220' });
+    }
+  });
+  it('non-USD sold and historic amounts stay outside USD summaries and do not become asking prices', () => {
+    const sold = active('CAD sold', { sourceId: 'sold_comps', sourceRole: 'completed_sale', saleStatus: 'completed', priceBasis: 'sold', currency: 'CAD', valuationUse: { use: { code: 'UNSUPPORTED_CURRENCY' } } });
+    const historic = { ...sold, valuationUse: { use: { code: 'HISTORIC_MARKET_CONTEXT', historicPrice: 999, historicCurrency: 'CAD', historicSaleDate: '2024-02-03' } } };
+    expect(candidateFinalDecision(sold).code).toBe('UNSUPPORTED_CURRENCY');
+    expect(candidateFinalDecision(historic).code).toBe('HISTORIC_MARKET_CONTEXT');
+    expect(summarizeCurrentMarketPrices([sold, historic])).toEqual(EMPTY);
+    expect(summarizeUsedValuationPrices([sold, historic])).toEqual(EMPTY);
+    expect(summarizeHistoricMarketContext([historic]).count).toBe(0);
+  });
+});

@@ -104,11 +104,11 @@ describe('Evidence Review is the complete candidate decision view', () => {
       { sourceId: 'ebay_active', price: 999, currency: 'USD', saleStatus: 'active', evidenceDisposition: 'valuation_eligible', visualReviewStatus: 'mismatch' },
     ])).toEqual({ count: 1, low: 200, high: 200, average: 200 });
   });
-  it('counts every active listing that the final card labels as current-market context, including rough matches', () => {
+  it('counts confirmed active matches but excludes rough matches from current-market context', () => {
     expect(summarizeCurrentMarketPrices([
       { sourceId: 'ebay_active', price: 19.99, currency: 'USD', saleStatus: 'active', visualReviewStatus: 'match', visualExecution: { ...receipt, identity: { origin: 'visual', result: 'match', reviewVerdict: 'match' } } },
       { sourceId: 'ebay_active', price: 24.99, currency: 'USD', saleStatus: 'active', visualReviewStatus: 'rough_match', visualExecution: { ...receipt, identity: { origin: 'visual', result: 'rough_match', reviewVerdict: 'rough_match' } } },
-    ])).toEqual({ count: 2, low: 19.99, high: 24.99, average: 22.49 });
+    ])).toEqual({ count: 1, low: 19.99, high: 19.99, average: 19.99 });
   });
   it('uses the signed sourceRole when a stale generic role says the row is sold evidence', () => {
     const active = {

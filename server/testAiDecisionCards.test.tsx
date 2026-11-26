@@ -313,13 +313,13 @@ describe('candidate final decision presentation (no filtering or pricing authori
     expect(active.reason).not.toContain('PROVENANCE_UNVERIFIED');
     expect(active.reason).not.toContain('INVALID_DATE');
   });
-  it('keeps an undispatched price-bearing active listing visible as current-market context', () => {
+  it('keeps a genuinely image-less active listing as explicitly labeled context only', () => {
     const active = candidateFinalDecision({
       sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', price: 200, currency: 'USD',
       metadataMatchScore: 70, candidatePricingLink: 'not_submitted',
-      visualExecution: { version: 1, state: 'completed', reasonCode: 'workflow_context_only', selectedForReview: false, attempts: [] },
+      visualExecution: { version: 1, state: 'not_dispatched', reasonCode: 'candidate_image_unavailable', selectedForReview: false, attempts: [] },
     });
-    expect(active.label).toBe('CURRENT MARKET CONTEXT — NOT VISUALLY REVIEWED');
+    expect(active.label).toBe('CURRENT MARKET CONTEXT — CANDIDATE IMAGE UNAVAILABLE');
     expect(active.reason).toContain('current asking-price activity at USD 200');
     expect(active.reason).toContain('not sent for image review');
     expect(active.reason).toContain('does not set the primary sold-price value');

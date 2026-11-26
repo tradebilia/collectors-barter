@@ -1,6 +1,7 @@
 import { invokeLLM, type ImageContent, type TextContent, type LlmProvider } from "./_core/llm";
 import { parseAnalyzerResponse } from "./testAiResponse";
 import { diagnoseVisualResponse } from "../shared/testAiVisualFailure";
+import { candidateImageReferences } from "../shared/testAiCandidateImages";
 import { autographAuthenticationCompaniesEquivalent, findMaterialMetadataConflicts, metadataConflictReviewReason, mexicanCoinOneOnzaEquivalent, usCoinOneDollarEquivalent, videoGamePlatformComparable, videoGamePlatformFromTitle } from "../shared/testAiMetadataConflict";
 import { findAutographAuthenticatorInText, normalizeAutographAuthenticator } from "../shared/testAiAutographAuthentication";
 import { buildSoldReviewBudget } from "../shared/testAiSalesEvidencePolicy";
@@ -2347,14 +2348,6 @@ function candidateTitleList(...values: unknown[]): string[] {
   return Array.from(new Set(titles));
 }
 
-function imageValues(value: unknown): string[] {
-  if (typeof value === "string") return [value];
-  if (Array.isArray(value)) return value.flatMap(imageValues);
-  if (!value || typeof value !== "object") return [];
-  const image = value as Record<string, unknown>;
-  return [image.imageUrl, image.thumbnailUrl, image.url, image.src].flatMap(imageValues);
-}
-
 /**
  * Provider payloads use different aliases. This adapter deliberately normalizes
  * only source-neutral facts; missing data remains unknown and is never inferred.
@@ -2362,19 +2355,7 @@ function imageValues(value: unknown): string[] {
 export function normalizeVisualSourceCandidate(listing: VisualSourceCandidate): NormalizedVisualSourceCandidate {
   const details = candidateStructuredDetails(listing);
   const presentation = candidatePresentationDetails(listing);
-  const rawImages = [
-    listing.imageUrls,
-    listing.imageUrl,
-    listing.thumbnailUrl,
-    listing.image,
-    listing.images,
-    listing.galleryImages,
-    listing.image_url,
-    presentation.imageUrls,
-    presentation.imageUrl,
-    presentation.thumbnailUrl,
-    presentation.images,
-  ].flatMap(imageValues);
+  const rawImages = candidateImageReferences(listing, presentation);
   const imageUrls = Array.from(new Set(rawImages
     .map(promoteEbayImageUrl)
     .filter((url): url is string => Boolean(url))))

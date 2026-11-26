@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { createHash, randomUUID } from 'node:crypto';
+import { currentMarketContextAdmission } from '../shared/testAiMarketContext';
 import { protectedProcedure, router } from "./_core/trpc";
 import { stampCertificateMetadataText } from '../shared/testAiStampCertificateDate';
 import { requireDb } from "./db";
@@ -1931,8 +1932,8 @@ export function applyAutographPriceTailGate<T extends Record<string, any>>(listi
  */
 export function computeVisualMatchMetrics(summaries: any[]) {
   return computeMetrics(summaries.filter((item: any) =>
-    item.visualReviewStatus === 'match' || item.visualReviewStatus === 'rough_match',
-  ));
+    currentMarketContextAdmission({ ...item, sourceId: item.sourceId ?? 'ebay_active', sourceRole: item.sourceRole ?? 'asking_price_context' }).eligible,
+  ).map(item => ({ ...item, price: item.price && typeof item.price === 'object' ? item.price : { value: item.price } })));
 }
 
 export function getSoldCompsApiKey(env: NodeJS.ProcessEnv = process.env): string | null {
@@ -2987,7 +2988,7 @@ export const testAIRouter = router({
       visualFilter.listings = overlayMetadataRankingPopulation(visualFilter.listings, rankingPopulation);
       visualFilter.contextListings = overlayMetadataRankingPopulation(visualFilter.contextListings ?? [], rankingPopulation);
       const listings = visualFilter.listings as any[];
-      const visualMatchMetrics = computeVisualMatchMetrics(listings);
+      const visualMatchMetrics = computeVisualMatchMetrics([...listings, ...(visualFilter.contextListings ?? [])]);
       return {
         query: '',
         listings,

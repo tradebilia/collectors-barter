@@ -51,13 +51,16 @@ describe("Test AI eBay graded-item matching", () => {
   });
 
   it("calculates visual-match-only metrics from accepted image reviews", () => {
+    const receipt = (verdict: string) => ({ version: 1, state: 'completed', reasonCode: 'review_returned', hardExclusion: false,
+      selectedForReview: true, identity: { origin: 'visual', result: verdict === 'match' ? 'match' : 'manual_unknown', reviewVerdict: verdict },
+      attempts: [{ ordinal: 1, stage: 'initial', format: 'json_schema', outcome: 'usable_review' }] });
     const metrics = computeVisualMatchMetrics([
-      { price: { value: '100' }, visualReviewStatus: 'match' },
-      { price: { value: '120' }, visualReviewStatus: 'rough_match' },
+      { price: { value: '100' }, visualReviewStatus: 'match', visualExecution: receipt('match') },
+      { price: { value: '120' }, visualReviewStatus: 'rough_match', visualExecution: receipt('rough_match') },
       { price: { value: '780' }, visualReviewStatus: 'mismatch' },
       { price: { value: '350' }, visualReviewStatus: 'unreadable' },
     ]);
-    expect(metrics).toMatchObject({ count: 2, avg: 110, median: 110, min: 100, max: 120 });
+    expect(metrics).toMatchObject({ count: 1, avg: 100, median: 100, min: 100, max: 100 });
   });
 
   it("explains the deterministic confidence threshold behind each metric tier", () => {

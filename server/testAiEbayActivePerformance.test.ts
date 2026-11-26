@@ -478,9 +478,11 @@ describe("Test AI eBay active-listing responsiveness", () => {
     expect(pageSource).toContain("unique bidders");
   });
 
-  it("counts rough visual matches in eBay Active current-market context without changing sold admission", () => {
-    expect(pageSource).toContain("listing.visualReviewStatus === 'match' || listing.visualReviewStatus === 'rough_match'");
-    expect(pageSource).toContain("rough matches remain asking-price context only");
+  it("uses the shared visual-confirmed current-market cohort without changing sold admission", () => {
+    expect(pageSource).toContain('currentMarketContextAdmission');
+    expect(pageSource).toContain('Operational legacy batch stop only, not Current Market Context admission.');
+    expect(pageSource).not.toContain('rough matches remain asking-price context only');
+    expect(pageSource).toContain("record.visualReviewStatus === 'match' || record.visualReviewStatus === 'rough_match'");
   });
 
   it("keeps adaptive visual review bounded and preserves the remaining candidates", () => {

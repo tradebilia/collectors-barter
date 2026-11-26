@@ -196,7 +196,7 @@ describe('Current Market Context grading compatibility boundary', () => {
     const candidate = row({ valuationUse: { identityAdmission: { accepted: true, serverFinalApprovalVerified: true },
       sourceAdmission: { verification: 'verified' }, use: { code: 'CONTEXT_ONLY', reasonCodes: ['NOT_COMPLETED'] } } });
     candidate.metadataFieldComparisons = buildMetadataFieldComparisons(targetMetadata(), candidate);
-    expect(candidateFinalDecision(candidate).code).toBe('ACTIVE_MARKET_CONTEXT');
+    expect(candidateFinalDecision(candidate).code).toBe('ACTIVE_MARKET_CONTEXT_MATCH');
   });
   it('does not borrow positive initial label pixels when the retry lacks grading proof', () => {
     const candidate = row({ visualAudit: { finalPass: 'high_resolution_retry', retryStatus: 'performed', retryVerdict: 'match',
@@ -217,13 +217,17 @@ describe('Current Market Context grading compatibility boundary', () => {
     excluded(candidate, 'review');
   });
   it('accepts required grading proof explicitly attached to the deciding retry', () => {
-    const candidate = row({ visualAudit: { finalPass: 'high_resolution_retry', retryStatus: 'performed', retryVerdict: 'match',
+    const candidate = row({ visualExecution: { ...receipt(), attempts: [...receipt().attempts,
+      { ordinal: 2, stage: 'high_resolution_retry', format: 'json_schema', outcome: 'usable_review' }] },
+      visualAudit: { finalPass: 'high_resolution_retry', retryStatus: 'performed', retryVerdict: 'match',
       finalEvidence: { graderVisible: true, numericGradeVisible: true, gradeMatches: true } } });
     candidate.metadataFieldComparisons = buildMetadataFieldComparisons(targetMetadata(), candidate);
     expect(candidateFinalDecision(candidate).code).toBe('ACTIVE_MARKET_CONTEXT_MATCH');
   });
   it('preserves declared PSE certificate-grade facts after a match retry without slab pixels', () => {
     const candidate = row({ title: 'US Scott #572 1923 XF 90 Grade PSE Cert',
+      visualExecution: { ...receipt(), attempts: [...receipt().attempts,
+        { ordinal: 2, stage: 'high_resolution_retry', format: 'json_schema', outcome: 'usable_review' }] },
       visualAudit: { finalPass: 'high_resolution_retry', retryStatus: 'performed', retryVerdict: 'match' } });
     candidate.metadataFieldComparisons = buildMetadataFieldComparisons(targetMetadata(), candidate);
     expect(candidateFinalDecision(candidate).code).toBe('ACTIVE_MARKET_CONTEXT_MATCH');

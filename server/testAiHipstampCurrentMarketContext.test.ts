@@ -172,11 +172,12 @@ describe('HIPStamp Active real source-to-row Current Market Context handoff', ()
     expect(candidateFinalDecision(rows[0]).code).not.toBe('ACTIVE_MARKET_CONTEXT_MATCH');
     expect(summarizeUsedValuationPrices(rows).count).toBe(0);
   });
-  it('keeps an unreviewed but otherwise eligible active row contextual without inventing an image match', () => {
-    const { rows } = afterAudit(source([candidate({ visualReviewStatus: 'not_reviewed', visualExecution: {
+  it('keeps an otherwise eligible active row contextual only when its candidate images are absent', () => {
+    const { rows } = afterAudit(source([candidate({ imageUrl: null, imageUrls: [], images: [], thumbnailUrl: null,
+      visualReviewStatus: 'not_reviewed', visualExecution: {
       version: 1, state: 'not_dispatched', reasonCode: 'candidate_image_unavailable', attempts: [],
     } })]));
-    expect(candidateFinalDecision(rows[0]).label).toBe('CURRENT MARKET CONTEXT — NOT VISUALLY REVIEWED');
+    expect(candidateFinalDecision(rows[0]).label).toBe('CURRENT MARKET CONTEXT — CANDIDATE IMAGE UNAVAILABLE');
     expect(summarizeCurrentMarketPrices(rows).count).toBe(1);
     expect(summarizeUsedValuationPrices(rows).count).toBe(0);
   });

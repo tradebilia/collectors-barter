@@ -2,10 +2,9 @@ import React from 'react';
 import { excludeRetiredTestAiEvidence, type NormalizedEvidenceSummary } from '../../../../shared/testAiEvidenceNormalization';
 import { collectEbayCandidateDisplayOccurrences, mergeCandidateDisplayGroups, reconcileCandidateFinalUse } from '../../../../shared/testAiCandidateLedger';
 import { sourceVisualDisplayGroups, sourceRetainedDisplayGroups } from '../../../../shared/testAiSourceDisplay';
-import { isCurrentMarketContextSource } from '../../../../shared/testAiMarketContext';
+import { currentMarketContextAdmission, isConfirmedCurrentMarketVisualMatch } from '../../../../shared/testAiMarketContext';
 import { isRetiredTestAiObservation, isRetiredTestAiSource } from '../../../../shared/testAiRetiredSources';
-import { candidateHistoricPrice, candidateHistoricSaleDate, hasActualVisualResponse } from '../../../../shared/testAiCandidateStatus';
-import { candidateFinalDecision } from './candidateFinalDecision';
+import { candidateHistoricPrice, candidateHistoricSaleDate } from '../../../../shared/testAiCandidateStatus';
 import { TestAiCandidateMasterList } from '../TestAiCandidateMasterList';
 import { TestAiSafeImage } from '../TestAiSafeImage';
 import { useTestAiCandidateDisplay } from '../TestAiCandidateStatus';
@@ -55,35 +54,11 @@ export type HistoricMarketContextSummary = UsedValuationPriceSummary & {
 };
 
 export function isConfirmedCurrentMarketMatch(row: any): boolean {
-  return hasActualVisualResponse(row)
-    && (row?.visualReviewStatus === 'match'
-      || row?.visualExecution?.identity?.result === 'match'
-      || row?.visualIdentityResult === 'match');
+  return isConfirmedCurrentMarketVisualMatch(row);
 }
 
 function isCurrentMarketContextCandidate(row: any): boolean {
-  // The card decision is authoritative for displayed current-market context.
-  // Active listings that were not sent through visual review are still valid
-  // asking-price context; the card explicitly labels them as not visually
-  // reviewed. An explicit visual mismatch remains excluded.
-  const visualResult = row?.visualReviewStatus
-    ?? row?.visualExecution?.identity?.result
-    ?? row?.visualIdentityResult;
-  if (visualResult === 'mismatch') return false;
-  const decisionCode = candidateFinalDecision(row).code;
-  return decisionCode === 'ACTIVE_MARKET_CONTEXT_MATCH' || decisionCode === 'ACTIVE_MARKET_CONTEXT';
-}
-
-function currentMarketSourceInput(row: any) {
-  // Match candidateFinalDecision: sourceRole is the server-owned source role.
-  // A generic role can be a stale transport projection and must not override it.
-  return {
-    sourceId: row?.sourceId,
-    role: row?.sourceRole ?? row?.sourceRelevance?.role ?? row?.role,
-    kind: row?.kind,
-    saleStatus: row?.saleStatus,
-    priceBasis: row?.priceBasis,
-  };
+  return currentMarketContextAdmission(row).eligible;
 }
 
 function candidatePrice(row: any): number | null {
@@ -114,7 +89,7 @@ export function summarizeUsedValuationPrices(rows: any[]): UsedValuationPriceSum
 }
 
 export function summarizeCurrentMarketPrices(rows: any[]): CurrentMarketPriceSummary {
-  const prices = rows.filter((row) => !isRetiredTestAiObservation(row) && isCurrentMarketContextSource(currentMarketSourceInput(row))
+  const prices = rows.filter((row) => !isRetiredTestAiObservation(row)
     && isCurrentMarketContextCandidate(row) && isUsdPrice(row)).map(candidatePrice).filter((price): price is number => price !== null);
   if (!prices.length) return { count: 0, low: null, high: null, average: null };
   return { count: prices.length, low: Math.min(...prices), high: Math.max(...prices), average: prices.reduce((total, price) => total + price, 0) / prices.length };
@@ -158,8 +133,7 @@ export function TestAiEvidenceReview({ item, side, summary: suppliedSummary, sou
   const usedPriceSummary = summarizeUsedValuationPrices(displayed);
   const historicRows = displayed.filter(row => row.valuationUse?.use?.code === 'HISTORIC_MARKET_CONTEXT');
   const historicSummary = summarizeHistoricMarketContext(historicRows);
-  const currentMarketRows = displayed.filter(row => isCurrentMarketContextSource(currentMarketSourceInput(row))
-    && isCurrentMarketContextCandidate(row));
+  const currentMarketRows = displayed.filter(isCurrentMarketContextCandidate);
   const currentMarketPriceSummary = summarizeCurrentMarketPrices(currentMarketRows);
   const resolved = displayed.filter(row => row.valuationUse?.use?.code).length;
   const valuationNotRun = !context.outcome;
@@ -237,6 +211,7 @@ export function TestAiEvidenceReview({ item, side, summary: suppliedSummary, sou
           <div><p className="text-sm font-semibold text-sky-100">{formatRunSummaryPrice(currentMarketPriceSummary.average)}</p><p className="text-[10px] text-slate-400">Average Asking Price</p></div>
         </div>
         <p className="mt-1 text-[10px] text-slate-500">Based on {currentMarketPriceSummary.count} active listing{currentMarketPriceSummary.count === 1 ? '' : 's'} with a reported asking price. These prices are context only and do not set the primary sold-comps value.</p>
+        <p className="mt-1 text-[10px] text-slate-500">Only visually confirmed listings qualify, except otherwise eligible listings with no candidate image, which are explicitly labeled. Pending, skipped, failed, rough or unreadable image reviews are not included.</p>
       </div>
       <div className="mt-3 rounded border border-sky-800/40 bg-sky-950/20 p-2" aria-label="Historic market context sold prices and sale dates">
         <p className="text-xs font-semibold uppercase tracking-wide text-sky-200">Historic market context · USD sold prices</p>

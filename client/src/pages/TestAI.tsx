@@ -23,6 +23,7 @@ import { candidateDisplayKey, collectEbayCandidateDisplayOccurrences, mergeCandi
 import { testAiAnalysisLifecycleKey, isCurrentTestAiFinalRequest } from '@shared/testAiAnalysisLifecycle';
 import { sourceRetainedDisplayGroups, sourceRetainedEmptyMessage, sourceEvidenceStatus, sourceEvidenceMessage, sourceVisualDisplayGroups, sourceReviewedGoldinSales, sourceRecordBucketLabel, sourceMetricDisplay, sourceRetrievalRows } from '@shared/testAiSourceDisplay';
 import { hasActualVisualResponse, formatCandidateDisplayPrice } from '@shared/testAiCandidateStatus';
+import { currentMarketContextAdmission } from '@shared/testAiMarketContext';
 import { numistaRawConditionReference } from '@/lib/numistaRawConditionReference';
 import { toast } from 'sonner';
 import { buildComicsOriginalArtQueries, buildPriceChartingVideoGameSearchInput, buildStructuredItemQuery, isComicsOriginalArt, normalizeTestAiGrade, parseTestAiDetails, resolveTestAiGradingCompany, resolveTestAiManufacturer } from '@shared/testAiCriteria';
@@ -1259,6 +1260,8 @@ const VISUAL_REVIEW_CLIENT_MAX_BATCHES = 5;
 const VISUAL_REVIEW_CLIENT_TARGET_MATCHES = 3;
 
 function countAcceptedVisualMatches(data: any): number {
+  // Operational legacy batch stop only, not Current Market Context admission.
+  // Preserve its existing dispatch budget; rough rows still fail the context gate.
   return (data?.listings ?? []).filter((listing: any) => listing.visualReviewStatus === 'match' || listing.visualReviewStatus === 'rough_match').length;
 }
 
@@ -1286,7 +1289,7 @@ function computeClientVisualMatchMetrics(listings: any[]): any | null {
   const seen = new Set<string>();
   const priced = listings.filter((listing: any) => {
     const price = Number(listing?.price?.value ?? listing?.price);
-    if (!Number.isFinite(price) || price <= 0 || (listing.visualReviewStatus !== 'match' && listing.visualReviewStatus !== 'rough_match')) return false;
+    if (!Number.isFinite(price) || price <= 0 || !currentMarketContextAdmission({ ...listing, sourceId: listing.sourceId ?? 'ebay_active' }).eligible) return false;
     const key = String(listing.saleId ?? listing.id ?? listing.url ?? listing.link ?? `${listing.title ?? ''}|${price}`).trim().toLowerCase();
     if (seen.has(key)) return false;
     seen.add(key);
@@ -1314,7 +1317,8 @@ function mergeVisualReviewBatches(completed: any[]): any | undefined {
   if (!completed.length) return undefined;
   const latest = completed[completed.length - 1]!;
   const listings = completed.flatMap((batch) => batch.listings ?? []);
-  const visualMatchMetrics = computeClientVisualMatchMetrics(listings);
+  const retainedRows = mergeCandidateDisplayGroups(completed.map(collectEbayCandidateDisplayOccurrences));
+  const visualMatchMetrics = computeClientVisualMatchMetrics(retainedRows);
   const timedOut = completed.some((batch) => batch.visualFilter?.status === 'completed_with_timeout');
   return {
     ...latest,
@@ -1324,6 +1328,7 @@ function mergeVisualReviewBatches(completed: any[]): any | undefined {
     visualMatchMetrics,
     visualFilter: {
       ...latest.visualFilter,
+      contextListings: mergeCandidateDisplayGroups(completed.map(batch => batch.visualFilter?.contextListings ?? [])),
       reviewedCount: listings.filter((listing: any) => listing.visualReviewStatus).length,
       status: timedOut ? 'completed_with_timeout' : 'completed',
     },
@@ -3024,13 +3029,11 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
     };
     if (enabledSources.has('ebay_active')) {
       const autographMarketContext = item.category === 'autographs' && ebayData?.marketContextOnly === true;
-      // Current-market context accepts both visual outcomes used by the
-      // display and metrics. This does not relax completed-sale admission:
-      // rough matches remain asking-price context only.
-      const visualMatches = (ebayData?.visualReviewListings ?? []).filter((listing: any) => (listing.visualReviewStatus === 'match' || listing.visualReviewStatus === 'rough_match') && Number(listing.price) > 0);
-      const currentValueListings = autographMarketContext
-        ? (ebayData?.listings ?? []).filter((listing: any) => listing.evidenceDisposition === 'valuation_eligible' && Number(listing.price) > 0)
-        : visualMatches;
+      // Shared current-market cohort: confirmed images or the missing candidate
+      // image exception. Rough/unresolved reviews are retained, not admitted.
+      // This does not change the completed-sale analyzer contract.
+      const currentValueListings = collectEbayCandidateDisplayOccurrences(ebayData).filter((listing: any) =>
+        currentMarketContextAdmission({ ...listing, sourceId: listing.sourceId ?? 'ebay_active' }).eligible && Number(listing.price?.value ?? listing.price) > 0);
       const analyzerRecords = currentValueListings.map((listing: any, index: number) => toAnalyzerRecord(listing, index, 'current_value', autographMarketContext ? 'Autographs market-range evidence; not sent to visual analysis.' : 'Identity-matched active asking listings; useful market context, not completed sales.'));
       add({ id: 'ebay_active', label: 'eBay Active Listings', kind: 'market_current', status: evidenceStatus(ebayData), market: { returnedRecordCount: ebayData?.listings?.length ?? 0, currentListingCount: ebayData?.listings?.length ?? 0, currentValueSaleCount: analyzerRecords.length, currentValuePrices: analyzerRecords.flatMap((record: AnalyzerRecordDetail) => record.price != null ? [record.price] : []), analyzerRecords }, visualAnalysisRequired: !autographMarketContext, message: ebayData?.error ?? null });
     }

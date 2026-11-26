@@ -1,8 +1,7 @@
 import type { CandidateDisplayRow } from '../../../../shared/testAiCandidateLedger';
 import { candidateExecutionAttemptFacts, candidateExecutionFact, candidateExecutionReceipt, candidateHistoricSaleDate, candidateIdentityFact, candidatePricingFact, formatCandidateDisplayPrice, hasActualVisualDispatch, hasActualVisualResponse, isHardCandidateDisplayException } from '../../../../shared/testAiCandidateStatus';
 import { hasMercariUndatedSoldAdmission, mercariPriceContextLabel } from '../../../../shared/testAiMercariTransport';
-import { currentMarketContextGradingHold, isCurrentMarketContextSource } from '../../../../shared/testAiMarketContext';
-
+import { currentMarketContextAdmission, currentMarketContextGradingHold, isCurrentMarketContextSource } from '../../../../shared/testAiMarketContext';
 export type CandidateFinalDecision = { label: string; reason: string; code: string; className: string };
 const neutral = 'border-slate-600/60 bg-slate-900/60 text-slate-200';
 const amber = 'border-amber-600/50 bg-amber-950/30 text-amber-200';
@@ -390,25 +389,24 @@ export function candidateFinalDecision(row: CandidateDisplayRow): CandidateFinal
     code: gradingHold.kind === 'conflict' ? 'ACTIVE_GRADING_CONFLICT' : 'ACTIVE_GRADING_REVIEW_REQUIRED',
     className: gradingHold.kind === 'conflict' ? red : amber,
   };
-  const activeContextMatch = activeContext && hasActualVisualResponse(row) && identity.code === 'match';
+  const contextAdmission = currentMarketContextAdmission(row);
   const activeContextPrice = formatCandidateDisplayPrice(row);
-  const activeContextListing = isActiveMarketContext(row)
-    && activeContextPrice !== 'Price unavailable'
-    && !isHardCandidateDisplayException(row)
-    && !['mismatch', 'deterministic_conflict'].includes(identity.code)
-    && row.evidenceDisposition !== 'pre_vision_score_excluded';
-  if (activeContextMatch && pricing.code !== 'CURRENT_SALES_PRIMARY') {
+  if (contextAdmission.eligible && contextAdmission.basis === 'visual_match') {
     return { label: 'MATCH CONFIRMED — CURRENT MARKET CONTEXT',
       reason: `Image match confirmed. This active listing is current asking-price activity at ${activeContextPrice}, not a completed sale. It is retained for current-market context and commentary, but it does not set the primary sold-price value.`,
       code: 'ACTIVE_MARKET_CONTEXT_MATCH', className: green };
   }
-  if (activeContextListing && pricing.code !== 'CURRENT_SALES_PRIMARY') {
-    const reviewed = hasActualVisualResponse(row);
-    return { label: reviewed ? 'CURRENT MARKET CONTEXT' : 'CURRENT MARKET CONTEXT — NOT VISUALLY REVIEWED',
-      reason: reviewed
-        ? `This active listing shows current asking-price activity at ${activeContextPrice}, not a completed sale. It is retained as current-market context and does not set the primary sold-price value.`
-        : `This active listing shows current asking-price activity at ${activeContextPrice}. It was not sent for image review, so it is current-market context only and does not set the primary sold-price value.`,
-      code: 'ACTIVE_MARKET_CONTEXT', className: reviewed ? green : amber };
+  if (contextAdmission.eligible && contextAdmission.basis === 'candidate_image_unavailable') {
+    return { label: 'CURRENT MARKET CONTEXT — CANDIDATE IMAGE UNAVAILABLE',
+      reason: `This active listing shows current asking-price activity at ${activeContextPrice}. No candidate image is available, so it was not sent for image review. It is retained under the missing-candidate-image exception, not visually confirmed, and does not set the primary sold-price value.`,
+      code: 'ACTIVE_MARKET_CONTEXT', className: amber };
+  }
+  if (activeContext && row.evidenceDisposition !== 'pre_vision_score_excluded') {
+    const failure = candidateExecutionAttemptFacts(row).at(-1)?.failure?.label;
+    const detail = failure ?? (hasActualVisualResponse(row) ? identity.label : execution.reason ?? execution.label);
+    return { label: 'NOT USED — VISUAL CONFIRMATION REQUIRED',
+      reason: `Visual identity confirmation is missing or unresolved (${detail}). This listing is retained for review but is not included in Current Market Context or its asking-price summary. Only a confirmed image match, or a genuinely unavailable candidate image without other holds, qualifies.`,
+      code: 'ACTIVE_VISUAL_CONFIRMATION_REQUIRED', className: amber };
   }
   if (row.valuationUse?.use?.code) {
     const lowScore = lowScoreReviewDecision(row);
