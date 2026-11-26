@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { skipToken } from '@tanstack/react-query';
 import { trpc } from "@/lib/trpc";
 import { useTestAiContentState, useTestAiSourceDisplayData } from '@/hooks/useTestAiUiStability';
+import { useTestAiPcgsSearchTarget } from '@/hooks/useTestAiPcgsSearchTarget';
 import { formatTrackingDate } from "@/lib/formatTrackingDate";
 import { formatGrade, formatItemValue, formatWholeDollar } from '@/lib/tradebilia';
 import { useAuth } from '@/_core/hooks/useAuth';
@@ -4495,9 +4496,11 @@ function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysi
 
 // ─── Data Column ─────────────────────────────────────────────────────────────
 
-export function DataColumn({ item, searchItem, side, visualProvider, enabledSources, ebayData, ebayEvidenceData, ebayLoading, onEbayVisualReview, soldCompsData, soldCompsLoading, mercariSoldCompsData, mercariSoldCompsLoading, tcgplayerSoldCompsData, tcgplayerSoldCompsLoading, hipstampData, pokemonPriceTrackerData, pokemonPriceTrackerLoading, theCardApiData, theCardApiLoading, cardsightAiData, cardsightAiLoading, comcData, comcLoading, lelandsData, lelandsLoading, pristineAuctionData, pristineAuctionLoading, collectAuctionData, collectAuctionLoading, siriusSportsAuctionData, siriusSportsAuctionLoading, comicConnectData, comicConnectLoading, pcgsAuctionData, pcgsAuctionLoading, oneThirtyPointData, onEvidenceSummary, onSpecialistSales, finalDisplayOutcome }: {
+export function DataColumn({ item, searchItem, pcgsTargetWaiting = false, pcgsTargetFallback = false, side, visualProvider, enabledSources, ebayData, ebayEvidenceData, ebayLoading, onEbayVisualReview, soldCompsData, soldCompsLoading, mercariSoldCompsData, mercariSoldCompsLoading, tcgplayerSoldCompsData, tcgplayerSoldCompsLoading, hipstampData, pokemonPriceTrackerData, pokemonPriceTrackerLoading, theCardApiData, theCardApiLoading, cardsightAiData, cardsightAiLoading, comcData, comcLoading, lelandsData, lelandsLoading, pristineAuctionData, pristineAuctionLoading, collectAuctionData, collectAuctionLoading, siriusSportsAuctionData, siriusSportsAuctionLoading, comicConnectData, comicConnectLoading, pcgsAuctionData, pcgsAuctionLoading, oneThirtyPointData, onEvidenceSummary, onSpecialistSales, finalDisplayOutcome }: {
   item: SelectedItem | null;
   searchItem: SelectedItem | null;
+  pcgsTargetWaiting?: boolean;
+  pcgsTargetFallback?: boolean;
   side: 'left' | 'right';
   visualProvider: 'manus_forge' | 'openai';
   enabledSources: Set<SourceId>;
@@ -4552,6 +4555,11 @@ export function DataColumn({ item, searchItem, side, visualProvider, enabledSour
       Select {side === 'left' ? 'Item A' : 'Item B'} to see data
     </div>
   );
+  if (pcgsTargetWaiting) return (
+    <div className="rounded-xl border border-cyan-700/40 bg-slate-900/50 p-4 text-xs text-cyan-200" role="status" aria-live="polite" aria-busy="true">
+      Confirming coin details with PCGS. Marketplace searches will start after this lookup finishes.
+    </div>
+  );
   if (enabledSources.size === 0) return (
     <div className="rounded-xl border border-gray-700/30 bg-gray-800/20 p-6 text-center text-gray-500 text-sm">
       Enable at least one data source above to see data
@@ -4570,6 +4578,9 @@ export function DataColumn({ item, searchItem, side, visualProvider, enabledSour
 
   return (
     <TestAiCandidateDisplayProvider side={side === 'left' ? 'item_a' : 'item_b'} outcome={finalDisplayOutcome}><div className="space-y-3">
+      {pcgsTargetFallback && <p className="rounded-lg border border-amber-700/40 bg-amber-950/20 p-3 text-xs text-amber-200" role="status">
+        PCGS details were unavailable or unusable when this run began. Using saved coin details, not identity confirmed by this PCGS lookup.
+      </p>}
       <QueryTrace item={queryItem} sources={[
         { id: 'ebay_active', label: getTestAiSourceLabel('ebay_active', 'eBay Active Listings'), data: ebayData, loading: ebayLoading },
         { id: 'sold_comps', label: getTestAiSourceLabel('sold_comps', 'Sold-Comps (eBay Sold)'), data: soldCompsData, loading: soldCompsLoading },
@@ -4840,8 +4851,16 @@ export default function TestAI() {
 
   }
 
-  const leftSearchItem = useMemo(() => buildSearchableItem(leftItem, { data: leftPSAQuery.data }, { data: leftBeckettQuery.data }, { data: leftCgcQuery.data }, leftPcgsCoinFactsQuery.data), [leftItem, leftPSAQuery.data, leftBeckettQuery.data, leftCgcQuery.data, leftPcgsCoinFactsQuery.data]);
-  const rightSearchItem = useMemo(() => buildSearchableItem(rightItem, { data: rightPSAQuery.data }, { data: rightBeckettQuery.data }, { data: rightCgcQuery.data }, rightPcgsCoinFactsQuery.data), [rightItem, rightPSAQuery.data, rightBeckettQuery.data, rightCgcQuery.data, rightPcgsCoinFactsQuery.data]);
+  const leftCandidateSearchItem = useMemo(() => buildSearchableItem(leftItem, { data: leftPSAQuery.data }, { data: leftBeckettQuery.data }, { data: leftCgcQuery.data }, leftPcgsCoinFactsQuery.data), [leftItem, leftPSAQuery.data, leftBeckettQuery.data, leftCgcQuery.data, leftPcgsCoinFactsQuery.data]);
+  const rightCandidateSearchItem = useMemo(() => buildSearchableItem(rightItem, { data: rightPSAQuery.data }, { data: rightBeckettQuery.data }, { data: rightCgcQuery.data }, rightPcgsCoinFactsQuery.data), [rightItem, rightPSAQuery.data, rightBeckettQuery.data, rightCgcQuery.data, rightPcgsCoinFactsQuery.data]);
+  // A PCGS run resolves its certificate first and uses one target snapshot for
+  // acquisition, display and audit. Later certificate updates cannot retarget it.
+  const leftPcgsTarget = useTestAiPcgsSearchTarget({ item: leftItem, candidateItem: leftCandidateSearchItem,
+    scope: leftEvidenceScope, active: !leftIsCollectionLot && leftSourcesEnabled.size > 0, query: leftPcgsCoinFactsQuery });
+  const rightPcgsTarget = useTestAiPcgsSearchTarget({ item: rightItem, candidateItem: rightCandidateSearchItem,
+    scope: rightEvidenceScope, active: !rightIsCollectionLot && rightSourcesEnabled.size > 0, query: rightPcgsCoinFactsQuery });
+  const leftSearchItem = leftPcgsTarget.searchItem;
+  const rightSearchItem = rightPcgsTarget.searchItem;
   // Match AIAnalysisSection's analysis-item fallback, including PCGS augmentation.
   const effectiveLeftItem = leftSearchItem ?? leftItem;
   const effectiveRightItem = rightSearchItem ?? rightItem;
@@ -5069,14 +5088,14 @@ export default function TestAI() {
         {/* Data sections */}
         {(leftItem || rightItem) && (
           <div className={`grid gap-4 ${leftItem && rightItem ? 'grid-cols-2' : 'grid-cols-1'}`}>
-            {leftItem && !leftIsCollectionLot && <DataColumn finalDisplayOutcome={finalDisplayOutcomes?.left} item={leftItem} searchItem={leftSearchItem} side="left" visualProvider={visualProvider} enabledSources={leftSourcesEnabled} ebayData={leftEbayDisplay.data} ebayEvidenceData={leftEbayDisplay.evidenceData} onEbayVisualReview={setLeftEbayVisualReview} ebayLoading={leftEbayQuery.isFetching} soldCompsData={leftSoldCompsDisplay.data} soldCompsLoading={leftSoldCompsQuery.isFetching} mercariSoldCompsData={leftMercariSoldCompsDisplay.data} mercariSoldCompsLoading={leftMercariSoldCompsQuery.isFetching} tcgplayerSoldCompsData={leftTcgplayerSoldCompsDisplay.data} tcgplayerSoldCompsLoading={leftTcgplayerSoldCompsQuery.isFetching} hipstampData={leftHipstampDisplay.data} pokemonPriceTrackerData={leftPokemonPriceTrackerDisplay.data} pokemonPriceTrackerLoading={leftPokemonPriceTrackerQuery.isFetching} theCardApiData={leftTheCardApiDisplay.data} theCardApiLoading={leftTheCardApiQuery.isFetching} cardsightAiData={leftCardsightAiDisplay.data} cardsightAiLoading={leftCardsightAiQuery.isFetching} comcData={leftComcDisplay.data} comcLoading={leftComcQuery.isFetching} lelandsData={leftLelandsDisplay.data} lelandsLoading={leftLelandsQuery.isFetching} pristineAuctionData={leftPristineAuctionDisplay.data} pristineAuctionLoading={leftPristineAuctionQuery.isFetching} collectAuctionData={leftCollectAuctionDisplay.data} collectAuctionLoading={leftCollectAuctionQuery.isFetching} siriusSportsAuctionData={leftSiriusSportsAuctionDisplay.data} siriusSportsAuctionLoading={leftSiriusSportsAuctionQuery.isFetching} comicConnectData={leftComicConnectDisplay.data} comicConnectLoading={leftComicConnectQuery.isFetching} pcgsAuctionData={leftPcgsAuctionDisplay.data} pcgsAuctionLoading={leftPcgsAuctionQuery.isFetching} oneThirtyPointData={left130PointDisplay.data} onEvidenceSummary={setLeftEvidenceSummary} onSpecialistSales={onLeftSpecialistSales} />}
-            {rightItem && !rightIsCollectionLot && <DataColumn finalDisplayOutcome={finalDisplayOutcomes?.right} item={rightItem} searchItem={rightSearchItem} side="right" visualProvider={visualProvider} enabledSources={rightSourcesEnabled} ebayData={rightEbayDisplay.data} ebayEvidenceData={rightEbayDisplay.evidenceData} onEbayVisualReview={setRightEbayVisualReview} ebayLoading={rightEbayQuery.isFetching} soldCompsData={rightSoldCompsDisplay.data} soldCompsLoading={rightSoldCompsQuery.isFetching} mercariSoldCompsData={rightMercariSoldCompsDisplay.data} mercariSoldCompsLoading={rightMercariSoldCompsQuery.isFetching} tcgplayerSoldCompsData={rightTcgplayerSoldCompsDisplay.data} tcgplayerSoldCompsLoading={rightTcgplayerSoldCompsQuery.isFetching} hipstampData={rightHipstampDisplay.data} pokemonPriceTrackerData={rightPokemonPriceTrackerDisplay.data} pokemonPriceTrackerLoading={rightPokemonPriceTrackerQuery.isFetching} theCardApiData={rightTheCardApiDisplay.data} theCardApiLoading={rightTheCardApiQuery.isFetching} cardsightAiData={rightCardsightAiDisplay.data} cardsightAiLoading={rightCardsightAiQuery.isFetching} comcData={rightComcDisplay.data} comcLoading={rightComcQuery.isFetching} lelandsData={rightLelandsDisplay.data} lelandsLoading={rightLelandsQuery.isFetching} pristineAuctionData={rightPristineAuctionDisplay.data} pristineAuctionLoading={rightPristineAuctionQuery.isFetching} collectAuctionData={rightCollectAuctionDisplay.data} collectAuctionLoading={rightCollectAuctionQuery.isFetching} siriusSportsAuctionData={rightSiriusSportsAuctionDisplay.data} siriusSportsAuctionLoading={rightSiriusSportsAuctionQuery.isFetching} comicConnectData={rightComicConnectDisplay.data} comicConnectLoading={rightComicConnectQuery.isFetching} pcgsAuctionData={rightPcgsAuctionDisplay.data} pcgsAuctionLoading={rightPcgsAuctionQuery.isFetching} oneThirtyPointData={right130PointDisplay.data} onEvidenceSummary={setRightEvidenceSummary} onSpecialistSales={onRightSpecialistSales} />}
+            {leftItem && !leftIsCollectionLot && <DataColumn finalDisplayOutcome={finalDisplayOutcomes?.left} item={leftItem} searchItem={leftSearchItem} pcgsTargetWaiting={leftPcgsTarget.waiting} pcgsTargetFallback={leftPcgsTarget.fallback} side="left" visualProvider={visualProvider} enabledSources={leftSourcesEnabled} ebayData={leftEbayDisplay.data} ebayEvidenceData={leftEbayDisplay.evidenceData} onEbayVisualReview={setLeftEbayVisualReview} ebayLoading={leftEbayQuery.isFetching || (leftSourcesEnabled.has('ebay_active') && leftPcgsTarget.waiting)} soldCompsData={leftSoldCompsDisplay.data} soldCompsLoading={leftSoldCompsQuery.isFetching} mercariSoldCompsData={leftMercariSoldCompsDisplay.data} mercariSoldCompsLoading={leftMercariSoldCompsQuery.isFetching} tcgplayerSoldCompsData={leftTcgplayerSoldCompsDisplay.data} tcgplayerSoldCompsLoading={leftTcgplayerSoldCompsQuery.isFetching} hipstampData={leftHipstampDisplay.data} pokemonPriceTrackerData={leftPokemonPriceTrackerDisplay.data} pokemonPriceTrackerLoading={leftPokemonPriceTrackerQuery.isFetching} theCardApiData={leftTheCardApiDisplay.data} theCardApiLoading={leftTheCardApiQuery.isFetching} cardsightAiData={leftCardsightAiDisplay.data} cardsightAiLoading={leftCardsightAiQuery.isFetching} comcData={leftComcDisplay.data} comcLoading={leftComcQuery.isFetching} lelandsData={leftLelandsDisplay.data} lelandsLoading={leftLelandsQuery.isFetching} pristineAuctionData={leftPristineAuctionDisplay.data} pristineAuctionLoading={leftPristineAuctionQuery.isFetching} collectAuctionData={leftCollectAuctionDisplay.data} collectAuctionLoading={leftCollectAuctionQuery.isFetching} siriusSportsAuctionData={leftSiriusSportsAuctionDisplay.data} siriusSportsAuctionLoading={leftSiriusSportsAuctionQuery.isFetching} comicConnectData={leftComicConnectDisplay.data} comicConnectLoading={leftComicConnectQuery.isFetching} pcgsAuctionData={leftPcgsAuctionDisplay.data} pcgsAuctionLoading={leftPcgsAuctionQuery.isFetching} oneThirtyPointData={left130PointDisplay.data} onEvidenceSummary={setLeftEvidenceSummary} onSpecialistSales={onLeftSpecialistSales} />}
+            {rightItem && !rightIsCollectionLot && <DataColumn finalDisplayOutcome={finalDisplayOutcomes?.right} item={rightItem} searchItem={rightSearchItem} pcgsTargetWaiting={rightPcgsTarget.waiting} pcgsTargetFallback={rightPcgsTarget.fallback} side="right" visualProvider={visualProvider} enabledSources={rightSourcesEnabled} ebayData={rightEbayDisplay.data} ebayEvidenceData={rightEbayDisplay.evidenceData} onEbayVisualReview={setRightEbayVisualReview} ebayLoading={rightEbayQuery.isFetching || (rightSourcesEnabled.has('ebay_active') && rightPcgsTarget.waiting)} soldCompsData={rightSoldCompsDisplay.data} soldCompsLoading={rightSoldCompsQuery.isFetching} mercariSoldCompsData={rightMercariSoldCompsDisplay.data} mercariSoldCompsLoading={rightMercariSoldCompsQuery.isFetching} tcgplayerSoldCompsData={rightTcgplayerSoldCompsDisplay.data} tcgplayerSoldCompsLoading={rightTcgplayerSoldCompsQuery.isFetching} hipstampData={rightHipstampDisplay.data} pokemonPriceTrackerData={rightPokemonPriceTrackerDisplay.data} pokemonPriceTrackerLoading={rightPokemonPriceTrackerQuery.isFetching} theCardApiData={rightTheCardApiDisplay.data} theCardApiLoading={rightTheCardApiQuery.isFetching} cardsightAiData={rightCardsightAiDisplay.data} cardsightAiLoading={rightCardsightAiQuery.isFetching} comcData={rightComcDisplay.data} comcLoading={rightComcQuery.isFetching} lelandsData={rightLelandsDisplay.data} lelandsLoading={rightLelandsQuery.isFetching} pristineAuctionData={rightPristineAuctionDisplay.data} pristineAuctionLoading={rightPristineAuctionQuery.isFetching} collectAuctionData={rightCollectAuctionDisplay.data} collectAuctionLoading={rightCollectAuctionQuery.isFetching} siriusSportsAuctionData={rightSiriusSportsAuctionDisplay.data} siriusSportsAuctionLoading={rightSiriusSportsAuctionQuery.isFetching} comicConnectData={rightComicConnectDisplay.data} comicConnectLoading={rightComicConnectQuery.isFetching} pcgsAuctionData={rightPcgsAuctionDisplay.data} pcgsAuctionLoading={rightPcgsAuctionQuery.isFetching} oneThirtyPointData={right130PointDisplay.data} onEvidenceSummary={setRightEvidenceSummary} onSpecialistSales={onRightSpecialistSales} />}
           </div>
         )}
 
         {/* AI Analysis */}
         {!bothSelected && (leftItem || rightItem) && <MarketNewsSection item={leftItem ?? rightItem!} />}
-        {bothSelected && (
+        {bothSelected && !leftPcgsTarget.waiting && !rightPcgsTarget.waiting && (
           <AIAnalysisSection
             onFinalDisplayOutcome={setFinalDisplayOutcomes}
             leftItem={leftItem}
