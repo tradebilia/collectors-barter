@@ -102,7 +102,10 @@ export function MetadataComparisonTable({ listing }: { listing: any }) {
       <tbody>{comparisons.map((comparison: any, comparisonIndex: number) => {
         const contribution = comparison.rankingContribution as RankingContribution | undefined;
         const label = metadataContributionTooltip(contribution);
-        const titleMatch = comparison.titleDerivedStatus === 'match' && contribution?.titleDerived === true;
+        // Canonical Single Coin rows already resolve structured/title conflicts
+        // on the server. A scored title cannot erase a different provider fact.
+        const titleMatch = !comparison.scoreComponent
+          && comparison.titleDerivedStatus === 'match' && contribution?.titleDerived === true;
         return <tr key={`${comparison.targetField}-${comparisonIndex}`} className="border-b border-gray-800/60 align-top">
           <td className="p-1 font-semibold"><span className={termClass(contribution)} title={label}>{comparison.targetField || 'Unknown field'}</span>{label && <div className="mt-1 font-normal text-sky-200" data-ranking-contribution>{label}</div>}</td>
           <td className="max-w-[150px] break-words p-1 text-gray-200">{comparison.targetValue || 'Unknown'}</td>

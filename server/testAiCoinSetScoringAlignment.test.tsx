@@ -150,7 +150,13 @@ describe('Coin Set comparison refresh and scope safeguards', () => {
   it.each(['single_coin', 'paper_money'])('does not change comparison alias policy for Coins/%s', itemType => {
     const metadata = buildVisualTargetMetadata({ title: TITLE, category: 'coins', itemType, fullItemDetails: DETAILS });
     const before = buildMetadataFieldComparisons(metadata, row());
-    expect(before.some(r => r.fieldKey === 'yearDate')).toBe(true);
+    // Single Coin now has its own authorized canonical component projection;
+    // Paper Money still does not inherit Coin Set (or Single Coin) aliases.
+    expect(before.some(r => r.fieldKey === 'yearDate')).toBe(itemType === 'paper_money');
+    if (itemType === 'single_coin') {
+      expect(before.filter(r => r.fieldKey === 'year')).toHaveLength(1);
+      expect(before.find(r => r.fieldKey === 'year')).toMatchObject({ scoreComponent: 'yearDate', targetValue: '1950', rankingContribution: { potentialPoints: 15 } });
+    }
   });
 });
 

@@ -326,7 +326,10 @@ describe('Independent-review denomination edge cases', () => {
     expect(findMaterialMetadataConflicts(aliasTarget, listing)).toEqual([]);
     expect(buildDeclaredIdentityReviews([listing], aliasTarget)).toEqual([]);
     expect(denominationAwards(listing, aliasTarget)).toHaveLength(1);
-    expect(buildMetadataFieldComparisons(aliasTarget, listing).find(row => row.fieldKey === 'coinDenomination'))
+    const comparisons = buildMetadataFieldComparisons(aliasTarget, listing);
+    expect(comparisons.filter(row => row.fieldKey === 'denomination')).toHaveLength(1);
+    expect(comparisons.some(row => row.fieldKey === 'coinDenomination')).toBe(false);
+    expect(comparisons.find(row => row.fieldKey === 'denomination'))
       .toMatchObject({ candidateValue: 'Small Cent', titleDerivedValue: '1c (detected in title)', status: 'match' });
   });
   it.each([
