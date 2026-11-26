@@ -10,6 +10,7 @@ import { stampCertificateMetadataFieldText, stampCertificateMetadataText } from 
 import { normalizeStampHingeFamily, stampHingeFamilyFromText, normalizeStampStatus as stampMintComparable } from './testAiStampStatus';
 import { attachedStampPairAssessment } from './testAiStampPair';
 import { compareCoinMintMarks, isUsCoinMintContext } from './testAiCoinMint';
+import { coinDenominationObservations, isUsCoinOneCentDenomination } from './testAiCoinDenomination';
 export type MetadataConflict = {
   field: string;
   targetValue: string;
@@ -518,6 +519,14 @@ export function findMaterialMetadataConflicts(
   );
   const candidateTitle = stampCertificateMetadataText(originalCandidateTitle, category);
   const conflicts: MetadataConflict[] = [];
+  const centCountry = readMetadataValue(target, ['country', 'issuingCountry']);
+  const centTarget = readMetadataValue(target, ['denomination', 'coinDenomination']);
+  if (category === 'coins' && isUsCoinOneCentDenomination(centTarget, centCountry)) {
+    for (const value of coinDenominationObservations(candidate)) {
+      if (!isUsCoinOneCentDenomination(value, centCountry)) conflicts.push({ field: 'denomination',
+        targetValue: centTarget, candidateValue: value, reason: 'denomination differs in explicit provider metadata' });
+    }
+  }
   if (category === 'pokemon') {
     const targetTitleNumbers = readPokemonCardNumbersFromTitle(String(target.title ?? ''));
     const candidateTitleNumbers = readPokemonCardNumbersFromTitle(candidateTitle);
@@ -655,6 +664,9 @@ export function findMaterialMetadataConflicts(
       }
       continue;
     }
+    if (category === 'coins' && /^(?:denomination|coinDenomination)$/i.test(field)
+      && isUsCoinOneCentDenomination(targetValue, readMetadataValue(target, ['country', 'issuingCountry']))
+      && isUsCoinOneCentDenomination(directCandidateValue, readMetadataValue(target, ['country', 'issuingCountry']))) continue;
     if (category === 'coins' && field === 'denomination'
       && isUnitedStatesCountry(target.country)
       && usCoinOneDollarEquivalent(targetValue)
