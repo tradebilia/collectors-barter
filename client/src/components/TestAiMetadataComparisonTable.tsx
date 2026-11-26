@@ -116,7 +116,10 @@ export function MetadataComparisonTable({ listing }: { listing: any }) {
           </td>
           <td className="p-1 text-center font-semibold text-slate-300" data-ranking-potential-points title="Maximum points available for this field under the active ranking model">{contribution?.potentialPoints ?? contribution?.awardedPoints ?? contribution?.points ?? 0}</td>
           <td className="p-1 text-center font-semibold text-amber-200" data-ranking-score>{rowScores.scores[comparisonIndex] ?? 0}</td>
-          <td className={`p-1 font-semibold uppercase ${statusClass[titleMatch ? 'match' : comparison.status] ?? statusClass.unknown}`}>{titleMatch ? 'match' : statusLabel[comparison.status] ?? 'unknown'}</td>
+          <td className={`p-1 font-semibold uppercase ${statusClass[titleMatch ? 'match' : comparison.status] ?? statusClass.unknown}`}>
+            {titleMatch ? 'match' : statusLabel[comparison.status] ?? 'unknown'}
+            {comparison.scoreExplanation && <div className="mt-1 max-w-[150px] font-normal normal-case text-slate-400" data-ranking-score-explanation>{comparison.scoreExplanation}</div>}
+          </td>
         </tr>;
       })}</tbody>
       <tfoot><tr className="border-t border-cyan-700/60 text-cyan-100"><td className="p-1 font-semibold" colSpan={6}>Total ranking score <span className="font-normal text-gray-400">(potential {potentialTotal}/100; available {availablePotential})</span></td><td className="p-1 text-center font-bold text-amber-200" data-ranking-score-total>{rowScores.total}</td><td className="p-1 text-right text-gray-400">{rowScores.total === rankingTotal ? `of ${potentialTotal || rankingTotal}` : `reported ${rankingTotal}`}</td></tr></tfoot>

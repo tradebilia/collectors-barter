@@ -77,14 +77,16 @@ function renderedField(listing: { metadataFieldComparisons: MetadataFieldCompari
   field(listing.metadataFieldComparisons, key);
   return rendered(listing).cells[listing.metadataFieldComparisons.findIndex(row => row.fieldKey === key)]!;
 }
-function accounting(rows: MetadataFieldComparison[], score: number) {
+function accounting(rows: MetadataFieldComparison[], score: number, raw = false) {
   expect(total(rows, 'potentialPoints')).toBe(100);
   expect(total(rows, 'awardedPoints')).toBe(score);
   expect(rows.filter(row => (row.rankingContribution?.potentialPoints ?? 0) > 0).map(row => row.fieldKey).sort())
-    .toEqual(WEIGHTS.map(([key]) => key).sort());
+    .toEqual([...WEIGHTS.filter(([key]) => !(raw && ['grade', 'certificationCompany'].includes(key))).map(([key]) => key), ...(raw ? ['isGraded'] : [])].sort());
   for (const [key, component, points] of WEIGHTS) {
-    expect(field(rows, key)).toMatchObject({ scoreComponent: component, rankingContribution: { potentialPoints: points } });
+    expect(field(rows, key)).toMatchObject({ scoreComponent: component, rankingContribution: { potentialPoints: raw && ['grade', 'certificationCompany'].includes(key) ? 0 : points } });
   }
+  expect(field(rows, 'isGraded').rankingContribution?.potentialPoints).toBe(raw ? 20 : 0);
+  for (const row of rows) expect(row.rankingContribution?.awardedPoints ?? 0, `${row.fieldKey} score <= potential`).toBeLessThanOrEqual(row.rankingContribution?.potentialPoints ?? 0);
   expect(field(rows, 'coinTitleSeriesType').rankingContribution).toMatchObject({ potentialPoints: 0, awardedPoints: 0, matched: false });
   // Existing policy emits subtype only when a target/candidate Type is observed.
   const subtypes = rows.filter(row => row.fieldKey === 'coinSubtype');
@@ -205,8 +207,8 @@ describe('SingleCoin redistribution: scorer → builder → projector → actual
     expect(score.awards.find(award => award.field === 'isGraded')).toMatchObject({ awardedPoints: 20 });
     expect(score.awards.some(award => ['numericGrade', 'gradingCompany'].includes(award.field))).toBe(false);
     for (const rows of [direct, listing.metadataFieldComparisons]) {
-      expect(rows).toHaveLength(40); accounting(rows, 100);
-      expect(field(rows, 'isGraded').rankingContribution).toMatchObject({ potentialPoints: 0, awardedPoints: 20 });
+      expect(rows).toHaveLength(40); accounting(rows, 100, true);
+      expect(field(rows, 'isGraded').rankingContribution).toMatchObject({ potentialPoints: 20, awardedPoints: 20 });
       expect(field(rows, 'grade').rankingContribution?.awardedPoints).toBe(0);
       expect(field(rows, 'certificationCompany').rankingContribution?.awardedPoints).toBe(0);
     }

@@ -148,19 +148,20 @@ describe('U.S. one-dollar inventory convention is exact, not a global numeric sh
     expect(buildMetadataFieldComparisons(target, candidate).find(field => field.fieldKey === 'denomination')).toMatchObject({
       targetValue: '1',
       candidateValue: 'Dollar',
-      titleDerivedValue: '1 (detected in title)',
+      titleDerivedValue: 'Dollar (detected in title)',
       status: 'match',
       titleDerivedStatus: 'match',
     });
   });
   it.each(['1', '1.00', '1d'])('uses Dollar and $1 title evidence for target alias %s in comparison and scoring', denomination => {
     const target = buildVisualTargetMetadata({ ...TARGET, itemDetails: JSON.stringify({ country: 'United States', year: '1888', denomination }) });
-    for (const title of ['1888 Morgan Silver Dollar MS66', '1888 Morgan Silver $1 MS66', '1888 Morgan Silver 1 Dollar MS66']) {
+    for (const [title, observed] of [['1888 Morgan Silver Dollar MS66', 'Dollar'], ['1888 Morgan Silver $1 MS66', '$1'], ['1888 Morgan Silver 1 Dollar MS66', '1 Dollar']]) {
       const candidate = { title, date: ENDED_AT };
       expect(buildMetadataFieldComparisons(target, candidate).find(field => field.fieldKey === 'denomination')).toMatchObject({
         targetValue: denomination,
-        titleDerivedValue: `${denomination} (detected in title)`,
+        titleDerivedValue: `${observed} (detected in title)`,
         status: 'match',
+        titleDerivedStatus: 'match',
       });
       expect(coinsSingleVisualScore(candidate, target).awards?.find(award => award.field === 'denomination')).toMatchObject({ awardedPoints: 15 });
     }
@@ -325,7 +326,7 @@ describe('Mexico 1 Onza denomination convention', () => {
   it('parses 1 Onza from the candidate title, compares it to target 1, and awards denomination points', () => {
     expect(buildDeclaredIdentityReviews([{ title }], target)).toEqual([]);
     const comparison = buildMetadataFieldComparisons(target, { title }).find(field => field.fieldKey === 'denomination');
-    expect(comparison).toMatchObject({ targetValue: '1', candidateValue: 'Unknown', titleDerivedValue: '1 (detected in title)', status: 'match', titleDerivedStatus: 'match' });
+    expect(comparison).toMatchObject({ targetValue: '1', candidateValue: 'Unknown', titleDerivedValue: '1 Onza (detected in title)', status: 'match', titleDerivedStatus: 'match' });
     expect(coinsSingleVisualScore({ title }, target).awards?.find(award => award.field === 'denomination')).toMatchObject({ awardedPoints: 15, source: 'title' });
   });
 
@@ -339,7 +340,8 @@ describe('Mexico 1 Onza denomination convention', () => {
     const otherCountry = buildVisualTargetMetadata({ title: '1982 Silver Libertad', category: 'coins', itemType: 'single_coin', fullItemDetails: { country: 'United States', year: '1982', denomination: '1' } });
     const candidate = { title: '1982 Silver Libertad 1 Onza' };
     const comparison = buildMetadataFieldComparisons(otherCountry, candidate).find(field => field.fieldKey === 'denomination');
-    expect(comparison?.titleDerivedValue).toBe('Unknown');
+    expect(comparison).toMatchObject({ titleDerivedValue: '1 Onza (detected in title)', titleDerivedStatus: 'different', status: 'different' });
+    expect(buildDeclaredIdentityReviews([candidate], otherCountry)[0]?.rationale).toContain('denomination differs');
     expect(coinsSingleVisualScore(candidate, otherCountry).awards?.some(award => award.field === 'denomination')).toBe(false);
   });
 });

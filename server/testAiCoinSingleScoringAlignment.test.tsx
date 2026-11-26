@@ -77,14 +77,16 @@ function renderedField(listing: { metadataFieldComparisons: MetadataFieldCompari
   expect(cells).toHaveLength(8);
   return cells;
 }
-function expectAccounting(rows: MetadataFieldComparison[], score: number) {
+function expectAccounting(rows: MetadataFieldComparison[], score: number, raw = false) {
   expect(potentialTotal(rows)).toBe(100);
   expect(awardedTotal(rows)).toBe(score);
   expect(rows.filter(row => (row.rankingContribution?.potentialPoints ?? 0) > 0).map(row => row.fieldKey).sort())
-    .toEqual(MODEL.filter(([, , points]) => points > 0).map(([key]) => key).sort());
+    .toEqual([...MODEL.filter(([key, , points]) => points > 0 && !(raw && ['grade', 'certificationCompany'].includes(key))).map(([key]) => key), ...(raw ? ['isGraded'] : [])].sort());
   for (const [key, component, points] of MODEL) {
-    expect(one(rows, key)).toMatchObject({ scoreComponent: component, rankingContribution: { potentialPoints: points } });
+    expect(one(rows, key)).toMatchObject({ scoreComponent: component, rankingContribution: { potentialPoints: raw && ['grade', 'certificationCompany'].includes(key) ? 0 : points } });
   }
+  expect(one(rows, 'isGraded').rankingContribution?.potentialPoints).toBe(raw ? 20 : 0);
+  for (const row of rows) expect(row.rankingContribution?.awardedPoints ?? 0, `${row.fieldKey} score <= potential`).toBeLessThanOrEqual(row.rankingContribution?.potentialPoints ?? 0);
   const awards = rows.flatMap(row => row.rankingContribution?.awards ?? []);
   expect(new Set(awards.map(award => `${award.field}|${award.source}|${award.awardedPoints}`)).size).toBe(awards.length);
 }
@@ -97,7 +99,7 @@ describe('Coins / single_coin actual scorer → canonical comparison → actual 
       : candidate({ title: `${SCREEN_TITLE} US raw`, itemDetails: {} });
     const { score, direct, listing } = pipeline(input, screenTarget());
     for (const rows of [direct, listing.metadataFieldComparisons]) {
-      expectAccounting(rows, score.score);
+      expectAccounting(rows, score.score, true);
       expect(one(rows, 'year')).toMatchObject({ targetValue: '1886', status: 'match',
         rankingContribution: { potentialPoints: 20, awardedPoints: 20, structured: source === 'structured', titleDerived: source === 'title' } });
       expect(one(rows, 'composition')).toMatchObject({ targetValue: 'Bronze', status: 'match',
@@ -376,7 +378,7 @@ describe('single_coin deterministic score refresh, immutable authority and scope
     expect(rendered(listing).html).toContain('potential 100/100');
   });
 
-  it('preserves the existing raw isGraded 20-point award in addition to nine scored rows and informational core under the forty-row cap', () => {
+  it('preserves raw IsGraded20 with Grade0/Company0 potential under the forty-row cap', () => {
     const extra = Object.fromEntries(Array.from({ length: 70 }, (_, index) => [`rawProviderNote${index}`, `Synthetic information ${index}`]));
     const metadata = target({ ...extra, ...SCREEN_DETAILS }, SCREEN_TITLE);
     const input = candidate({ title: 'Collector item', itemDetails: { ...extra, ...SCREEN_DETAILS } });
@@ -384,8 +386,8 @@ describe('single_coin deterministic score refresh, immutable authority and scope
     expect(score.awards.find(award => award.field === 'isGraded')).toMatchObject({ awardedPoints: 20, source: 'structured' });
     for (const rows of [direct, listing.metadataFieldComparisons]) {
       expect(rows).toHaveLength(40);
-      expectAccounting(rows, score.score);
-      expect(one(rows, 'isGraded')).toMatchObject({ targetValue: 'No', candidateValue: 'No', rankingContribution: { potentialPoints: 0, awardedPoints: 20 } });
+      expectAccounting(rows, score.score, true);
+      expect(one(rows, 'isGraded')).toMatchObject({ targetValue: 'No', candidateValue: 'No', rankingContribution: { potentialPoints: 20, awardedPoints: 20 } });
       expect(one(rows, 'grade').rankingContribution?.awardedPoints).toBe(0);
       expect(one(rows, 'certificationCompany').rankingContribution?.awardedPoints).toBe(0);
     }
@@ -707,7 +709,7 @@ describe('controlled 73-point coin arithmetic, not a recovered user payload', ()
     const snapshot = structuredClone(retained);
     const listing = withMetadataFieldComparisons(metadata, retained);
     for (const rows of [direct, listing.metadataFieldComparisons]) {
-      expectAccounting(rows, 73);
+      expectAccounting(rows, 73, true);
       expect(one(rows, 'coinSubtype')).toMatchObject({ candidateValue: 'Unknown', status: 'unknown', rankingContribution: { potentialPoints: 0, awardedPoints: 0 } });
       expect(one(rows, 'year')).toMatchObject({ targetValue: '1886', candidateValue: '1886', status: 'match',
         rankingContribution: { potentialPoints: 20, awardedPoints: 20, structured: true } });

@@ -56,9 +56,11 @@ export type MetadataFieldComparison = {
   fieldKey?: string;
 	/** Scoped comparison component; never grants identity or valuation authority. */
   scoreComponent?: string;
-	targetField: string;
-	targetValue: string;
-	candidateField: string;
+	/** Explains independent metadata agreement without manufacturing an award. */
+  scoreExplanation?: string;
+		targetField: string;
+		targetValue: string;
+		candidateField: string;
 	candidateValue: string;
   status: "match" | "different" | "soft_difference" | "unknown";
 	titleDerivedField: string;
@@ -3138,7 +3140,14 @@ function rankingContributionForField(listing: VisualSourceCandidate, key: string
       const singleCoinAliasWitness = singleCoinComponent && coinComponentReadsField(singleCoinComponent, evidence.field);
       if (evidence.source !== source || (evidenceKey !== rowKey && !movieIdentityTitleWitness && !coinSetAliasWitness && !singleCoinAliasWitness)
         || !meaningfulMetadataText(evidence.value)) return false;
-      if (rowKey === "grade") return compareComparableGrades(displayed, evidence.value, { allowBareNumeric: true, category }) === "match";
+      if (rowKey === "grade") {
+        // Coin Grade awards retain the complete title as their actual witness.
+        // Its leading issue year is not a structured numeric grade; use the
+        // same title parser as the scorer without borrowing another claim.
+        const gradeWitness = source === 'title' && singleCoinComponent?.fieldKey === 'grade'
+          ? parseSourceGradeFromTitle(evidence.value, { category })?.comparable : evidence.value;
+        return compareComparableGrades(displayed, gradeWitness, { allowBareNumeric: true, category }) === "match";
+      }
       if (category === "pokemon" && /^(?:cardNumber|cardNo|number)$/i.test(rowKey)) {
         return comparePokemonCardNumbers(displayed, evidence.value) === "match";
       }
@@ -3190,8 +3199,15 @@ function boundedMetadataComparisonRows(rows: MetadataFieldComparison[]): Metadat
   }
   return rows.filter((row) => selected.has(row)).slice(0, 40);
 }
-function normalizeModelPotentialPoints(rows: MetadataFieldComparison[], category: string, itemType: string): MetadataFieldComparison[] {
-  const modelFields = rankingScoreFieldsForCategory(category, itemType);
+function normalizeModelPotentialPoints(rows: MetadataFieldComparison[], category: string, itemType: string, singleCoinRawTarget = false): MetadataFieldComparison[] {
+  const declaredFields = rankingScoreFieldsForCategory(category, itemType);
+  // The unchanged contingent scorer pools Grade12 + Company8 onto Is Graded
+  // for raw targets. Project that SAME allocation, independent of candidate
+  // state or awarded points; never add twenty on top of the declared hundred.
+  const modelFields: readonly (readonly [string, number])[] = singleCoinRawTarget
+    ? [...declaredFields.filter(([field]) => !GRADING_SCORE_FIELDS.has(gradingFieldKey(field))),
+      ['isGraded', declaredFields.reduce((sum, [field, points]) => sum + (GRADING_SCORE_FIELDS.has(gradingFieldKey(field)) ? points : 0), 0)]]
+    : declaredFields;
   if (!modelFields.length) return rows;
   const result = rows.map((row) => ({
     ...row,
@@ -3212,9 +3228,15 @@ function normalizeModelPotentialPoints(rows: MetadataFieldComparison[], category
   }
   return result;
 }
-function comparisonStatus(targetValue: string, candidateValue: string, category = "", key = "", country = "", mintContext?: { target: CoinMintContext; candidate: CoinMintContext }, singleCoinVariety = false): MetadataFieldComparison["status"] {
-			if (!meaningfulMetadataText(targetValue) || !meaningfulMetadataText(candidateValue)) return "unknown";
+function comparisonStatus(targetValue: string, candidateValue: string, category = "", key = "", country = "", mintContext?: { target: CoinMintContext; candidate: CoinMintContext }, singleCoinVariety = false, singleCoinDenomination = false): MetadataFieldComparison["status"] {
+				if (!meaningfulMetadataText(targetValue) || !meaningfulMetadataText(candidateValue)) return "unknown";
     const bareCandidate = candidateValue.replace(/\s*\((?:detected|inferred)\s+(?:in|from)\s+title\)\s*$/i, '');
+    if (singleCoinDenomination && isUsCoinDenominationCountry(country)) {
+      // Exact existing half-dollar units only, not generic amount inference.
+      // Display equivalence does not add an award or change an identity gate.
+      const halfDollar = (value: string) => /^(?:half[-\s]+dollar|50\s*(?:c|¢|cents?))$/i.test(value.trim());
+      if (halfDollar(targetValue) && halfDollar(bareCandidate)) return 'match';
+    }
     if (singleCoinVariety && (isWalkingLibertySeries(targetValue) || isWalkingLibertySeries(bareCandidate))) {
       return isWalkingLibertySeries(targetValue) && isWalkingLibertySeries(bareCandidate) ? 'match' : 'different';
     }
@@ -3235,16 +3257,16 @@ function comparisonStatus(targetValue: string, candidateValue: string, category 
 		if (category === "coins" && /^(?:denomination|coinDenomination)$/i.test(key)
 		  && isUsCoinOneCentDenomination(targetValue, country)
 		  && isUsCoinOneCentDenomination(candidateValue.replace(/\s*\((?:detected|inferred)\s+(?:in|from)\s+title\)\s*$/i, ''), country)) return "match";
-		if (category === "coins" && /^denomination$/i.test(key)
-		  && usCoinOneDollarEquivalent(targetValue)
-		  && usCoinOneDollarEquivalent(candidateValue)) return "match";
-		if (category === "coins" && /^denomination$/i.test(key)
-		  && isMexicanCoinCountry(country)
-		  && mexicanCoinOneOnzaEquivalent(targetValue)
-		  && mexicanCoinOneOnzaEquivalent(candidateValue)) return "match";
-			if (category === "music" && /^(?:format|mediaFormat)$/i.test(key)) return musicFormatsAgree(targetValue, candidateValue) ? "match" : "different";
-		if (category === "music" && /^(?:recordSize|record_size|size)$/i.test(key)) return musicRecordSizesAgree(targetValue, candidateValue) ? "match" : "different";
-			if (category === "music" && /^recordLabel$/i.test(key)) return musicRecordLabelsAgree(targetValue, candidateValue) ? "match" : "different";
+			if (category === "coins" && /^denomination$/i.test(key)
+			  && usCoinOneDollarEquivalent(targetValue)
+			  && usCoinOneDollarEquivalent(singleCoinDenomination ? bareCandidate : candidateValue)) return "match";
+			if (category === "coins" && /^denomination$/i.test(key)
+			  && isMexicanCoinCountry(country)
+			  && mexicanCoinOneOnzaEquivalent(targetValue)
+			  && mexicanCoinOneOnzaEquivalent(singleCoinDenomination ? bareCandidate : candidateValue)) return "match";
+				if (category === "music" && /^(?:format|mediaFormat)$/i.test(key)) return musicFormatsAgree(targetValue, candidateValue) ? "match" : "different";
+			if (category === "music" && /^(?:recordSize|record_size|size)$/i.test(key)) return musicRecordSizesAgree(targetValue, candidateValue) ? "match" : "different";
+				if (category === "music" && /^recordLabel$/i.test(key)) return musicRecordLabelsAgree(targetValue, candidateValue) ? "match" : "different";
 			if (category === "music" && /^(?:edition|variant|pressing|pressingDetails)$/i.test(key)) return musicEditionsAgree(targetValue, candidateValue) ? "match" : "different";
 		if (category === "music" && /^(?:artist|performer|artistName)$/i.test(key)) return musicArtistsAgree(targetValue, candidateValue) ? "match" : "different";
 	if (category.replace(/[^a-z]/g, '') === 'videogames' && /^platform$/i.test(key)) {
@@ -3270,7 +3292,7 @@ function comparisonStatus(targetValue: string, candidateValue: string, category 
     return target && candidate ? target === candidate ? "match" : "different" : "unknown";
   }
   if (/^(?:isgraded|graded|gradingstatus|gradingstate)$/.test(normalizedFieldKey(key))) {
-    const bare = (value: string) => value.replace(/\s*\((?:detected|inferred)\s+(?:in|from)\s+title\)\s*$/i, '');
+    const bare = (value: string) => value.replace(/\s*\((?:detected|inferred)\s+(?:in|from)\s+(?:target\s+)?(?:title|metadata)\)\s*$/i, '');
     const a = determineExplicitGradingState({ isGraded: bare(targetValue) }).state;
     const b = determineExplicitGradingState({ isGraded: bare(candidateValue) }).state;
     return a === 'unknown' || b === 'unknown' || a === 'conflicted' || b === 'conflicted' ? 'unknown' : a === b ? 'match' : 'different';
@@ -3332,7 +3354,7 @@ function singleCoinComparisonValue(records: readonly Record<string, unknown>[], 
   const primary = observations[0]?.value ?? '';
   const conflicted = !['coinTitleSeriesType', 'variety'].includes(component.fieldKey)
     && !(component.fieldKey === 'mintMark' && isUsCoinMintContext(country))
-    && observations.some(observation => comparisonStatus(primary, observation.value, 'coins', component.fieldKey, country) === 'different');
+    && observations.some(observation => comparisonStatus(primary, observation.value, 'coins', component.fieldKey, country, undefined, false, component.fieldKey === 'denomination') === 'different');
   return { value: conflicted
     ? `Conflicted (${[...new Set(observations.map(observation => `${observation.field}=${observation.value}`))].join('; ')})`
     : primary, conflicted };
@@ -3350,6 +3372,16 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
     && attachedStampPairAssessment(targetMetadata, listing, { ignoreTitle: true }).compatible;
   const coinSetContext = isCoinSetTarget(targetMetadata);
   const singleCoinContext = category === 'coins' && (!targetType || targetType === 'single_coin');
+  const singleCoinRawTarget = singleCoinContext && explicitScoreGradingStates(targetMetadata, listing).target.state === 'raw';
+  // Match the renderer's recorded-award identity rule without altering the
+  // input snapshot. Duplicate transport copies are not additional points.
+  const comparisonAwardKeys = new Set<string>();
+  const comparisonListing = singleCoinContext ? { ...listing, metadataScoreAwards: (listing.metadataScoreAwards ?? []).filter(award => {
+    const identity = `${award.field}|${award.source}|${award.awardedPoints}`;
+    if (comparisonAwardKeys.has(identity)) return false;
+    comparisonAwardKeys.add(identity);
+    return true;
+  }) } : listing;
   const coreIdentity = singleCoinContext ? singleCoinIdentityAssessment(targetMetadata, listing) : null;
   const usMintContext = singleCoinContext && isUsCoinMintContext(coinMintTargetContext(targetMetadata).country)
     ? { target: coinMintTargetContext(targetMetadata), candidate: coinMintCandidateContext(listing, coinMintTargetContext(targetMetadata)) } : undefined;
@@ -3495,7 +3527,11 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
       const stateDisplay = (state: ObservedExplicitGradingState | undefined, value: string) => state?.state === 'conflicted'
         ? `Conflicted (${state.observations.filter(observation => observation.state !== 'unknown').slice(0, 8)
           .map(observation => `${observation.field}=${observation.value.slice(0, 160)}`).join('; ')})` : value;
-					const targetValue = stateDisplay(states?.target, comparisonValue(targetRaw));
+      const observedTargetState = singleCoinContext && states?.target.witness
+        && (states.target.state === 'raw' || states.target.state === 'graded') && !meaningfulMetadataText(targetRaw)
+          ? `${states.target.state === 'raw' ? 'No' : 'Yes'} (inferred from target ${states.target.witness.source === 'title' ? 'title' : 'metadata'})`
+          : comparisonValue(targetRaw);
+					const targetValue = stateDisplay(states?.target, observedTargetState);
       const stockOnlyQuantity = stampPair.targetPair && /^quantity$/i.test(key)
         && !readMetadataValue(candidateDetails, ['quantity']) && listing.quantity != null && Number(listing.quantity) <= 1;
       const candidateValue = stateDisplay(states?.candidate, coinSetField ? coinSetConflicted
@@ -3510,22 +3546,25 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
 	          : comparisonCandidateFieldValue(listing, candidateDetails, key, comparisonCategory));
           const singleCoinVarietyTitle = singleCoinComponent?.fieldKey === 'variety'
             ? coinSingleVarietyTitleValue(targetValue, listing) : '';
-	          const titleDerivedValue = singleCoinComponent?.fieldKey === 'coinTitleSeriesType' && coreIdentity
-	            ? coreIdentity.titleValue ? `${coreIdentity.titleValue} (detected in title)` : 'Unknown'
+          const singleCoinCapturedTitle = singleCoinComponent
+            ? singleCoinComparisonTitleCapture(singleCoinComponent.fieldKey, listing, coinCountry) : undefined;
+		          const titleDerivedValue = singleCoinComponent?.fieldKey === 'coinTitleSeriesType' && coreIdentity
+		            ? coreIdentity.titleValue ? `${coreIdentity.titleValue} (detected in title)` : 'Unknown'
               : singleCoinVarietyTitle ? `${singleCoinVarietyTitle} (detected in title)` : coinSetField ? coinSetTitle
-	            ? `${coinSetDisplayValue(coinSetField, coinSetTitle.value)} (detected in title)` : 'Unknown'
-	            : usMintContext && key === 'mintMark' ? mintTitle ? `${mintTitle.value} (detected in title)` : 'Unknown'
-	            : isBoardGameTarget
+		            ? `${coinSetDisplayValue(coinSetField, coinSetTitle.value)} (detected in title)` : 'Unknown'
+		            : usMintContext && key === 'mintMark' ? mintTitle ? `${mintTitle.value} (detected in title)` : 'Unknown'
+              : singleCoinCapturedTitle !== undefined ? singleCoinCapturedTitle ? `${singleCoinCapturedTitle} (detected in title)` : 'Unknown'
+		            : isBoardGameTarget
           && /^(?:year|releaseYear)$/i.test(key)
           ? "Unknown" : comparisonTitleDerivedValue(listing, key, targetValue, comparisonCategory,
             /^(?:isgraded|graded|gradingstatus|gradingstate)$/.test(normalizedFieldKey(key)) ? explicitScoreGradingStates(targetMetadata, listing).candidateIdentityValues
               : category === "music" && /^(?:condition|mediaCondition)$/i.test(key) ? musicTargetConditionIdentityValues(targetMetadata) : [], targetDetails.country ?? targetDetails.issuingCountry, stampPair.targetPair);
           const fieldLabel = movieContext && /^(?:title|movieTitle|boxSetName|seriesName)$/i.test(key)
             ? 'Movie title' : singleCoinComponent?.label ?? comparisonFieldLabel(key);
-				const normalizedFieldLabel = fieldLabel.trim().toLowerCase();
-					if (emittedFieldLabels.has(normalizedFieldLabel)) continue;
-					emittedFieldLabels.add(normalizedFieldLabel);
-              const fieldContribution = rankingContributionForField(listing, key, fieldLabel, candidateValue, titleDerivedValue, comparisonCategory, targetType);
+					const normalizedFieldLabel = fieldLabel.trim().toLowerCase();
+						if (emittedFieldLabels.has(normalizedFieldLabel)) continue;
+						emittedFieldLabels.add(normalizedFieldLabel);
+              const fieldContribution = rankingContributionForField(comparisonListing, key, fieldLabel, candidateValue, titleDerivedValue, comparisonCategory, targetType);
               // A global provenance alias (e.g. releaseYear) may remain useful
               // information, but only its canonical coin component owns points.
               const canonicalCoinAwardOwner = singleCoinContext && !singleCoinComponent
@@ -3533,22 +3572,22 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
               const rankingContributionBase = canonicalCoinAwardOwner
                 ? { ...fieldContribution!, matched: false, structured: false, titleDerived: false, awardedPoints: 0, awards: [], sources: [], scoringEvidence: [], reasons: [] }
                 : fieldContribution;
-	            const titleDerivedStatus = states?.candidate.state === 'conflicted' || states?.target.state === 'conflicted'
-	              ? 'unknown' : singleCoinComponent?.fieldKey === 'coinTitleSeriesType' && coreIdentity ? coreIdentity.titleStatus
-	                : coinSetField ? coinSetComparisonStatus(coinSetField, coinSetTarget, coinSetTitle?.value)
-	                : comparisonStatus(targetValue, titleDerivedValue, comparisonCategory, key, String(targetDetails.country ?? targetDetails.issuingCountry ?? ""), usMintContext, singleCoinComponent?.fieldKey === 'variety');
-	            const rankingContribution = !singleCoinComponent && titleDerivedStatus === 'match' && rankingContributionBase?.matched && (rankingContributionBase.sources ?? []).includes('title')
-	              ? { ...rankingContributionBase, titleDerived: true } : rankingContributionBase;
-	          // Single Stamp is the inventory/provider category, not evidence that
+		            const titleDerivedStatus = states?.candidate.state === 'conflicted' || states?.target.state === 'conflicted'
+		              ? 'unknown' : singleCoinComponent?.fieldKey === 'coinTitleSeriesType' && coreIdentity ? coreIdentity.titleStatus
+		                : coinSetField ? coinSetComparisonStatus(coinSetField, coinSetTarget, coinSetTitle?.value)
+		                : comparisonStatus(targetValue, titleDerivedValue, comparisonCategory, key, String(targetDetails.country ?? targetDetails.issuingCountry ?? ""), usMintContext, singleCoinComponent?.fieldKey === 'variety', singleCoinComponent?.fieldKey === 'denomination');
+		            const rankingContribution = !singleCoinComponent && titleDerivedStatus === 'match' && rankingContributionBase?.matched && (rankingContributionBase.sources ?? []).includes('title')
+		              ? { ...rankingContributionBase, titleDerived: true } : rankingContributionBase;
+		          // Single Stamp is the inventory/provider category, not evidence that
           // a clearly titled attached pair contains only one physical stamp.
           const broadStampFormat = stampPair.compatible && /^format$/i.test(key) && /^(?:single[_\s-]?stamp|single)$/i.test(candidateValue);
-	          const structuredStatus = singleCoinComponent?.fieldKey === 'coinTitleSeriesType' && coreIdentity ? coreIdentity.structuredStatus
-	            : broadStampFormat ? 'unknown' : coinSetField
-	            ? coinSetStructuredStatus(listing, coinSetField, coinSetTarget)
-	            : comparisonStatus(targetValue, candidateValue, category, key, String(targetDetails.country ?? targetDetails.issuingCountry ?? ""), usMintContext, singleCoinComponent?.fieldKey === 'variety');
-	              const envelopeObject = category === 'autographs' && /^(?:signedItemType|autographItemType)$/i.test(key)
-	              && /\benvelopes?\b/i.test(canonicalCandidateTitle(listing));
-	            // Keep raw provider metadata visible, but compare the signed surface
+		          const structuredStatus = singleCoinComponent?.fieldKey === 'coinTitleSeriesType' && coreIdentity ? coreIdentity.structuredStatus
+		            : broadStampFormat ? 'unknown' : coinSetField
+		            ? coinSetStructuredStatus(listing, coinSetField, coinSetTarget)
+		            : comparisonStatus(targetValue, candidateValue, category, key, String(targetDetails.country ?? targetDetails.issuingCountry ?? ""), usMintContext, singleCoinComponent?.fieldKey === 'variety', singleCoinComponent?.fieldKey === 'denomination');
+		              const envelopeObject = category === 'autographs' && /^(?:signedItemType|autographItemType)$/i.test(key)
+		              && /\benvelopes?\b/i.test(canonicalCandidateTitle(listing));
+		            // Keep raw provider metadata visible, but compare the signed surface
           // identified by the envelope title, just as scoring/admission do.
           const finalStatus = singleCoinComponent?.fieldKey === 'coinTitleSeriesType' && coreIdentity ? coreIdentity.status
               : mintConflicted || coinTarget?.conflicted || coinStructured?.conflicted ? 'different' : envelopeObject ? titleDerivedStatus
@@ -3558,12 +3597,16 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
 	                ? 'soft_difference'
                 : structuredStatus === 'different' ? 'different' : titleDerivedStatus !== 'unknown' ? titleDerivedStatus : structuredStatus;
 
-							rows.push({
-							fieldKey: key,
-          ...(singleCoinComponent ? { scoreComponent: singleCoinComponent.scorerField } : {}),
+								rows.push({
+								fieldKey: key,
+          ...(singleCoinComponent ? { scoreComponent: singleCoinComponent.scorerField }
+            : singleCoinRawTarget && key === 'isGraded' ? { scoreComponent: 'isGraded' } : {}),
+          ...(singleCoinComponent && singleCoinComponent.fieldKey !== 'coinTitleSeriesType'
+            && finalStatus === 'match' && !rankingContribution?.matched
+              ? { scoreExplanation: 'Metadata match only; no ranking points awarded.' } : {}),
           targetField: fieldLabel,
-					targetValue,
-					candidateField: fieldLabel,
+						targetValue,
+						candidateField: fieldLabel,
 			candidateValue,
 							status: finalStatus,
 							titleDerivedField: `${comparisonFieldLabel(key)} (from title)`,
@@ -3583,7 +3626,7 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
       rankingContribution: { matched: false, structured: false, titleDerived: false, potentialPoints: 0, awardedPoints: 0, reasons: [], awards: [], sources: [], scoringEvidence: [] },
     });
   }
-    return boundedMetadataComparisonRows(normalizeModelPotentialPoints(rows, comparisonCategory, targetType));
+    return boundedMetadataComparisonRows(normalizeModelPotentialPoints(rows, comparisonCategory, targetType, singleCoinRawTarget));
 }
 
 /**
@@ -3688,7 +3731,8 @@ export function withMetadataFieldComparisons<T extends Record<string, any>>(targ
     if (comparisonQuality(row) > comparisonQuality(result[duplicateIndex])) result[duplicateIndex] = row;
     return result;
   }, []);
-  const normalizedPotentialRows = normalizeModelPotentialPoints(deduplicated, category, itemType);
+  const singleCoinRawTarget = singleCoinContext && explicitScoreGradingStates(targetMetadata, projectionListing as VisualSourceCandidate).target.state === 'raw';
+  const normalizedPotentialRows = normalizeModelPotentialPoints(deduplicated, category, itemType, singleCoinRawTarget);
   return { ...projectionListing, metadataFieldComparisons: boundedMetadataComparisonRows(normalizedPotentialRows) } as T & { metadataFieldComparisons: MetadataFieldComparison[] };
 }
 
@@ -6738,6 +6782,18 @@ function coinScoreValueMatches(
   if (target === 'us_cent_1' || candidate === 'us_cent_1') return scoreMatch(candidate === target, witness);
   return scoreMatch(Boolean(candidate && (candidate === target || candidate.includes(target) || target.includes(candidate))), witness);
 }
+const COIN_DESIGNATION_TITLE_PATTERN = /\b(reverse proof|proof|business strike|first strike|first releases|first day of issue|early releases|deep cameo|cameo)\b/i;
+const COIN_NON_US_MINT_TITLE_PATTERN = /(?:mint\s*mark|\b(?:17|18|19|20)\d{2})[-\s]*([PDSO])\b/i;
+const COIN_COUNTRY_TITLE_PATTERN = /\b(United States|USA|US|Canada|Mexico|Australia|United Kingdom|Great Britain)\b/i;
+/** Independent captures already used by the scorer; no points or target guesses. */
+function singleCoinComparisonTitleCapture(field: string, listing: VisualSourceCandidate, country: string): string | undefined {
+  const title = canonicalCandidateTitle(listing);
+  if (field === 'denomination') return usCoinCentTitleValue(title, country) || title.match(COIN_TITLE_DENOMINATION_PATTERN)?.[1] || '';
+  if (field === 'designation') return title.match(COIN_DESIGNATION_TITLE_PATTERN)?.[1] ?? '';
+  if (field === 'country') return title.match(COIN_COUNTRY_TITLE_PATTERN)?.[1] ?? '';
+  if (field === 'mintMark' && !isUsCoinMintContext(country)) return title.match(COIN_NON_US_MINT_TITLE_PATTERN)?.[1] ?? '';
+  return undefined;
+}
 const COIN_VARIETY_TITLE_PATTERN = /\b(VAM\s*\d+|doubled die|double die|overdate|wide|narrow|morgan|peace|eagle|buffalo|mercury)\b/i;
 /** Independent title evidence uses the existing explicit-variety capture first. */
 function coinSingleVarietyTitleValue(targetValue: unknown, listing: VisualSourceCandidate): string {
@@ -6831,14 +6887,14 @@ export function coinsSingleVisualScore(listing: VisualSourceCandidate, targetMet
   ));
   add('mintMark', 15, isUsCoinMintContext(coinMintTargetContext(targetMetadata).country) ? coinMintScore(listing, targetMetadata) : coinScoreValueMatches(
     coinScoreTargetValue(targetDetails, ['mintMark', 'mint']), listing,
-    ['mintMark', 'mint'], [/(?:mint\s*mark|\b(?:17|18|19|20)\d{2})[-\s]*([PDSO])\b/i],
+    ['mintMark', 'mint'], [COIN_NON_US_MINT_TITLE_PATTERN],
   ));
   add('variety', 20, coinSingleVarietyScore(coinScoreTargetValue(targetDetails, ['variety', 'varietyName', 'coin', 'series', 'coinSeries']), listing));
   add('numericGrade', 12, coinNumericGradeMatches(targetMetadata, candidate));
   add('gradingCompany', 8, coinGradingCompanyMatches(targetMetadata, candidate));
   add('designationStrikeFinish', 5, coinScoreValueMatches(
     coinScoreTargetValue(targetDetails, ['designation', 'strike', 'finish']), listing,
-    ['designation', 'strike', 'finish'], [/\b(reverse proof|proof|business strike|first strike|first releases|first day of issue|early releases|deep cameo|cameo)\b/i],
+    ['designation', 'strike', 'finish'], [COIN_DESIGNATION_TITLE_PATTERN],
   ));
   add('compositionMetal', 3, coinScoreValueMatches(
     coinScoreTargetValue(targetDetails, ['composition', 'metal']), listing,
@@ -6846,7 +6902,7 @@ export function coinsSingleVisualScore(listing: VisualSourceCandidate, targetMet
   ));
   add('countryIssuingAuthority', 2, coinScoreValueMatches(
     coinScoreTargetValue(targetDetails, ['country', 'issuingCountry', 'issuingAuthority']), listing,
-    ['country', 'issuingCountry', 'issuingAuthority'], [/\b(United States|USA|US|Canada|Mexico|Australia|United Kingdom|Great Britain)\b/i],
+    ['country', 'issuingCountry', 'issuingAuthority'], [COIN_COUNTRY_TITLE_PATTERN],
   ));
   return contingentGradingScore(listing, targetMetadata, COIN_SINGLE_SCORE_FIELDS, { score, matched, unknown, awards });
 }
