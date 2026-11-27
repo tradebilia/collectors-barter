@@ -79,6 +79,22 @@ describe('Single Coin mint-mark exclusion through actual Mercari approval and It
     expect((await finalAudit(packet)).snapshot.profile.selectionDiagnostics.selectedForValuation).toBe(1);
     expect(offline.model).toHaveBeenCalledTimes(1);
   });
+  it('treats an explicitly identified Philadelphia/P candidate as compatible with an omitted U.S. target mint', async () => {
+    mint = true;
+    rows = [row({ title: '1903-P Morgan Silver Dollar PCGS MS65' })];
+    const packet = await source(); const candidate = packet.audit.ledger[0];
+    expect(candidate.valuationEligible).toBe(true); expect(candidate.hardException).not.toBe(true);
+    expect(candidate.identityApproval?.candidateMintMark).toBe('P');
+    expect((await finalAudit(packet)).snapshot.profile.selectionDiagnostics.selectedForValuation).toBe(1);
+  });
+  it.each(['mintMark', 'mint'])('accepts structured Philadelphia/%s evidence with the same omitted U.S. target mint', async alias => {
+    mint = true;
+    rows = [row({ title: TARGET.title, [alias]: 'Philadelphia', itemDetails: { [alias]: 'P' } })];
+    const packet = await source(); const candidate = packet.audit.ledger[0];
+    expect(candidate.valuationEligible).toBe(true); expect(candidate.hardException).not.toBe(true);
+    expect(candidate.identityApproval?.candidateMintMark).toBe('P');
+    expect((await finalAudit(packet)).snapshot.profile.selectionDiagnostics.selectedForValuation).toBe(1);
+  });
   it.each(['mintMark', 'mint'])('uses structured %s evidence when the candidate title omits the mark', async alias => {
     rows = [row({ title: TARGET.title, [alias]: 'O', itemDetails: { [alias]: 'O' } })];
     const packet = await source(); expect(packet.audit.ledger[0].valuationEligible).toBe(false);

@@ -1010,6 +1010,13 @@ function coinTargetRequiresMintMark(metadata: string): boolean {
   return [details.mintMark, details.mint].some(value => Boolean(coinKnownMintMark(value)));
 }
 
+function coinCandidateIsPhiladelphiaDefault(targetMetadata: string, candidateMintMark: string): boolean {
+  if (coinTargetRequiresMintMark(targetMetadata) || !candidateMintMark) return false;
+  const context = coinMintTargetContext(targetMetadata);
+  return isUsCoinMintContext(context.country)
+    && compareCoinMintMarks(candidateMintMark, "P", context, context) === "match";
+}
+
 function titleConfirmsCoinGrade(title: string, targetMetadata: string): boolean {
   const targetGrade = normalizedGrade(metadataValue(targetMetadata, "grade") || "");
   const targetGrader = metadataValue(targetMetadata, "certificationCompany");
@@ -1077,11 +1084,14 @@ export function coinMintMarkVisualAssessment(targetMetadata: string, candidate: 
   const mintContext = coinMintTargetContext(targetMetadata);
   const candidateContext = coinMintCandidateContext(typeof candidate === 'string' ? { title: candidate } : candidate, mintContext);
   const mintComparison = (difference: VisualDifference) => compareCoinMintMarks(difference.targetObservation, difference.candidateObservation, mintContext, candidateContext);
+  const philadelphiaDefault = coinCandidateIsPhiladelphiaDefault(targetMetadata, candidateMintMark);
   const ambiguousDifference = isUsCoinMintContext(mintContext.country) && mintDifferences.some(difference =>
     coinKnownMintMark(difference.targetObservation) && coinKnownMintMark(difference.candidateObservation) && mintComparison(difference) === 'unknown');
   const hardDifference = mintDifferences.find(difference => /\b(?:hard|material|mandatory|conflict|mismatch)\b/i.test(difference.impact)
     && !uncertain(`${difference.targetObservation} ${difference.candidateObservation} ${difference.impact}`)
     && difference.targetObservation.trim() && difference.candidateObservation.trim()
+    && !(philadelphiaDefault && compareCoinMintMarks(difference.candidateObservation, "P", mintContext, candidateContext) === 'match'
+      && !coinKnownMintMark(difference.targetObservation))
     && !(isUsCoinMintContext(mintContext.country) && (mintComparison(difference) === 'match'
       || coinKnownMintMark(difference.targetObservation) && coinKnownMintMark(difference.candidateObservation) && mintComparison(difference) === 'unknown'))
     && normalizedChoice(difference.targetObservation) !== normalizedChoice(difference.candidateObservation));
@@ -1093,9 +1103,12 @@ export function coinMintMarkVisualAssessment(targetMetadata: string, candidate: 
   };
   if (!candidateMintMark && !coinTargetRequiresMintMark(targetMetadata)) return { state: "not_required", candidateMintMark };
   if (evidence?.mintMarkMatches === true) return { state: "match", candidateMintMark };
-  if (candidateMintMark && evidence?.mintMarkMatches === false) return {
+  if (candidateMintMark && evidence?.mintMarkMatches === false && !philadelphiaDefault) return {
     state: "conflict", candidateMintMark,
     reason: `Hard coin identity exclusion: candidate explicitly identifies mint mark ${candidateMintMark}, but deciding visual review confirms that it differs from or is visibly absent on the target.`,
+  };
+  if (candidateMintMark && evidence?.mintMarkMatches === false && philadelphiaDefault) return {
+    state: "match", candidateMintMark,
   };
   return { state: "unresolved", candidateMintMark,
     reason: `Coin mint mark is unresolved${candidateMintMark ? ` for candidate mint mark ${candidateMintMark}` : " for the target's declared mint mark"}; the mint-mark area may be cropped, obscured or unreadable. Retained for manual visual review, not valuation.` };
@@ -1118,7 +1131,8 @@ function coinVisualEvidenceConflicts(review: VisualSourceReview, evidence: Visua
   return [evidence.identityMatches, evidence.dateMatches, evidence.varietyMatches,
     evidence.denominationMatches, evidence.artworkMatches].some((value) => value === false)
     || (evidence.gradeMatches === false && evidence.numericGradeVisible === true)
-    || Boolean(coinCandidateMintMark(candidateTitle) && evidence.mintMarkMatches === false)
+    || Boolean(coinCandidateMintMark(candidateTitle) && evidence.mintMarkMatches === false
+      && !coinCandidateIsPhiladelphiaDefault(targetMetadata, coinCandidateMintMark(candidateTitle)))
     || /\b(?:date|year|variety|denomination|coin identity)\b[^.]{0,80}\b(?:differs?|different|mismatch|does not match)\b|\bdifferent\s+(?:coin|date|year|variety|denomination)\b/i.test(review.rationale)
     || (review.visualDifferences ?? []).some((difference) =>
       /identity|date|year|variety|denomination|mint|grade/i.test(difference.field)
@@ -2254,7 +2268,7 @@ function coinVisualInstruction(metadata: string): string {
 function coinMintMarkInstruction(metadata: string, candidate: VisualSourceCandidate): string {
   const mint = coinMintMarkVisualAssessment(metadata, candidate, undefined);
   if (mint.state === "not_required") return "";
-  return ` SINGLE COIN MINT MARK POLICY: ${mint.candidateMintMark ? `The candidate explicitly identifies mint mark ${mint.candidateMintMark}.` : "The target explicitly identifies a mint mark."} Inspect the mint-mark location on both coins, including the reverse when supplied. Set mintMarkMatches=true only when the same required mint mark is visually confirmed. Set mintMarkMatches=false and verdict=mismatch when the mark differs or the relevant area is clearly visible and that mark is visibly absent on the target. If the mint-mark area is cropped, obscured, missing, or unreadable, omit mintMarkMatches and use unreadable/manual review; never turn missing pixels into confirmed absence, a matching mint mark, or an inferred Philadelphia mint. An omitted target metadata field does not establish absence.`;
+  return ` SINGLE COIN MINT MARK POLICY: ${mint.candidateMintMark ? `The candidate explicitly identifies mint mark ${mint.candidateMintMark}.` : "The target explicitly identifies a mint mark."} Inspect the mint-mark location on both coins, including the reverse when supplied. Set mintMarkMatches=true only when the same required mint mark is visually confirmed. For a United States target with no declared mint, an explicitly identified P/Philadelphia candidate is compatible with the ordinary no-mark Philadelphia default and must not be hard-excluded solely because the target is blank; still require the normal visual identity confirmation before valuation. For every other explicit mint, or for a target-declared mint, set mintMarkMatches=false and verdict=mismatch when the mark differs or the relevant area is clearly visible and that mark is visibly absent on the target. If the mint-mark area is cropped, obscured, missing, or unreadable, omit mintMarkMatches and use unreadable/manual review; never turn missing pixels into confirmed absence or infer Philadelphia from the target alone. An omitted target metadata field does not establish a confirmed mint.`;
 }
 
 export function sportsCardSetInstruction(metadata: string): string {

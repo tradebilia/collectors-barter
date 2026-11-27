@@ -2446,6 +2446,22 @@ describe("visual source filter", () => {
     expect(enforceCoinExactEvidence({ candidateIndex: 0, verdict: "match", confidence: "high", rationale: "The coin matches.", visualEvidence: { ...baseEvidence, mintMarkMatches: false } }, targetWithoutMint, "1903 Morgan Silver Dollar").verdict).toBe("match");
   });
 
+  it("treats an explicit U.S. Philadelphia/P candidate as compatible with an omitted target mint", () => {
+    const targetWithoutMint = "title=1903 Morgan Dollar; category=coins; fullItemDetails={\"country\":\"United States\",\"year\":\"1903\",\"variety\":\"Morgan\"}";
+    const baseEvidence = { identityMatches: true, dateMatches: true, varietyMatches: true, denominationMatches: true, mintMarkMatches: false, rawOrLooseVisible: true };
+    const admitted = enforceCoinExactEvidence({ candidateIndex: 0, verdict: "match", confidence: "high", rationale: "The coin matches.", visualEvidence: baseEvidence }, targetWithoutMint, "1903-P Morgan Silver Dollar");
+    expect(admitted).toMatchObject({ verdict: "match", confidence: "high" });
+    expect(admitted.rationale).not.toMatch(/hard coin identity exclusion/i);
+  });
+
+  it("does not apply the Philadelphia default to a non-U.S. coin", () => {
+    const targetWithoutMint = "title=1903 Mexican Peso; category=coins; fullItemDetails={\"country\":\"Mexico\",\"year\":\"1903\",\"variety\":\"Peso\"}";
+    const baseEvidence = { identityMatches: true, dateMatches: true, varietyMatches: true, denominationMatches: true, mintMarkMatches: false, rawOrLooseVisible: true };
+    const held = enforceCoinExactEvidence({ candidateIndex: 0, verdict: "match", confidence: "high", rationale: "The coin matches.", visualEvidence: baseEvidence }, targetWithoutMint, "1903-P Mexican Peso");
+    expect(held.verdict).toBe("mismatch");
+    expect(held.rationale).toMatch(/hard coin identity exclusion/i);
+  });
+
   it("surfaces a confirmed candidate-only mint-mark contradiction as a hard context exclusion", () => {
     const metadata = "title=1903 Morgan Dollar; category=coins; fullItemDetails={\"year\":\"1903\",\"variety\":\"Morgan\"}";
     const result = applyVisualSourceReviews(
