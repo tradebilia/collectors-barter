@@ -135,6 +135,27 @@ describe('Single Coin requested finite title Variety names earn their real 20', 
     expect(result.score.score).toBe(20); varietyAward(result, observed, 'title');
     expect(result.row('variety')).toMatchObject({ titleDerivedValue: `${observed} (detected in title)`, status: 'match' });
   });
+  it('Lincoln Wheat title wording earns20 from the exact complete-series witness', () => {
+    const result = pipeline({ variety: 'Lincoln Wheat' }, { title: 'Uncirculated 1920 Philadelphia Mint Copper Lincoln Wheat Cent' });
+    expect(result.score.score).toBe(20);
+    varietyAward(result, 'Lincoln Wheat', 'title');
+    expect(result.row('variety')).toMatchObject({
+      candidateValue: 'Unknown',
+      titleDerivedValue: 'Lincoln Wheat (detected in title)',
+      titleDerivedStatus: 'match',
+      status: 'match',
+    });
+  });
+  it('generic Lincoln Cent does not receive Lincoln Wheat points', () => {
+    const result = pipeline({ variety: 'Lincoln Wheat' }, { title: '1920 Philadelphia Lincoln Cent' });
+    expect(result.score.score).toBe(0);
+    noVarietyAward(result);
+  });
+  it.each(['Lincoln Memorial Cent', 'Lincoln Shield Cent'])('contrary Lincoln series %s does not receive Lincoln Wheat points', title => {
+    const result = pipeline({ variety: 'Lincoln Wheat' }, { title });
+    expect(result.score.score).toBe(0);
+    noVarietyAward(result);
+  });
   it('unspaced IndianHead is not silently introduced as a new complete-target alias', () => {
     const result = pipeline({ variety: 'IndianHead' }, { title: 'Collector INDIAN HEAD' });
     expect(result.score.score).toBe(0); noVarietyAward(result);

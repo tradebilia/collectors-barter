@@ -6824,7 +6824,7 @@ const COIN_VARIETY_TITLE_PATTERN = /\b(VAM\s*\d+|doubled die|double die|overdate
 /** Reconcile only the three complete names already supported by the Variety table. */
 function coinMissingVarietyName(value: unknown): string {
   const name = coinComparable(meaningfulMetadataText(value));
-  return /^(?:indian head|franklin|liberty)$/.test(name) ? name : '';
+  return /^(?:indian head|franklin|liberty|lincoln wheat)$/.test(name) ? name : '';
 }
 function coinMissingVarietyTitleValue(title: string): string {
   if (!title || title.length > 4096) return '';
@@ -6839,11 +6839,14 @@ function coinMissingVarietyTitleValue(title: string): string {
     guardTitle = guardTitle.slice(0, compound.index!) + ' '.repeat(compound[0].length)
       + guardTitle.slice(compound.index! + compound[0].length);
   }
+  // Lincoln Wheat is a complete series name, but Memorial and Shield are
+  // explicit contrary Lincoln series and must not be treated as Wheat.
+  if (/\blincoln\s+(?:memorial|shield)\b/.test(normalizedTitle)) return '';
   // Existing finite identity parsing is a contrary-family guard only, never
   // evidence for points. It masks complete compounds before bare Liberty.
   const families = [...new Set(parseCoinCoreIdentities(guardTitle).filter(core => !core.generic).map(core => coinComparable(core.family)))];
   if (families.length !== 1) return '';
-  for (const match of title.matchAll(/\b(indian\s+head|franklin|liberty)\b/gi)) {
+  for (const match of title.matchAll(/\b(indian\s+head|franklin|liberty|lincoln\s+wheat)\b/gi)) {
     const before = title.slice(Math.max(0, match.index! - 40), match.index!).normalize('NFKC').toLowerCase().replace(/[_‐‑‒–—―-]+/g, ' ');
     if (/\b(?:not|no|except|excluding|without)(?:\s+(?:a|an|the))?\s*$/.test(before)) continue;
     // Some complete Liberty families are not in the informational core catalog.
@@ -6851,7 +6854,9 @@ function coinMissingVarietyTitleValue(title: string): string {
     if (coinMissingVarietyName(match[1]) === 'liberty'
       && (/\b(?:walking|standing|seated|capped|draped|flowing|american|statue\s+of)\s*$/.test(before)
         || /^\s+walking\b/i.test(title.slice(match.index! + match[0].length)))) continue;
-    if (families[0] === coinMissingVarietyName(match[1])) return match[1];
+    const observedName = coinMissingVarietyName(match[1]);
+    const observedFamily = observedName === 'lincoln wheat' ? 'lincoln' : observedName;
+    if (families[0] === observedFamily) return match[1];
   }
   return '';
 }
