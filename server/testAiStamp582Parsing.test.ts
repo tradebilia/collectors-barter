@@ -70,11 +70,28 @@ describe('Scott #582 Stamp denomination/status/hinge repair', () => {
     expect(field('mintOrUsed', row).status).toBe('match');
     expect(buildDeclaredIdentityReviews([row], target)).toEqual([]);
   });
-  it.each(['Mint Never Hinged', 'MNH', 'NH', 'Never Hinged'])('recognizes %s hinge evidence consistently', hinge => {
+  it.each(['Mint Never Hinged', 'MNH', 'NH', 'Never Hinged', 'VLH'])('recognizes %s hinge evidence consistently', hinge => {
     const candidate = { title: `US Scott #582 1.5c Mint ${hinge}` };
-    expect(stampsSingleVisualScore(candidate, target).matched).toContain('hingeStatus');
-    expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
-    expect(field('hingeStatus', projected(candidate)).status).toBe('match');
+    const hingeTarget = hinge === 'VLH'
+      ? buildVisualTargetMetadata({ title: 'US Scott #582 1925 1.5c', category: 'stamps', itemType: 'single_stamp',
+          fullItemDetails: { ...details, hinged: 'Lightly Hinged' } })
+      : target;
+    expect(stampsSingleVisualScore(candidate, hingeTarget).matched).toContain('hingeStatus');
+    expect(buildDeclaredIdentityReviews([candidate], hingeTarget)).toEqual([]);
+    expect(buildMetadataFieldComparisons(hingeTarget, annotatePreVisualComparableScores([candidate], hingeTarget)[0])
+      .find(value => value.fieldKey === 'hingeStatus')).toMatchObject({ status: 'match' });
+  });
+  it('recognizes MNG as the existing No Gum field value', () => {
+    const noGumTarget = buildVisualTargetMetadata({ title: 'US Scott #582 1925 1.5c', category: 'stamps',
+      itemType: 'single_stamp', fullItemDetails: { ...details, gum: undefined, gumCondition: 'No Gum' } });
+    const candidate = { title: 'US Scott #582 1.5c Mint MNG' };
+    const score = stampsSingleVisualScore(candidate, noGumTarget);
+    expect(score.matched).toContain('gumType');
+    expect(score.awards).toEqual(expect.arrayContaining([
+      expect.objectContaining({ field: 'gumType', source: 'title', awardedPoints: 2,
+        evidence: [expect.objectContaining({ field: 'gum', value: 'MNG' })] }),
+    ]));
+    expect(buildDeclaredIdentityReviews([candidate], noGumTarget)).toEqual([]);
   });
   it.each(['Hinged', 'Lightly Hinged', 'Heavily Hinged', 'Hinge Remnant'])('retains genuine %s hinge exclusions', hinge => {
     const candidate = { title: `US Scott #582 1.5c Mint ${hinge}` };

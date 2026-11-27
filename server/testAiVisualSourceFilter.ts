@@ -2997,7 +2997,7 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
         return state ? `${state} (detected in title)` : "Unknown";
       }
       if (/^(?:hinged|hingeStatus)$/i.test(key)) {
-        const hinge = title.match(/\b(?:Never Hinged|Mint Never Hinged|MNH|NH|Lightly Hinged|LH|Hinged|MH|H|Heavily Hinged|HH|Hinge Remnant|HR)\b/i)?.[0];
+        const hinge = title.match(/\b(?:Never Hinged|Mint Never Hinged|MNH|NH|Very Lightly Hinged|VLH|Lightly Hinged|LH|Hinged|MH|H|Heavily Hinged|HH|Hinge Remnant|HR)\b/i)?.[0];
         if (!hinge) return "Unknown";
         const normalized = stampHingeComparable(hinge);
         const canonical = normalized === "never_hinged" ? "Never Hinged"
@@ -3009,7 +3009,7 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
         return `${canonical} (detected in title)`;
       }
       if (/^(?:gum|gumType|gumCondition)$/i.test(key)) {
-        const gum = title.match(/\b(?:Original Gum|OG|Partial Original Gum|POG|Disturbed Gum|DG|Regummed|RG|No Gum|NG|Issued Without Gum)\b/i)?.[0];
+        const gum = title.match(/\b(?:Original Gum|OG|Partial Original Gum|POG|Disturbed Gum|DG|Regummed|RG|Mint No Gum|MNG|No Gum|NG|Issued Without Gum)\b/i)?.[0];
         if (!gum) return "Unknown";
         const canonical = /^OG$/i.test(gum) ? "Original Gum" : gum;
         return `${canonical} (detected in title)`;
@@ -5459,7 +5459,12 @@ function movieSeasonCountFromText(value: unknown): string {
   return text.match(/\bseasons?\s*(\d+)\b/i)?.[1] ?? '';
 }
 function movieFormat(value: unknown): string {
-  return normalizedChoice(value).replace(/4k_uhd|uhd_4k/g, '4k').replace(/blu_ray/g, 'bluray');
+  return normalizedChoice(value)
+    .replace(/4k_uhd|uhd_4k|uhd_blu_ray|ultra_hd|ultra_high_definition/g, '4k')
+    .replace(/blu_ray|blu_ray_disc|bd|b d/g, 'bluray')
+    .replace(/laser_disc|laserdisc/g, 'laserdisc')
+    .replace(/beta_max|betamax/g, 'betamax')
+    .replace(/super_8|super8/g, 'super8');
 }
 function movieBoolean(value: unknown): string {
   const normalized = normalizedChoice(value);
@@ -5713,7 +5718,7 @@ function stampGumComparable(value: unknown): string {
   if (["pog", "partial original gum"].includes(normalized)) return "partial_original_gum";
   if (["dg", "disturbed gum"].includes(normalized)) return "disturbed_gum";
   if (["rg", "regummed"].includes(normalized)) return "regummed";
-  if (["ng", "no gum"].includes(normalized)) return "no_gum";
+  if (["ng", "mng", "no gum", "mint no gum"].includes(normalized)) return "no_gum";
   if (["n a", "issued without gum", "not applicable"].includes(normalized)) return "not_applicable";
   return normalized;
 }
@@ -5768,14 +5773,14 @@ function stampsIdentityConflict(targetMetadata: string, listing: VisualSourceCan
     if (mintConflict) return mintConflict;
     const hingeConflict = stampStatusConflict(
       target.hinged ?? target.hingeStatus,
-      stampExplicitValue(listing, ["hinged", "hingeStatus"], [/\b(Mint Never Hinged|Never Hinged|Unhinged|MNH|NH|Previously Hinged|Lightly Hinged|LH|Heavily Hinged|HH|Hinge Remnant|HR|Hinged|MH|H)\b/i]),
+      stampExplicitValue(listing, ["hinged", "hingeStatus"], [/\b(Mint Never Hinged|Never Hinged|Unhinged|MNH|NH|Previously Hinged|Very Lightly Hinged|VLH|Lightly Hinged|LH|Heavily Hinged|HH|Hinge Remnant|HR|Hinged|MH|H)\b/i]),
       "hinge status",
       normalizeStampHingeFamily,
     );
     if (hingeConflict) return hingeConflict;
     const gumConflict = stampStatusConflict(
       target.gum ?? target.gumType ?? target.gumCondition,
-      stampExplicitValue(listing, ["gum", "gumType", "gumCondition"], [/\b(Original Gum|OG|Partial Original Gum|POG|Disturbed Gum|DG|Regummed|RG|No Gum|NG|Issued Without Gum)\b/i]),
+      stampExplicitValue(listing, ["gum", "gumType", "gumCondition"], [/\b(Original Gum|OG|Partial Original Gum|POG|Disturbed Gum|DG|Regummed|RG|Mint No Gum|MNG|No Gum|NG|Issued Without Gum)\b/i]),
       "gum type",
       stampGumComparable,
     );
@@ -6516,7 +6521,7 @@ function movieScoreEditionMatches(targetValue: unknown, listing: VisualSourceCan
 function movieScoreFormatMatches(targetValue: unknown, listing: VisualSourceCandidate): ScorePredicate {
   const target = movieFormat(meaningfulMetadataText(targetValue));
   if (!target || /^(?:unknown|n a|na|none|not applicable)$/.test(target)) return null;
-  const witness = scoreCandidateEvidence(listing, ['format', 'mediaFormat'], [/(?:DVD|Blu[- ]?ray|4K\s+UHD|VHS|LaserDisc|Mixed)/i]);
+  const witness = scoreCandidateEvidence(listing, ['format', 'mediaFormat'], [/(?:DVD|BD|Blu[- ]?ray|4K\s+UHD|VHS|BetaMax|LaserDisc|Super\s*8|Mixed)/i]);
   const candidateValue = witness?.value;
   if (!candidateValue) return null;
   return scoreMatch(target === movieFormat(candidateValue), witness);
@@ -6728,8 +6733,8 @@ export function stampsSingleVisualScore(listing: VisualSourceCandidate, targetMe
   add('denomination', 10, stampDenominationMatches(target.denomination ?? target.faceValue, listing, target.country ?? target.issuingCountry));
   add('format', 5, stampFormatMatches(targetMetadata, listing));
   add('mintOrUsed', 10, stampStatusMatches(target.mintOrUsed, listing, ['mintOrUsed', 'status'], [/\b(Mint|Used|Unused|CTO)\b/i], stampMintComparable));
-  add('hingeStatus', 3, stampStatusMatches(target.hinged ?? target.hingeStatus, listing, ['hinged', 'hingeStatus'], [/\b(Never Hinged|MNH|Mint Never Hinged|NH|Lightly Hinged|LH|Hinged|MH|H|Heavily Hinged|HH|Hinge Remnant|HR)\b/i], stampHingeComparable));
-  add('gumType', 2, stampStatusMatches(target.gum ?? target.gumType ?? target.gumCondition, listing, ['gum', 'gumType', 'gumCondition'], [/\b(Original Gum|OG|Partial Original Gum|POG|Disturbed Gum|DG|Regummed|RG|No Gum|NG|Issued Without Gum)\b/i], stampGumComparable));
+  add('hingeStatus', 3, stampStatusMatches(target.hinged ?? target.hingeStatus, listing, ['hinged', 'hingeStatus'], [/\b(Never Hinged|MNH|Mint Never Hinged|NH|Very Lightly Hinged|VLH|Lightly Hinged|LH|Hinged|MH|H|Heavily Hinged|HH|Hinge Remnant|HR)\b/i], stampHingeComparable));
+  add('gumType', 2, stampStatusMatches(target.gum ?? target.gumType ?? target.gumCondition, listing, ['gum', 'gumType', 'gumCondition'], [/\b(Original Gum|OG|Partial Original Gum|POG|Disturbed Gum|DG|Regummed|RG|Mint No Gum|MNG|No Gum|NG|Issued Without Gum)\b/i], stampGumComparable));
   add('perforation', 5, stampScoreValueMatches(target.perforation, listing, ['perforation'], [/\b(perforated|imperforate|imperf|perforation\s*[0-9.]+)\b/i]));
   add('watermark', 3, stampTextMatches(target.watermark, text));
   add('overprintSurcharge', 2, stampTextMatches(target.overprintSurcharge ?? target.overprint, text));
@@ -6826,7 +6831,7 @@ const COIN_VARIETY_TITLE_PATTERN = /\b(VAM\s*\d+|doubled die|double die|overdate
 /** Reconcile only the bounded complete names already supported by the Variety table. */
 function coinMissingVarietyName(value: unknown): string {
   const name = coinComparable(meaningfulMetadataText(value));
-  if (/^(?:wheat cent|wheat penny)$/.test(name)) return 'lincoln wheat';
+  if (/^(?:wheat cent|wheat penny|wheatie)$/.test(name)) return 'lincoln wheat';
   return /^(?:indian head|franklin|liberty|lincoln wheat)$/.test(name) ? name : '';
 }
 function coinMissingVarietyTitleValue(title: string): string {
@@ -6849,22 +6854,22 @@ function coinMissingVarietyTitleValue(title: string): string {
   // evidence for points. It masks complete compounds before bare Liberty.
   const families = [...new Set(parseCoinCoreIdentities(guardTitle).filter(core => !core.generic).map(core => coinComparable(core.family)))];
   if (families.length > 1) return '';
-  for (const match of title.matchAll(/\b(indian\s+head|franklin|liberty|lincoln\s+wheat|wheat\s+cent|wheat\s+penny)\b/gi)) {
+  for (const match of title.matchAll(/\b(indian\s+head|franklin|liberty|lincoln\s+wheat|wheat\s+cent|wheat\s+penny|wheatie)\b/gi)) {
     const before = title.slice(Math.max(0, match.index! - 40), match.index!).normalize('NFKC').toLowerCase().replace(/[_‐‑‒–—―-]+/g, ' ');
     if (/\b(?:not|no|except|excluding|without)(?:\s+(?:a|an|the))?\s*$/.test(before)) continue;
     const observedName = coinMissingVarietyName(match[1]);
     if (!observedName) continue;
-    // Wheat Cent/Penny are intentionally bounded standalone aliases. If the
+    // Wheat Cent/Penny/Wheatie terms are intentionally bounded standalone aliases. If the
     // title also names a different supported family, keep the observation
     // unresolved rather than turning a generic Wheat phrase into evidence.
-    if (/^wheat\s+(?:cent|penny)$/i.test(match[1]) && families.length !== 0) continue;
+    if (/^(?:wheat\s+(?:cent|penny)|wheatie)$/i.test(match[1]) && families.length !== 0) continue;
     // Some complete Liberty families are not in the informational core catalog.
     // Their bare token must not become new standalone-Liberty score evidence.
     if (observedName === 'liberty'
       && (/\b(?:walking|standing|seated|capped|draped|flowing|american|statue\s+of)\s*$/.test(before)
         || /^\s+walking\b/i.test(title.slice(match.index! + match[0].length)))) continue;
     const observedFamily = observedName === 'lincoln wheat' ? 'lincoln' : observedName;
-    if ((families.length === 0 && /^wheat\s+(?:cent|penny)$/i.test(match[1])) || families[0] === observedFamily) return match[1];
+    if ((families.length === 0 && /^(?:wheat\s+(?:cent|penny)|wheatie)$/i.test(match[1])) || families[0] === observedFamily) return match[1];
   }
   return '';
 }
@@ -7551,6 +7556,16 @@ function sportsCardText(value: unknown): string {
   return normalizedChoice(value).replace(/_/g, ' ');
 }
 
+function sportsCardManufacturerComparable(value: unknown): string {
+  const normalized = sportsCardText(value).replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
+  if (/^(?:ud|upper deck|upperdeck)$/.test(normalized)) return 'upper deck';
+  if (/^(?:opc|o pee chee|o pee chee)$/.test(normalized)) return 'o pee chee';
+  if (/^(?:spa|sp auth|sp authentic)$/.test(normalized)) return 'sp authentic';
+  if (/^(?:pro set|proset)$/.test(normalized)) return 'pro set';
+  if (/^(?:skybox|sky box)$/.test(normalized)) return 'skybox';
+  return normalized;
+}
+
 function sportsCardExplicitNumber(value: unknown, title: string): boolean {
   const target = String(value ?? '').trim();
   if (!target) return false;
@@ -7562,6 +7577,13 @@ function sportsCardTextEvidenceMatches(targetValue: unknown, candidate: Normaliz
   const target = meaningfulMetadataText(targetValue);
   if (!target) return false;
   if (titleContainsValue(candidate.title, target)) return scoreMatch(true, { value: target, source: 'title', field });
+  if (field === 'manufacturer') {
+    const targetManufacturer = sportsCardManufacturerComparable(target);
+    const titleManufacturer = candidate.title.match(/\b(?:UD|Upper Deck|OPC|O[- ]?Pee[- ]?Chee|SPA|SP Auth(?:entic)?|Pro ?Set|Sky ?Box)\b/i)?.[0];
+    if (titleManufacturer && targetManufacturer === sportsCardManufacturerComparable(titleManufacturer)) {
+      return scoreMatch(true, { value: titleManufacturer, source: 'title', field });
+    }
+  }
   if (['manufacturer', 'setName'].includes(field)) {
     const aliases = field === 'manufacturer' ? ['manufacturer', 'brand', 'maker'] : ['setName', 'series', 'cardSet'];
     const value = readMetadataValue(candidate.details, aliases);

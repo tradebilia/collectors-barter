@@ -23,12 +23,16 @@ function extractCoverageRuntime(source: string) {
     { sourceId: 'sold_comps', categories: '*', label: 'eBay Sold' },
     { sourceId: 'mercari_sold_comps', categories: '*', label: 'Mercari Sold' },
   ];
-  const applicability = universalSources.map(({ sourceId, categories }) => ({ sourceId, categories }));
+  const coinSources = [
+    { sourceId: 'numista', categories: ['coins'], label: 'Numista Coin Catalog' },
+    { sourceId: 'pcgs', categories: ['coins'], label: 'PCGS CoinFacts' },
+  ];
+  const applicability = [...universalSources, ...coinSources].map(({ sourceId, categories }) => ({ sourceId, categories }));
   const specialistSources = [
     { id: 'goldin', categories: ['autographs'], evidenceMode: 'context_only_until_adapter', label: 'Goldin' },
     { id: 'ngc', categories: ['coins'], evidenceMode: 'context_only_until_adapter', label: 'NGC Auction Central' },
   ];
-  const dataSources = Object.fromEntries(universalSources.map(({ sourceId, label }) => [sourceId, { label }]));
+  const dataSources = Object.fromEntries([...universalSources, ...coinSources].map(({ sourceId, label }) => [sourceId, { label }]));
   const moduleFactory = new Function(
     'React', 'TEST_AI_SOURCE_APPLICABILITY', 'SANDBOX_SPECIALIST_SOURCES', 'DATA_SOURCES',
     'PERMISSION_PENDING_SOURCE_REGISTRY', 'isSandboxSiteBlockedSource',
@@ -83,6 +87,7 @@ describe('manual Test AI selector boundary', () => {
     expect(source).toContain("'coins:goldin': 'match'");
     expect(source).toContain("'coins:weiss': 'match'");
     expect(source).toContain("'coins:numista': 'match'");
+    expect(source).toContain("'coins:pcgs': 'match'");
     expect(source).toContain("'sports cards:goldin': 'match'");
     expect(source).toContain("'sports cards:sirius_sports_auctions': 'match'");
     expect(source).toContain('border-green-400');
@@ -146,6 +151,9 @@ describe('manual Test AI selector boundary', () => {
     const runtime = extractCoverageRuntime(source);
     expect(Object.keys(runtime.SOURCE_TEST_RESULTS).length).toBeGreaterThan(0);
     expect(runtime.SOURCE_COVERAGE_CONFIRMED_MATCHES).toEqual(new Set([
+      'coins:ebay_active', 'coins:sold_comps', 'coins:numista', 'coins:pcgs',
+      'stamps:ebay_active', 'stamps:sold_comps',
+      'video games:ebay_active', 'video games:sold_comps', 'video games:mercari_sold_comps',
       'movies:ebay_active', 'movies:sold_comps', 'movies:mercari_sold_comps',
       'autographs:ebay_active', 'autographs:sold_comps', 'autographs:mercari_sold_comps', 'autographs:goldin',
       'disney pins:ebay_active', 'disney pins:sold_comps', 'disney pins:mercari_sold_comps',
@@ -191,13 +199,15 @@ describe('manual Test AI selector boundary', () => {
   it('executes the current source coverage tracker with isolated fixtures and only Rich confirmations promote matches', () => {
     const runtime = extractCoverageRuntime(source);
     const initialMarkup = renderToStaticMarkup(React.createElement(runtime.SourceCoverageTracker));
-    expect(initialMarkup).toContain('16 matched');
+    expect(initialMarkup).toContain('22 matched');
     expect(initialMarkup).toContain('Movies');
     expect(initialMarkup).toContain('Music');
     expect(initialMarkup).toContain('Autographs');
     expect(initialMarkup).toContain('Disney Pins');
-    expect(initialMarkup).toContain('18 pending');
-    expect((initialMarkup.match(/>Pending<\/span>/g) ?? []).length).toBe(18);
+    expect(initialMarkup).toContain('14 pending');
+    expect((initialMarkup.match(/>Pending<\/span>/g) ?? []).length).toBe(14);
+    expect(initialMarkup).toContain('Numista Coin Catalog');
+    expect(initialMarkup).toContain('PCGS CoinFacts');
     expect((initialMarkup.match(/eBay Active/g) ?? []).length).toBe(10);
     expect((initialMarkup.match(/eBay Sold/g) ?? []).length).toBe(10);
     expect((initialMarkup.match(/Mercari Sold/g) ?? []).length).toBe(10);
@@ -206,11 +216,11 @@ describe('manual Test AI selector boundary', () => {
 
     runtime.SOURCE_COVERAGE_CONFIRMED_MATCHES.add('music:ebay_active');
     const confirmedMarkup = renderToStaticMarkup(React.createElement(runtime.SourceCoverageTracker));
-    expect(confirmedMarkup).toContain('16 matched');
+    expect(confirmedMarkup).toContain('22 matched');
     expect(confirmedMarkup).toContain('eBay Active');
     expect(confirmedMarkup).toContain('Matched');
-    expect(confirmedMarkup).toContain('18 pending');
-    expect((confirmedMarkup.match(/>Pending<\/span>/g) ?? []).length).toBe(18);
+    expect(confirmedMarkup).toContain('14 pending');
+    expect((confirmedMarkup.match(/>Pending<\/span>/g) ?? []).length).toBe(14);
     expect((confirmedMarkup.match(/eBay Active/g) ?? []).length).toBe(10);
     expect((confirmedMarkup.match(/eBay Sold/g) ?? []).length).toBe(10);
     expect((confirmedMarkup.match(/Mercari Sold/g) ?? []).length).toBe(10);

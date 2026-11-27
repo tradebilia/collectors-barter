@@ -505,6 +505,7 @@ const SOURCE_TEST_RESULTS: Record<string, 'match' | 'mismatch'> = {
   'coins:goldin': 'match',
   'coins:weiss': 'match',
   'coins:numista': 'match',
+  'coins:pcgs': 'match',
   'stamps:ebay_active': 'match',
   'stamps:sold_comps': 'match',
   'movies:ebay_active': 'match',
@@ -526,6 +527,10 @@ const SOURCE_TEST_RESULTS: Record<string, 'match' | 'mismatch'> = {
 // Historical match results remain above for auditability; only this set moves
 // a category/source pair from Pending into Current matching sources.
 const SOURCE_COVERAGE_CONFIRMED_MATCHES = new Set<string>([
+  'coins:ebay_active',
+  'coins:sold_comps',
+  'coins:numista',
+  'coins:pcgs',
   'stamps:ebay_active',
   'stamps:sold_comps',
   'video games:ebay_active',
