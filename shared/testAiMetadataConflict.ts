@@ -10,7 +10,7 @@ import { stampCertificateMetadataFieldText, stampCertificateMetadataText } from 
 import { normalizeStampHingeFamily, stampHingeFamilyFromText, normalizeStampStatus as stampMintComparable } from './testAiStampStatus';
 import { attachedStampPairAssessment } from './testAiStampPair';
 import { compareCoinMintMarks, isUsCoinMintContext } from './testAiCoinMint';
-import { coinDenominationObservations, isUsCoinOneCentDenomination } from './testAiCoinDenomination';
+import { coinDenominationObservations, isUsCoinHalfDollarDenomination, isUsCoinOneCentDenomination } from './testAiCoinDenomination';
 import { assessSingleCoinIdentity, parseCoinCoreIdentities, coinSubtypeValues, COIN_IDENTITY_ALIASES } from './testAiCoinIdentity';
 export type MetadataConflict = {
   field: string;
@@ -670,6 +670,10 @@ export function findMaterialMetadataConflicts(
     if (category === 'coins' && /^(?:denomination|coinDenomination)$/i.test(field)
       && isUsCoinOneCentDenomination(targetValue, readMetadataValue(target, ['country', 'issuingCountry']))
       && isUsCoinOneCentDenomination(directCandidateValue, readMetadataValue(target, ['country', 'issuingCountry']))) continue;
+    if (category === 'coins' && /^(?:denomination|coinDenomination)$/i.test(field)
+      && isUnitedStatesCountry(readMetadataValue(target, ['country', 'issuingCountry']))
+      && isUsCoinHalfDollarDenomination(targetValue)
+      && isUsCoinHalfDollarDenomination(directCandidateValue)) continue;
     if (category === 'coins' && field === 'denomination'
       && isUnitedStatesCountry(target.country)
       && usCoinOneDollarEquivalent(targetValue)

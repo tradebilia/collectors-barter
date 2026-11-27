@@ -14,6 +14,13 @@ export function isUsCoinOneCentDenomination(value: unknown, country: unknown): b
   return /^(?:1(?:\.0+)?\s*(?:c|¢|cents?)|one\s+cent|cent|penny|(?:1|one)\s+penny|small\s+cent)$/.test(text);
 }
 
+/** Exact U.S. half-dollar aliases; do not infer generic numeric values or currencies. */
+export function isUsCoinHalfDollarDenomination(value: unknown): boolean {
+  const text = String(value ?? '').normalize('NFKC').trim().toLowerCase()
+    .replace(/[-‐‑‒–—―]+/g, ' ').replace(/\s+/g, ' ');
+  return /^(?:half\s+dollar|50\s*(?:c|¢|cents?))$/.test(text);
+}
+
 // Complete amounts are consumed before bare words, including contrary units.
 export const US_COIN_CENT_TITLE_PATTERN = /(?<![a-z0-9.,/$£])((?:\d{1,3}\s+\d+\/\d+|\d+\/\d+|\d+(?:[.,]\d+)?)[½¼¾]?[-\s‐‑‒–—―]*(?:cents?|c|¢|penny|pennies)|(?:[½¼¾]|one|two|three|four|five|six|seven|eight|nine|ten|twenty|fifty|hundred|half|quarter)[-\s‐‑‒–—―]*(?:cents?|c|¢|penny|pennies)|(?:small|large)[-\s‐‑‒–—―]+cent|penny|cent)(?![a-z0-9]|[.,]\d)/i;
 

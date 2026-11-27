@@ -2,7 +2,7 @@ import { invokeLLM, type ImageContent, type TextContent, type LlmProvider } from
 import { parseAnalyzerResponse } from "./testAiResponse";
 import { diagnoseVisualResponse } from "../shared/testAiVisualFailure";
 import { runVisualReviewWindow } from "./testAiVisualReviewScheduler";
-import { coinDenominationObservations, isUsCoinDenominationCountry, isUsCoinOneCentDenomination, US_COIN_CENT_TITLE_PATTERN, usCoinCentTitleValues, usCoinCentTitleValue } from "../shared/testAiCoinDenomination";
+import { coinDenominationObservations, isUsCoinDenominationCountry, isUsCoinHalfDollarDenomination, isUsCoinOneCentDenomination, US_COIN_CENT_TITLE_PATTERN, usCoinCentTitleValues, usCoinCentTitleValue } from "../shared/testAiCoinDenomination";
 import { candidateImageReferences } from "../shared/testAiCandidateImages";
 import { autographAuthenticationCompaniesEquivalent, findMaterialMetadataConflicts, metadataConflictReviewReason, mexicanCoinOneOnzaEquivalent, usCoinOneDollarEquivalent, videoGamePlatformComparable, videoGamePlatformFromTitle } from "../shared/testAiMetadataConflict";
 import { findAutographAuthenticatorInText, normalizeAutographAuthenticator } from "../shared/testAiAutographAuthentication";
@@ -3229,13 +3229,12 @@ function normalizeModelPotentialPoints(rows: MetadataFieldComparison[], category
   return result;
 }
 function comparisonStatus(targetValue: string, candidateValue: string, category = "", key = "", country = "", mintContext?: { target: CoinMintContext; candidate: CoinMintContext }, singleCoinVariety = false, singleCoinDenomination = false): MetadataFieldComparison["status"] {
-				if (!meaningfulMetadataText(targetValue) || !meaningfulMetadataText(candidateValue)) return "unknown";
+	if (!meaningfulMetadataText(targetValue) || !meaningfulMetadataText(candidateValue)) return "unknown";
     const bareCandidate = candidateValue.replace(/\s*\((?:detected|inferred)\s+(?:in|from)\s+title\)\s*$/i, '');
-    if (singleCoinDenomination && isUsCoinDenominationCountry(country)) {
+	if (singleCoinDenomination && isUsCoinDenominationCountry(country)) {
       // Exact existing half-dollar units only, not generic amount inference.
       // Display equivalence does not add an award or change an identity gate.
-      const halfDollar = (value: string) => /^(?:half[-\s]+dollar|50\s*(?:c|¢|cents?))$/i.test(value.trim());
-      if (halfDollar(targetValue) && halfDollar(bareCandidate)) return 'match';
+      if (isUsCoinHalfDollarDenomination(targetValue) && isUsCoinHalfDollarDenomination(bareCandidate)) return 'match';
     }
     if (singleCoinVariety && (isWalkingLibertySeries(targetValue) || isWalkingLibertySeries(bareCandidate))) {
       return isWalkingLibertySeries(targetValue) && isWalkingLibertySeries(bareCandidate) ? 'match' : 'different';
@@ -5275,6 +5274,14 @@ function coinSingleIdentityConflict(targetMetadata: string, listing: VisualSourc
       if (targetOneDollar || candidateOneDollar) {
         if (String(targetValue ?? '').trim() && candidateValue && !(targetOneDollar && candidateOneDollar)) {
           return `Coin denomination differs: target explicitly declares ${String(targetValue)}, but the candidate explicitly declares ${String(candidateValue)}.`;
+        }
+        continue;
+      }
+      const targetHalfDollar = isUsCoinHalfDollarDenomination(targetValue);
+      const candidateHalfDollar = isUsCoinHalfDollarDenomination(candidateValue);
+      if (targetHalfDollar || candidateHalfDollar) {
+        if (String(targetValue ?? '').trim() && candidateValue && !(targetHalfDollar && candidateHalfDollar)) {
+          return `Coin denomination differs: target explicitly declares ${String(targetValue ?? '')}, but the candidate explicitly declares ${String(candidateValue)}.`;
         }
         continue;
       }

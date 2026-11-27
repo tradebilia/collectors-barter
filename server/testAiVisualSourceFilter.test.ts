@@ -3971,6 +3971,18 @@ describe("visual source filter", () => {
     expect(result[0].rationale).toContain("mintMark differs");
   });
 
+  it("treats U.S. 50C and Half Dollar as the same denomination before visual review", () => {
+    const metadata = `title=1945 Walking Liberty 50C; category=coins; itemType=single_coin; fullItemDetails=${JSON.stringify({
+      country: "United States", year: "1945", denomination: "50C", variety: "Walking Liberty",
+    })}`;
+    const candidate = { title: "1945 Walking Liberty Half Dollar", itemDetails: JSON.stringify({ country: "United States", year: "1945", variety: "Walking Liberty" }) };
+    expect(buildDeclaredIdentityReviews([candidate], metadata)).toEqual([]);
+    expect(findMaterialMetadataConflicts(
+      `title=1945 Walking Liberty 50C; category=coins; fullItemDetails=${JSON.stringify({ country: "United States", denomination: "50C" })}`,
+      { category: "coins", country: "United States", denomination: "Half Dollar" },
+    )).toEqual([]);
+  });
+
   it("applies the Coins / Single Coin identity filters while preserving unknown fields", () => {
     const metadata = `title=1903 Morgan Dollar; category=coins; itemType=single_coin; fullItemDetails=${JSON.stringify({
       country: "United States", year: "1903", denomination: "1 Dollar", mintMark: "S", composition: "Silver", strike: "Business Strike", variety: "Morgan", isOriginal: "Yes",
