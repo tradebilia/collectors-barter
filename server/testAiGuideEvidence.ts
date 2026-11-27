@@ -218,7 +218,7 @@ function gradeWarnings(anchor: GuideValueAnchor, bound: BoundIdentity): string[]
   } else if (anchor.sourceId === 'numista') {
     if (anchor.matchType === 'exact' && grade === selectedGrade) return [];
     // The existing Numista mapper removes qualifiers; reject them BEFORE mapping.
-    const unqualified = /^(?:[A-Z]+\d{1,3}|GOOD|VERYGOOD|NEARMINT)$/.test(selectedGrade);
+    const unqualified = /^(?:[A-Z]+\d{1,3}|GOOD|VERYGOOD|MINT|MINTSTATE|UNCIRCULATED|NEARMINT)$/.test(selectedGrade);
     if (anchor.matchType !== 'mapped' || !unqualified || mapNumistaGuideGradeBand(selectedGrade) !== grade) {
       return ['Numista guide requires an exact grade or its documented unqualified grade-band mapping.'];
     }

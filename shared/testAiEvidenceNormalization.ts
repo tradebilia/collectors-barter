@@ -331,7 +331,8 @@ export function normalizeGuideGrade(value: unknown): string {
 export function mapNumistaGuideGradeBand(value: unknown): string | null {
   const grade = normalizeGuideGrade(value);
   const bands: Readonly<Record<string, string>> = {
-    GOOD: 'G', VERYGOOD: 'VG', AG3: 'G', G4: 'G', G6: 'G', VG8: 'VG', VG10: 'VG',
+    GOOD: 'G', VERYGOOD: 'VG', MINT: 'UNC', MINTSTATE: 'UNC', UNCIRCULATED: 'UNC',
+    AG3: 'G', G4: 'G', G6: 'G', VG8: 'VG', VG10: 'VG',
     F12: 'F', F15: 'F', VF20: 'VF', VF25: 'VF', VF30: 'VF', VF35: 'VF',
     XF40: 'XF', XF45: 'XF', AU50: 'AU', AU53: 'AU', AU55: 'AU', AU58: 'AU',
     NEARMINT: 'UNC', MS60: 'UNC', MS61: 'UNC', MS62: 'UNC', MS63: 'UNC',

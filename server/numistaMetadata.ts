@@ -296,6 +296,9 @@ function gradeMatches(targetGrade: string, catalogueGrade: string): boolean {
 const NUMISTA_GRADE_BANDS: Readonly<Record<string, string>> = {
   GOOD: 'G',
   VERYGOOD: 'VG',
+  MINT: 'UNC',
+  MINTSTATE: 'UNC',
+  UNCIRCULATED: 'UNC',
   AG3: 'G',
   G4: 'G',
   G6: 'G',

@@ -210,6 +210,45 @@ describe('saved ungraded SingleCoin Good selects the real Numista G reference en
   });
 });
 
+describe('saved ungraded SingleCoin Mint selects the real Numista UNC reference end to end', () => {
+  const MINT_PRICES = [
+    ...PRICES.map(row => ({ ...row })),
+    { grade: 'AU', price: 8.08 }, { grade: 'UNC', price: 34.01 },
+  ];
+
+  it.each(['mint', 'Mint', 'MINT', 'Mint State', 'Uncirculated'])('maps %j to UNC without changing the raw target binding', async condition => {
+    const target = changedDetails({ condition }, { ...TARGET, condition });
+    const normalizedCondition = condition.replace(/\s+/g, '').toUpperCase();
+    const { result, quote } = await acquire(target, { currency: 'USD', prices: MINT_PRICES });
+    expect(mapNumistaGradeToCatalogueBand(condition)).toBe('UNC');
+    expect(result.data).toMatchObject({
+      guideGrade: 'UNC', guideSelectedGrade: normalizedCondition,
+      guideValue: 34.01, guideCurrency: 'USD', guideMatchType: 'mapped',
+    });
+    expect(result.data?.guidePrices).toEqual(MINT_PRICES.map(row => ({ grade: row.grade, value: row.price, currency: 'USD' })));
+    expect(quote.guideWarnings).toEqual([]);
+    expect(quote.guideAnchor).toMatchObject({ sourceId: 'numista', grade: 'UNC', value: 34.01, matchType: 'mapped' });
+    expect(quote.guideAnchor?.selectedGrade).toBe(normalizedCondition);
+    expect(verifyGuideAnchors([wire(quote.guideAnchor!)], target, OPTIONS).trustedAnchors).toHaveLength(1);
+    expect(snapshotFor(target, quote.guideAnchor).profile).toMatchObject({
+      primaryValue: 34, guideAnchorValue: 34, valuationBasis: 'guide_fallback', authoritativeSaleCount: 0,
+    });
+    const html = markup({ ...result, ...quote });
+    expect(selectedGrades(html)).toEqual(['UNC']);
+    expect(html).toContain('data-guide-grade="UNC" data-guide-selected="true"');
+    expect(html).toContain(normalizedCondition);
+    expect(html).toContain(`${normalizedCondition} → UNC`);
+    expect(html).toContain('$34.01');
+    expect(html).toContain('$4.12');
+    expect(html).not.toContain('used in valuation');
+  });
+
+  it('does not broaden an unsupported condition into the UNC band', () => {
+    expect(mapNumistaGradeToCatalogueBand('Minted')).toBeNull();
+    expect(mapNumistaGradeToCatalogueBand('MS')).toBeNull();
+  });
+});
+
 describe('Good does not invent a Numista band, mint, currency or neighboring price', () => {
   it.each([
     ['G missing', PRICES.filter(row => row.grade !== 'G')],
