@@ -3982,6 +3982,26 @@ describe("visual source filter", () => {
       { category: "coins", country: "United States", denomination: "Half Dollar" },
     )).toEqual([]);
   });
+  it("does not hard-exclude Eagle Dollar versus Silver Eagle Dollar unless composition conflicts", () => {
+    const metadata = `title=1986-S American Eagle Dollar; category=coins; itemType=single_coin; fullItemDetails=${JSON.stringify({
+      country: "United States", year: "1986", denomination: "1 Dollar", variety: "Eagle Dollar", composition: "Silver",
+    })}`;
+    const compatibleCandidate = {
+      title: "1986-S American Silver Eagle Dollar PCGS PF70",
+      itemDetails: JSON.stringify({ country: "United States", year: "1986", denomination: "1 Dollar", composition: "Silver" }),
+    };
+    expect(buildDeclaredIdentityReviews([compatibleCandidate], metadata)).toEqual([]);
+    expect(findMaterialMetadataConflicts(metadata, { category: "coins", ...compatibleCandidate })).toEqual([]);
+
+    const goldCandidate = {
+      title: "1986-S American Gold Eagle Dollar",
+      itemDetails: JSON.stringify({ country: "United States", year: "1986", denomination: "1 Dollar", composition: "Gold" }),
+    };
+    const exclusion = buildDeclaredIdentityReviews([goldCandidate], metadata)[0];
+    expect(exclusion).toMatchObject({ verdict: "mismatch", confidence: "high" });
+    expect(exclusion?.rationale).toContain("Coin composition differs");
+    expect(exclusion?.rationale).not.toContain("core identity differs");
+  });
 
   it("applies the Coins / Single Coin identity filters while preserving unknown fields", () => {
     const metadata = `title=1903 Morgan Dollar; category=coins; itemType=single_coin; fullItemDetails=${JSON.stringify({

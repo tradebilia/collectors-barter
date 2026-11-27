@@ -14,8 +14,11 @@ const FAMILIES: readonly [RegExp, string][] = [
   [/\bmercury\b/g, 'Mercury'], [/\bfranklin\b/g, 'Franklin'], [/\blincoln\b/g, 'Lincoln'],
   [/\bwashington\b/g, 'Washington'], [/\bjefferson\b/g, 'Jefferson'], [/\broosevelt\b/g, 'Roosevelt'],
   [/\bkennedy\b/g, 'Kennedy'], [/\bbarber\b/g, 'Barber'],
-  [/\b(?:american\s+)?silver\s+eagle\b/g, 'Silver Eagle'], [/\b(?:american\s+)?gold\s+eagle\b/g, 'Gold Eagle'],
-  [/\beagle\b/g, 'Eagle'], [/\bliberty\b/g, 'Liberty'],
+  // Silver/Gold are composition qualifiers, not separate Eagle series. The
+  // explicit composition comparison remains responsible for Silver versus
+  // Gold conflicts; this keeps Eagle Dollar and Silver Eagle Dollar eligible
+  // for visual review when composition is not contradictory.
+  [/\b(?:american\s+)?(?:(?:silver|gold)\s+)?eagle\b/g, 'Eagle'], [/\bliberty\b/g, 'Liberty'],
 ];
 const LABELS: Record<string, string> = { cent: 'Cent', nickel: 'Nickel', dime: 'Dime', quarter: 'Quarter', 'half dollar': 'Half Dollar', dollar: 'Dollar' };
 function negated(text: string, index: number): boolean {
@@ -111,7 +114,8 @@ export function parseCoinCoreIdentities(value: unknown, denomination: unknown = 
     const matches = [...remaining.matchAll(pattern)];
     if (!matches.length) continue;
     // Equal-length masking preserves original offsets for negation checks and
-    // prevents Walking Liberty / Silver Eagle becoming bare Liberty / Eagle.
+    // prevents Walking Liberty becoming bare Liberty; Eagle composition
+    // qualifiers are intentionally normalized to the same Eagle family.
     remaining = remaining.replace(pattern, match => ' '.repeat(match.length));
     if (matches.every(match => negated(text, match.index!))) continue;
     const units = forms(text, unit, country);

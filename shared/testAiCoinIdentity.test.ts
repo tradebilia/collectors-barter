@@ -52,6 +52,17 @@ describe('SingleCoin core identity parsing and comparison', () => {
     ]);
   });
 
+  it('treats Eagle, Silver Eagle, and Gold Eagle as one title identity family', () => {
+    const eagle = core('American Eagle Dollar');
+    const silverEagle = core('American Silver Eagle Dollar');
+    const goldEagle = core('American Gold Eagle Dollar');
+    expect(eagle).toMatchObject({ family: 'Eagle', form: 'dollar' });
+    expect(silverEagle).toMatchObject({ family: 'Eagle', form: 'dollar' });
+    expect(goldEagle).toMatchObject({ family: 'Eagle', form: 'dollar' });
+    expect(compareCoinCoreIdentities(eagle, silverEagle)).toBe('match');
+    expect(compareCoinCoreIdentities(eagle, goldEagle)).toBe('match');
+  });
+
   it('keeps a partial Morgan family unknown until a Dollar unit is explicit', () => {
     expect(core('Morgan')).toMatchObject({ family: 'Morgan', form: '' });
     expect(compareCoinCoreIdentities(core('Morgan'), core('Morgan Dollar'))).toBe('unknown');
