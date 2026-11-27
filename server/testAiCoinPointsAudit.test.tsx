@@ -92,13 +92,15 @@ describe('Single Coin complete row-level points audit', () => {
     const target = metadata({ year: '1886', denomination: '1c', variety: 'Indian Head', composition: 'Bronze', country: 'United States', isGraded: 'No' }, 'Antique 1886 Type 2 Indian Head Cent');
     const values = source === 'structured' ? { year: '1886', denomination: '1c', variety: 'Indian Head', isGraded: 'No' } : {};
     const result = pipeline(candidate(values, '1886 INDIAN HEAD CENT 1C raw'), target, true);
-    expect(result.score.score).toBe(source === 'structured' ? 75 : 55);
+    expect(result.score.score).toBe(75);
     expect(row(result.rows, 'isGraded')).toMatchObject({ status: 'match', rankingContribution: { potentialPoints: 20, awardedPoints: 20 } });
-    expect(row(result.rows, 'variety')).toMatchObject({ status: 'match', rankingContribution: { potentialPoints: 20, awardedPoints: source === 'structured' ? 20 : 0 } });
+    expect(row(result.rows, 'variety')).toMatchObject({ status: 'match', rankingContribution: { potentialPoints: 20, awardedPoints: 20,
+      structured: source === 'structured', titleDerived: source === 'title' } });
     if (source === 'title') {
-      expect(row(result.rows, 'variety').scoreExplanation).toBe('Metadata match only; no ranking points awarded.');
-      expect(result.html).toContain('Metadata match only; no ranking points awarded.');
-      expect(result.score.awards.some(award => award.field === 'variety')).toBe(false);
+      expect(row(result.rows, 'variety').scoreExplanation).toBeUndefined();
+      expect(result.html).not.toContain('Metadata match only; no ranking points awarded.');
+      expect(result.score.awards.filter(award => award.field === 'variety')).toEqual([{ field: 'variety', source: 'title', awardedPoints: 20,
+        evidence: [{ field: 'variety', source: 'title', value: 'INDIAN HEAD' }] }]);
     }
     for (const key of ['grade', 'certificationCompany']) expect(row(result.rows, key).rankingContribution).toMatchObject({ potentialPoints: 0, awardedPoints: 0, matched: false });
   });

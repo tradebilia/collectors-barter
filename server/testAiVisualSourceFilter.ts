@@ -40,7 +40,7 @@ import { stampCertificateMetadataFieldText, stampCertificateMetadataText } from 
 import { isCoinSetMetadataTarget } from '../shared/testAiItemType';
 import { compareCoinMintMarks, coinMintMarkFromTitle, coinMintMarksFromTitle, isUsCoinMintContext, type CoinMintContext } from '../shared/testAiCoinMint';
 import { coinComparisonComponent, coinComponentReadsField, type CoinComparisonComponent } from "../shared/testAiCoinScoreComponents";
-import { assessSingleCoinIdentity, isWalkingLibertySeries, walkingLibertySeriesFromTitle } from '../shared/testAiCoinIdentity';
+import { assessSingleCoinIdentity, isWalkingLibertySeries, walkingLibertySeriesFromTitle, parseCoinCoreIdentities } from '../shared/testAiCoinIdentity';
 export type VisualSourceCandidate = {
   title?: string | null;
   imageUrl?: string | null;
@@ -3550,6 +3550,8 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
             ? singleCoinComparisonTitleCapture(singleCoinComponent.fieldKey, listing, coinCountry) : undefined;
 		          const titleDerivedValue = singleCoinComponent?.fieldKey === 'coinTitleSeriesType' && coreIdentity
 		            ? coreIdentity.titleValue ? `${coreIdentity.titleValue} (detected in title)` : 'Unknown'
+              : singleCoinComponent?.fieldKey === 'variety' && coinMissingVarietyName(targetValue)
+                ? singleCoinVarietyTitle ? `${singleCoinVarietyTitle} (detected in title)` : 'Unknown'
               : singleCoinVarietyTitle ? `${singleCoinVarietyTitle} (detected in title)` : coinSetField ? coinSetTitle
 		            ? `${coinSetDisplayValue(coinSetField, coinSetTitle.value)} (detected in title)` : 'Unknown'
 		            : usMintContext && key === 'mintMark' ? mintTitle ? `${mintTitle.value} (detected in title)` : 'Unknown'
@@ -6795,15 +6797,62 @@ function singleCoinComparisonTitleCapture(field: string, listing: VisualSourceCa
   return undefined;
 }
 const COIN_VARIETY_TITLE_PATTERN = /\b(VAM\s*\d+|doubled die|double die|overdate|wide|narrow|morgan|peace|eagle|buffalo|mercury)\b/i;
-/** Independent title evidence uses the existing explicit-variety capture first. */
+/** Reconcile only the three complete names already supported by the Variety table. */
+function coinMissingVarietyName(value: unknown): string {
+  const name = coinComparable(meaningfulMetadataText(value));
+  return /^(?:indian head|franklin|liberty)$/.test(name) ? name : '';
+}
+function coinMissingVarietyTitleValue(title: string): string {
+  if (!title || title.length > 4096) return '';
+  const normalizedTitle = title.normalize('NFKC').toLowerCase().replace(/[_‐‑‒–—―-]+/g, ' ');
+  let guardTitle = normalizedTitle;
+  // Reject an affirmative contrary compound anywhere, not just at the
+  // occurrence selected for an award. Mask negated compounds only for this
+  // guard so their residual bare Liberty token cannot become contrary evidence.
+  for (const compound of normalizedTitle.matchAll(/\b(?:(?:walking|standing|seated|capped|draped|flowing|american|statue\s+of)\s+liberty|liberty\s+walking)\b/g)) {
+    const before = normalizedTitle.slice(Math.max(0, compound.index! - 40), compound.index!);
+    if (!/\b(?:not|no|except|excluding|without)(?:\s+(?:a|an|the))?\s*$/.test(before)) return '';
+    guardTitle = guardTitle.slice(0, compound.index!) + ' '.repeat(compound[0].length)
+      + guardTitle.slice(compound.index! + compound[0].length);
+  }
+  // Existing finite identity parsing is a contrary-family guard only, never
+  // evidence for points. It masks complete compounds before bare Liberty.
+  const families = [...new Set(parseCoinCoreIdentities(guardTitle).filter(core => !core.generic).map(core => coinComparable(core.family)))];
+  if (families.length !== 1) return '';
+  for (const match of title.matchAll(/\b(indian\s+head|franklin|liberty)\b/gi)) {
+    const before = title.slice(Math.max(0, match.index! - 40), match.index!).normalize('NFKC').toLowerCase().replace(/[_‐‑‒–—―-]+/g, ' ');
+    if (/\b(?:not|no|except|excluding|without)(?:\s+(?:a|an|the))?\s*$/.test(before)) continue;
+    // Some complete Liberty families are not in the informational core catalog.
+    // Their bare token must not become new standalone-Liberty score evidence.
+    if (coinMissingVarietyName(match[1]) === 'liberty'
+      && (/\b(?:walking|standing|seated|capped|draped|flowing|american|statue\s+of)\s*$/.test(before)
+        || /^\s+walking\b/i.test(title.slice(match.index! + match[0].length)))) continue;
+    if (families[0] === coinMissingVarietyName(match[1])) return match[1];
+  }
+  return '';
+}
+/** New complete-name targets share affirmative evidence; explicit targets keep legacy capture order. */
 function coinSingleVarietyTitleValue(targetValue: unknown, listing: VisualSourceCandidate): string {
   const title = canonicalCandidateTitle(listing);
+  if (coinMissingVarietyName(targetValue)) {
+    return coinMissingVarietyTitleValue(title) || title.match(COIN_VARIETY_TITLE_PATTERN)?.[1] || '';
+  }
   return isWalkingLibertySeries(targetValue) ? walkingLibertySeriesFromTitle(title)
     : title.match(COIN_VARIETY_TITLE_PATTERN)?.[1] ?? '';
 }
-/** Preserve legacy Variety comparison except for the exact approved series alias. */
+/** Preserve structured precedence and legacy scoring outside the finite complete-name repair. */
 function coinSingleVarietyScore(targetValue: unknown, listing: VisualSourceCandidate): ScorePredicate {
   const aliases = ['variety', 'varietyName', 'coin', 'series', 'coinSeries', 'coinType'];
+  const missingName = coinMissingVarietyName(targetValue);
+  if (missingName) {
+    const structured = scoreCandidateEvidence(listing, aliases);
+    // A known structured value keeps its original precedence/comparator;
+    // matching title text cannot rescue a contrary selected structured fact.
+    if (structured) return coinScoreValueMatches(targetValue, listing, aliases);
+    const value = coinMissingVarietyTitleValue(canonicalCandidateTitle(listing));
+    return value ? scoreMatch(coinMissingVarietyName(value) === missingName,
+      { field: 'variety', value, source: 'title' }) : null;
+  }
   if (!isWalkingLibertySeries(targetValue)) {
     return coinScoreValueMatches(targetValue, listing, aliases, [COIN_VARIETY_TITLE_PATTERN]);
   }

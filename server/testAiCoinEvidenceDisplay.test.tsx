@@ -25,7 +25,6 @@ afterEach(() => {
   expect(boundaries.db).not.toHaveBeenCalled();
 });
 
-const explanation = 'Metadata match only; no ranking points awarded.';
 const model = [
   ['year', 20], ['denomination', 15], ['mintMark', 15], ['variety', 20],
   ['grade', 12], ['certificationCompany', 8], ['designation', 5], ['composition', 3], ['country', 2],
@@ -321,18 +320,21 @@ describe('Grade source-aware attribution without rewriting selected witnesses', 
   });
 });
 
-describe('Independent Variety matches do not synthesize ranking points', () => {
-  it.each(['Indian Head', 'Franklin', 'Liberty'])('%s independently MATCHes with exact visible explanation, not a synthetic 20', variety => {
+describe('Supported Variety matches earn actual ranking points without synthesizing awards', () => {
+  it.each(['Indian Head', 'Franklin', 'Liberty'])('%s title MATCH earns the actual source-bound Variety20', variety => {
     const result = pipeline({ variety }, { title: `Collector ${variety}` });
-    expect(result.score.score).toBe(0); expect(result.score.awards).toEqual([]);
+    expect(result.score.score).toBe(20); titleAward(result, 'variety', 'variety', variety, 20);
     for (const rows of [result.direct, result.rows]) expect(row(rows, 'variety')).toMatchObject({
-      titleDerivedValue: `${variety} (detected in title)`, status: 'match', scoreExplanation: explanation,
-      rankingContribution: { potentialPoints: 20, awardedPoints: 0, matched: false, titleDerived: false, awards: [], scoringEvidence: [] },
+      titleDerivedValue: `${variety} (detected in title)`, status: 'match',
+      rankingContribution: { potentialPoints: 20, awardedPoints: 20, matched: true, titleDerived: true,
+        awards: [{ field: 'variety', source: 'title', awardedPoints: 20,
+          evidence: [{ field: 'variety', source: 'title', value: variety }] }] },
     });
-    expect(plain(result.cellsFor('variety')[6]!)).toBe('0');
-    expect(result.cellsFor('variety')[4]).not.toContain('bg-violet');
-    expect(result.cellsFor('variety')[7]).toContain('data-ranking-score-explanation="true"');
-    expect(plain(result.cellsFor('variety')[7]!)).toBe(`match${explanation}`);
+    expect(result.row('variety').scoreExplanation).toBeUndefined();
+    expect(plain(result.cellsFor('variety')[6]!)).toBe('20');
+    expect(result.cellsFor('variety')[4]).toContain('bg-violet');
+    expect(result.cellsFor('variety')[7]).not.toContain('data-ranking-score-explanation="true"');
+    expect(plain(result.cellsFor('variety')[7]!)).toBe('match');
   });
   it('structured Indian Head genuinely earns the unchanged Variety20 and needs no unscored-match explanation', () => {
     const result = pipeline({ variety: 'Indian Head' }, { title: 'Collector Indian Head', variety: 'Indian Head' });
