@@ -186,8 +186,26 @@ function compatibilityWarnings(bound: BoundIdentity, provider: GuideProviderIden
   }
   return warnings;
 }
+/** Numista prices raw conditions; PriceCharting retains its UNGRADED tier.
+ * The raw target grade and condition both remain in the signed target identity.
+ */
+function selectedGuideGrade(sourceId: string, bound: BoundIdentity): string {
+  return sourceId === 'numista' && bound.grade === 'UNGRADED' ? bound.condition : bound.grade;
+}
+/** Newly condition-eligible raw Numista guides cannot hide contrary grading facts. */
+function numistaRawConditionWarnings(sourceId: string, target: ComparableTarget, bound: BoundIdentity): string[] {
+  if (sourceId !== 'numista' || bound.grade !== 'UNGRADED') return [];
+  const details = parseTestAiDetails(target.itemDetails);
+  const affirmative = ['isGraded', 'graded', 'gradingStatus', 'gradingState'].some(alias => {
+    const value = details[alias];
+    return value === true || value === 1 || /^(?:yes|true|1|graded|certified)$/i.test(text(value));
+  });
+  const meaningfulGrade = ['grade', 'certifiedGrade'].some(alias => usableGrade(details[alias]) && !isExplicitlyUngradedValue(details[alias]));
+  return affirmative || meaningfulGrade ? ['Numista raw-condition guide conflicts with declared grading facts.'] : [];
+}
 function gradeWarnings(anchor: GuideValueAnchor, bound: BoundIdentity): string[] {
-  if (normalizeGuideGrade(anchor.selectedGrade) !== bound.grade) return ['Guide selected grade does not match the target.'];
+  const selectedGrade = selectedGuideGrade(anchor.sourceId, bound);
+  if (normalizeGuideGrade(anchor.selectedGrade) !== selectedGrade) return ['Guide selected grade does not match the target.'];
   const grade = normalizeGuideGrade(anchor.grade);
   if (bound.category === 'video_games') {
     if (anchor.sourceId !== 'pricecharting' || anchor.matchType !== 'exact' || !Number.isFinite(anchor.value) || anchor.value <= 0) return ['PriceCharting video-game guide requires an exact provider value.'];
@@ -198,10 +216,10 @@ function gradeWarnings(anchor: GuideValueAnchor, bound: BoundIdentity): string[]
       return ['PriceCharting coin guide requires the exact meaningful certified grade.'];
     }
   } else if (anchor.sourceId === 'numista') {
-    if (anchor.matchType === 'exact' && grade === bound.grade) return [];
+    if (anchor.matchType === 'exact' && grade === selectedGrade) return [];
     // The existing Numista mapper removes qualifiers; reject them BEFORE mapping.
-    const unqualified = /^(?:[A-Z]+\d{1,3}|VERYGOOD|NEARMINT)$/.test(bound.grade);
-    if (anchor.matchType !== 'mapped' || !unqualified || mapNumistaGuideGradeBand(bound.grade) !== grade) {
+    const unqualified = /^(?:[A-Z]+\d{1,3}|GOOD|VERYGOOD|NEARMINT)$/.test(selectedGrade);
+    if (anchor.matchType !== 'mapped' || !unqualified || mapNumistaGuideGradeBand(selectedGrade) !== grade) {
       return ['Numista guide requires an exact grade or its documented unqualified grade-band mapping.'];
     }
   } else return ['This source is context-only, not an allowed Coin fallback guide.'];
@@ -244,7 +262,7 @@ export function issueGuideAnchor(
   const provider = normalizeProvider(acquisition.providerIdentity);
   const now = options?.now ?? new Date();
   const acquiredAt = acquisition.acquiredAt ?? now;
-  const warnings = [...identityWarnings(target, bound), ...compatibilityWarnings(bound, provider), ...gradeWarnings(anchor, bound)];
+  const warnings = [...identityWarnings(target, bound), ...compatibilityWarnings(bound, provider), ...gradeWarnings(anchor, bound), ...numistaRawConditionWarnings(acquisition.sourceId, target, bound)];
   if (anchor.sourceId !== acquisition.sourceId) warnings.push('Guide source does not match its server acquisition path.');
   if (text(acquisition.currency).toUpperCase() !== 'USD' || (anchor.currency && anchor.currency.toUpperCase() !== 'USD')) warnings.push('Guide fallback requires a provider-documented USD value.');
   if (!Number.isFinite(anchor.value) || anchor.value <= 0 || anchor.value > 10_000_000) warnings.push('Guide value must be finite and positive.');
@@ -258,7 +276,7 @@ export function issueGuideAnchor(
     sourceLabel: acquisition.sourceId === 'pricecharting'
       ? bound.category === 'video_games' ? 'PriceCharting Video Game Guide' : 'PriceCharting Coin Guide'
       : 'Numista Coin Catalog',
-    grade: normalizeGuideGrade(anchor.grade), selectedGrade: bound.grade, matchType: anchor.matchType,
+    grade: normalizeGuideGrade(anchor.grade), selectedGrade: selectedGuideGrade(acquisition.sourceId, bound), matchType: anchor.matchType,
     value: anchor.value, recordedSales: null, lastSaleDate: null, totalRecordedSales: null,
     currency: 'USD', retrievedAt: acquiredAt.toISOString(),
     expiresAt: new Date(acquiredAt.getTime() + GUIDE_TOKEN_MAX_AGE_MS).toISOString(),
@@ -273,8 +291,9 @@ export function issueGuideAnchor(
 export function isVerifiedGuideAnchor(value: unknown, target?: ComparableTarget, now: Date = new Date()): boolean {
   if (!value || typeof value !== 'object') return false;
   const verified = verifiedGuides.get(value);
+  const bound = target ? targetIdentity(target) : undefined;
   return Boolean(verified && Number.isFinite(now.getTime()) && now.getTime() >= verified.retrievedAt && now.getTime() < verified.expiresAt
-    && (!target || verified.fingerprint === fingerprint(targetIdentity(target))));
+    && (!bound || (verified.fingerprint === fingerprint(bound) && !numistaRawConditionWarnings((value as GuideValueAnchor).sourceId, target!, bound).length)));
 }
 
 /** Verify and reconstruct only signed source facts; never honor serialized trust flags. */
@@ -308,7 +327,7 @@ export function verifyGuideAnchors(
         ? normalizeGuideGrade(candidate[field]) !== normalizeGuideGrade(facts[field])
         : candidate[field] !== facts[field])) { warn('Guide observation was altered from its server-issued facts.'); continue; }
       if (facts.currency !== 'USD' || !Number.isFinite(facts.value) || facts.value <= 0 || facts.value > 10_000_000 || !facts.sourceQuery || !facts.sourceRecordId || (bound.category === 'coins' ? facts.form !== 'single_coin' : /(?:set|collection|lot|bundle|box_only|manual_only)/i.test(facts.form ?? ''))) { warn('Guide signed financial or form facts are invalid.'); continue; }
-      const applicabilityWarnings = [...gradeWarnings(facts, bound), ...compatibilityWarnings(bound, payload.providerIdentity)];
+      const applicabilityWarnings = [...gradeWarnings(facts, bound), ...compatibilityWarnings(bound, payload.providerIdentity), ...numistaRawConditionWarnings(facts.sourceId, target, bound)];
       if (applicabilityWarnings.length) { warnings.push(...applicabilityWarnings); continue; }
       trustedAnchors.push(brand({ ...facts, provenanceToken: token }, bound));
     } catch { warn('Guide provenance payload is unreadable or invalid.'); }

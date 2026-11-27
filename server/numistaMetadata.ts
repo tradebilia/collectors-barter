@@ -262,7 +262,7 @@ export function buildNumistaSearchCriteria(category: string, itemDetails: unknow
   const variety = firstDetail(details, ['variety', 'coinType', 'series', 'design', 'type']);
   const metal = firstDetail(details, ['metal', 'composition']);
   const coinName = firstDetail(details, ['coinName', 'name', 'title', 'series']);
-  const grade = firstDetail(details, ['grade', 'condition', 'certifiedGrade']);
+  const grade = ['grade', 'condition', 'certifiedGrade'].map(key => usableNumistaGrade(details[key])).find(Boolean) || '';
   const structuredParts = [country, denomination, coinName, variety, metal, mintMark].filter(Boolean);
   const query = [...new Set(structuredParts)].join(' ').slice(0, 180).trim() || fallbackTitle.trim().slice(0, 180);
   return { query, year, country, denomination, mintMark, variety, grade };
@@ -294,6 +294,7 @@ function gradeMatches(targetGrade: string, catalogueGrade: string): boolean {
 // grade price. Financial eligibility is separately verified by the guide issuer.
 // Grades absent from this list intentionally do not map.
 const NUMISTA_GRADE_BANDS: Readonly<Record<string, string>> = {
+  GOOD: 'G',
   VERYGOOD: 'VG',
   AG3: 'G',
   G4: 'G',
