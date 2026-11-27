@@ -3252,6 +3252,8 @@ function comparisonStatus(targetValue: string, candidateValue: string, category 
       // Display equivalence does not add an award or change an identity gate.
       if (isUsCoinHalfDollarDenomination(targetValue) && isUsCoinHalfDollarDenomination(bareCandidate)) return 'match';
     }
+    if (singleCoinVariety && coinMissingVarietyName(targetValue)
+      && coinMissingVarietyName(bareCandidate) === coinMissingVarietyName(targetValue)) return 'match';
     if (singleCoinVariety && (isWalkingLibertySeries(targetValue) || isWalkingLibertySeries(bareCandidate))) {
       return isWalkingLibertySeries(targetValue) && isWalkingLibertySeries(bareCandidate) ? 'match' : 'different';
     }
@@ -6821,9 +6823,10 @@ function singleCoinComparisonTitleCapture(field: string, listing: VisualSourceCa
   return undefined;
 }
 const COIN_VARIETY_TITLE_PATTERN = /\b(VAM\s*\d+|doubled die|double die|overdate|wide|narrow|morgan|peace|eagle|buffalo|mercury)\b/i;
-/** Reconcile only the three complete names already supported by the Variety table. */
+/** Reconcile only the bounded complete names already supported by the Variety table. */
 function coinMissingVarietyName(value: unknown): string {
   const name = coinComparable(meaningfulMetadataText(value));
+  if (/^(?:wheat cent|wheat penny)$/.test(name)) return 'lincoln wheat';
   return /^(?:indian head|franklin|liberty|lincoln wheat)$/.test(name) ? name : '';
 }
 function coinMissingVarietyTitleValue(title: string): string {
@@ -6845,18 +6848,23 @@ function coinMissingVarietyTitleValue(title: string): string {
   // Existing finite identity parsing is a contrary-family guard only, never
   // evidence for points. It masks complete compounds before bare Liberty.
   const families = [...new Set(parseCoinCoreIdentities(guardTitle).filter(core => !core.generic).map(core => coinComparable(core.family)))];
-  if (families.length !== 1) return '';
-  for (const match of title.matchAll(/\b(indian\s+head|franklin|liberty|lincoln\s+wheat)\b/gi)) {
+  if (families.length > 1) return '';
+  for (const match of title.matchAll(/\b(indian\s+head|franklin|liberty|lincoln\s+wheat|wheat\s+cent|wheat\s+penny)\b/gi)) {
     const before = title.slice(Math.max(0, match.index! - 40), match.index!).normalize('NFKC').toLowerCase().replace(/[_‐‑‒–—―-]+/g, ' ');
     if (/\b(?:not|no|except|excluding|without)(?:\s+(?:a|an|the))?\s*$/.test(before)) continue;
+    const observedName = coinMissingVarietyName(match[1]);
+    if (!observedName) continue;
+    // Wheat Cent/Penny are intentionally bounded standalone aliases. If the
+    // title also names a different supported family, keep the observation
+    // unresolved rather than turning a generic Wheat phrase into evidence.
+    if (/^wheat\s+(?:cent|penny)$/i.test(match[1]) && families.length !== 0) continue;
     // Some complete Liberty families are not in the informational core catalog.
     // Their bare token must not become new standalone-Liberty score evidence.
-    if (coinMissingVarietyName(match[1]) === 'liberty'
+    if (observedName === 'liberty'
       && (/\b(?:walking|standing|seated|capped|draped|flowing|american|statue\s+of)\s*$/.test(before)
         || /^\s+walking\b/i.test(title.slice(match.index! + match[0].length)))) continue;
-    const observedName = coinMissingVarietyName(match[1]);
     const observedFamily = observedName === 'lincoln wheat' ? 'lincoln' : observedName;
-    if (families[0] === observedFamily) return match[1];
+    if ((families.length === 0 && /^wheat\s+(?:cent|penny)$/i.test(match[1])) || families[0] === observedFamily) return match[1];
   }
   return '';
 }

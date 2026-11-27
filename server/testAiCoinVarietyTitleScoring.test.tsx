@@ -146,12 +146,28 @@ describe('Single Coin requested finite title Variety names earn their real 20', 
       status: 'match',
     });
   });
+  it.each(['Wheat Cent', 'Wheat Penny'])('%s is a bounded standalone alias for Lincoln Wheat', alias => {
+    const result = pipeline({ variety: 'Lincoln Wheat' }, { title: `1920 ${alias}` });
+    expect(result.score.score).toBe(20);
+    varietyAward(result, alias, 'title');
+    expect(result.row('variety')).toMatchObject({
+      candidateValue: 'Unknown',
+      titleDerivedValue: `${alias} (detected in title)`,
+      titleDerivedStatus: 'match',
+      status: 'match',
+    });
+  });
   it('generic Lincoln Cent does not receive Lincoln Wheat points', () => {
     const result = pipeline({ variety: 'Lincoln Wheat' }, { title: '1920 Philadelphia Lincoln Cent' });
     expect(result.score.score).toBe(0);
     noVarietyAward(result);
   });
   it.each(['Lincoln Memorial Cent', 'Lincoln Shield Cent'])('contrary Lincoln series %s does not receive Lincoln Wheat points', title => {
+    const result = pipeline({ variety: 'Lincoln Wheat' }, { title });
+    expect(result.score.score).toBe(0);
+    noVarietyAward(result);
+  });
+  it.each(['Indian Head Wheat Cent', 'Franklin Wheat Penny'])('mixed-family title %s does not receive Lincoln Wheat points', title => {
     const result = pipeline({ variety: 'Lincoln Wheat' }, { title });
     expect(result.score.score).toBe(0);
     noVarietyAward(result);
