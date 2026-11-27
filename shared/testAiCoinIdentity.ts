@@ -138,6 +138,13 @@ export function compareCoinCoreIdentities(left: CoinCoreIdentity | undefined, ri
   return 'unknown';
 }
 
+/** Variety display/scoring equivalence for U.S. Eagle wording only. */
+export function isUsCoinEagleVarietyEquivalent(left: unknown, right: unknown, country: unknown): boolean {
+  if (!isUsCoinDenominationCountry(country)) return false;
+  const eagleVariety = (value: unknown) => /^(?:american\s+)?(?:(?:silver|gold)\s+)?eagle$/.test(normalize(value));
+  return eagleVariety(left) && eagleVariety(right);
+}
+
 /** Bounded explicit identity qualifiers; missing qualifiers are neutral, contrary claims are not. */
 function qualifiers(value: unknown): { field: string; value: string }[] {
   const text = normalize(value); if (!text || text.length > 4096) return [];

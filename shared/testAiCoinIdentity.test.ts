@@ -4,6 +4,7 @@ import {
   coinIdentityObservations,
   coinSubtypeValues,
   compareCoinCoreIdentities,
+  isUsCoinEagleVarietyEquivalent,
   parseCoinCoreIdentities,
 } from './testAiCoinIdentity';
 
@@ -61,6 +62,13 @@ describe('SingleCoin core identity parsing and comparison', () => {
     expect(goldEagle).toMatchObject({ family: 'Eagle', form: 'dollar' });
     expect(compareCoinCoreIdentities(eagle, silverEagle)).toBe('match');
     expect(compareCoinCoreIdentities(eagle, goldEagle)).toBe('match');
+  });
+
+  it('treats U.S. Eagle variety qualifiers as equivalent without broadening foreign coins', () => {
+    expect(isUsCoinEagleVarietyEquivalent('American Silver Eagle', 'American Eagle', COUNTRY)).toBe(true);
+    expect(isUsCoinEagleVarietyEquivalent('American Gold Eagle', 'Eagle', COUNTRY)).toBe(true);
+    expect(isUsCoinEagleVarietyEquivalent('American Silver Eagle', 'Mexican Eagle', COUNTRY)).toBe(false);
+    expect(isUsCoinEagleVarietyEquivalent('American Silver Eagle', 'American Eagle', 'Canada')).toBe(false);
   });
 
   it('keeps a partial Morgan family unknown until a Dollar unit is explicit', () => {

@@ -40,7 +40,7 @@ import { stampCertificateMetadataFieldText, stampCertificateMetadataText } from 
 import { isCoinSetMetadataTarget } from '../shared/testAiItemType';
 import { compareCoinMintMarks, coinMintMarkFromTitle, coinMintMarksFromTitle, isUsCoinMintContext, type CoinMintContext } from '../shared/testAiCoinMint';
 import { coinComparisonComponent, coinComponentReadsField, type CoinComparisonComponent } from "../shared/testAiCoinScoreComponents";
-import { assessSingleCoinIdentity, isWalkingLibertySeries, walkingLibertySeriesFromTitle, parseCoinCoreIdentities } from '../shared/testAiCoinIdentity';
+import { assessSingleCoinIdentity, isWalkingLibertySeries, walkingLibertySeriesFromTitle, isUsCoinEagleVarietyEquivalent, parseCoinCoreIdentities } from '../shared/testAiCoinIdentity';
 export type VisualSourceCandidate = {
   title?: string | null;
   imageUrl?: string | null;
@@ -3095,7 +3095,7 @@ function rankingPotentialPointsForField(category: string, itemType: string, fiel
   if (cacheable) retainBoundedCacheEntry(rankingPotentialPointsCache, cacheKey, points, RANKING_POTENTIAL_POINTS_CACHE_LIMIT);
   return points;
 }
-function rankingContributionForField(listing: VisualSourceCandidate, key: string, _fieldLabel: string, candidateValue: string, titleDerivedValue: string, category = "", itemType = ""): MetadataFieldComparison["rankingContribution"] {
+function rankingContributionForField(listing: VisualSourceCandidate, key: string, _fieldLabel: string, candidateValue: string, titleDerivedValue: string, category = "", itemType = "", coinCountry = ""): MetadataFieldComparison["rankingContribution"] {
   const contribution = rankingAwardContribution(listing.metadataScoreAwards, key, category, itemType);
   const modelFields = rankingScoreFieldsForCategory(category, itemType);
   const modelPotentialPoints = rankingPotentialPointsForField(category, itemType, key);
@@ -3170,6 +3170,8 @@ function rankingContributionForField(listing: VisualSourceCandidate, key: string
         && (isWalkingLibertySeries(displayed) || isWalkingLibertySeries(evidence.value))) {
         return isWalkingLibertySeries(displayed) && isWalkingLibertySeries(evidence.value);
       }
+      if (singleCoinComponent?.fieldKey === 'variety'
+        && isUsCoinEagleVarietyEquivalent(displayed, evidence.value, coinCountry)) return true;
       const a = metadataBooleanState(displayed), b = metadataBooleanState(evidence.value);
       if (a && b) return a === b;
       const left = comparisonComparable(displayed), right = comparisonComparable(evidence.value!);
@@ -3239,6 +3241,7 @@ function comparisonStatus(targetValue: string, candidateValue: string, category 
     if (singleCoinVariety && (isWalkingLibertySeries(targetValue) || isWalkingLibertySeries(bareCandidate))) {
       return isWalkingLibertySeries(targetValue) && isWalkingLibertySeries(bareCandidate) ? 'match' : 'different';
     }
+    if (singleCoinVariety && isUsCoinEagleVarietyEquivalent(targetValue, bareCandidate, country)) return 'match';
     if (mintContext && /^(?:mintMark|mint)$/i.test(key)) return compareCoinMintMarks(targetValue, candidateValue, mintContext.target, mintContext.candidate);
 			if (category === "disney_pins" && /^(?:pinName|name)$/i.test(key)) {
 				const candidate = candidateValue.replace(/\s*\((?:detected|inferred)\s+(?:in|from)\s+title\)\s*$/i, "");
@@ -3565,7 +3568,7 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
 					const normalizedFieldLabel = fieldLabel.trim().toLowerCase();
 						if (emittedFieldLabels.has(normalizedFieldLabel)) continue;
 						emittedFieldLabels.add(normalizedFieldLabel);
-              const fieldContribution = rankingContributionForField(comparisonListing, key, fieldLabel, candidateValue, titleDerivedValue, comparisonCategory, targetType);
+              const fieldContribution = rankingContributionForField(comparisonListing, key, fieldLabel, candidateValue, titleDerivedValue, comparisonCategory, targetType, coinCountry);
               // A global provenance alias (e.g. releaseYear) may remain useful
               // information, but only its canonical coin component owns points.
               const canonicalCoinAwardOwner = singleCoinContext && !singleCoinComponent
@@ -6848,7 +6851,7 @@ function coinSingleVarietyTitleValue(targetValue: unknown, listing: VisualSource
     : title.match(COIN_VARIETY_TITLE_PATTERN)?.[1] ?? '';
 }
 /** Preserve structured precedence and legacy scoring outside the finite complete-name repair. */
-function coinSingleVarietyScore(targetValue: unknown, listing: VisualSourceCandidate): ScorePredicate {
+function coinSingleVarietyScore(targetValue: unknown, listing: VisualSourceCandidate, country?: unknown): ScorePredicate {
   const aliases = ['variety', 'varietyName', 'coin', 'series', 'coinSeries', 'coinType'];
   const missingName = coinMissingVarietyName(targetValue);
   if (missingName) {
@@ -6859,6 +6862,10 @@ function coinSingleVarietyScore(targetValue: unknown, listing: VisualSourceCandi
     const value = coinMissingVarietyTitleValue(canonicalCandidateTitle(listing));
     return value ? scoreMatch(coinMissingVarietyName(value) === missingName,
       { field: 'variety', value, source: 'title' }) : null;
+  }
+  if (isUsCoinEagleVarietyEquivalent(targetValue, 'Eagle', country)) {
+    const witness = scoreCandidateEvidence(listing, aliases, [COIN_VARIETY_TITLE_PATTERN], { captureOnly: true });
+    return witness ? scoreMatch(isUsCoinEagleVarietyEquivalent(targetValue, witness.value, country), witness) : null;
   }
   if (!isWalkingLibertySeries(targetValue)) {
     return coinScoreValueMatches(targetValue, listing, aliases, [COIN_VARIETY_TITLE_PATTERN]);
@@ -6945,7 +6952,8 @@ export function coinsSingleVisualScore(listing: VisualSourceCandidate, targetMet
     coinScoreTargetValue(targetDetails, ['mintMark', 'mint']), listing,
     ['mintMark', 'mint'], [COIN_NON_US_MINT_TITLE_PATTERN],
   ));
-  add('variety', 20, coinSingleVarietyScore(coinScoreTargetValue(targetDetails, ['variety', 'varietyName', 'coin', 'series', 'coinSeries']), listing));
+  add('variety', 20, coinSingleVarietyScore(coinScoreTargetValue(targetDetails, ['variety', 'varietyName', 'coin', 'series', 'coinSeries']), listing,
+    targetDetails.country ?? targetDetails.issuingCountry));
   add('numericGrade', 12, coinNumericGradeMatches(targetMetadata, candidate));
   add('gradingCompany', 8, coinGradingCompanyMatches(targetMetadata, candidate));
   add('designationStrikeFinish', 5, coinScoreValueMatches(

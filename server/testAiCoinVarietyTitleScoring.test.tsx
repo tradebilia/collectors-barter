@@ -317,6 +317,21 @@ describe('Existing explicit Variety precedence and real conflicts remain honest'
     const result = pipeline({ variety: 'Walking Liberty' }, { title: `Collector ${observed} Half Dollar` });
     expect(result.score.score).toBe(20); varietyAward(result, observed, 'title'); expect(result.row('variety').status).toBe('match');
   });
+  it('treats American Silver Eagle and American Eagle as the same U.S. variety while retaining composition as its own field', () => {
+    const result = pipeline(
+      { variety: 'American Silver Eagle', country: 'United States', composition: 'Silver' },
+      { title: '1986 American Eagle Dollar', variety: 'American Eagle', composition: 'Silver' },
+    );
+    expect(result.score.score).toBe(23);
+    expect(result.score.awards.map(award => [award.field, award.awardedPoints])).toEqual([
+      ['variety', 20], ['compositionMetal', 3],
+    ]);
+    expect(result.row('variety')).toMatchObject({
+      targetValue: 'American Silver Eagle', candidateValue: 'American Eagle',
+      titleDerivedValue: 'Eagle (detected in title)', titleDerivedStatus: 'match', status: 'match',
+    });
+    expect(result.row('composition')).toMatchObject({ status: 'match' });
+  });
   // Existing Morgan-before-VAM first capture is intentionally not repaired here.
 });
 
