@@ -1,0 +1,112 @@
+# Vintage Toy comparison-table field mapping
+
+Updated: November 27, 2026. Development-only row alignment and authorized genuine-match scoring follow-up. Component weights and admission rules are unchanged; accepted title or structured matches now earn their existing component points.
+
+## Why this mapping exists
+
+The action-figure form saves **Toy Name / Character** as `toyName`, while the existing scorer records its 25-point contribution as `toyNameCharacter`. The previous table treated these as separate rows: a populated name row had no points and an Unknown/Unknown row owned the award. Its presentation model lookup also failed to resolve stored subtype `action_figure` to the existing `action figure/doll` model, so it showed earned points as the full potential.
+
+The comparison now has one populated canonical `toyName` row with `scoreComponent: toyNameCharacter`. It owns the existing award once. The same subtype-scoped approach connects the other existing toy fields with their scoring components and seeds every declared component, including those with no evidence or award.
+
+The follow-up fixes MATCH with zero points where the existing title or structured comparator accepts a genuine scored-field match, including Year, MOC/Carded packaging, and punctuation/token-normalized names. The scorer re-reads raw evidence through the same component aliases and comparison semantics; it never awards points from a transported or browser MATCH flag. These are existing fields and parsers, not new inventory fields, schema changes, or a category-wide vocabulary expansion.
+
+## Sources and scope
+
+The form/master-label mappings below were checked against `client/src/lib/fieldDefinitionsGenerated.ts`; active components, weights, and side-specific aliases were checked against `VINTAGE_TOY_SCORE_FIELDS` and `vintageToyVisualScore` in `server/testAiVisualSourceFilter.ts`. The separate master spreadsheet was unavailable in this session. LEGO rows and any scorer component absent from the generated form are identified as existing scorer-facing fields rather than newly verified spreadsheet labels.
+
+In particular, the existing model/kit scorer includes Year and the plush scorer includes Franchise, while those particular generated subtype forms omit these fields. Their model potential is retained; this repair does not add fields to either form.
+
+The descriptor applies only to an existing supported Vintage Toy subtype. Unknown subtypes and Collection / Lot do not receive a fabricated 100-point model. Other categories retain their existing mapping.
+
+## Labels, keys, and award owners
+
+Aliases are ordered. The first meaningful value is the existing scorer's preferred value. A disagreement between meaningful aliases is displayed as `Conflicted (...)`, not hidden by choosing the matching value. Accepted candidate aliases are read through the existing structured-metadata extractor; listing-title or presentation-only `name` fields are not promoted into new structured authority.
+
+| Existing form label or scorer-facing label | Canonical comparison key | Scorer award owner | Existing structured aliases / notes |
+|---|---|---|---|
+| Toy Name / Character — action figure/doll and plush | `toyName` | `toyNameCharacter` | Target: `toyNameCharacter`, `toyName`, `character`. Candidate: same plus existing `name` alias, subject to structured extraction. Action figure form uses `toyName`; plush form uses `toyNameCharacter`. |
+| Toy Name — electronic toy | `toyName` | `toyName` | Target: `toyName`; candidate: `toyName`, `name`. |
+| Game / Puzzle Name | `gamePuzzleName` | `gamePuzzleName` | Target: `gamePuzzleName`, `gameName`, `puzzleName`; candidate also accepts `name`. |
+| Model / Kit Name | `modelKitName` | `modelKitName` | Target: `modelKitName`, `modelName`, `kitName`; candidate also accepts `name`. |
+| Playset Name | `playsetName` | `playsetName` | Target: `playsetName`; candidate also accepts `name`. |
+| Vehicle Name | `vehicleName` | `vehicleName` | Target: `vehicleName`; candidate also accepts `name`. |
+| Set Number — existing LEGO scorer field | `setNumber` | `setNumber` | Both: `setNumber`, `setNo`, `number`. |
+| Piece Count — existing LEGO scorer field | `pieceCount` | `pieceCount` | Target: **only `pieceCount`**. Candidate: `pieceCount`, `pieces`, `numberOfPieces`. A target `numberOfPieces` alone does not become scoring evidence. |
+| Number of Pieces — board game/puzzle | `numberOfPieces` | `numberOfPieces` | Target: `numberOfPieces`, `pieceCount`; candidate also accepts `pieces`. |
+| Year — non-LEGO models | `year` | `year` | Both: `year`, `releaseYear`; matching structured or accepted title Year earns 5 once. |
+| Release Year — existing LEGO scorer field | `releaseYear` | `releaseYear` | Both: `releaseYear`, `year`; matching structured or accepted title Year earns 5 once. |
+| Brand | `brand` | `brand` | Both: `brand`, `manufacturer`. |
+| Publisher / Brand — board game/puzzle | `publisherBrand` | `publisherBrand` | Both: `publisherBrand`, `publisher`, `brand`. |
+| Franchise | `franchise` | `franchise` | Both: `franchise`, `series`. |
+| Theme — existing LEGO scorer field | `theme` | `theme` | Both: `theme`. |
+| Scale | `scale` | `scale` | Both: `scale`. |
+| Vehicle Type | `vehicleType` | `vehicleType` | Both: `vehicleType`, `type`. |
+| Packaging Type | `packagingType` | `packagingType` | Both: `packagingType`, `packageType`, `packaging`. Accepted matches under the existing carded/loose comparator earn the existing packaging weight, including MOC/Carded aliases. Exclusions are unchanged. |
+| Complete | `complete` | `complete` | Both: `complete`, `isComplete`, `completeness`. Table's existing label is Completeness. |
+| Accessories Included | `accessoriesIncluded` | `accessoriesIncluded` | Both: `accessoriesIncluded`, `accessories`. |
+| Instructions Included | `instructionsIncluded` | `instructionsIncluded` | Both: `instructionsIncluded`, `instructions`. Scored only where declared in the active subtype model. |
+| Box Included — board game/puzzle | `boxIncluded` | `boxIncluded` | Target: `boxIncluded`, `originalBoxIncluded`; candidate also accepts `box`. |
+| Original Box Included — playset | `originalBoxIncluded` | `originalBoxIncluded` | Target: `originalBoxIncluded`, `boxIncluded`; candidate also accepts `box`. |
+| Tested | `tested` | `tested` | Both: `tested`. |
+| Working Condition | `workingCondition` | `workingCondition` | Both: `workingCondition`, `functionality`. |
+| Battery Compartment Condition | `batteryCompartmentCondition` | `batteryCompartmentCondition` | Both: `batteryCompartmentCondition`, `batteryCondition`. |
+| Sound Works and Lights Work | `soundOrLights` | `soundOrLights` | One existing OR component reads `soundWorks` and `lightsWork`. The combined row labels both observations. Separate child rows remain informational, with no duplicated award. |
+| Built or Unbuilt | `builtOrUnbuilt` | `builtOrUnbuilt` | Both: `builtOrUnbuilt`, `buildStatus`. |
+| Retired Status — existing LEGO scorer field | `retiredStatus` | `retiredStatus` | Both: `retiredStatus`, `retired`. |
+| Minifigures Included — existing LEGO scorer field | `minifiguresIncluded` | `minifiguresIncluded` | Both: `minifiguresIncluded`, `minifigures`. |
+| Tags Attached | `tagsAttached` | `tagsAttached` | Both: `tagsAttached`, `tags`. |
+| Missing Pieces — playset scoring component | `missingPieces` | `missingPieces` | Both: `missingPieces`. The board-game form also has this field, but its existing model does not award it points. |
+| Working Features | `workingFeatures` | `workingFeatures` | Both: `workingFeatures`, `features`. |
+| Cleanliness / Odor Notes | `cleanlinessOdorNotes` | `cleanlinessOdorNotes` | Target: **only `cleanlinessOdorNotes`**. Candidate also accepts `cleanliness`, `odor`. |
+| Grading Company | `certificationCompany` | `gradingCompany` | Existing shared grader reader: `certificationCompany`, `gradingCompany`, `grader`, including existing top-level/custom recovery. |
+| Grade | `grade` | `grade` | Existing shared numeric-grade reader and aliases: `grade`, `numericGrade`, `professionalGrade`, `finalGrade`; significant grade qualifiers remain protected. |
+| Is Graded | `isGraded` | `isGraded` | Existing explicit grading-state resolution. For an explicitly raw target, this row owns the combined 10-point grading pool instead of Grade and Company owning 5 each. |
+
+## Existing full potential by subtype
+
+Every supported model totals **100**. This is potential, not an earned-score claim.
+
+| Subtype | Existing components and points |
+|---|---|
+| Action figure / doll | Toy Name / Character 25; Brand 15; Franchise 15; Year 5; Packaging 10; Complete 10; Accessories 10; Company 5; Grade 5 |
+| Board game / puzzle | Name 25; Publisher / Brand 15; Year 5; Complete 15; Pieces 10; Instructions 10; Box 10; Company 5; Grade 5 |
+| Electronic toy | Name 25; Brand 15; Year 5; Tested 15; Working Condition 15; Battery Condition 10; Sound **or** Lights 5; Company 5; Grade 5 |
+| LEGO | Set Number 25; Theme 20; Complete 15; Packaging 10; Release Year 5; Piece Count 5; Minifigures 5; Retired 5; Company 5; Grade 5 |
+| Model / kit | Name 25; Brand 10; Scale 15; Built / Unbuilt 15; Complete 10; Instructions 10; Year 5; Company 5; Grade 5 |
+| Playset | Name 25; Brand 15; Franchise 15; Year 5; Complete 15; Missing Pieces 10; Original Box 5; Company 5; Grade 5 |
+| Plush / stuffed toy | Name / Character 30; Brand 20; Franchise 10; Year 5; Tags 15; Cleanliness / Odor 10; Company 5; Grade 5 |
+| Vehicle | Name 25; Brand 15; Franchise 10; Year 5; Type 15; Packaging 10; Working Features 10; Company 5; Grade 5 |
+
+For an explicitly raw target, Company and Grade each have potential 0 and Is Graded has potential 10. This target-only allocation remains even when the candidate is unknown, graded, or conflicted; those candidate states do not automatically earn the raw points. Absence of a grade is not an explicit raw declaration.
+
+## Evidence and result rules
+
+Target identity fields retain the scorer's existing listing-title fallback when no meaningful stored name is supplied. The comparison labels that fallback and does not write it into the target's raw metadata.
+
+A title hint remains a separate title column. It does not become structured metadata. Legacy `combined` awards retain their recorded provenance; the projection does not invent a title or structured witness to color them. Contrary structured facts and conflicting aliases remain visible as DIFFERENT even if the unchanged scorer previously awarded its preferred alias or another branch.
+
+Grade and Company consolidation preserves independently supplied alias facts, including top-level and detailed candidate values, while keeping the existing resolved top-level target/custom-value contract. For example, Grade 80 plus Numeric Grade 90, or AFA plus CAS, displays Conflicted instead of silently dropping the second value. Equivalent Grade 80 and 80.0 can remain one matching row. This does not alter the scorer's preferred value, award, or grading exclusion decision.
+
+Source-column highlighting requires an actual selected award witness that agrees with the displayed value. Evidence aliases are associated only within the active toy descriptor: a LEGO `number` witness can highlight Set Number, without making generic `number` a global set-number alias. Unknown, Conflicted, and stale differently valued observations stay neutral. The recorded evidence field, source, and value are not rewritten.
+
+Newly recovered Year awards retain the actual parsed year as title evidence, not structured metadata. Recovered normalized-name matches retain the actual full candidate title as their selected witness, not reconstructed target wording. Both evidence channels matching never doubles the component's points. Informational zero-potential rows, including graded Is Graded, do not gain points merely because they match.
+
+The sound/light component owns only one 5-point award. Its underlying rule remains OR, not AND, and the original selected witness is retained. Separate Sound Works and Lights Work rows cannot own a second copy. Both matching and contrary observations remain visible.
+
+`yearManufactured` is not an existing toy-year scoring alias. It remains informational and cannot receive the Year award. A matching title-only Year now earns the existing 5 points. The parser uses its existing first observed year, not a search for whichever year equals the target. Board-game title Year is shown and scored under this same authorization, but the separate board-game title-year exclusion safeguard remains unchanged. This scoring follow-up makes **no change** to year-based identity or material-conflict exclusion policies.
+
+Final supported-toy projection now deterministically refreshes score, reasons, unknowns, and awards from raw evidence, then rebuilds the comparison rows. Obsolete or fabricated transported awards cannot survive that refresh. Rank bindings, visual decisions, provenance, evidence disposition, and valuation authority remain unchanged; no provider/model call or valuation approval is created. The direct comparison builder remains presentation-only and does not manufacture awards. The existing 40-row cap retains model rows and actual award owners. Rerun the source to establish a fresh rank population after a score change.
+
+## Screenshot-shaped regression
+
+The controlled Bumblebee fixture produces an actual score of **75**: Name 25 + Brand 15 + Franchise 15 + Packaging 10 + Company 5 + Grade 5. Those existing 25 Name points now appear on the populated canonical Toy Name / Character row. The table shows full potential **100/100**, not 75/100. Year, Complete, and Accessories still contribute no earned points when the original evidence does not support them.
+
+That original row-alignment fixture has title 1984 versus target 1985. The new matching-Year fixture uses the user's title beginning **1985 Hasbro Transformers Bumblebee** and produces **80**: the same 75 plus Year 5. Its structured candidate Year remains Unknown, the title Year is highlighted as the selected scoring evidence, and Year owns 5/5 once. Unknown Complete and Accessories still contribute zero; the separate Goldin completeness valuation hold is not repaired or bypassed by this score change.
+
+This is an actual scorer → comparison builder → final projector → React-renderer regression using synthetic screenshot-shaped inputs, not a fresh retrieval of the original live candidate. Refresh and rerun the source in the isolated development preview to replace an old response.
+
+## Durable verification
+
+`server/testAiVintageToyScoreAlignment.test.ts` covers the screenshot shape; all eight subtype models; aliases and asymmetric sides; missing evidence; raw grading allocation; contrary alias values; composite sound/light ownership; title-only combined provenance; stale-row rebuild; immutability/idempotence; semantic subtype spellings; and the 40-row cap. Existing toy, numeric-evidence, grading, metadata, coin-table, title, and visual-filter suites remain baseline controls.
+
+`server/testAiVintageToyMatchedScore.test.ts` covers title/structured/both Year scoring, existing packaging-form and normalized-name MATCH recovery, actual title witnesses, unknown/contrary facts, informational zero rows, unchanged caps, stale score refresh, input immutability, and fabricated incoming-match rejection. The old stale LEGO test now requires obsolete points to be removed; the old board-game title-Year test now requires its genuine 5-point award and preserves the piece-count witness.

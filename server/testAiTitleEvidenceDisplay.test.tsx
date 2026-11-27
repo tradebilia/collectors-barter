@@ -342,18 +342,18 @@ describe('rule/composite provenance and grading/CIB/Board Game protections', () 
     }
   });
 
-  it('keeps Board Game year Unknown while showing the actual scored piece-count witness', () => {
+  it('scores a matching Board Game title year while preserving the actual piece-count witness', () => {
     const target = buildVisualTargetMetadata({ title: 'Puzzle', category: 'vintage_toys', itemType: 'board_game___puzzle',
       fullItemDetails: { gamePuzzleName: 'Puzzle', numberOfPieces: '100', year: '2000' } });
     const candidate = { title: 'Puzzle 100 pieces 2000' };
     const score = vintageToyVisualScore(candidate, target);
     const rows = buildMetadataFieldComparisons(target, { ...candidate, metadataScoreAwards: score.awards });
-    expect(row(rows, 'year')).toMatchObject({ candidateValue: 'Unknown', titleDerivedValue: 'Unknown',
-      status: 'unknown', titleDerivedStatus: 'unknown', rankingContribution: { matched: false } });
+    expect(row(rows, 'year')).toMatchObject({ candidateValue: 'Unknown', titleDerivedValue: '2000',
+      status: 'match', titleDerivedStatus: 'match', rankingContribution: { matched: true, awardedPoints: 5, titleDerived: true, structured: false } });
     const pieces = row(rows, 'numberOfPieces');
     expect(pieces.rankingContribution?.matched).toBe(true);
     expect(visible(cells(pieces)[4])).toBe('100');
-    expect(score.awards.some(award => award.field === 'year')).toBe(false);
+    expect(score.awards.filter(award => award.field === 'year')).toEqual([expect.objectContaining({ awardedPoints: 5, source: 'title', evidence: [{ field: 'year', source: 'title', value: '2000' }] })]);
     expect(invokeLLM).not.toHaveBeenCalled();
   });
 

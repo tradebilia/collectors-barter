@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildVisualTargetMetadata,
+  comicsSingleVisualScore,
   moviesIndividualVisualScore,
   sportsCardSingleVisualScore,
 } from "./testAiVisualSourceFilter";
@@ -59,4 +60,78 @@ describe("remaining category vocabulary aliases", () => {
     expect(result.matched).toContain("manufacturerOrSet");
     expect(sportsCardSingleVisualScore({ title: "1989 UD Kobe Bryant #1" }, target).matched).not.toContain("player");
   });
+
+  it.each([
+    ["VHS tape", "VHS"],
+    ["VHS cassette", "VHS"],
+  ])("accepts the existing movie VHS format for %s", (alias, titleFormat) => {
+    const target = buildVisualTargetMetadata({
+      title: "The Fly",
+      category: "movies",
+      itemType: "single_movie",
+      fullItemDetails: { title: "The Fly", format: "VHS" },
+    });
+    expect(moviesIndividualVisualScore({ title: `The Fly ${alias}` }, target).matched).toContain("format");
+    expect(titleFormat).toBe("VHS");
+  });
+
+  it("does not treat a contrary DVD title as a VHS format match", () => {
+    const target = buildVisualTargetMetadata({
+      title: "The Fly",
+      category: "movies",
+      itemType: "single_movie",
+      fullItemDetails: { title: "The Fly", format: "VHS" },
+    });
+    expect(moviesIndividualVisualScore({ title: "The Fly DVD" }, target).matched).not.toContain("format");
+  });
+
+  it.each([
+    ["The Amazing Spider-Man", "ASM"],
+    ["Justice League of America", "JLA"],
+    ["Teenage Mutant Ninja Turtles", "TMNT"],
+  ])("accepts the bounded comic-series alias %s", (canonical, alias) => {
+    const target = buildVisualTargetMetadata({
+      title: `${canonical} #1`,
+      category: "comics",
+      itemType: "single_comic",
+      fullItemDetails: { comicTitle: canonical, issueNumber: "1" },
+    });
+    expect(comicsSingleVisualScore({ title: `${alias} #1` }, target).matched).toContain("comicTitle");
+  });
+
+  it("does not let a generic Spider-Man title match the specific ASM series alias", () => {
+    const target = buildVisualTargetMetadata({
+      title: "The Amazing Spider-Man #129",
+      category: "comics",
+      itemType: "single_comic",
+      fullItemDetails: { comicTitle: "The Amazing Spider-Man", issueNumber: "129" },
+    });
+    expect(comicsSingleVisualScore({ title: "Spider-Man #129" }, target).matched).not.toContain("comicTitle");
+  });
+
+  it.each([
+    ["Topps", "Topps"],
+    ["Panini America", "Panini"],
+    ["Don Russ", "Donruss"],
+    ["ITG", "In the Game"],
+  ])("accepts sports-card manufacturer alias %s", (alias, canonical) => {
+    const target = buildVisualTargetMetadata({
+      title: `1990 ${canonical} Player #1`,
+      category: "sports_cards",
+      itemType: "single_card",
+      fullItemDetails: { player: "Player", year: "1990", manufacturer: canonical, cardNumber: "1" },
+    });
+    expect(sportsCardSingleVisualScore({ title: `1990 ${alias} Player #1` }, target).matched).toContain("manufacturerOrSet");
+  });
+
+  it("leaves the manufacturer score unknown when the title provides no manufacturer evidence", () => {
+    const target = buildVisualTargetMetadata({
+      title: "1990 Topps Player #1",
+      category: "sports_cards",
+      itemType: "single_card",
+      fullItemDetails: { player: "Player", year: "1990", manufacturer: "Topps", cardNumber: "1" },
+    });
+    expect(sportsCardSingleVisualScore({ title: "1990 Player #1" }, target).matched).not.toContain("manufacturerOrSet");
+  });
+
 });
