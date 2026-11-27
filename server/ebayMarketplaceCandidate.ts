@@ -125,7 +125,9 @@ export function normalizeEbayMarketplaceCandidate(
     seller,
     condition,
     marketplaceCondition: condition,
-    providerRecordId: item.itemId ?? item.saleId ?? item.id,
+    providerRecordId: item.providerRecordId ?? item.provider_record_id ?? item.saleId ?? item.itemId ?? item.item_id
+      ?? item.sourceRecordId ?? item.source_record_id ?? item.lotId ?? item.listingId ?? item.listing_id
+      ?? item.transactionId ?? item.transaction_id ?? item.ebayItemId ?? item.ebay_item_id ?? item.id,
   }, {
     sourceId,
     sourceLabel,

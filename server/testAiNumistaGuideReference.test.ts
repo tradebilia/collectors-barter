@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { TestAiNumistaGuideReference, numistaReferencePrices, type NumistaGuideReferencePacket } from '../client/src/components/test-ai/TestAiNumistaGuideReference';
 import { numistaCoinGuideQuote } from './testAiGuideEvidence';
+import { mapNumistaGradeToCatalogueBand } from './numistaMetadata';
 import { guideAnchorFields, normalizeTestAiEvidence } from '../shared/testAiEvidenceNormalization';
 import { buildAnalysisSnapshot } from './testAiAnalysisSnapshot';
 const target = { title: '1903 Morgan Dollar PCGS MS65', category: 'coins', grade: 'MS65', certificationCompany: 'PCGS', itemType: 'single_coin',
@@ -16,6 +17,19 @@ const result = { status: 'success' as const, data: {
 } };
 const options = { signingKey: 'synthetic-numista-reference-signing-key', now: new Date('2026-11-25T16:00:00Z') };
 const html = (packet: NumistaGuideReferencePacket) => renderToStaticMarkup(createElement(TestAiNumistaGuideReference, { packet }));
+
+describe('Numista certified proof-to-raw condition mapping', () => {
+  it.each(['PF60', 'PF 61', 'PF62', 'PF63', 'PF64', 'PF65', 'PF66', 'PF67', 'PF68', 'PF69', 'PF70'])
+    ('maps %s to the raw UNC catalogue band', (grade) => {
+      expect(mapNumistaGradeToCatalogueBand(grade)).toBe('UNC');
+    });
+
+  it.each(['PF59', 'PF71', 'PR70', 'Proof', 'PF70UC'])
+    ('does not broaden the mapping for unsupported proof form %s', (grade) => {
+      expect(mapNumistaGradeToCatalogueBand(grade)).toBeNull();
+    });
+});
+
 describe('Numista reference presentation is separate from actual guide authority', () => {
   it('highlights a genuine signed MS65-to-UNC guide while preserving the existing guide-only provisional policy', () => {
     const quote = numistaCoinGuideQuote(result, target, options);

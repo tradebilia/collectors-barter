@@ -96,6 +96,19 @@ describe('shared eBay/Mercari marketplace adapter contract', () => {
     expect(candidate.imageUrl).toBe('https://img.test/fallback-front.jpg');
   });
 
+  it('retains a provider listing ID when the Sold-Comps row has no URL', () => {
+    const candidate = normalizeEbayMarketplaceCandidate({
+      listingId: 'sold-listing-without-url',
+      title: '1986-S American Silver Eagle PF70',
+      soldPrice: 379.99,
+      soldCurrency: 'USD',
+      endedAt: '2026-11-01',
+    }, { sourceId: 'sold_comps', saleStatus: 'completed', priceBasis: 'sold' });
+
+    expect(candidate.providerRecordId).toBe('sold-listing-without-url');
+    expect(candidate.url).toBeNull();
+  });
+
   it('preserves eBay getItem localizedAspects as structured metadata', () => {
     const candidate = normalizeEbayMarketplaceCandidate({
       itemId: 'ebay-active-brando',

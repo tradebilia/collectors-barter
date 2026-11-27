@@ -95,7 +95,12 @@ export const EBAY_ACTIVE_DETAIL_ENRICHMENT_CAP = 120;
 
 /** Resolve provider identity without ever turning an absent ID into text. */
 export function resolveEbaySoldSourceIdentity(item: Record<string, unknown>): { saleId: string | number | null; url: string | null } {
-  const saleId = [item.saleId, item.itemId, item.id, item.sourceRecordId, item.lotId, item.providerRecordId]
+  // Sold-Comps payloads have used both eBay-shaped names (itemId) and
+  // provider-record names (listingId/transactionId). These are source facts
+  // at this boundary; they are still signed and must pass every later gate.
+  const saleId = [item.saleId, item.itemId, item.item_id, item.id, item.sourceRecordId, item.source_record_id,
+    item.lotId, item.listingId, item.listing_id, item.transactionId, item.transaction_id, item.providerRecordId, item.provider_record_id,
+    item.ebayItemId, item.ebay_item_id]
     .find((value): value is string | number => (typeof value === 'string' && value.trim().length > 0)
       || (typeof value === 'number' && Number.isSafeInteger(value) && value > 0));
   const url = [item.itemWebUrl, item.itemUrl, item.url, item.link, item.href]

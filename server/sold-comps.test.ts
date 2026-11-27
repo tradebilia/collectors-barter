@@ -26,6 +26,19 @@ describe('Sold-Comps API key validation', () => {
       .toEqual({ saleId: 'ebay-item', url: 'https://www.ebay.com/itm/123' });
     expect(resolveEbaySoldSourceIdentity({ sourceRecordId: 'sold-record', link: 'https://www.ebay.com/itm/456' }))
       .toEqual({ saleId: 'sold-record', url: 'https://www.ebay.com/itm/456' });
+    for (const [field, value] of [
+      ['listingId', 'sold-listing-id'],
+      ['listing_id', 'sold-listing-wire-id'],
+      ['transactionId', 'sold-transaction-id'],
+      ['transaction_id', 'sold-transaction-wire-id'],
+      ['providerRecordId', 'sold-provider-record-id'],
+      ['provider_record_id', 'sold-provider-record-wire-id'],
+      ['ebayItemId', 'sold-ebay-item-id'],
+      ['ebay_item_id', 'sold-ebay-item-wire-id'],
+    ] as const) {
+      expect(resolveEbaySoldSourceIdentity({ [field]: value }))
+        .toEqual({ saleId: value, url: null });
+    }
     expect(resolveEbaySoldSourceIdentity({ itemUrl: 'https://www.ebay.com/itm/789' }))
       .toEqual({ saleId: null, url: 'https://www.ebay.com/itm/789' });
     expect(resolveEbaySoldSourceIdentity({ title: 'Nirvana Nevermind Cassette' }))

@@ -322,6 +322,17 @@ const NUMISTA_GRADE_BANDS: Readonly<Record<string, string>> = {
   MS65: 'UNC',
   MS66: 'UNC',
   MS67: 'UNC',
+  PF60: 'UNC',
+  PF61: 'UNC',
+  PF62: 'UNC',
+  PF63: 'UNC',
+  PF64: 'UNC',
+  PF65: 'UNC',
+  PF66: 'UNC',
+  PF67: 'UNC',
+  PF68: 'UNC',
+  PF69: 'UNC',
+  PF70: 'UNC',
 };
 
 export function mapNumistaGradeToCatalogueBand(value: unknown): string | null {

@@ -114,8 +114,18 @@ export type SoldCompsTransportListing = {
   endedAt?: string | null;
   saleId?: string | null;
   sourceRecordId?: string | null;
+  source_record_id?: string | null;
   itemId?: string | null;
+  item_id?: string | null;
   lotId?: string | null;
+  listingId?: string | null;
+  listing_id?: string | null;
+  transactionId?: string | null;
+  transaction_id?: string | null;
+  providerRecordId?: string | null;
+  provider_record_id?: string | null;
+  ebayItemId?: string | null;
+  ebay_item_id?: string | null;
   id?: string | null;
   url?: string | null;
   itemUrl?: string | null;
@@ -148,7 +158,10 @@ export function buildSoldCompsAnalysisSales<T extends SoldCompsTransportListing>
       if (url !== undefined) projected.url = url;
     }
     if (!hasField(sale, 'saleId')) {
-      const saleId = sale.sourceRecordId ?? sale.itemId ?? sale.lotId ?? sale.id ?? sale.url ?? sale.itemUrl ?? sale.itemWebUrl;
+      const saleId = sale.sourceRecordId ?? sale.source_record_id ?? sale.itemId ?? sale.item_id ?? sale.lotId
+        ?? sale.listingId ?? sale.listing_id ?? sale.transactionId ?? sale.transaction_id
+        ?? sale.providerRecordId ?? sale.provider_record_id ?? sale.ebayItemId ?? sale.ebay_item_id
+        ?? sale.id ?? sale.url ?? sale.itemUrl ?? sale.itemWebUrl;
       if (saleId !== undefined) projected.saleId = saleId;
     }
     if (!hasField(sale, 'sourceId')) projected.sourceId = 'sold_comps';

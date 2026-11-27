@@ -176,13 +176,29 @@ describe('Stage 3 actual shared Sold-Comps transport', () => {
       { title: 'Same title', itemId: 'item-id', itemWebUrl: 'https://synthetic.invalid/item' },
       { title: 'Same title', lotId: 'lot-id', endedAt: '2026-11-01' },
       { title: 'Same title', id: 'provider-id' },
+      { title: 'Same title', listingId: 'listing-id' },
+      { title: 'Same title', transaction_id: 'transaction-id' },
+      { title: 'Same title', provider_record_id: 'provider-record-id' },
+      { title: 'Same title', ebay_item_id: 'ebay-item-id' },
       { title: 'Same title', itemWebUrl: 'https://synthetic.invalid/url-only' },
     ];
     const projected = buildSoldCompsAnalysisSales({ listings: rows }, true);
-    expect(projected.map((row) => row.saleId)).toEqual(['record-id', 'item-id', 'lot-id', 'provider-id', rows[4].itemWebUrl]);
+    expect(projected.map((row) => row.saleId)).toEqual(['record-id', 'item-id', 'lot-id', 'provider-id', 'listing-id', 'transaction-id', 'provider-record-id', 'ebay-item-id', rows[8].itemWebUrl]);
     expect(projected[1].url).toBe(rows[1].itemWebUrl);
     expect(projected[2].date).toBe(rows[2].endedAt);
     expect(projected.map((row) => row.title)).toEqual(rows.map((row) => row.title));
+  });
+
+  it('respects an explicit null saleId instead of projecting a provider ID or URL fallback', () => {
+    const projected = buildSoldCompsAnalysisSales({ listings: [{
+      title: 'Explicitly unidentifiable record',
+      saleId: null,
+      listingId: 'should-not-replace-null',
+      itemWebUrl: 'https://synthetic.invalid/should-not-be-identity',
+    }] }, true)[0];
+
+    expect(projected.saleId).toBeNull();
+    expect(projected.url).toBe('https://synthetic.invalid/should-not-be-identity');
   });
 
   it('does not cap or reorder the individual source; the existing balanced page handoff owns the 120 limit', () => {
