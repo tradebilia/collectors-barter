@@ -3101,9 +3101,9 @@ function vintageToyComparisonComponent(field: string, itemType: string) {
     retiredStatus: { aliases: ['retiredStatus', 'retired'] },
     minifiguresIncluded: { aliases: ['minifiguresIncluded', 'minifigures'] },
     tagsAttached: { aliases: ['tagsAttached', 'tags'] },
+    condition: { aliases: ['condition', 'mediaCondition', 'cosmeticCondition'] },
     workingFeatures: { aliases: ['workingFeatures', 'features'] },
     vehicleType: { aliases: ['vehicleType', 'type'] },
-    cleanlinessOdorNotes: { aliases: ['cleanlinessOdorNotes'], candidateAliases: ['cleanlinessOdorNotes', 'cleanliness', 'odor'] },
     gradingCompany: { fieldKey: 'certificationCompany', aliases: ['certificationCompany', 'gradingCompany', 'grader'] },
     grade: { aliases: ['grade', 'numericGrade', 'professionalGrade', 'finalGrade'] },
   };
@@ -8085,8 +8085,8 @@ const VINTAGE_TOY_SCORE_FIELDS = {
     ["complete", 15], ["missingPieces", 10], ["originalBoxIncluded", 5], ["gradingCompany", 5], ["grade", 5],
   ],
   "plush/stuffed toy": [
-    ["toyNameCharacter", 30], ["brand", 20], ["franchise", 10], ["year", 5],
-    ["tagsAttached", 15], ["cleanlinessOdorNotes", 10], ["gradingCompany", 5], ["grade", 5],
+    ["toyNameCharacter", 30], ["brand", 15], ["franchise", 10], ["year", 5],
+    ["tagsAttached", 10], ["condition", 10], ["gradingCompany", 10], ["grade", 10],
   ],
   vehicle: [
     ["vehicleName", 25], ["brand", 15], ["franchise", 10], ["year", 5],
@@ -8240,8 +8240,8 @@ export function vintageToyVisualScore(listing: VisualSourceCandidate, targetMeta
     if (scoreResult(result) === true) { score += points; matched.push(field); awards.push(scoreAward(field, points, result)); }
     else if (scoreResult(result) === null) unknown.push(field);
   };
-  const addResult = (field: string, result: ScorePredicate) => {
-    if (scoreResult(result) === true) { score += 5; matched.push(field); awards.push(scoreAward(field, 5, result)); }
+  const addResult = (field: string, result: ScorePredicate, points = 5) => {
+    if (scoreResult(result) === true) { score += points; matched.push(field); awards.push(scoreAward(field, points, result)); }
     else if (scoreResult(result) === null) unknown.push(field);
   };
   for (const [field, points] of vintageToyScoreFields(type)) {
@@ -8285,11 +8285,11 @@ export function vintageToyVisualScore(listing: VisualSourceCandidate, targetMeta
       case "retiredStatus": add(field, points, vintageToyScoreTargetValue(details, ["retiredStatus", "retired"]), ["retiredStatus", "retired"], "state", /\bretired\b/i, /\b(?:current|not\s+retired)\b/i); break;
       case "minifiguresIncluded": add(field, points, vintageToyScoreTargetValue(details, ["minifiguresIncluded", "minifigures"]), ["minifiguresIncluded", "minifigures"], "state", /\b(?:minifig(?:ure)?s?|figures?)\s*(?:included|present)\b/i, /\b(?:no|missing)\s+(?:minifig(?:ure)?s?|figures?)\b/i); break;
       case "tagsAttached": add(field, points, vintageToyScoreTargetValue(details, ["tagsAttached", "tags"]), ["tagsAttached", "tags"], "state", /\b(?:with\s+tags?|tags?\s+attached)\b/i, /\b(?:no\s+tags?|tags?\s+missing)\b/i); break;
+      case "condition": add(field, points, vintageToyScoreTargetValue(details, ["condition", "mediaCondition", "cosmeticCondition"]), ["condition", "mediaCondition", "cosmeticCondition"], "text"); break;
       case "missingPieces": add(field, points, vintageToyScoreTargetValue(details, ["missingPieces"]), ["missingPieces"], "state", /\b(?:no\s+missing\s+pieces?|complete)\b/i, /\b(?:missing\s+pieces?|incomplete)\b/i); break;
       case "workingFeatures": add(field, points, vintageToyScoreTargetValue(details, ["workingFeatures", "features"]), ["workingFeatures", "features"], "text"); break;
-      case "cleanlinessOdorNotes": add(field, points, vintageToyScoreTargetValue(details, ["cleanlinessOdorNotes"]), ["cleanlinessOdorNotes", "cleanliness", "odor"], "text"); break;
-      case "gradingCompany": addResult(field, coinGradingCompanyMatches(targetMetadata, normalizeVisualSourceCandidate(listing))); break;
-      case "grade": addResult(field, coinNumericGradeMatches(targetMetadata, normalizeVisualSourceCandidate(listing))); break;
+      case "gradingCompany": addResult(field, coinGradingCompanyMatches(targetMetadata, normalizeVisualSourceCandidate(listing)), points); break;
+      case "grade": addResult(field, coinNumericGradeMatches(targetMetadata, normalizeVisualSourceCandidate(listing)), points); break;
     }
   }
   return contingentGradingScore(listing, targetMetadata, vintageToyScoreFields(type), { score, matched, unknown, awards });

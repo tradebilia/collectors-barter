@@ -1,6 +1,6 @@
 # Vintage Toy comparison-table field mapping
 
-Updated: November 27, 2026. Development-only row alignment, genuine-match scoring, and authorized Carded completeness follow-up. Component weights are unchanged; a clean Carded Vintage Toy title now establishes completeness for both its existing award and final category identity.
+Updated: November 28, 2026. Development-only row alignment, genuine-match scoring, authorized Carded completeness follow-up, and the revised Vintage Plush allocation. A clean Carded Vintage Toy title establishes completeness for both its existing award and final category identity.
 
 ## Why this mapping exists
 
@@ -55,9 +55,10 @@ Aliases are ordered. The first meaningful value is the existing scorer's preferr
 | Retired Status — existing LEGO scorer field | `retiredStatus` | `retiredStatus` | Both: `retiredStatus`, `retired`. |
 | Minifigures Included — existing LEGO scorer field | `minifiguresIncluded` | `minifiguresIncluded` | Both: `minifiguresIncluded`, `minifigures`. |
 | Tags Attached | `tagsAttached` | `tagsAttached` | Both: `tagsAttached`, `tags`. |
+| Condition | `condition` | `condition` | Both: `condition`, `mediaCondition`, `cosmeticCondition`. Scored for Plush / stuffed toy; explicit condition differences remain visible and do not become equivalent merely because both items are collectibles. |
 | Missing Pieces — playset scoring component | `missingPieces` | `missingPieces` | Both: `missingPieces`. The board-game form also has this field, but its existing model does not award it points. |
 | Working Features | `workingFeatures` | `workingFeatures` | Both: `workingFeatures`, `features`. |
-| Cleanliness / Odor Notes | `cleanlinessOdorNotes` | `cleanlinessOdorNotes` | Target: **only `cleanlinessOdorNotes`**. Candidate also accepts `cleanliness`, `odor`. |
+| Cleanliness / Odor Notes | `cleanlinessOdorNotes` | informational only | Retained as descriptive evidence but no longer contributes ranking points for Plush / stuffed toy because it is subjective and inconsistently reported. |
 | Grading Company | `certificationCompany` | `gradingCompany` | Existing shared grader reader: `certificationCompany`, `gradingCompany`, `grader`, including existing top-level/custom recovery. |
 | Grade | `grade` | `grade` | Existing shared numeric-grade reader and aliases: `grade`, `numericGrade`, `professionalGrade`, `finalGrade`; significant grade qualifiers remain protected. |
 | Is Graded | `isGraded` | `isGraded` | Existing explicit grading-state resolution. For an explicitly raw target, this row owns the combined 10-point grading pool instead of Grade and Company owning 5 each. |
@@ -74,10 +75,10 @@ Every supported model totals **100**. This is potential, not an earned-score cla
 | LEGO | Set Number 25; Theme 20; Complete 15; Packaging 10; Release Year 5; Piece Count 5; Minifigures 5; Retired 5; Company 5; Grade 5 |
 | Model / kit | Name 25; Brand 10; Scale 15; Built / Unbuilt 15; Complete 10; Instructions 10; Year 5; Company 5; Grade 5 |
 | Playset | Name 25; Brand 15; Franchise 15; Year 5; Complete 15; Missing Pieces 10; Original Box 5; Company 5; Grade 5 |
-| Plush / stuffed toy | Name / Character 30; Brand 20; Franchise 10; Year 5; Tags 15; Cleanliness / Odor 10; Company 5; Grade 5 |
+| Plush / stuffed toy | Name / Character 30; Brand 15; Franchise 10; Year 5; Tags 10; Condition 10; Company 10; Numeric Grade 10 |
 | Vehicle | Name 25; Brand 15; Franchise 10; Year 5; Type 15; Packaging 10; Working Features 10; Company 5; Grade 5 |
 
-For an explicitly raw target, Company and Grade each have potential 0 and Is Graded has potential 10. This target-only allocation remains even when the candidate is unknown, graded, or conflicted; those candidate states do not automatically earn the raw points. Absence of a grade is not an explicit raw declaration.
+For an explicitly raw target, Company and Numeric Grade each have potential 0 and Is Graded owns the combined **20-point** raw grading pool. This target-only allocation remains even when the candidate is unknown, graded, or conflicted; those candidate states do not automatically earn the raw points. Absence of a grade is not an explicit raw declaration. Is Graded remains a supporting grading-state field, not an additional scored Plush component, so graded evidence is not double-counted alongside Company and Numeric Grade.
 
 ## Evidence and result rules
 

@@ -12,7 +12,7 @@ const subtypeCases = [
   ['lego_set', 'setNumber', '6285', { setNumber: '6285', theme: 'Pirates', complete: 'Yes', packagingType: 'Boxed', releaseYear: '1989', pieceCount: '592', minifiguresIncluded: 'Yes', retiredStatus: 'Retired' }, 25],
   ['model_kit', 'modelKitName', 'P-51 Mustang', { modelKitName: 'P-51 Mustang', brand: 'Monogram', scale: '1:48', builtOrUnbuilt: 'Unbuilt', complete: 'Yes', instructionsIncluded: 'Yes', year: '1980' }, 25],
   ['playset', 'playsetName', 'Ewok Village', { playsetName: 'Ewok Village', brand: 'Kenner', franchise: 'Star Wars', year: '1983', complete: 'Yes', missingPieces: 'No', originalBoxIncluded: 'Yes' }, 25],
-  ['plush', 'toyName', 'Mickey Mouse', { toyName: 'Mickey Mouse', brand: 'Steiff', franchise: 'Disney', year: '1932', tagsAttached: 'Yes', cleanlinessOdorNotes: 'Clean' }, 30],
+  ['plush', 'toyName', 'Mickey Mouse', { toyName: 'Mickey Mouse', brand: 'Steiff', franchise: 'Disney', year: '1932', tagsAttached: 'Yes', condition: 'Mint' }, 30],
   ['vehicle', 'vehicleName', 'Batmobile', { vehicleName: 'Batmobile', brand: 'Corgi', franchise: 'Batman', year: '1966', vehicleType: 'die-cast', packagingType: 'Boxed', workingFeatures: 'Yes' }, 25],
 ] as const;
 function target(itemType: string, details: Record<string, unknown>, title = 'Bumblebee') {
@@ -72,6 +72,32 @@ describe('Vintage Toy scoring component row alignment', () => {
     expect(render(output)).toContain('potential 100/100');
   });
 
+  it('uses the revised plush allocation and does not score cleanliness or Is Graded', () => {
+    const metadata = target('plush', {
+      toyName: 'Donkey Kong', brand: 'Nintendo', franchise: 'Nintendo', year: '1998',
+      tagsAttached: 'Yes', condition: 'Mint', cleanlinessOdorNotes: 'Clean',
+      isGraded: 'Yes', certificationCompany: 'AFA', grade: '7.5',
+    }, 'Donkey Kong');
+    const input = scored(metadata, { title: 'Nintendo Donkey Kong Plush 1998 AFA 7.5', itemDetails: {
+      toyName: 'Donkey Kong', brand: 'Nintendo', franchise: 'Nintendo', year: '1998',
+      tagsAttached: 'Yes', condition: 'Mint', cleanlinessOdorNotes: 'Clean',
+      isGraded: 'Yes', certificationCompany: 'AFA', grade: '7.5',
+    } });
+    expect(input.score.score).toBe(100);
+    expect(input.score.awards.map(award => [award.field, award.awardedPoints])).toEqual([
+      ['toyNameCharacter', 30], ['brand', 15], ['franchise', 10], ['year', 5],
+      ['tagsAttached', 10], ['condition', 10], ['gradingCompany', 10], ['grade', 10],
+    ]);
+    const rows = withMetadataFieldComparisons(metadata, input.listing).metadataFieldComparisons;
+    expect(row(rows, 'tagsAttached')).toMatchObject({ rankingContribution: { potentialPoints: 10, awardedPoints: 10 } });
+    expect(row(rows, 'condition')).toMatchObject({ rankingContribution: { potentialPoints: 10, awardedPoints: 10 } });
+    expect(row(rows, 'certificationCompany')).toMatchObject({ rankingContribution: { potentialPoints: 10, awardedPoints: 10 } });
+    expect(row(rows, 'grade')).toMatchObject({ rankingContribution: { potentialPoints: 10, awardedPoints: 10 } });
+    expect(row(rows, 'cleanlinessOdorNotes')).toMatchObject({ rankingContribution: { potentialPoints: 0, awardedPoints: 0 } });
+    expect(row(rows, 'isGraded')).toMatchObject({ rankingContribution: { potentialPoints: 0, awardedPoints: 0 } });
+    accounting(rows, 100);
+  });
+
   it.each(subtypeCases)('retains missing evidence honestly with full potential for %s', (type, _key, name, details) => {
     const metadata = target(type, { ...details, isGraded: 'Yes', grade: '80', certificationCompany: 'AFA' }, name);
     const input = scored(metadata, { title: 'Unrelated listing' });
@@ -83,7 +109,8 @@ describe('Vintage Toy scoring component row alignment', () => {
     const input = scored(metadata, { title: name, itemDetails: { ...details, isGraded: 'No' } });
     const output = withMetadataFieldComparisons(metadata, input.listing);
     accounting(output.metadataFieldComparisons, input.score.score);
-    expect(row(output.metadataFieldComparisons, 'isGraded')?.rankingContribution).toMatchObject({ potentialPoints: 10, awardedPoints: 10 });
+    const rawPool = type === 'plush' ? 20 : 10;
+    expect(row(output.metadataFieldComparisons, 'isGraded')?.rankingContribution).toMatchObject({ potentialPoints: rawPool, awardedPoints: rawPool });
     expect(row(output.metadataFieldComparisons, 'grade')?.rankingContribution?.potentialPoints).toBe(0);
     expect(row(output.metadataFieldComparisons, 'certificationCompany')?.rankingContribution?.potentialPoints).toBe(0);
   });
