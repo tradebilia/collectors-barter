@@ -37,21 +37,21 @@ const screenshotTarget = target('action_figure', { toyName: 'Bumblebee', brand: 
 const screenshotCandidate = { title: 'Hasbro Transformers Bumblebee 1984 Carded AFA 80', itemDetails: { character: 'Bumblebee', brand: 'Hasbro', franchise: 'Transformers', grade: '80', yearManufactured: '1984', condition: 'New' } };
 
 describe('Vintage Toy scoring component row alignment', () => {
-  it('puts the existing 25-point award on the populated Toy Name row and retains the actual 75 score', () => {
+  it('puts the existing 25-point award on the populated Toy Name row and includes Carded completeness in the actual 85 score', () => {
     const input = scored(screenshotTarget, screenshotCandidate);
-    expect(input.score.score).toBe(75);
+    expect(input.score.score).toBe(85);
     for (const rows of [buildMetadataFieldComparisons(screenshotTarget, input.listing), withMetadataFieldComparisons(screenshotTarget, input.listing).metadataFieldComparisons]) {
-      accounting(rows, 75);
+      accounting(rows, 85);
       expect(row(rows, 'toyName')).toMatchObject({ targetValue: 'Bumblebee', candidateValue: 'Bumblebee', status: 'match', scoreComponent: 'toyNameCharacter', rankingContribution: { potentialPoints: 25, awardedPoints: 25, structured: true } });
       expect(row(rows, 'toyNameCharacter')).toBeUndefined();
       expect(row(rows, 'year')).toMatchObject({ targetValue: '1985', rankingContribution: { potentialPoints: 5, awardedPoints: 0 } });
-      expect(row(rows, 'complete')).toMatchObject({ targetValue: 'Yes', rankingContribution: { potentialPoints: 10, awardedPoints: 0 } });
+      expect(row(rows, 'complete')).toMatchObject({ targetValue: 'Yes', candidateValue: 'Unknown', titleDerivedValue: 'Yes (inferred from title)', rankingContribution: { potentialPoints: 10, awardedPoints: 10, titleDerived: true } });
       expect(row(rows, 'packagingType')).toMatchObject({ status: 'match', rankingContribution: { potentialPoints: 10, awardedPoints: 10 } });
     }
     const output = withMetadataFieldComparisons(screenshotTarget, input.listing);
     const html = render(output);
     expect(html).toContain('potential 100/100');
-    expect(html).toContain('data-ranking-score-total="true">75<');
+    expect(html).toContain('data-ranking-score-total="true">85<');
     const nameHtml = html.match(/<tr\b[^>]*>[\s\S]*?Toy Name[\s\S]*?<\/tr>/)?.[0] ?? '';
     expect(nameHtml).toContain('Bumblebee');
     expect(html).not.toContain('Toy name or character');
@@ -136,7 +136,7 @@ describe('Vintage Toy scoring component row alignment', () => {
     const listing = { ...input.listing, metadataFieldComparisons: oldRows, metadataMatchRank: 7, canonicalSourceProof: 'unchanged-proof', visualReviewStatus: 'not_reviewed', evidenceDisposition: 'pre_vision_excluded' };
     const before = structuredClone(listing);
     const output = withMetadataFieldComparisons(screenshotTarget, listing);
-    accounting(output.metadataFieldComparisons, 75);
+    accounting(output.metadataFieldComparisons, 85);
     expect(row(output.metadataFieldComparisons, 'toyNameCharacter')).toBeUndefined();
     for (const key of Object.keys(listing).filter(k => k !== 'metadataFieldComparisons')) expect(output[key as keyof typeof output]).toEqual(listing[key as keyof typeof listing]);
     expect(listing).toEqual(before);

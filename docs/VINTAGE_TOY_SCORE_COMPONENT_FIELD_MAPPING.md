@@ -1,6 +1,6 @@
 # Vintage Toy comparison-table field mapping
 
-Updated: November 27, 2026. Development-only row alignment and authorized genuine-match scoring follow-up. Component weights and admission rules are unchanged; accepted title or structured matches now earn their existing component points.
+Updated: November 27, 2026. Development-only row alignment, genuine-match scoring, and authorized Carded completeness follow-up. Component weights are unchanged; a clean Carded Vintage Toy title now establishes completeness for both its existing award and final category identity.
 
 ## Why this mapping exists
 
@@ -42,7 +42,7 @@ Aliases are ordered. The first meaningful value is the existing scorer's preferr
 | Scale | `scale` | `scale` | Both: `scale`. |
 | Vehicle Type | `vehicleType` | `vehicleType` | Both: `vehicleType`, `type`. |
 | Packaging Type | `packagingType` | `packagingType` | Both: `packagingType`, `packageType`, `packaging`. Accepted matches under the existing carded/loose comparator earn the existing packaging weight, including MOC/Carded aliases. Exclusions are unchanged. |
-| Complete | `complete` | `complete` | Both: `complete`, `isComplete`, `completeness`. Table's existing label is Completeness. |
+| Complete | `complete` | `complete` | Both: `complete`, `isComplete`, `completeness`, including explicit booleans at final identity. Table's existing label is Completeness. Clean Carded/MOC title evidence now establishes Yes; explicit contrary facts veto this inference. |
 | Accessories Included | `accessoriesIncluded` | `accessoriesIncluded` | Both: `accessoriesIncluded`, `accessories`. |
 | Instructions Included | `instructionsIncluded` | `instructionsIncluded` | Both: `instructionsIncluded`, `instructions`. Scored only where declared in the active subtype model. |
 | Box Included — board game/puzzle | `boxIncluded` | `boxIncluded` | Target: `boxIncluded`, `originalBoxIncluded`; candidate also accepts `box`. |
@@ -99,9 +99,13 @@ Final supported-toy projection now deterministically refreshes score, reasons, u
 
 ## Screenshot-shaped regression
 
-The controlled Bumblebee fixture produces an actual score of **75**: Name 25 + Brand 15 + Franchise 15 + Packaging 10 + Company 5 + Grade 5. Those existing 25 Name points now appear on the populated canonical Toy Name / Character row. The table shows full potential **100/100**, not 75/100. Year, Complete, and Accessories still contribute no earned points when the original evidence does not support them.
+The original row-alignment Bumblebee fixture has title 1984 versus target 1985. With the authorized Carded completeness rule it now produces **85**: Name 25 + Brand 15 + Franchise 15 + Packaging 10 + Complete 10 + Company 5 + Grade 5. Year remains zero and its mismatch safeguard remains intact. The table shows full potential **100/100**.
 
-That original row-alignment fixture has title 1984 versus target 1985. The new matching-Year fixture uses the user's title beginning **1985 Hasbro Transformers Bumblebee** and produces **80**: the same 75 plus Year 5. Its structured candidate Year remains Unknown, the title Year is highlighted as the selected scoring evidence, and Year owns 5/5 once. Unknown Complete and Accessories still contribute zero; the separate Goldin completeness valuation hold is not repaired or bypassed by this score change.
+The user's matching-Year title begins **1985 Hasbro Transformers Bumblebee** and includes **Carded Action Figure**. It now produces **90**, up from 80: Year contributes 5 and Completeness contributes its existing 10. Structured candidate Completeness remains **Unknown**, while its separate title value is **Yes (inferred from title)** with a real title-owned award once. Accessories remain Unknown and contribute zero; Carded does not supply separate accessory points.
+
+The same guarded helper drives the scorer, title column, and final Vintage Toy category completeness check. Clean Carded, MOC, Mint on Card, On Card, and blister-card/pack wording can confirm Completeness. Opened, resealed, loose, packaging-only, negated Carded, incomplete, missing-parts, or missing-accessory claims prevent that inference. Bounded Never Opened and No Missing Parts clauses are not affirmative contradictions, but they cannot hide a separate actual contradiction. Explicit completeness and booleans are normalized without the former incomplete/complete substring error.
+
+Goldin's generic nonvisual source signature does not carry general raw provider metadata. A toy-only contradiction veto therefore runs before signing and preserves restrictive disposition when actual provider facts oppose Carded completeness. It does not restore unsigned metadata, change signatures, or invent visual approval. Clearing the Completeness hold still requires every other identity, source, date, completed-sale, currency, price, and economic gate for valuation. The existing packaging identity policy and board-game structured-only exclusion safeguard are unchanged. Other categories keep their existing title completeness parser.
 
 This is an actual scorer → comparison builder → final projector → React-renderer regression using synthetic screenshot-shaped inputs, not a fresh retrieval of the original live candidate. Refresh and rerun the source in the isolated development preview to replace an old response.
 
@@ -110,3 +114,5 @@ This is an actual scorer → comparison builder → final projector → React-re
 `server/testAiVintageToyScoreAlignment.test.ts` covers the screenshot shape; all eight subtype models; aliases and asymmetric sides; missing evidence; raw grading allocation; contrary alias values; composite sound/light ownership; title-only combined provenance; stale-row rebuild; immutability/idempotence; semantic subtype spellings; and the 40-row cap. Existing toy, numeric-evidence, grading, metadata, coin-table, title, and visual-filter suites remain baseline controls.
 
 `server/testAiVintageToyMatchedScore.test.ts` covers title/structured/both Year scoring, existing packaging-form and normalized-name MATCH recovery, actual title witnesses, unknown/contrary facts, informational zero rows, unchanged caps, stale score refresh, input immutability, and fabricated incoming-match rejection. The old stale LEGO test now requires obsolete points to be removed; the old board-game title-Year test now requires its genuine 5-point award and preserves the piece-count witness.
+
+`server/testAiVintageToyCardedCompleteness.test.ts` exercises actual scoring, final projection, React SSR, final category identity, aliases, booleans, missing accessories, bounded negation, incomplete-target conflict, and unchanged non-toy completeness. `server/testAiVintageToyCardedRoutes.test.ts` exercises the actual Goldin route through source signing, wire serialization, verification, normalization, and the final valuation profile using synthetic data and denied live provider/model/database access.

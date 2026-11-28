@@ -25,17 +25,17 @@ function accounting(result: ReturnType<typeof pipeline>) {
 }
 
 describe('Vintage Toy genuine comparison match scoring', () => {
-  it('awards the screenshot title Year1985 five actual points, with truthful title evidence and an 80 total', () => {
+  it('awards the screenshot title Year1985 five actual points and Carded completeness10, with truthful title evidence and a 90 total', () => {
     const result = pipeline(toyTarget(), { title, itemDetails: { grade: '80', certificationCompany: 'AFA' } });
-    expect(result.scoring.score).toBe(80);
+    expect(result.scoring.score).toBe(90);
     expect(result.scoring.matched).toContain('year');
     expect(result.scoring.unknown).not.toContain('year');
     expect(result.scoring.awards?.filter(award => award.field === 'year')).toEqual([expect.objectContaining({ field: 'year', awardedPoints: 5, source: 'title', evidence: [expect.objectContaining({ field: 'year', source: 'title', value: '1985' })] })]);
     expect(field(result, 'year')).toMatchObject({ targetValue: '1985', candidateValue: 'Unknown', titleDerivedValue: '1985', status: 'match', rankingContribution: { awardedPoints: 5, potentialPoints: 5, titleDerived: true, structured: false } });
-    expect(result.html).toContain('data-ranking-score-total="true">80<');
-    expect(field(result, 'complete')).toMatchObject({ status: 'unknown', rankingContribution: { awardedPoints: 0 } });
+    expect(result.html).toContain('data-ranking-score-total="true">90<');
+    expect(field(result, 'complete')).toMatchObject({ candidateValue: 'Unknown', titleDerivedValue: 'Yes (inferred from title)', status: 'match', rankingContribution: { awardedPoints: 10, titleDerived: true } });
     expect(field(result, 'accessoriesIncluded').rankingContribution?.awardedPoints).toBe(0);
-    expect(vintageToyVisualCap(result.scoring.score)).toBe(6); // Existing cap policy, not a new cap.
+    expect(vintageToyVisualCap(result.scoring.score)).toBe(8); // Existing cap policy, not a new cap.
     accounting(result);
   });
 
@@ -115,7 +115,7 @@ describe('Vintage Toy genuine comparison match scoring', () => {
     const stale = { title, itemDetails: { grade: '80', certificationCompany: 'AFA' }, metadataMatchScore: 75, metadataMatchReasons: ['toyNameCharacter'], metadataUnknownFields: ['year'], metadataScoreAwards: [], metadataFieldComparisons: [{ fieldKey: 'year', status: 'match', rankingContribution: { awardedPoints: 0 } }], metadataMatchRank: 3, visualReviewStatus: 'not_reviewed', evidenceDisposition: 'context_only', sourceEvidence: { sentinel: 'unchanged' }, valuationUse: { use: { code: 'REVIEW_REQUIRED' } } };
     const before = JSON.stringify(stale);
     const result = withMetadataFieldComparisons(metadata, stale as unknown as VisualSourceCandidate); // Controlled legacy incomplete comparison shape.
-    expect(result.metadataMatchScore).toBe(80);
+    expect(result.metadataMatchScore).toBe(90);
     expect(result.metadataScoreAwards?.filter(award => award.field === 'year')).toHaveLength(1);
     for (const key of ['metadataMatchRank', 'visualReviewStatus', 'evidenceDisposition', 'sourceEvidence', 'valuationUse'] as const) expect(result[key]).toEqual(stale[key]);
     expect(JSON.stringify(stale)).toBe(before);

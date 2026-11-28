@@ -48,6 +48,7 @@ import { annotatePreVisualComparableScores, applyDeclaredIdentityFilter, autogra
 import { autographReplicaReasonFromText } from '../shared/testAiAutographEvidence';
 import { metadataConflictReviewReason } from '../shared/testAiMetadataConflict';
 import { coinSetMaterialMetadataConflicts } from './testAiVisualSourceFilter';
+import { vintageToyCardedCompleteness } from '../shared/testAiVintageToyCompleteness';
 import { extractCandidateStructuredMetadata, readMetadataValue } from '../shared/testAiMetadataValues';
 import { isAttachedStampPairTarget } from '../shared/testAiStampPair';
 import { computeHipstampMetrics, lookupHipstampListings } from './hipstampMarketData';
@@ -3429,7 +3430,16 @@ export const testAIRouter = router({
             : [record.exclusionReason ?? (autographTarget
               ? 'Goldin signed-item records are context-only.'
               : 'Goldin record did not pass the completed-sale or metadata identity checks.')],
-        }));
+        })).map((record) => {
+          if (input.category.trim().toLowerCase().replace(/[\s-]+/g, '_') !== 'vintage_toys') return record;
+          // Generic non-visual source proof does not sign provider metadata.
+          // Preserve actual contrary Carded facts as a restrictive disposition
+          // before sealing; never restore unsigned metadata at normalization.
+          const completeness = vintageToyCardedCompleteness(record.title, record);
+          if (!completeness?.reason) return record;
+          return { ...record, evidenceDisposition: 'context_only', valuationEligible: false,
+            evidenceReasons: [...record.evidenceReasons, completeness.reason] };
+        });
       // Goldin is a metadata/economic source for non-autographs. Do not let an
       // image field, a target image, or a visual-provider failure re-enable the
       // required-approval path. Autographs remain context-only by policy.

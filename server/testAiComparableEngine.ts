@@ -26,6 +26,8 @@ import { stampCountryFromTitle, stampCountriesEquivalent } from '../shared/testA
 import { getCategoryEvidenceThresholds, type CategoryEvidenceThresholds } from '../shared/testAiSalesEvidencePolicy';
 import { stampCertificateMetadataText } from '../shared/testAiStampCertificateDate';
 import { isCoinSetTarget } from '../shared/testAiItemType';
+import { vintageToyCardedCompleteness, vintageToyExplicitCompleteness } from '../shared/testAiVintageToyCompleteness';
+import { readMetadataValue } from '../shared/testAiMetadataValues';
 export { getCategoryEvidenceThresholds } from '../shared/testAiSalesEvidencePolicy';
 export type { CategoryEvidenceThresholds } from '../shared/testAiSalesEvidencePolicy';
 export type EvidenceState =
@@ -1218,11 +1220,9 @@ function toyPackagingState(value: string | null | undefined): ToyPackagingState 
   return 'unknown';
 }
 
-function toyCompletenessState(value: string | null | undefined): ToyCompletenessState {
-  const normalized = normalizedIdentityText(value);
-  if (/^yes$|complete|100 percent complete/.test(normalized)) return 'complete';
-  if (/^no$|incomplete|missing parts|parts missing/.test(normalized)) return 'incomplete';
-  return 'unknown';
+function toyCompletenessState(value: unknown): ToyCompletenessState {
+  const state = vintageToyExplicitCompleteness(value);
+  return state === 'yes' ? 'complete' : state === 'no' ? 'incomplete' : 'unknown';
 }
 
 type VintageToyForm = 'action_figure' | 'vehicle' | 'playset' | 'plush' | 'building_set' | 'model_kit' | 'board_game' | 'electronic_toy' | 'unknown';
@@ -1734,7 +1734,7 @@ export function assessComparableCategoryIdentity(
     const franchise = firstString(details, ['franchise', 'line', 'toyLine', 'theme']);
     const setNumber = firstString(details, ['setNumber', 'modelNumber', 'catalogNumber', 'productCode']);
     const packaging = firstString(details, ['packagingType', 'packageType']) || target.condition;
-    const complete = firstString(details, ['complete', 'isComplete']);
+    const complete = readMetadataValue(details, ['complete', 'isComplete', 'completeness']);
     const objectType = firstString(details, ['objectType', 'productType', 'toyType']);
     const variant = firstString(details, ['variant', 'version', 'releaseVersion', 'releaseType', 'colorway', 'cardVariant']);
     const year = yearStatus();
@@ -1743,7 +1743,10 @@ export function assessComparableCategoryIdentity(
     const targetPackaging = toyPackagingState(packaging);
     const candidatePackaging = toyPackagingState(title);
     const targetCompleteness = toyCompletenessState(complete);
-    const candidateCompleteness = toyCompletenessState(title);
+    const cardedCompleteness = vintageToyCardedCompleteness(title);
+    const candidateCompleteness = cardedCompleteness
+      ? cardedCompleteness.state === 'yes' ? 'complete' : cardedCompleteness.state === 'no' ? 'incomplete' : 'unknown'
+      : toyCompletenessState(title);
     const targetForm = vintageToyForm(objectType);
     const candidateForm = vintageToyForm(title);
     const targetVariant = toyVariantKey(variant);

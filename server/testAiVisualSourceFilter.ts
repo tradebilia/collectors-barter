@@ -19,6 +19,7 @@ import { attachedStampPairAssessment, isAttachedStampPairTarget, stampPairTitleE
 import { autographReplicaReasonFromText } from "../shared/testAiAutographEvidence";
 import { extractMarketplaceLotQuantity, isExplicitMultiItemListing } from "../shared/testAiMarketplaceCandidate";
 import { withoutMarketplaceLotIdentifiers } from "../shared/testAiLotIdentifier";
+import { vintageToyCardedCompleteness, vintageToyTitleCompletenessState } from "../shared/testAiVintageToyCompleteness";
 import { parseTestAiDetails, resolveTestAiDetailValue } from "../shared/testAiCriteria";
 import { canonicalVideoGameGrader, videoGameGradersEquivalent } from "../shared/videoGameGraderEquivalence";
 import { normalizeVideoGameMetadata } from "../shared/videoGameMetadata";
@@ -2873,7 +2874,7 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
 			return state.state === 'graded' ? "Yes (inferred from title)" : state.state === 'raw' ? "No (inferred from title)" : "Unknown";
 		}
 		if (/^(?:complete|completeness|isComplete|completeInBox|completeBox|cib)$/i.test(key)) {
-			const completeness = titleCompletenessState(title);
+			const completeness = category === 'vintage_toys' ? vintageToyTitleCompletenessState(title, listing) : titleCompletenessState(title);
 		if (completeness === "no") return "No (inferred from title)";
 		if (completeness === "yes") return "Yes (inferred from title)";
 		return "Unknown";
@@ -5198,7 +5199,11 @@ function vintageToyCompletenessConflict(targetMetadata: string, listing: VisualS
   // preserve the established title-state safeguard for other toy types.
   const targetType = vintageToyTargetItemType(targetMetadata);
   const candidateCompleteness = vintageToyCompleteness(candidateDetails.completeness ?? candidateDetails.isComplete ?? candidateDetails.complete
-    ?? (targetType === "board game/puzzle" ? undefined : canonicalCandidateTitle(listing)));
+    ?? (targetType === "board game/puzzle" ? undefined : canonicalCandidateTitle(listing)))
+    ?? (targetType === "board game/puzzle" ? null : (() => {
+      const carded = vintageToyCardedCompleteness(canonicalCandidateTitle(listing), listing);
+      return carded?.state === 'yes' ? 'complete' : carded?.state === 'no' ? 'incomplete' : null;
+    })());
   if (!targetCompleteness || !candidateCompleteness || targetCompleteness === candidateCompleteness) return null;
   const label = targetType === "board game/puzzle" ? "Board Game completeness" : "Vintage-toy completeness";
   return `${label} differs: target is explicitly ${targetCompleteness}, but the candidate explicitly declares ${candidateCompleteness}.`;
@@ -8164,6 +8169,9 @@ function vintageToyScoreStateMatch(targetValue: unknown, listing: VisualSourceCa
 	const explicitState = vintageToyState(candidate.explicit);
 	if (explicitState) return scoreMatch(explicitState === target, { value: candidate.explicit, source: 'structured', field: aliases[0] });
 	if (aliases.some((alias) => /^(?:complete|completeness|isComplete)$/i.test(alias))) {
+		const carded = vintageToyCardedCompleteness(canonicalCandidateTitle(listing), listing);
+		if (carded) return scoreMatch(carded.state === 'unknown' ? null : carded.state === target,
+			carded.state === 'unknown' ? null : { value: carded.state === 'yes' ? 'Yes' : 'No', source: 'title', field: aliases[0] });
 		const titleCompleteness = titleCompletenessState(candidate.text);
 		if (titleCompleteness !== "unknown") return titleCompleteness === target;
 	}
