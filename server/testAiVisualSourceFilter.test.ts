@@ -4364,7 +4364,11 @@ describe("visual source filter", () => {
       1,
       { targetMetadata: "category=vintage_toys;title=70 Plymouth AAR Cuda;fullItemDetails={\"franchise\":\"Hot Wheels\",\"vehicleName\":\"70 Plymouth AAR Cuda\"}" },
     );
-    expect(result.listings[0]?.visualReviewRationale).toContain('franchise: target “Hot Wheels” vs candidate “Matchbox”');
+    expect(result.listings[0]?.visualReviewRationale).toContain('franchise: target “Hot Wheels” vs candidate “Conflicted');
+    expect(result.listings[0]?.visualReviewRationale).toContain('franchise=Matchbox');
+    expect(result.listings[0]?.visualReviewRationale).toContain('title=Hot Wheels');
+    expect(result.listings[0]?.visualReviewRationale).toContain('The visible base casting is different.');
+    expect(result.listings[0]?.visualReviewStatus).toBe('mismatch');
   });
   it("does not report a provider title echo as a Vintage Toys Brand difference", () => {
     const targetMetadata = "category=vintage_toys;itemType=plush_stuffed_toy;title=1998 Donkey Kong Nintendo AFA 7.5;fullItemDetails={\"brand\":\"Other\",\"customBrand\":\"Nintendo\",\"toyName\":\"Donkey Kong\",\"year\":\"1998\"}";

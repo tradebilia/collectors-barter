@@ -12,6 +12,7 @@ import { attachedStampPairAssessment } from './testAiStampPair';
 import { compareCoinMintMarks, isUsCoinMintContext } from './testAiCoinMint';
 import { coinDenominationObservations, isUsCoinHalfDollarDenomination, isUsCoinOneCentDenomination } from './testAiCoinDenomination';
 import { assessSingleCoinIdentity, parseCoinCoreIdentities, coinSubtypeValues, COIN_IDENTITY_ALIASES } from './testAiCoinIdentity';
+import { assessVintageToyFieldEvidence, VINTAGE_TOY_FIELD_ALIASES, type VintageToyEvidenceField } from './testAiVintageToyFieldEvidence';
 export type MetadataConflict = {
   field: string;
   targetValue: string;
@@ -506,7 +507,7 @@ export function findMaterialMetadataConflicts(
     && !(category === 'disney_pins' && ['condition', 'mediaCondition'].includes(field))
     // Working-feature status is optional operational context for Vintage Toys,
     // not a hard identity discriminator for visual matching.
-    && !(category === 'vintage_toys' && field === 'workingFeatures')
+    && !(category === 'vintage_toys' && /^(?:workingfeatures|features)$/.test(compact(field)))
     // Stamp perforation varies across listings. Keep its comparison and score,
     // but neither the canonical field nor its provider alias can veto identity.
     && !(category === 'stamps' && /^(?:perforation|perf)$/i.test(field))
@@ -578,6 +579,25 @@ export function findMaterialMetadataConflicts(
     if (category === 'vintage_toys' && isToyNumericField(field)) continue;
     const targetValue = firstValue(target, field);
     if (!targetValue || /^(unknown|n ?a|none|raw|ungraded)$/i.test(targetValue)) continue;
+    if (category === 'vintage_toys') {
+      const semantic = (Object.keys(VINTAGE_TOY_FIELD_ALIASES) as VintageToyEvidenceField[])
+        .find(name => VINTAGE_TOY_FIELD_ALIASES[name].some(alias => compact(alias) === compact(field)));
+      if (semantic) {
+        const structuredOnlyYear = boardGameTarget && (semantic === 'year' || semantic === 'releaseYear');
+        const observed = assessVintageToyFieldEvidence({ field: semantic,
+          target: { ...target, fullItemDetails: targetDetails(targetMetadata) }, candidate,
+          targetTitle: structuredOnlyYear ? '' : String(target.title ?? ''),
+          candidateTitle: structuredOnlyYear ? '' : candidateTitle,
+          itemType: String(target.itemType ?? '') });
+        // Same bounded aliases, semantic equivalence and original contradictions
+        // as the scorer/table. Unknown cannot become a guessed hard difference.
+        if (observed.status === 'different') conflicts.push({ field,
+          targetValue: observed.targetValue, candidateValue: observed.candidateValue !== 'Unknown'
+            ? observed.candidateValue : observed.titleDerivedValue,
+          reason: `${field} differs in explicit toy field evidence` });
+        continue;
+      }
+    }
     const rawCandidateValue = firstValue(candidateRecord, field);
     // Some marketplace adapters expose a convenience `brand`/`manufacturer`
     // property that is actually a copy of the listing title when no structured

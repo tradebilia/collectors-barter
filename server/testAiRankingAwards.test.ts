@@ -151,7 +151,8 @@ const toys: Array<[string, Record<string, unknown>, Record<string, number>, numb
   ["model/kit", { modelKitName: "Mustang", brand: "Monogram", scale: "1/48", builtOrUnbuilt: "Yes", complete: "Yes", instructionsIncluded: "Yes", year: "1983" }, { modelKitName: 25, brand: 10, scale: 15, builtOrUnbuilt: 15, complete: 10, instructionsIncluded: 10, year: 5, gradingCompany: 5, grade: 5 }],
   ["playset", { playsetName: "Castle Grayskull", brand: "Mattel", franchise: "Masters of the Universe", year: "1983", complete: "Yes", missingPieces: "No", originalBoxIncluded: "Yes" }, { playsetName: 25, brand: 15, franchise: 15, year: 5, complete: 15, missingPieces: 10, originalBoxIncluded: 5, gradingCompany: 5, grade: 5 }],
   ["plush_stuffed_toy", { toyNameCharacter: "Teddy", brand: "Steiff", franchise: "Bears", year: "1983", tagsAttached: "Yes", cleanlinessOdorNotes: "Clean" }, { toyNameCharacter: 30, brand: 20, franchise: 10, year: 5, tagsAttached: 15, cleanlinessOdorNotes: 10, gradingCompany: 5, grade: 5 }],
-  ["vehicle", { vehicleName: "Mustang", brand: "Mattel", franchise: "Hot Wheels", year: "1983", vehicleType: "Car", packagingType: "Carded", workingFeatures: "Rolling Wheels" }, { vehicleName: 25, brand: 15, franchise: 10, year: 5, vehicleType: 15, packagingType: 10, workingFeatures: 10, gradingCompany: 5, grade: 5 }],
+  // Working Features is an operational Yes/No dropdown, not a free-text feature list.
+  ["vehicle", { vehicleName: "Mustang", brand: "Mattel", franchise: "Hot Wheels", year: "1983", vehicleType: "Car", packagingType: "Carded", workingFeatures: "Yes" }, { vehicleName: 25, brand: 15, franchise: 10, year: 5, vehicleType: 15, packagingType: 10, workingFeatures: 10, gradingCompany: 5, grade: 5 }],
 ];
 for (const [itemType, details, weights, expected] of toys) fixtures.push(fixture({
   name: `Toy ${itemType}`, category: "vintage_toys", itemType, scorer: vintageToyVisualScore,

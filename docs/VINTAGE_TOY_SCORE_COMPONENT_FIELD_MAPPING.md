@@ -1,6 +1,6 @@
 # Vintage Toy comparison-table field mapping
 
-Updated: November 28, 2026. Development-only row alignment, genuine-match scoring, authorized Carded completeness follow-up, and the revised Vintage Plush allocation. A clean Carded Vintage Toy title establishes completeness for both its existing award and final category identity.
+Updated: November 28, 2026. Includes the field-by-field metadata consistency audit, revised Plush allocation, and authorized Carded completeness. A clean Carded Vintage Toy title establishes completeness for both its existing award and final category identity.
 
 ## Why this mapping exists
 
@@ -29,7 +29,7 @@ Aliases are ordered. The first meaningful value is the existing scorer's preferr
 | Game / Puzzle Name | `gamePuzzleName` | `gamePuzzleName` | Target: `gamePuzzleName`, `gameName`, `puzzleName`; candidate also accepts `name`. |
 | Model / Kit Name | `modelKitName` | `modelKitName` | Target: `modelKitName`, `modelName`, `kitName`; candidate also accepts `name`. |
 | Playset Name | `playsetName` | `playsetName` | Target: `playsetName`; candidate also accepts `name`. |
-| Vehicle Name | `vehicleName` | `vehicleName` | Target: `vehicleName`; candidate also accepts `name`. |
+| Vehicle Name | `vehicleName` | `vehicleName` | Both: explicit `vehicleName`. A generic listing `name` is not new vehicle identity authority; a bounded full vehicle-name phrase may be recovered separately from the candidate title. |
 | Set Number — existing LEGO scorer field | `setNumber` | `setNumber` | Both: `setNumber`, `setNo`, `number`. |
 | Piece Count — existing LEGO scorer field | `pieceCount` | `pieceCount` | Target: **only `pieceCount`**. Candidate: `pieceCount`, `pieces`, `numberOfPieces`. A target `numberOfPieces` alone does not become scoring evidence. |
 | Number of Pieces — board game/puzzle | `numberOfPieces` | `numberOfPieces` | Target: `numberOfPieces`, `pieceCount`; candidate also accepts `pieces`. |
@@ -37,7 +37,7 @@ Aliases are ordered. The first meaningful value is the existing scorer's preferr
 | Release Year — existing LEGO scorer field | `releaseYear` | `releaseYear` | Both: `releaseYear`, `year`; matching structured or accepted title Year earns 5 once. |
 | Brand | `brand` | `brand` | Both: `brand`, `manufacturer`. |
 | Publisher / Brand — board game/puzzle | `publisherBrand` | `publisherBrand` | Both: `publisherBrand`, `publisher`, `brand`. |
-| Franchise | `franchise` | `franchise` | Both: `franchise`, `series`. |
+| Franchise | `franchise` | `franchise` | Both: `franchise`, `series`, `line`, `toyLine`, and normalized provider label `Series/Franchise`. Broad Hot Wheels can match its bounded Treasure Hunt or Super Treasure Hunt child; two specific lines remain distinct. |
 | Theme — existing LEGO scorer field | `theme` | `theme` | Both: `theme`. |
 | Scale | `scale` | `scale` | Both: `scale`. |
 | Vehicle Type | `vehicleType` | `vehicleType` | Both: `vehicleType`, `type`. |
@@ -57,11 +57,11 @@ Aliases are ordered. The first meaningful value is the existing scorer's preferr
 | Tags Attached | `tagsAttached` | `tagsAttached` | Both: `tagsAttached`, `tags`. |
 | Condition | `condition` | `condition` | Both: `condition`, `mediaCondition`, `cosmeticCondition`. Scored for Plush / stuffed toy; explicit condition differences remain visible and do not become equivalent merely because both items are collectibles. |
 | Missing Pieces — playset scoring component | `missingPieces` | `missingPieces` | Both: `missingPieces`. The board-game form also has this field, but its existing model does not award it points. |
-| Working Features | `workingFeatures` | `workingFeatures` | Both: `workingFeatures`, `features`. |
+| Working Features | `workingFeatures` | `workingFeatures` | Explicit Boolean status from `workingFeatures` or `features`. Marketplace descriptions such as Chase, Limited Edition, Special Edition, Unopened Box remain visible but operational status is Unknown and earns zero. The optional hard-exclusion exemption covers both aliases. |
 | Cleanliness / Odor Notes | `cleanlinessOdorNotes` | informational only | Retained as descriptive evidence but no longer contributes ranking points for Plush / stuffed toy because it is subjective and inconsistently reported. |
 | Grading Company | `certificationCompany` | `gradingCompany` | Existing shared grader reader: `certificationCompany`, `gradingCompany`, `grader`, including existing top-level/custom recovery. |
 | Grade | `grade` | `grade` | Existing shared numeric-grade reader and aliases: `grade`, `numericGrade`, `professionalGrade`, `finalGrade`; significant grade qualifiers remain protected. |
-| Is Graded | `isGraded` | `isGraded` | Existing explicit grading-state resolution. For an explicitly raw target, this row owns the combined 10-point grading pool instead of Grade and Company owning 5 each. |
+| Is Graded | `isGraded` | `isGraded` | Existing explicit grading-state resolution. For an explicitly raw target, this row owns the configured combined grading pool: 20 for Plush and 10 for the other supported subtypes. Grade and Company then have zero potential. |
 
 ## Existing full potential by subtype
 
@@ -84,9 +84,9 @@ For an explicitly raw target, Company and Numeric Grade each have potential 0 an
 
 Target identity fields retain the scorer's existing listing-title fallback when no meaningful stored name is supplied. The comparison labels that fallback and does not write it into the target's raw metadata.
 
-A title hint remains a separate title column. It does not become structured metadata. Legacy `combined` awards retain their recorded provenance; the projection does not invent a title or structured witness to color them. Contrary structured facts and conflicting aliases remain visible as DIFFERENT even if the unchanged scorer previously awarded its preferred alias or another branch.
+A title hint remains a separate title column. It does not become structured metadata. Legacy `combined` awards retain their recorded provenance. The audited Brand/Publisher, Franchise, Vehicle Name, Year, Vehicle Type, Packaging, Working Features, Tags, Company and Grade fields now use the same bounded original-observation assessment in scorer and table. A real conflict vetoes their awards rather than preserving a preferred matching substring. Existing unaudited specialty/composite rules, including the separately approved legacy explicit Completeness behavior, remain scoped as before.
 
-Grade and Company consolidation preserves independently supplied alias facts, including top-level and detailed candidate values, while keeping the existing resolved top-level target/custom-value contract. For example, Grade 80 plus Numeric Grade 90, or AFA plus CAS, displays Conflicted instead of silently dropping the second value. Equivalent Grade 80 and 80.0 can remain one matching row. This does not alter the scorer's preferred value, award, or grading exclusion decision.
+Grade and Company preserve original alias, wrapper and named-aspect facts alongside top-level/custom recovery. Grade 80 plus Numeric Grade 90, or AFA plus CAS, displays Conflicted and earns zero for that component. Equivalent 80/80.0 remains compatible. Numeric-free Graded AFA supplies a real Company witness without inventing a numeric Grade. Existing toy CAS/UKG support and original localized grading-state facts prevent false raw bonuses. An exact structured numeric Grade 80 remains known when a title adds compatible NM 80 condition wording; the independent title comparison stays unresolved. Numeric plus, real opposed designations, uncertainty and qualifiers remain strict.
 
 Source-column highlighting requires an actual selected award witness that agrees with the displayed value. Evidence aliases are associated only within the active toy descriptor: a LEGO `number` witness can highlight Set Number, without making generic `number` a global set-number alias. Unknown, Conflicted, and stale differently valued observations stay neutral. The recorded evidence field, source, and value are not rewritten.
 
@@ -94,7 +94,11 @@ Newly recovered Year awards retain the actual parsed year as title evidence, not
 
 The sound/light component owns only one 5-point award. Its underlying rule remains OR, not AND, and the original selected witness is retained. Separate Sound Works and Lights Work rows cannot own a second copy. Both matching and contrary observations remain visible.
 
-`yearManufactured` is not an existing toy-year scoring alias. It remains informational and cannot receive the Year award. A matching title-only Year now earns the existing 5 points. The parser uses its existing first observed year, not a search for whichever year equals the target. Board-game title Year is shown and scored under this same authorization, but the separate board-game title-year exclusion safeguard remains unchanged. This scoring follow-up makes **no change** to year-based identity or material-conflict exclusion policies.
+`yearManufactured` is not an existing toy-year scoring alias. It remains informational and cannot receive the Year award. A matching title-only Year earns the existing 5 points. The bounded parser retains all accepted independent release-year observations; incompatible years remain conflicted instead of searching for whichever year equals the target. Prices, certificate numbers, model years, and piece-count numbers are not release years. A completed count such as `100 pieces` does not suppress a separate following `2000` year. Board-game title Year is shown and scored under this same authorization, while its separate material-conflict gate remains structured-only. No broader Year exclusion policy or manufacture-year alias was added.
+
+The original-observation reader is limited to known metadata wrappers, depth 6, 2,048 work units, 256 array entries, 512 object entries, 4,096 characters per scalar/title, and 200,000 characters per parsed JSON input. Truncated evidence cannot score. Transported comparison rows, matches, and awards are not original evidence.
+
+For the Vehicle screenshot, Quantity, Shipping, GTIN, Condition, Vehicle Make, Color, Material, Scale, Gender, Age Level, Year of Manufacture, Model, Theme, Vehicle Year, Recommended Age Range, Country of Origin and Item Type remain informational at zero potential/award. Unknown target evidence cannot become a match merely because the candidate has a value. Mint versus New is not newly equated, and the real vehicle's model year is not the toy's release year. Theme does not authorize Franchise and packaging/rarity descriptions do not authorize Working Features.
 
 Final supported-toy projection now deterministically refreshes score, reasons, unknowns, and awards from raw evidence, then rebuilds the comparison rows. Obsolete or fabricated transported awards cannot survive that refresh. Rank bindings, visual decisions, provenance, evidence disposition, and valuation authority remain unchanged; no provider/model call or valuation approval is created. The direct comparison builder remains presentation-only and does not manufacture awards. The existing 40-row cap retains model rows and actual award owners. Rerun the source to establish a fresh rank population after a score change.
 
@@ -117,3 +121,11 @@ This is an actual scorer → comparison builder → final projector → React-re
 `server/testAiVintageToyMatchedScore.test.ts` covers title/structured/both Year scoring, existing packaging-form and normalized-name MATCH recovery, actual title witnesses, unknown/contrary facts, informational zero rows, unchanged caps, stale score refresh, input immutability, and fabricated incoming-match rejection. The old stale LEGO test now requires obsolete points to be removed; the old board-game title-Year test now requires its genuine 5-point award and preserves the piece-count witness.
 
 `server/testAiVintageToyCardedCompleteness.test.ts` exercises actual scoring, final projection, React SSR, final category identity, aliases, booleans, missing accessories, bounded negation, incomplete-target conflict, and unchanged non-toy completeness. `server/testAiVintageToyCardedRoutes.test.ts` exercises the actual Goldin route through source signing, wire serialization, verification, normalization, and the final valuation profile using synthetic data and denied live provider/model/database access.
+
+`server/testAiVintageToyMetadataAudit.test.ts` covers the Hot Wheels and Nintendo screenshot-shaped reconstructions, field-specific semantic matches, false substring awards, independent alias conflicts, original wrapper facts, operational Boolean equivalents, optional Features, real versus unknown Tags, Company/Grade provenance, raw-state boundaries, stale refresh, immutable authority and all eight subtype totals. The original full provider packet was not supplied: its reconstructed 75-to-65 Vehicle score demonstrates removal of the invalid Working Features ten points, not a fresh live-source result or automatic valuation admission.
+
+Title parsing remains bounded, not a universal model or vocabulary catalog. Vehicle model years, toy release years, prices, certificates, set numbers and counts remain distinct. `yearManufactured` remains informational; no new form field or manufacture-year scoring alias was added. Year identity policy, visual confirmation, signed-source and economic safeguards still apply. Missing Tags no longer compares the entire listing title against Yes; an explicit contrary Tags state remains a real conflict.
+
+Independent corrective regressions preserve the original parsed grade qualifier-uncertainty fact rather than reparsing a shortened numeric capture. `AFA 80 qualifier unknown`, unknown suffixes, and equivalent CAS/UKG title claims cannot earn Grade points, even alongside structured80. The original uncertain source wording remains visible. Clean structured80/titleNM80 compatibility still retains only the structured witness.
+
+Vehicle title identity requires an affirmative actual source span: `Not Batmobile`, `Not a Batmobile`, and `Batmobile style` cannot earn Name25. Treasure Hunt specialization likewise requires an affirmative child span in a bounded associated Hot Wheels clause. Exact source text is retained separately from its canonical comparison value; `Hot Wheels Not Treasure Hunt` cannot manufacture a positive child witness. A specific Treasure Hunt target versus a merely generic Hot Wheels title is Unknown, not a guessed contrary child or a title award. Genuine structured Treasure Hunt remains compatible with that generic title, while explicit Treasure Hunt versus Super Treasure Hunt stays different.

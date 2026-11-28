@@ -30,6 +30,7 @@ export function determineExplicitGradingState(
   let remaining = 2048, truncated = false;
   const root = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : null;
   const videoGames = key(options.category ?? '') === 'videogames';
+  const vintageToys = key(options.category ?? '') === 'vintagetoys';
   function add(name: string, value: unknown, field: string): void {
     const normalized = key(name);
     const kind = STATES.includes(normalized) ? 'explicit'
@@ -49,7 +50,8 @@ export function determineExplicitGradingState(
         if (boolean === 'no' || /^(?:raw|ungraded|not[\s-]*graded)$/i.test(text)) state = 'raw';
         if (boolean === 'yes' || /^(?:graded|slabbed)$/i.test(text)) state = 'graded';
       } else if (kind === 'grade' && parseComparableGrade(entry, { allowBareNumeric: true, category: options.category })) state = 'graded';
-      else if (kind === 'grader' && RECOGNIZED_GRADER.test(text)) state = 'graded';
+      else if (kind === 'grader' && (RECOGNIZED_GRADER.test(text)
+        || vintageToys && /^(?:CAS|UKG)(?:\s+Grading)?$/i.test(text))) state = 'graded';
       observations.push({ field, source: 'structured', value: text || String(entry ?? ''), state, kind });
     }
   }
@@ -81,7 +83,8 @@ export function determineExplicitGradingState(
     // Originals remain separate: no first-value projection or Other/custom substitution.
     bounded.sort(([a], [b]) => (STATES.indexOf(key(a)) + 1 || 99) - (STATES.indexOf(key(b)) + 1 || 99));
     for (const [name, child] of bounded) add(name, child, path ? `${path}.${name}` : name);
-    const wrappers = bounded.filter(([name]) => WRAPPERS.includes(key(name)))
+    const wrappers = bounded.filter(([name]) => WRAPPERS.includes(key(name))
+      || vintageToys && ['localizedaspects', 'raw', 'providermetadata'].includes(key(name)))
       .sort(([a], [b]) => WRAPPERS.indexOf(key(a)) - WRAPPERS.indexOf(key(b)));
     for (const [name, child] of wrappers) visit(child, depth + 1, path ? `${path}.${name}` : name);
   }
@@ -140,6 +143,18 @@ export function determineExplicitGradingState(
       if (remaining-- <= 0) { truncated = true; break; }
       observations.push({ field: 'title', source: 'title',
         value: claim.grader ? `${claim.grader} ${claim.grade}` : claim.grade, state: 'graded', kind: 'grade' });
+    }
+    // CAS and UKG already exist in the toy form. Their affirmative title
+    // claims must veto a raw bonus without extending any other category.
+    if (vintageToys) for (const match of gradeTitle.matchAll(/\b(?:CAS|UKG)\b/gi)) {
+      const start = match.index ?? 0;
+      const before = gradeTitle.slice(Math.max(0, start - 64), start);
+      const after = gradeTitle.slice(start + match[0].length);
+      if (NEGATED.test(before) || UNCERTAIN_TITLE_SUFFIX.test(after)
+        || !(/(?:graded|grading|certified|slabbed)\s*$/i.test(before)
+          || /^\s*(?:graded|grading|certified|\d{1,3}(?:\.\d+)?\b)/i.test(after))) continue;
+      if (remaining-- <= 0) { truncated = true; break; }
+      observations.push({ field: 'title', source: 'title', value: match[0].toUpperCase(), state: 'graded', kind: 'grader' });
     }
   }
   const raw = observations.some(observation => observation.state === 'raw');

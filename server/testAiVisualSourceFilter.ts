@@ -20,6 +20,7 @@ import { autographReplicaReasonFromText } from "../shared/testAiAutographEvidenc
 import { extractMarketplaceLotQuantity, isExplicitMultiItemListing } from "../shared/testAiMarketplaceCandidate";
 import { withoutMarketplaceLotIdentifiers } from "../shared/testAiLotIdentifier";
 import { vintageToyCardedCompleteness, vintageToyTitleCompletenessState } from "../shared/testAiVintageToyCompleteness";
+import { assessVintageToyFieldEvidence, compareVintageToyFieldValues, isVintageToyEvidenceField, VINTAGE_TOY_FIELD_ALIASES, vintageToyVehicleTypeComparable, type VintageToyEvidenceField } from "../shared/testAiVintageToyFieldEvidence";
 import { parseTestAiDetails, resolveTestAiDetailValue } from "../shared/testAiCriteria";
 import { canonicalVideoGameGrader, videoGameGradersEquivalent } from "../shared/videoGameGraderEquivalence";
 import { normalizeVideoGameMetadata } from "../shared/videoGameMetadata";
@@ -2305,22 +2306,20 @@ function vintageToyPackagingFormEvidence(value: unknown): string {
     .trim();
 }
 function vintageToyPackagingForm(value: unknown): VintageToyPackagingForm {
-  const normalized = normalizedChoice(vintageToyPackagingFormEvidence(value));
-  // MOC means Mint on Card and is the marketplace shorthand for a carded
-  // figure, not a separate loose form.
-  if (/carded|on_card|mint_on_card|moc|blister(?:_card|_pack)?/.test(normalized)) return "carded";
-  if (/loose|unboxed|no_box/.test(normalized)) return "loose";
-  return "unknown";
+  const observed = vintageToyPackagingFormEvidence(value);
+  if (compareVintageToyFieldValues('packagingType', 'Carded', observed) === 'match') return 'carded';
+  if (compareVintageToyFieldValues('packagingType', 'Loose', observed) === 'match') return 'loose';
+  const assessment = assessVintageToyFieldEvidence({ field: 'packagingType', target: {}, candidate: {}, candidateTitle: observed });
+  const forms = assessment.titleObservations.map(observation => compareVintageToyFieldValues('packagingType', 'Carded', observation.value) === 'match' ? 'carded'
+    : compareVintageToyFieldValues('packagingType', 'Loose', observation.value) === 'match' ? 'loose' : 'unknown');
+  return !assessment.candidateConflicted && forms.length && forms.every(form => form === forms[0]) ? forms[0] : 'unknown';
 }
 
 function vintageToyPackagingConflict(targetMetadata: string, candidateTitle: string): string | null {
   if (normalizedChoice(metadataValue(targetMetadata, "category")) !== "vintage_toys") return null;
-  const targetDetails = extractTargetItemDetails(targetMetadata);
-  const targetTitle = extractTargetTitle(targetMetadata);
-  const targetForm = vintageToyPackagingForm(targetDetails.packagingType ?? targetDetails.packageType ?? targetTitle);
-  const candidateForm = vintageToyPackagingForm(candidateTitle);
-  if (targetForm === "unknown" || candidateForm === "unknown" || targetForm === candidateForm) return null;
-  return `Vintage-toy packaging form differs: target is ${targetForm}, but the candidate title explicitly indicates ${candidateForm}.`;
+  const assessment = vintageToyFieldAssessment(targetMetadata, { title: candidateTitle }, 'packagingType');
+  if (assessment.status !== 'different') return null;
+  return `Vintage-toy packaging form differs: target is ${assessment.targetValue}, but the candidate title explicitly indicates ${assessment.titleDerivedValue}.`;
 }
 
 function vintageToyPackagingInstruction(metadata: string): string {
@@ -3072,6 +3071,15 @@ function compactRankingReason(value: unknown): string {
 const RANKING_SCORE_FIELDS_CACHE_LIMIT = 256;
 const RANKING_POTENTIAL_POINTS_CACHE_LIMIT = 2048;
 const RANKING_CACHE_KEY_MAX_LENGTH = 512;
+/** Toy-only originals, including duplicate same-key wrapper observations. */
+function vintageToyFieldAssessment(targetMetadata: string, listing: VisualSourceCandidate, field: VintageToyEvidenceField) {
+  const rawDetails = targetMetadata.match(/(?:^|;)\s*(?:fullItemDetails|itemDetails|details|catalog)=(.*)$/i)?.[1]?.trim();
+  return assessVintageToyFieldEvidence({ field,
+    target: { fullItemDetails: rawDetails || {}, ...directMetadataFields(targetMetadata),
+      grade: metadataValue(targetMetadata, 'grade'), certificationCompany: metadataValue(targetMetadata, 'certificationCompany') },
+    candidate: listing, targetTitle: extractTargetTitle(targetMetadata), candidateTitle: canonicalCandidateTitle(listing),
+    itemType: vintageToyTargetItemType(targetMetadata) });
+}
 /** Accepted aliases, scoped to the active existing toy comparison/scoring model. */
 function vintageToyComparisonComponent(field: string, itemType: string) {
   const definitions: Record<string, { fieldKey?: string; aliases: string[]; candidateAliases?: string[]; rowAliases?: string[]; titleFallback?: boolean }> = {
@@ -3088,7 +3096,7 @@ function vintageToyComparisonComponent(field: string, itemType: string) {
     releaseYear: { aliases: ['releaseYear', 'year'] },
     brand: { aliases: ['brand', 'manufacturer'] },
     publisherBrand: { aliases: ['publisherBrand', 'publisher', 'brand'] },
-    franchise: { aliases: ['franchise', 'series'] },
+    franchise: { aliases: [...VINTAGE_TOY_FIELD_ALIASES.franchise] },
     packagingType: { aliases: ['packagingType', 'packageType', 'packaging'] },
     complete: { aliases: ['complete', 'isComplete', 'completeness'] },
     accessoriesIncluded: { aliases: ['accessoriesIncluded', 'accessories'] },
@@ -3216,6 +3224,12 @@ function rankingContributionForField(listing: VisualSourceCandidate, key: string
       const toyAliasWitness = toyComponent?.candidateAliases.some(alias => normalizedFieldKey(alias) === normalizedFieldKey(evidence.field));
       if (evidence.source !== source || (evidenceKey !== rowKey && !movieIdentityTitleWitness && !coinSetAliasWitness && !singleCoinAliasWitness && !toyAliasWitness)
         || !meaningfulMetadataText(evidence.value)) return false;
+      const toyEvidenceField = toyComponent?.scorerField === 'gradingCompany' ? 'certificationCompany' : toyComponent?.scorerField;
+      if (toyEvidenceField && isVintageToyEvidenceField(toyEvidenceField)) {
+        const gradeWitness = toyEvidenceField === 'grade' && source === 'title'
+          ? parseSourceGradeFromTitle(evidence.value, { category: 'vintage_toys' })?.comparable ?? evidence.value : evidence.value;
+        return compareVintageToyFieldValues(toyEvidenceField, displayed, gradeWitness) === 'match';
+      }
       if (rowKey === "grade") {
         // Coin Grade awards retain the complete title as their actual witness.
         // Its leading issue year is not a structured numeric grade; use the
@@ -3573,6 +3587,9 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
       const singleCoinComponent = singleCoinContext ? coinComparisonComponent(key) : undefined;
       const toyComponent = toyContext ? vintageToyComparisonComponent(key, toyType) : undefined;
       const toyScalarComponent = toyComponent && toyComponent.scorerField !== 'soundOrLights';
+      const toyEvidenceField = toyComponent?.scorerField === 'gradingCompany' ? 'certificationCompany' : toyComponent?.scorerField;
+      const toyAssessment = toyEvidenceField && isVintageToyEvidenceField(toyEvidenceField)
+        ? vintageToyFieldAssessment(targetMetadata, listing, toyEvidenceField) : undefined;
       const toyGradingComponent = toyComponent && ['grade', 'gradingCompany'].includes(toyComponent.scorerField);
       const toyTargetScalar = toyComponent?.scorerField === 'grade'
         ? { grade: resolvedVisualFieldValue(metadataValue(targetMetadata, 'grade'), targetDetails, 'grade') }
@@ -3609,7 +3626,7 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
       const mintStructured = mintStructuredValues.find(value => mintCompare(value) === 'match') ?? mintStructuredValues[0];
       const mintTitleValues = mintValues.filter(value => value.source === 'title');
       const mintTitle = mintTitleValues.find(value => mintCompare(value) === 'match') ?? mintTitleValues[0];
-      const targetRaw = toySoundLights ? vintageToySoundLightValue(targetDetails) : toyTarget ? toyTarget.value : coinSetField ? coinSetTarget
+      const targetRaw = toyAssessment ? toyAssessment.targetValue : toySoundLights ? vintageToySoundLightValue(targetDetails) : toyTarget ? toyTarget.value : coinSetField ? coinSetTarget
         : singleCoinComponent ? singleCoinComponent.fieldKey === 'coinTitleSeriesType'
           ? firstMeaningfulValue(coinTarget?.value, extractTargetTitle(targetMetadata)) : coinTarget?.value
         : category === "music" && /^(?:format|mediaFormat)$/i.test(key)
@@ -3630,14 +3647,18 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
       const stateDisplay = (state: ObservedExplicitGradingState | undefined, value: string) => state?.state === 'conflicted'
         ? `Conflicted (${state.observations.filter(observation => observation.state !== 'unknown').slice(0, 8)
           .map(observation => `${observation.field}=${observation.value.slice(0, 160)}`).join('; ')})` : value;
-      const observedTargetState = singleCoinContext && states?.target.witness
+      const observedTargetState = (singleCoinContext || toyContext) && states?.target.witness
         && (states.target.state === 'raw' || states.target.state === 'graded') && !meaningfulMetadataText(targetRaw)
           ? `${states.target.state === 'raw' ? 'No' : 'Yes'} (inferred from target ${states.target.witness.source === 'title' ? 'title' : 'metadata'})`
           : comparisonValue(targetRaw);
 					const targetValue = stateDisplay(states?.target, observedTargetState);
       const stockOnlyQuantity = stampPair.targetPair && /^quantity$/i.test(key)
         && !readMetadataValue(candidateDetails, ['quantity']) && listing.quantity != null && Number(listing.quantity) <= 1;
-      const candidateValue = stateDisplay(states?.candidate, toySoundLights ? vintageToySoundLightValue(candidateDetails) : toyStructured ? toyStructured.value : coinSetField ? coinSetConflicted
+      const observedCandidateState = toyContext && states?.candidate.witness?.source === 'structured'
+        && (states.candidate.state === 'raw' || states.candidate.state === 'graded')
+        && !readMetadataValue(candidateDetails, ['isGraded', 'graded', 'gradingStatus', 'gradingState'])
+          ? `${states.candidate.state === 'raw' ? 'No' : 'Yes'} (inferred from candidate metadata)` : undefined;
+      const candidateValue = stateDisplay(states?.candidate, observedCandidateState ?? (toyAssessment ? toyAssessment.candidateValue : toySoundLights ? vintageToySoundLightValue(candidateDetails) : toyStructured ? toyStructured.value : coinSetField ? coinSetConflicted
         ? `Conflicted (${coinSetStructuredValues.map(value => `${value.field}=${value.value}`).join('; ')})`
         : comparisonValue(coinSetStructured?.value) : usMintContext && key === 'mintMark'
           ? mintConflicted && mintStructuredValues.length > 1
@@ -3646,13 +3667,13 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
           : structuredStampPair && /^format$/i.test(key) ? 'Attached stamp pair'
 	          : singleCoinComponent?.fieldKey === 'coinTitleSeriesType' && coreIdentity ? comparisonValue(coreIdentity.structuredValue)
 	          : singleCoinComponent ? comparisonValue(coinStructured?.value)
-	          : comparisonCandidateFieldValue(listing, candidateDetails, key, comparisonCategory));
-          const singleCoinVarietyTitle = singleCoinComponent?.fieldKey === 'variety'
-            ? coinSingleVarietyTitleValue(targetValue, listing) : '';
-          const singleCoinCapturedTitle = singleCoinComponent
+	          : comparisonCandidateFieldValue(listing, candidateDetails, key, comparisonCategory)));
+	          const singleCoinVarietyTitle = singleCoinComponent?.fieldKey === 'variety'
+	            ? coinSingleVarietyTitleValue(targetValue, listing) : '';
+	          const singleCoinCapturedTitle = singleCoinComponent
             ? singleCoinComparisonTitleCapture(singleCoinComponent.fieldKey, listing, coinCountry) : undefined;
-		          const titleDerivedValue = singleCoinComponent?.fieldKey === 'coinTitleSeriesType' && coreIdentity
-		            ? coreIdentity.titleValue ? `${coreIdentity.titleValue} (detected in title)` : 'Unknown'
+	          const titleDerivedValue = toyAssessment ? toyAssessment.titleDerivedValue : singleCoinComponent?.fieldKey === 'coinTitleSeriesType' && coreIdentity
+	            ? coreIdentity.titleValue ? `${coreIdentity.titleValue} (detected in title)` : 'Unknown'
               : singleCoinComponent?.fieldKey === 'variety' && coinMissingVarietyName(targetValue)
                 ? singleCoinVarietyTitle ? `${singleCoinVarietyTitle} (detected in title)` : 'Unknown'
               : singleCoinVarietyTitle ? `${singleCoinVarietyTitle} (detected in title)` : coinSetField ? coinSetTitle
@@ -3676,25 +3697,30 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
                 && fieldContribution?.awards?.some(award => Boolean(vintageToyComparisonComponent(award.field, toyType)));
               const rankingContributionBase = canonicalCoinAwardOwner || canonicalToyAwardOwner
                 ? { ...fieldContribution!, matched: false, structured: false, titleDerived: false, awardedPoints: 0, awards: [], sources: [], scoringEvidence: [], reasons: [] }
-                : fieldContribution;
-		            const titleDerivedStatus = states?.candidate.state === 'conflicted' || states?.target.state === 'conflicted'
-		              ? 'unknown' : singleCoinComponent?.fieldKey === 'coinTitleSeriesType' && coreIdentity ? coreIdentity.titleStatus
-		                : coinSetField ? coinSetComparisonStatus(coinSetField, coinSetTarget, coinSetTitle?.value)
-		                : comparisonStatus(targetValue, titleDerivedValue, comparisonCategory, key, String(targetDetails.country ?? targetDetails.issuingCountry ?? ""), usMintContext, singleCoinComponent?.fieldKey === 'variety', singleCoinComponent?.fieldKey === 'denomination');
+                : toyAssessment && toyAssessment.status !== 'match' && fieldContribution
+                  ? { ...fieldContribution, structured: false, titleDerived: false } : fieldContribution;
+	          const titleDerivedStatus = states?.candidate.state === 'conflicted' || states?.target.state === 'conflicted'
+	            ? 'unknown' : toyAssessment ? toyAssessment.titleStatus : singleCoinComponent?.fieldKey === 'coinTitleSeriesType' && coreIdentity ? coreIdentity.titleStatus
+	              : coinSetField ? coinSetComparisonStatus(coinSetField, coinSetTarget, coinSetTitle?.value)
+	              : comparisonStatus(targetValue, titleDerivedValue, comparisonCategory, key, String(targetDetails.country ?? targetDetails.issuingCountry ?? ""), usMintContext, singleCoinComponent?.fieldKey === 'variety', singleCoinComponent?.fieldKey === 'denomination');
             const rankingContribution = !singleCoinComponent && !toyComponent && titleDerivedStatus === 'match' && rankingContributionBase?.matched && (rankingContributionBase.sources ?? []).includes('title')
 		              ? { ...rankingContributionBase, titleDerived: true } : rankingContributionBase;
 		          // Single Stamp is the inventory/provider category, not evidence that
           // a clearly titled attached pair contains only one physical stamp.
           const broadStampFormat = stampPair.compatible && /^format$/i.test(key) && /^(?:single[_\s-]?stamp|single)$/i.test(candidateValue);
-		          const structuredStatus = singleCoinComponent?.fieldKey === 'coinTitleSeriesType' && coreIdentity ? coreIdentity.structuredStatus
-		            : broadStampFormat ? 'unknown' : coinSetField
-		            ? coinSetStructuredStatus(listing, coinSetField, coinSetTarget)
-		            : comparisonStatus(targetValue, candidateValue, category, key, String(targetDetails.country ?? targetDetails.issuingCountry ?? ""), usMintContext, singleCoinComponent?.fieldKey === 'variety', singleCoinComponent?.fieldKey === 'denomination');
+	          const structuredStatus = toyAssessment ? toyAssessment.structuredStatus : singleCoinComponent?.fieldKey === 'coinTitleSeriesType' && coreIdentity ? coreIdentity.structuredStatus
+	            : broadStampFormat ? 'unknown' : coinSetField
+	            ? coinSetStructuredStatus(listing, coinSetField, coinSetTarget)
+	            : comparisonStatus(targetValue, candidateValue, category, key, String(targetDetails.country ?? targetDetails.issuingCountry ?? ""), usMintContext, singleCoinComponent?.fieldKey === 'variety', singleCoinComponent?.fieldKey === 'denomination');
 		              const envelopeObject = category === 'autographs' && /^(?:signedItemType|autographItemType)$/i.test(key)
 		              && /\benvelopes?\b/i.test(canonicalCandidateTitle(listing));
 		            // Keep raw provider metadata visible, but compare the signed surface
           // identified by the envelope title, just as scoring/admission do.
-          const finalStatus = singleCoinComponent?.fieldKey === 'coinTitleSeriesType' && coreIdentity ? coreIdentity.status
+          const finalStatus = toyAssessment ? toyAssessment.status : toyContext && states
+              ? states.target.state === 'conflicted' || states.candidate.state === 'conflicted' ? 'unknown'
+                : states.target.state === 'unknown' || states.candidate.state === 'unknown' ? 'unknown'
+                  : states.target.state === states.candidate.state ? 'match' : 'different'
+              : singleCoinComponent?.fieldKey === 'coinTitleSeriesType' && coreIdentity ? coreIdentity.status
               : mintConflicted || coinTarget?.conflicted || coinStructured?.conflicted || toyTarget?.conflicted || toyStructured?.conflicted ? 'different' : envelopeObject ? titleDerivedStatus
               : category === 'music' && /^(?:condition|mediaCondition)$/i.test(key) && structuredStatus !== 'unknown'
                 ? structuredStatus
@@ -3711,8 +3737,9 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
           ...(singleCoinComponent && singleCoinComponent.fieldKey !== 'coinTitleSeriesType'
             && finalStatus === 'match' && !rankingContribution?.matched
               ? { scoreExplanation: 'Metadata match only; no ranking points awarded.' } : {}),
-          ...(toyTarget?.fallbackUsed ? { scoreExplanation: 'Target identity uses the existing listing-title fallback; no separate stored name was supplied.' } : {}),
+          ...(toyAssessment?.fallbackUsed || toyTarget?.fallbackUsed ? { scoreExplanation: 'Target identity uses the existing listing-title fallback; no separate stored name was supplied.' } : {}),
           ...(toySoundLights ? { scoreExplanation: 'Either sound or lights can earn this one 5-point component; both observations are shown.' } : {}),
+          ...(toyAssessment?.explanation ? { scoreExplanation: toyAssessment.explanation } : {}),
           targetField: fieldLabel,
 							targetValue,
 							candidateField: fieldLabel,
@@ -4978,24 +5005,12 @@ function vintageToyState(value: unknown): string {
   return normalized;
 }
 function vintageToyExplicitVehicleType(value: unknown): string {
-  const text = normalizeComparableNumberWords(candidateText(value).toLowerCase())
-    .replace(/[’']/g, "")
-    .replace(/[_-]+/g, " ")
-    .replace(/[^a-z0-9]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (!text) return "";
-  if (/\b(?:aircraft|airplane|plane|jet)\b/.test(text)) return "aircraft";
-  if (/\b(?:boat|ship|yacht)\b/.test(text)) return "boat";
-  if (/\b(?:motorcycle|motorbike)\b/.test(text)) return "motorcycle";
-  if (/\b(?:train|locomotive)\b/.test(text)) return "train";
-  if (/\b(?:truck|pickup|semi)\b/.test(text)) return "truck";
-  if (/\b(?:spaceship|space ship|rocket)\b/.test(text)) return "spaceship";
-  if (/\b(?:car|coupe|sedan|roadster|automobile)\b/.test(text)) return "car";
-  return "";
+  const assessment = assessVintageToyFieldEvidence({ field: 'vehicleType', target: {}, candidate: {}, candidateTitle: candidateText(value) });
+  const families = [...new Set(assessment.titleObservations.map(observation => vintageToyVehicleTypeComparable(observation.value)))];
+  return families.length === 1 ? families[0] : '';
 }
 function vintageToyCanonicalVehicleType(value: unknown): string {
-  return vintageToyExplicitVehicleType(value) || vintageToyComparableValue(value);
+  return vintageToyVehicleTypeComparable(value);
 }
 function vintageToyIdentityConflict(targetMetadata: string, listing: VisualSourceCandidate): string | null {
   if (normalizedChoice(metadataValue(targetMetadata, "category")) !== "vintage_toys") return null;
@@ -5069,7 +5084,7 @@ function vintageToyIdentityConflict(targetMetadata: string, listing: VisualSourc
     addText("brand", targetDetails.brand, ["brand", "manufacturer"]);
     addText("franchise", targetDetails.franchise, ["franchise", "series"]);
     addYear("year", targetDetails.year, ["year", "releaseYear"]);
-    addText("vehicle type", targetDetails.vehicleType, ["vehicleType", "type"]);
+    addText("vehicle type", readMetadataValue(targetDetails, ['vehicleType', 'type']), ["vehicleType", "type"]);
     addText("packaging type", targetDetails.packagingType, ["packagingType", "packageType", "packaging"]);
   }
   const title = canonicalCandidateTitle(listing);
@@ -5084,6 +5099,11 @@ function vintageToyIdentityConflict(targetMetadata: string, listing: VisualSourc
       continue;
     }
     if (kind === "state") {
+      if (label === 'tags') {
+        const assessment = vintageToyFieldAssessment(targetMetadata, listing, 'tagsAttached');
+        if (assessment.status === 'different') return `${categoryLabel} ${label} differs: target “${assessment.targetValue}” vs candidate “${assessment.candidateValue === 'Unknown' ? assessment.titleDerivedValue : assessment.candidateValue}”.`;
+        continue;
+      }
       const targetState = vintageToyState(targetValue);
       const candidateState = vintageToyState(targetType === "board game/puzzle" ? candidateValue : candidateValue || title);
       if (targetState && candidateState && targetState !== candidateState) return `${categoryLabel} ${label} differs: target “${targetState}” vs candidate “${candidateState}”.`;
@@ -5092,13 +5112,8 @@ function vintageToyIdentityConflict(targetMetadata: string, listing: VisualSourc
     if (label === "vehicle type") {
       // A missing generic word such as "car" is not an explicit conflict;
       // model names such as Cuda must reach image comparison.
-      const explicitCandidateValue = vintageToyCandidateValue(listing, aliases);
-      const candidateType = explicitCandidateValue
-        ? vintageToyCanonicalVehicleType(explicitCandidateValue)
-        : vintageToyExplicitVehicleType(title);
-      if (!candidateType) continue;
-      const targetType = vintageToyCanonicalVehicleType(targetValue);
-      if (targetType && targetType !== candidateType) return `${categoryLabel} ${label} differs: the candidate explicitly declares a different ${label}.`;
+      const assessment = vintageToyFieldAssessment(targetMetadata, listing, 'vehicleType');
+      if (assessment.status === 'different') return `${categoryLabel} ${label} differs: the candidate explicitly declares a different ${label}.`;
       continue;
     }
     if (label === "packaging type") {
@@ -5106,9 +5121,8 @@ function vintageToyIdentityConflict(targetMetadata: string, listing: VisualSourc
       // title such as "w/ protector" or "in hand" does not declare carded
       // or loose form and must reach image review instead of conflicting with
       // the target merely because it omits the target's form word.
-      const targetForm = vintageToyPackagingForm(targetValue);
-      const candidateForm = vintageToyPackagingForm(candidateValue || title);
-      if (targetForm !== "unknown" && candidateForm !== "unknown" && targetForm !== candidateForm) {
+      const assessment = vintageToyFieldAssessment(targetMetadata, listing, 'packagingType');
+      if (assessment.status === 'different') {
         return `${categoryLabel} packaging form differs: the candidate explicitly declares a different packaging form.`;
       }
       continue;
@@ -5117,6 +5131,16 @@ function vintageToyIdentityConflict(targetMetadata: string, listing: VisualSourc
       const candidateSetNumber = title.match(/\b\d{4,6}\b/)?.[0];
       if (!candidateSetNumber) continue;
       if (vintageToyValuesConflict(targetValue, candidateSetNumber, false)) return `${categoryLabel} set number differs: target is ${targetValue}, but the candidate explicitly identifies a different set.`;
+      continue;
+    }
+    if (label === 'franchise') {
+      const assessment = vintageToyFieldAssessment(targetMetadata, listing, 'franchise');
+      if (assessment.status === 'different') return `${categoryLabel} ${label} differs: the candidate explicitly declares a different ${label}.`;
+      continue;
+    }
+    if (label === 'vehicle name') {
+      const assessment = vintageToyFieldAssessment(targetMetadata, listing, 'vehicleName');
+      if (assessment.status === 'different') return `${categoryLabel} ${label} differs: the candidate explicitly declares a different ${label}.`;
       continue;
     }
     const isIdentityField = ["toy name or character", "game or puzzle name", "model or kit name", "playset name", "vehicle name"].includes(label);
@@ -5157,6 +5181,15 @@ function visualMetadataDifferenceSummary(targetMetadata: string, listing: Visual
   ];
   for (const [label, targetValue, aliases] of vintageFields) {
     if (!candidateText(targetValue)) continue;
+    const assessedField = label === 'publisher or brand' ? 'publisherBrand' : label === 'vehicle type' ? 'vehicleType'
+      : label === 'packaging type' ? 'packagingType' : label === 'vehicle name' ? 'vehicleName' : label;
+    if (isVintageToyEvidenceField(assessedField)) {
+      const assessment = vintageToyFieldAssessment(targetMetadata, listing, assessedField);
+      if (assessment.status === 'different' && !differences.some(difference => difference.toLowerCase().startsWith(`${label}:`))) {
+        differences.push(`${label}: target “${assessment.targetValue}” vs candidate “${assessment.candidateValue === 'Unknown' ? assessment.titleDerivedValue : assessment.candidateValue}” (explicit metadata/title difference)`);
+      }
+      continue;
+    }
     if (label === "packaging type") {
       const targetForm = vintageToyPackagingForm(targetValue);
       const candidateForm = vintageToyPackagingForm(canonicalCandidateTitle(listing));
@@ -8245,6 +8278,19 @@ export function vintageToyVisualScore(listing: VisualSourceCandidate, targetMeta
     else if (scoreResult(result) === null) unknown.push(field);
   };
   for (const [field, points] of vintageToyScoreFields(type)) {
+    const evidenceField = field === 'gradingCompany' ? 'certificationCompany' : field;
+    if (isVintageToyEvidenceField(evidenceField)) {
+      const assessment = vintageToyFieldAssessment(targetMetadata, listing, evidenceField);
+      const witness = assessment.witness;
+      const predicate = scoreMatch(assessment.status === 'match' ? true : assessment.status === 'different' ? false : null,
+        witness ? { field: witness.field, source: witness.source, value: witness.value } : null);
+      if (witness && predicate.evidence) {
+        const originalEvidence = { ...predicate.evidence[0], path: witness.path };
+        predicate.evidence = [originalEvidence];
+      }
+      addResult(field, predicate, points);
+      continue;
+    }
     switch (field) {
       case "toyNameCharacter": add(field, points, vintageToyScoreTargetValue(details, ["toyNameCharacter", "toyName", "character"], extractTargetTitle(targetMetadata)), ["toyNameCharacter", "toyName", "character", "name"], "text"); break;
       case "toyName": add(field, points, vintageToyScoreTargetValue(details, ["toyName"], extractTargetTitle(targetMetadata)), ["toyName", "name"], "text"); break;

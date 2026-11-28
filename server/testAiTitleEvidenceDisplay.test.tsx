@@ -353,7 +353,7 @@ describe('rule/composite provenance and grading/CIB/Board Game protections', () 
     const pieces = row(rows, 'numberOfPieces');
     expect(pieces.rankingContribution?.matched).toBe(true);
     expect(visible(cells(pieces)[4])).toBe('100');
-    expect(score.awards.filter(award => award.field === 'year')).toEqual([expect.objectContaining({ awardedPoints: 5, source: 'title', evidence: [{ field: 'year', source: 'title', value: '2000' }] })]);
+    expect(score.awards.filter(award => award.field === 'year')).toEqual([expect.objectContaining({ awardedPoints: 5, source: 'title', evidence: [{ field: 'year', source: 'title', path: 'title', value: '2000' }] })]);
     expect(invokeLLM).not.toHaveBeenCalled();
   });
 
