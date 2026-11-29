@@ -296,9 +296,9 @@ describe("Music identity and diagnostic boundaries", () => {
     expect(buildDeclaredIdentityReviews([listing], metadata)).toEqual([]);
   });
 
-  it("treats an eBay Active artist region suffix as the same Music artist", () => {
+  it.each(["US", "UK", "CA", "JP", "EU"])("treats an eBay Active %s artist region suffix as the same Music artist", (region) => {
     const metadata = target("good", { recordLabel: "Geffen" });
-    const listing = candidate("Nevermind by Nirvana (US) (Cassette, 2006)", { artist: "Nirvana (US)" });
+    const listing = candidate(`Nevermind by Nirvana (${region}) (Cassette, 2006)`, { artist: `Nirvana (${region})` });
     const score = musicVisualScore(listing, metadata);
     const artistRow = buildMetadataFieldComparisons(metadata, listing).find(row => row.fieldKey === "artist");
     expect(score.matched).toContain("artist");
@@ -306,6 +306,36 @@ describe("Music identity and diagnostic boundaries", () => {
     expect(artistRow).toMatchObject({ status: "match" });
     expect(findMaterialMetadataConflicts(metadata, listing)).toEqual([]);
     expect(buildDeclaredIdentityReviews([listing], metadata)).toEqual([]);
+  });
+
+  it("keeps case, spacing, and punctuation normalization for the same Music artist", () => {
+    const metadata = target("good", { artist: "The Beatles" });
+    const listing = candidate("Beatles Abbey Road Cassette", { artist: "THE-BEATLES" });
+    expect(musicVisualScore(listing, metadata).matched).toContain("artist");
+    expect(buildDeclaredIdentityReviews([listing], metadata)).toEqual([]);
+  });
+
+  it("does not treat an artist name plus an unrelated tribute-band suffix as the same owner", () => {
+    const metadata = target("good", { artist: "Nirvana" });
+    const listing = candidate("Nirvana Tribute Band Nevermind Cassette", { artist: "Nirvana Tribute Band" });
+    const score = musicVisualScore(listing, metadata);
+    const row = buildMetadataFieldComparisons(metadata, { ...listing, metadataScoreAwards: score.awards })
+      .find(value => value.fieldKey === "artist");
+    expect(score.matched).not.toContain("artist");
+    expect(row).toMatchObject({ status: "different", rankingContribution: { awardedPoints: 0, awards: [] } });
+  });
+
+  it("does not let a conflicting Music artist alias or wrapper hide the first matching value", () => {
+    const metadata = target("good", { artist: "Nirvana" });
+    const aliasConflict = candidate("Nirvana Nevermind Cassette", { artist: "Nirvana", performer: "Pearl Jam" });
+    const wrapperConflict = { ...candidate("Nirvana Nevermind Cassette", { artist: "Pearl Jam" }), artist: "Nirvana" };
+    for (const listing of [aliasConflict, wrapperConflict]) {
+      const score = musicVisualScore(listing, metadata);
+      const row = buildMetadataFieldComparisons(metadata, { ...listing, metadataScoreAwards: score.awards })
+        .find(value => value.fieldKey === "artist");
+      expect(score.matched).not.toContain("artist");
+      expect(row).toMatchObject({ status: "different", rankingContribution: { awardedPoints: 0, awards: [] } });
+    }
   });
 
   it("keeps an unrelated Music record label as a real identity conflict", () => {
@@ -423,5 +453,68 @@ describe("Music identity and diagnostic boundaries", () => {
     );
     expect(assessment.conflicts).not.toContain(expect.stringContaining("Label differs"));
     expect(assessment.conflicts).not.toContain(expect.stringContaining("Pressing / edition differs"));
+  });
+
+  it("awards one Music artist point set when equivalent original observations are duplicated", () => {
+    const metadata = target("good", { artist: "Nirvana" });
+    const listing = candidate("Nirvana Nevermind Cassette", {
+      artist: "Nirvana",
+      artistName: "Nirvana",
+      performer: "Nirvana",
+    });
+    const score = musicVisualScore(listing, metadata);
+    const row = buildMetadataFieldComparisons(metadata, { ...listing, metadataScoreAwards: score.awards }).find(value => value.fieldKey === "artist");
+    expect(score.matched).toContain("artist");
+    expect(score.awards.filter(award => award.field === "artist")).toHaveLength(1);
+    expect(row).toMatchObject({
+      status: "match",
+      candidateValue: "Nirvana",
+      rankingContribution: { awardedPoints: 20, structured: true },
+    });
+    expect(row?.rankingContribution.awards).toHaveLength(1);
+  });
+
+  it("suppresses only the Music release-year award when original observations conflict", () => {
+    const metadata = target("good", { releaseYear: "1991" });
+    const listing = candidate("Nirvana Nevermind Cassette 1991", {
+      releaseYear: "1991",
+      year: "1992",
+    });
+    const score = musicVisualScore(listing, metadata);
+    const row = buildMetadataFieldComparisons(metadata, listing).find(value => value.fieldKey === "releaseYear");
+    expect(score.matched).not.toContain("releaseYear");
+    expect(score.unknown).not.toContain("releaseYear");
+    expect(row).toMatchObject({
+      status: "different",
+      rankingContribution: { awardedPoints: 0, awards: [], structured: false, titleDerived: false },
+    });
+    expect(row?.scoreExplanation).toContain("releaseYear");
+  });
+
+  it("keeps Music edition witnesses candidate-owned when the title supplies no edition", () => {
+    const metadata = target("good", { edition: "First Edition" });
+    const listing = candidate("The Beatles Sgt. Pepper Cassette", { edition: "First Pressing" });
+    const score = musicVisualScore(listing, metadata);
+    const row = buildMetadataFieldComparisons(metadata, { ...listing, metadataScoreAwards: score.awards }).find(value => value.fieldKey === "edition");
+    expect(score.awards.find(award => award.field === "edition")?.evidence).toEqual(expect.arrayContaining([
+      expect.objectContaining({ source: "structured", field: "edition", value: "First Pressing" }),
+    ]));
+    expect(row).toMatchObject({ status: "match", candidateValue: "First Pressing" });
+    expect(row?.rankingContribution.scoringEvidence.flatMap(value => value.evidence)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ source: "structured", field: "edition", value: "First Pressing" }),
+    ]));
+  });
+
+  it("keeps absent Music release year neutral and projection refresh idempotent", () => {
+    const metadata = target("good", { releaseYear: "1991" });
+    const listing = candidate("Nirvana Nevermind Cassette", {});
+    const first = withMetadataFieldComparisons(metadata, listing);
+    const second = withMetadataFieldComparisons(metadata, first);
+    const firstRow = first.metadataFieldComparisons.find(value => value.fieldKey === "releaseYear");
+    const secondRow = second.metadataFieldComparisons.find(value => value.fieldKey === "releaseYear");
+    expect(firstRow).toMatchObject({ status: "unknown", rankingContribution: { awardedPoints: 0, awards: [] } });
+    expect(secondRow).toEqual(firstRow);
+    expect(second.metadataFieldComparisons).toEqual(first.metadataFieldComparisons);
+    expect(listing).not.toHaveProperty("metadataFieldComparisons");
   });
 });

@@ -2645,7 +2645,12 @@ function musicEditionsAgree(left: unknown, right: unknown): boolean {
 export function musicArtistsAgree(left: unknown, right: unknown): boolean {
   const a = musicArtistComparable(left);
   const b = musicArtistComparable(right);
-  return Boolean(a && b && (a === b || a.includes(b) || b.includes(a)));
+  // Artist identity is an owned scalar. Substring containment turns a real
+  // contradiction such as "Nirvana" versus "Nirvana Tribute Band" into a
+  // match and can also hide a conflicting alias/wrapper observation. The
+  // existing bounded region-suffix normalization above still handles values
+  // such as "Nirvana (US)" without broadening the vocabulary.
+  return Boolean(a && b && a === b);
 }
 function musicFormatsAgree(left: unknown, right: unknown): boolean {
   const stripEvidence = (value: unknown) => String(value ?? '').replace(/\s*\((?:detected|inferred)\s+(?:in|from)\s+title\)\s*$/i, '');
