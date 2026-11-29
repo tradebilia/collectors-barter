@@ -592,10 +592,18 @@ export function findMaterialMetadataConflicts(
           itemType: String(target.itemType ?? '') });
         // Same bounded aliases, semantic equivalence and original contradictions
         // as the scorer/table. Unknown cannot become a guessed hard difference.
-        if (observed.status === 'different') conflicts.push({ field,
-          targetValue: observed.targetValue, candidateValue: observed.candidateValue !== 'Unknown'
-            ? observed.candidateValue : observed.titleDerivedValue,
-          reason: `${field} differs in explicit toy field evidence` });
+        if (observed.status === 'different') {
+          const rawCandidateValue = firstValue(candidateRecord, field);
+          const observedCandidateValue = observed.candidateValue !== 'Unknown'
+            ? observed.candidateValue : observed.titleDerivedValue;
+          // Keep the collector source-owned: the assessment may explain a
+          // contradiction with title evidence, but consumers still need the
+          // actual structured value (for example, Hasbro).
+          const candidateValue = /^Conflicted\s*\(/i.test(observedCandidateValue)
+            && rawCandidateValue ? rawCandidateValue : observedCandidateValue;
+          conflicts.push({ field, targetValue: observed.targetValue, candidateValue,
+            reason: `${field} differs in explicit toy field evidence` });
+        }
         continue;
       }
     }
