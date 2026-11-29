@@ -195,7 +195,7 @@ export function stampPairTitleEvidence(title: unknown): StampPairTitleEvidence {
       ? Number(explicitPairSize[1])
       : (counts[0] ?? (pair ? 2 : null));
   const strongLot =
-    /\b(?:lot|bundle|group|collection|assortment|multipack|multi\s*pack|duo|trio|set|block|sheet|strip)\b/i.test(
+    /\b(?:lot(?!\s*#)|bundle|group|collection|assortment|multipack|multi\s*pack|duo|trio|set|block|sheet|strip)\b/i.test(
       text
     );
   const multiplePairs =

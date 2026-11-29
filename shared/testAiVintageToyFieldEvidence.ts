@@ -226,7 +226,7 @@ function titleObservations(field: VintageToyEvidenceField, title: string, expect
       const labeled = /\b(?:release\s*year|released(?:\s+in)?|year\s+of\s+manufacture|manufactur(?:ed|e)(?:\s+year|\s+in)?|year)\s*[:=-]?\s*$/i.test(before)
         && !/\b(?:vehicle|model)\s+year\s*[:=-]?\s*$/i.test(before);
       const completedPieceCount = /\b\d+\s+(?:pieces?|pcs|parts?)\s*$/i.test(before);
-      if (!labeled && (/[$£€#]\s*$/.test(before) || (!completedPieceCount && /\b(?:cert(?:ificate|ification)?|price|cost|grade|rating|score|pieces?|count|quantity|set|model|item|stock|catalog|lot)(?:\s*(?:number|no|id))?\s*[:#=-]?\s*$/i.test(before))
+      if (!labeled && (/[$£€#]\s*$/.test(before) || /\b(?:auction(?:\s+(?:ends?|ended|closing))?|transaction|sold|sale|purchase|purchased)\b/i.test(before) || (!completedPieceCount && /\b(?:date|cert(?:ificate|ification)?|price|cost|grade|rating|score|pieces?|count|quantity|set|model|item|stock|catalog|lot)(?:\s*(?:number|no|id))?\s*[:#=-]?\s*$/i.test(before))
         || new RegExp(`\\b(?:${COMPANIES})\\s*[:=-]?\\s*$`, 'i').test(before)
         || /^\s*(?:pieces?|pcs|parts?|dollars?|usd|gbp|eur)\b/i.test(after))) continue;
       // A year immediately identifying a real-world vehicle model is not its toy release.

@@ -12,6 +12,12 @@ export function stampCertificateMetadataText(value: unknown, category: string): 
 /** Disregard date notation misplaced inside a structured item-metadata field. */
 export function stampCertificateMetadataFieldText(value: unknown, category: string, field = ''): string {
   const original = String(value ?? '');
+  // A provider may put the complete certificate label in any structured
+  // field. In non-certifier fields, PSE plus its month/year is not metadata
+  // for that field and must become unknown.
+  if (category.toLowerCase().replace(/[^a-z0-9]+/g, '') === 'stamps'
+    && /^\s*PSE\s*(?:[(“"'‘]\s*)?\d+\s*\/\s*\d+(?:\s*[)”"'’])?\s*(?:cert(?:ificate)?\.?)?\s*$/i.test(original)
+    && !/^(?:certificationcompany|gradingcompany|grader)$/i.test(field.toLowerCase().replace(/[^a-z0-9]/g, ''))) return '';
   const semantic = stampCertificateMetadataText(original, category);
   if (semantic === original) return original;
   // PSE remains evidence only in a certification-company field. Otherwise keep
