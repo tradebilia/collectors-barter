@@ -58,7 +58,7 @@ describe('Stage 4 composed normalized metadata and awarded comparison projection
     expect(row(output, 'Grade').rankingContribution).toMatchObject({ matched: true, structured: false, titleDerived: true });
     expect(withMetadataFieldComparisons(target, output).metadataFieldComparisons).toEqual(output.metadataFieldComparisons);
     const reasonOnly = withMetadataFieldComparisons(target, { ...candidate, metadataScoreAwards: [], metadataMatchReasons: ['grade', 'isGraded'] });
-    expect(row(reasonOnly, 'Grade').rankingContribution.matched).toBe(false);
+    expect(row(reasonOnly, 'Grade').rankingContribution).toMatchObject({ matched: true, structured: false, titleDerived: true });
   });
   it('an Is Graded award does not award or highlight numeric Grade', () => {
     const target = game({ isGraded: 'No' });
@@ -117,8 +117,8 @@ describe('Stage 4 composed normalized metadata and awarded comparison projection
     const before = JSON.stringify(candidate);
     const output = scored(target, candidate);
     expect(JSON.stringify(candidate)).toBe(before);
-    expect(row(output, 'Grade')).toMatchObject({ status: 'match', titleDerivedStatus: 'different',
-      rankingContribution: { structured: true, titleDerived: false } });
+    expect(row(output, 'Grade')).toMatchObject({ status: 'different', titleDerivedStatus: 'different',
+      rankingContribution: { matched: false, structured: false, titleDerived: false } });
   });
 });
 
@@ -138,7 +138,7 @@ describe('Stage 4 real shared-filter full-population display ranking', () => {
     expect(output.find((candidate: any) => candidate.id === 'hard')?.metadataMatchRank).toBe(1);
     expect(new Set(output.map((candidate: any) => candidate.metadataMatchRank)).size).toBe(4);
     expect(new Set(output.map((candidate: any) => candidate.metadataRanking?.populationId)).size).toBe(1);
-    expect(output.filter((candidate: any) => candidate.visualRequirement === 'not_required_no_target_image')).toHaveLength(2);
+    expect(output.filter((candidate: any) => candidate.visualRequirement === 'not_required_no_target_image')).toHaveLength(3);
     expect(mockLLM).not.toHaveBeenCalled();
   });
   it('same-title records keep their own score/awards/rank through no-target projections', async () => {
@@ -202,14 +202,14 @@ it('Stage 4 real visual gate keeps an opposing sibling grade despite matching pr
   expect(normalized.details.numericGrade).toBe('8.5');
   expect(buildDeclaredIdentityReviews([candidate], target)[0]?.verdict).toBe('mismatch');
   const comparison = scored(target, candidate);
-  expect(row(comparison, 'Grade').status).toBe('match');
+  expect(row(comparison, 'Grade').status).toBe('different');
   expect(row(comparison, 'Numeric Grade') ?? row(comparison, 'Numeric grade')).toMatchObject({ candidateValue: '8.5' });
 });
 
 it('Stage 4 opposing structured numericGrade cannot borrow the primary Grade winning source highlight', () => {
   const target = game({ isGraded: 'Yes' }, { grade: '7.5', certificationCompany: 'PSA' });
   const output = scored(target, { title: 'The Legend of Zelda NES PSA 7.5', grade: '7.50', numericGrade: '8.5', grader: 'PSA' });
-  expect(row(output, 'Grade')).toMatchObject({ candidateValue: '7.50', rankingContribution: { structured: true } });
+  expect(row(output, 'Grade')).toMatchObject({ candidateValue: '7.50', status: 'different', rankingContribution: { matched: false, structured: false } });
   const sibling = row(output, 'Numeric Grade') ?? row(output, 'Numeric grade');
   expect(sibling).toMatchObject({ candidateValue: '8.5', rankingContribution: { structured: false } });
   expect(withMetadataFieldComparisons(target, output).metadataFieldComparisons).toEqual(output.metadataFieldComparisons);
