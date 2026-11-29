@@ -1,5 +1,6 @@
 /** Explanation-only metadata ranking provenance; never identity/pricing authority. */
 export type RankingAwardEvidence = {
+  path?: string;
   field: string;
   source: "structured" | "title";
   value?: string;
@@ -55,7 +56,7 @@ const FIELD_ALIASES: ReadonlyArray<readonly [string, readonly string[]]> = [
   ["numberOfPins", ["pinCount"]],
   ["numberOfStamps", ["stampCount"]],
   ["numberOfCardsInSet", ["cardCount", "numberOfCards"]],
-  ["scottNumber", ["catalogNo"]],
+  ["scottNumber", []],
   ["hingeStatus", ["hinged"]],
   ["gumType", ["gum", "gumCondition"]],
   ["overprintSurcharge", ["overprint"]],
@@ -98,6 +99,7 @@ export function rankingAwardFieldKey(field: string, category = "", itemType = ""
   if (categoryKey === "pokemon" && key === "number") return "cardnumber";
   if (categoryKey === "vintagetoys" && ["setnumber", "setno"].includes(key)) return "setnumber";
   if (categoryKey === "vintagetoys" && ["piececount", "pieces", "numberofpieces"].includes(key)) return "piececount";
+  if (categoryKey === "music" && ["catalogno", "catno", "catalognumber"].includes(key)) return "catalognumber";
   if (categoryKey === "stamps" && ["scottnumber", "catalognumber", "catalogno"].includes(key)) return "scottnumber";
   return ALIAS_KEYS.get(key) ?? key;
 }

@@ -6,7 +6,7 @@ type ScoringEvidence = {
   source: string;
   awardedPoints: number;
   shared?: boolean;
-  evidence: Array<{ field: string; source: string; value?: string }>;
+  evidence: Array<{ field: string; source: string; value?: string; path?: string }>;
 };
 
 type RankingContribution = {
@@ -87,7 +87,7 @@ export function MetadataComparisonTable({ listing }: { listing: any }) {
   const potentialTotal = comparisons.reduce((sum: number, comparison: any) => sum + Number(comparison.rankingContribution?.potentialPoints ?? 0), 0);
   const availablePotential = comparisons.reduce((sum: number, comparison: any) => {
     const target = String(comparison.targetValue ?? '').trim().toLowerCase();
-    return target && !['unknown', 'n/a', 'na', 'none'].includes(target)
+    return target && (!['unknown', 'n/a', 'na', 'none'].includes(target) || comparison.fieldKey === 'missingPins' && target === 'none')
       ? sum + Number(comparison.rankingContribution?.potentialPoints ?? 0) : sum;
   }, 0);
   return <details className="mt-1 rounded border border-cyan-700/30 bg-cyan-950/20 p-1.5">
@@ -104,7 +104,7 @@ export function MetadataComparisonTable({ listing }: { listing: any }) {
         const label = metadataContributionTooltip(contribution);
         // Canonical Single Coin rows already resolve structured/title conflicts
         // on the server. A scored title cannot erase a different provider fact.
-        const titleMatch = !comparison.scoreComponent
+        const titleMatch = comparison.status !== 'different' && !comparison.scoreComponent
           && comparison.titleDerivedStatus === 'match' && contribution?.titleDerived === true;
         return <tr key={`${comparison.targetField}-${comparisonIndex}`} className="border-b border-gray-800/60 align-top">
           <td className="p-1 font-semibold"><span className={termClass(contribution)} title={label}>{comparison.targetField || 'Unknown field'}</span>{label && <div className="mt-1 font-normal text-sky-200" data-ranking-contribution>{label}</div>}</td>
@@ -113,6 +113,12 @@ export function MetadataComparisonTable({ listing }: { listing: any }) {
           <td className="max-w-[150px] break-words p-1 text-gray-200">{comparison.candidateValue || 'Unknown'}</td>
           <td className="max-w-[250px] break-words p-1 text-gray-200">
             <span className={titleClass(contribution)} title={contribution?.titleDerived ? label : undefined}>{comparison.titleDerivedValue || 'Unknown'}</span>
+            {metadataSelectedScoringEvidence(contribution).filter(selected => !selected.evidence.length || selected.evidence.some(evidence => String(evidence.value ?? '').trim().toLowerCase() !== String(comparison.titleDerivedValue ?? '').replace(/\s*\((?:detected|inferred)\s+(?:in|from)\s+title\)\s*$/i,'').trim().toLowerCase())).map((selected,index) => <div key={index} className="mt-1 text-[10px] text-slate-400" data-ranking-selected-evidence>
+              {selected.evidence.length ? selected.evidence.map((evidence,evidenceIndex) => <div key={evidenceIndex}>
+                <span className={evidence.source === 'title' ? 'text-violet-200' : 'text-cyan-200'}>{scoringSourceLabel(evidence.source)} · {evidence.path || evidence.field}: {evidence.value || 'Value not recorded'}</span>
+              </div>) : <span>{scoringSourceLabel(selected.source)} · exact witness not recorded</span>}
+              {selected.shared && <span>Shared component source; no additional points.</span>}
+            </div>)}
           </td>
           <td className="p-1 text-center font-semibold text-slate-300" data-ranking-potential-points title="Maximum points available for this field under the active ranking model">{contribution?.potentialPoints ?? contribution?.awardedPoints ?? contribution?.points ?? 0}</td>
           <td className="p-1 text-center font-semibold text-amber-200" data-ranking-score>{rowScores.scores[comparisonIndex] ?? 0}</td>
