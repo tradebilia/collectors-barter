@@ -617,9 +617,13 @@ export function autographMarketRelevanceScore(listing: VisualSourceCandidate, ta
   const objectWitness: ScoreEvidence = !envelopeTitle && structuredObject && objectRead ? objectRead : { value: candidate.title, source: 'title', field: 'signedItemType' };
   const categoryRead = scoreCandidateEvidence(listing, ['autographCategory', 'category', 'sport', 'entertainmentType']);
   const categoryWitness: ScoreEvidence = categoryRead ?? { value: candidate.title, source: 'title', field: 'autographCategory' };
+  const categoryObservations = originalComponentObservations(listing, ['autographCategory', 'category', 'signatureCategory', 'sport', 'entertainmentType'], 'candidate').observations;
+  const categoryConflict = categoryObservations.some((observation, index) => categoryObservations.slice(index + 1).some(other => autographMarketValue(observation.rawScalar) !== autographMarketValue(other.rawScalar)));
   const candidateCategory = categoryRead
     ? autographMarketValue(categoryRead.value)
     : autographCategoryFromTitle(candidate.title);
+  const titleCategory = autographCategoryFromTitle(candidate.title);
+  const categoryTitleConflict = Boolean(targetCategory && titleCategory && targetCategory !== titleCategory);
   const authRead = scoreCandidateEvidence(listing, ['authenticationCompany', 'customAuthenticationCompany', 'certificationCompany', 'authenticator', 'gradingCompany']);
   const candidateAuth = autographCandidateAuthentication(listing, authRead ? autographMarketValue(authRead.value) : '');
   const candidateDetails = candidateStructuredDetails(listing);
@@ -632,6 +636,9 @@ export function autographMarketRelevanceScore(listing: VisualSourceCandidate, ta
   const authWitness: ScoreEvidence = authRead ?? { value: candidateAuth, source: 'title', field: 'authenticationCompany' };
   const authStateWitness=newAuthStateTitleConflict ? {value:canonicalCandidateTitle(listing),source:'title' as const,field:'authenticated'} : authStateRead ?? authWitness;
   const inscriptionRead = scoreCandidateEvidence(listing, ['inscription', 'inscriptionText', 'inscriptionPresent', 'personalization']);
+  const inscriptionObservations = originalComponentObservations(listing, ['inscription', 'inscriptionText', 'inscriptionPresent', 'personalization'], 'candidate').observations;
+  const inscriptionTextObservations = inscriptionObservations.filter(observation => !/^(?:yes|no|true|false|1|0)$/i.test(meaningfulMetadataText(observation.rawScalar)));
+  const inscriptionConflict = inscriptionTextObservations.some((observation, index) => inscriptionTextObservations.slice(index + 1).some(other => autographMarketValue(observation.rawScalar) !== autographMarketValue(other.rawScalar)));
   const candidateInscription = autographMarketValue(inscriptionRead?.value);
   const matched: string[] = [];
   const unknown: string[] = [];
@@ -648,11 +655,12 @@ export function autographMarketRelevanceScore(listing: VisualSourceCandidate, ta
   const addOriginal=(field:'signer'|'signedItemType'|'authenticated'|'authenticationCompany',points:number,label:string)=>{const assessment=autographsOriginalAssessment(listing,targetMetadata,field);if(scoreResult(assessment.predicate)===true){score+=points;matched.push(label);awards.push(scoreAward(field,points,assessment.predicate));}else if(scoreResult(assessment.predicate)===null)unknown.push(label);};
   addOriginal('signer',35,'signer');
   addOriginal('signedItemType',25,'signed item type');
-  compare(targetCategory, candidateCategory || autographMarketValue(candidate.title), 10, "autograph category", 'autographCategory', categoryWitness);
+  if (categoryConflict || categoryTitleConflict) unknown.push('autograph category');
+  else compare(targetCategory, candidateCategory || autographMarketValue(candidate.title), 10, "autograph category", 'autographCategory', categoryWitness);
   addOriginal('authenticated',10,'authenticated');
   addOriginal('authenticationCompany',10,'authentication company');
   if (!meaningfulMetadataText(targetInscription) || !candidateInscription) unknown.push("inscription");
-  else if (targetInscription === candidateInscription || targetInscription.includes(candidateInscription) || candidateInscription.includes(targetInscription)) { score += 10; matched.push("inscription"); awards.push(scoreAward('inscription', 10, scoreMatch(true, inscriptionRead))); }
+  else if (!inscriptionConflict && (targetInscription === candidateInscription || targetInscription.includes(candidateInscription) || candidateInscription.includes(targetInscription))) { score += 10; matched.push("inscription"); awards.push(scoreAward('inscription', 10, scoreMatch(true, inscriptionRead))); }
   return { score, matched, unknown, awards };
 }
 
@@ -2692,6 +2700,16 @@ function musicMaterialConflicts(targetMetadata: string, listing: VisualSourceCan
 function comparisonMetadataAliases(key: string, category = ''): string[] {
   const groups = [
     ...(category === 'stamps' ? [["hinged", "hingeStatus"]] : []),
+    ...(category === 'stamps' ? [["scottNumber", "scottNo", "catalogNumber", "catalogNo"]] : []),
+    ...(category === 'stamps' ? [["country", "issuingCountry"]] : []),
+    ...(category === 'stamps' ? [["year", "issueYear"]] : []),
+    ...(category === 'stamps' ? [["denomination", "faceValue"]] : []),
+    ...(category === 'stamps' ? [["setNameDescription", "setName", "series"]] : []),
+    ...(category === 'stamps' ? [["sheetType", "setType", "format"]] : []),
+    ...(category === 'stamps' ? [["numberOfStamps", "stampCount", "quantity"]] : []),
+    ...(category === 'stamps' ? [["mintOrUsed", "condition", "status"]] : []),
+    ...(category === 'stamps' ? [["gumType", "gum", "gumCondition"]] : []),
+    ...(category === 'stamps' ? [["overprintSurcharge", "overprint", "surcharge"]] : []),
     ...(category === 'coins' ? [["variety", "varietyName", "coin", "coinType", "series", "coinSeries"]] : []),
     ...(category === 'coins' ? [["mintMark", "mint"]] : []),
     ["grade", "numericGrade", "professionalGrade", "finalGrade"],
@@ -2715,6 +2733,10 @@ function comparisonMetadataAliases(key: string, category = ''): string[] {
   return group ? [key, ...group.filter((alias) => normalizedFieldKey(alias) !== normalized)] : [key];
 }
 function comparisonCandidateFieldValue(listing: VisualSourceCandidate, details: Record<string, unknown>, key: string, category = ''): string {
+	if (category === 'autographs' && /^(?:authenticationIncluded|authenticated|authenticationStatus|isAuthenticated)$/i.test(key)) {
+		const rawAuthentication = candidateMetadataValue(listing, details, comparisonMetadataAliases(key, category));
+		if (/^mixed$/i.test(rawAuthentication.trim())) return comparisonValue(rawAuthentication);
+	}
 	if (category === 'stamps' && /^(?:hinged|hingeStatus)$/i.test(key)) {
 		return comparisonValue(scoreCandidateEvidence(listing, ['hinged', 'hingeStatus'], [], { details, category: 'stamps' })?.value);
 	}
@@ -2732,7 +2754,9 @@ function movieTitleDerivedValue(title: string, key: string): string {
     .replace(/^\s*(?:new|used|pre[- ]owned)\s+/i, "")
     .replace(/[,:;\-]+\s*$/, "")
     .trim();
-  return identity || "Unknown";
+  return identity
+    .replace(/\s+(?:dvd|blu[- ]?ray|4k\s+uhd|vhs|laser\s*d(?:i|)sc)\b.*$/i, "")
+    .trim() || "Unknown";
 }
 function titleGradeEvidence(title: string, category = ""): { grader: string; grade: string } | null {
   const observed = parseSourceGradeFromTitle(title, { category });
@@ -2865,8 +2889,8 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
 			const label = title.match(/\b(?:DGC|DGCC|Geffen(?:\s+Records?)?)\b/i)?.[0];
 			return label ? `${/^dgc{1,2}$/i.test(label) ? label.toUpperCase() : "Geffen Records"} (detected in title)` : "Unknown";
 		}
-		if (category === "movies" && /^(?:sealed|sealedStatus|packaging)$/i.test(key)) {
-      const state = title.match(/\b(?:factory\s+sealed|sealed|opened|used)\b/i)?.[0];
+			if (category === "movies" && /^(?:sealed|sealedStatus|packaging)$/i.test(key)) {
+	      const state = title.match(/\b(?:factory\s+sealed|unsealed|sealed|opened|used)\b/i)?.[0];
       const value = state ? movieBoolean(state) : "";
       return value ? `${value === 'yes' ? 'Yes' : 'No'} (inferred from title)` : "Unknown";
     }
@@ -2921,9 +2945,16 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
 						? `${targetText} (detected in title)` : "Unknown";
 				}
 			}
-				if (/^(?:title|listingTitle|itemTitle)$/i.test(key)) return comparisonValue(category === 'stamps' ? firstTitle : title);
-	if (/^(?:year|releaseYear)$/i.test(key)) {
-		return title.match(/\b(?:17|18|19|20)\d{2}\b/)?.[0] ?? "Unknown";
+				if (/^(?:title|listingTitle|itemTitle)$/i.test(key)) {
+          if (category === 'movies' && meaningfulMetadataText(targetValue) && movieValuesAgree(targetValue, title)) {
+            return `${comparisonValue(targetValue)} (detected in title)`;
+          }
+          return comparisonValue(category === 'stamps' ? firstTitle : title);
+				}
+			if (/^(?:year|releaseYear)$/i.test(key)) {
+				return category === 'movies' ? movieReleaseYearFromTitle(title) || "Unknown"
+				  : category === 'stamps' || category === 'autographs' ? stampIssueYearFromTitle(title) || "Unknown"
+				  : title.match(/\b(?:17|18|19|20)\d{2}\b/)?.[0] ?? "Unknown";
 	}
 	if (/^(?:grade|numericGrade|professionalGrade|finalGrade|gameGrade)$/i.test(key)) {
 		return titleGradeEvidence(title, category)?.grade ?? "Unknown";
@@ -2941,9 +2972,9 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
 		if (completeness === "yes") return "Yes (inferred from title)";
 		return "Unknown";
 	}
-	if (/^(?:sealed|factorySealed|sealedStatus|unopened|unopenedProduct)$/i.test(key)) {
+		if (/^(?:sealed|factorySealed|sealedStatus|unopened|unopenedProduct)$/i.test(key)) {
 		if (/\b(?:unsealed|opened|open\s+box)\b/i.test(title)) return "No (inferred from title)";
-		if (/\b(?:factory\s+sealed|sealed|unopened)\b/i.test(title)) return "Yes (inferred from title)";
+			if (/\b(?:factory\s+sealed|sealed|unopened)\b/i.test(title) && !/\bunsealed\b/i.test(title)) return "Yes (inferred from title)";
 		return "Unknown";
 	}
 		if (category !== "pokemon" && /^(?:packagingType|packaging|form|saleForm)$/i.test(key)) {
@@ -3039,20 +3070,21 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
         const canonical = /^(?:u\.?s\.?a?\.?)$/i.test(country) ? "United States" : country;
         return `${canonical} (detected in title)`;
       }
-      if (/^(?:scottNumber|scottNo|catalogNumber|catalogNo)$/i.test(key)) {
+	      if (/^(?:scottNumber|scottNo|catalogNumber|catalogNo)$/i.test(key)) {
         const scott = stampScottNumberFromTitle(title);
-        return scott ? `${scott} (detected in title)` : "Unknown";
-      }
+	        return scott ? `${scott} (detected in title)` : "Unknown";
+	      }
+	      if (/^(?:setName|setNameDescription|series)$/i.test(key)) return "Unknown";
       if (/^(?:denomination|faceValue)$/i.test(key)) {
         const denomination = stampDenominationEvidenceFromTitle(title, stampCandidateCountry(listing, stampCountry))[0];
         return denomination ? `${denomination.value} (detected in title)` : "Unknown";
       }
       if (/^(?:sheetType|setType|format)$/i.test(key)) {
-        const sheetType = /\b(?:mint\s+set|sheet|block|set)\b/i.test(title) ? comparisonValue(targetValue) : "";
+        const sheetType = title.match(/\b(?:mint\s+set|sheet|block|set)\b/i)?.[0] ?? "";
         return sheetType ? `${sheetType} (detected in title)` : "Unknown";
       }
-      if (/^(?:numberOfStamps|stampCount)$/i.test(key)) {
-        const count = title.match(/\b(\d+)\s+stamps?\b/i)?.[1];
+	      if (/^(?:numberOfStamps|stampCount)$/i.test(key)) {
+	        const count = stampCountFromTitle(title);
         return count ? `${count} (detected in title)` : "Unknown";
       }
       if (/^(?:mintOrUsed|condition)$/i.test(key)) {
@@ -3417,6 +3449,9 @@ function normalizeModelPotentialPoints(rows: MetadataFieldComparison[], category
 function comparisonStatus(targetValue: string, candidateValue: string, category = "", key = "", country = "", mintContext?: { target: CoinMintContext; candidate: CoinMintContext }, singleCoinVariety = false, singleCoinDenomination = false): MetadataFieldComparison["status"] {
 	if (!meaningfulMetadataText(targetValue) || !meaningfulMetadataText(candidateValue)) return "unknown";
     const bareCandidate = candidateValue.replace(/\s*\((?:detected|inferred)\s+(?:in|from)\s+title\)\s*$/i, '');
+    if (category === 'stamps' && /^(?:gum|gumType|gumCondition)$/i.test(key)) {
+      return stampGumComparable(targetValue) === stampGumComparable(bareCandidate) ? 'match' : 'different';
+    }
 	if (singleCoinDenomination && isUsCoinDenominationCountry(country)) {
       // Exact existing half-dollar units only, not generic amount inference.
       // Display equivalence does not add an award or change an identity gate.
@@ -3620,7 +3655,11 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
       return {...row,status:scoreResult(sound)===true || scoreResult(lights)===true ? 'match' : row.status};
     }
     const coinComponent=category==='coins' && (!type || type==='single_coin') ? coinComparisonComponent(row.fieldKey??row.targetField) : undefined;
-    const owner=scopedMetadataOwner(category,type,row.fieldKey??row.targetField)
+    const owner=(category==='stamps' && row.fieldKey==='gumType'
+      ? {component:'gumType',fieldKey:'gumType',targetAliases:['gum','gumType','gumCondition'],candidateAliases:['gum','gumType','gumCondition'],rowAliases:['gumType','gum','gumCondition']}
+      : category==='stamps' && row.fieldKey==='setName'
+      ? {component:'setName',fieldKey:'setName',targetAliases:['setNameDescription','setName','series'],candidateAliases:['setNameDescription','setName','series'],rowAliases:['setName','setNameDescription','series']}
+      : scopedMetadataOwner(category,type,row.fieldKey??row.targetField))
       ?? (category==='vintage_toys' && row.scoreComponent && toysOriginalAssessment(listing,targetMetadata,row.scoreComponent) ? {component:row.scoreComponent,fieldKey:row.fieldKey!,targetAliases:[],candidateAliases:[],rowAliases:[]} : undefined)
       ?? (category==='autographs' && row.fieldKey==='authenticationIncluded' ? {component:'authenticated',fieldKey:'authenticationIncluded',targetAliases:['authenticationIncluded','authenticated','authenticationStatus','isAuthenticated'],candidateAliases:['authenticationIncluded','authenticated','authenticationStatus','isAuthenticated'],rowAliases:['authenticationIncluded']} : undefined)
       ?? (coinComponent && ['yearDate','numericGrade','gradingCompany'].includes(coinComponent.scorerField)
@@ -3672,13 +3711,26 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
     }
     const awards=(listing.metadataScoreAwards??[]).filter(award=>award.awardedPoints>0 && (award.field===component || component==='gradingCompany' && award.field==='certificationCompany' || component==='authenticated' && award.field==='authenticationIncluded'));
     awards.forEach(award=>ownedAwards.add(award));
+    if (category === 'stamps' && ['gumType', 'setName'].includes(component) && awards.length === 0) {
+      for (const award of listing.metadataScoreAwards ?? []) {
+        if (award.awardedPoints > 0 && award.field === component) {
+          awards.push(award);
+          ownedAwards.add(award);
+        }
+      }
+    }
     let candidate=observations[0]?.value || (category==='sports_cards' && component==='productName'?'Unknown':row.candidateValue);
     if (observations[0] && /^(?:other|custom)$/i.test(observations[0].value)) candidate=readMetadataValue(details,owner.candidateAliases) || comparisonCandidateFieldValue(listing,details,owner.fieldKey,category);
     if (!meaningfulMetadataText(candidate) && meaningfulMetadataText(row.candidateValue)) candidate=row.candidateValue;
     if(category==='movies' && component==='movieTitle') candidate=observations[0]?.value || 'Unknown';
     if(category==='music' && component==='format') { target=type;candidate=observations[0]?.value || row.candidateValue; }
-    let titleValue=row.titleDerivedValue;
-    if(musicAssessment && component==='releaseYear') titleValue=musicAssessment.titleValue ? `${musicAssessment.titleValue} (detected in title)` : 'Unknown';
+	    let titleValue=row.titleDerivedValue;
+	    if (category==='movies' && ['movieTitle','boxSetName'].includes(component)
+	      && awards.some(award=>award.source==='title')) {
+	      const canonicalTitle=movieTitleDerivedValue(canonicalCandidateTitle(listing),component);
+      if (canonicalTitle && canonicalTitle !== 'Unknown') titleValue=canonicalTitle;
+	    }
+	    if(musicAssessment && component==='releaseYear') titleValue=musicAssessment.titleValue ? `${musicAssessment.titleValue} (detected in title)` : 'Unknown';
     if(videoAssessment && component==='region') titleValue=videoAssessment.titleValue ? `${videoAssessment.titleValue} (detected in title)` : 'Unknown';
     if (coinsAssessment && ['yearDate','originalPackagingIncluded'].includes(component)) titleValue=coinsAssessment.titleValue ? `${coinsAssessment.titleValue} (detected in title)` : 'Unknown';
     let structured=false,titleDerived=false;
@@ -3727,6 +3779,21 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
     const structuredStatus=ownerCompare(target,candidate);
     let titleStatus=ownerCompare(target,titleValue ?? '');
     let status=structuredStatus==='different'?'different':structuredStatus==='match'?'match':titleStatus;
+    const stampObservationConflict = category === 'stamps' && observations.some((observation, index) =>
+      observations.slice(index + 1).some(other => ownerCompare(observation.value, other.value) === 'different'));
+    if (stampObservationConflict) status = 'different';
+    if (category === 'stamps' && ['format','sheetType'].includes(component)
+      && meaningfulMetadataText(titleValue) && titleStatus === 'different') status = 'different';
+    if (category === 'autographs' && component === 'autographCategory') {
+      const categoryConflict = observations.some((observation, index) => observations.slice(index + 1).some(other => autographMarketValue(observation.value) !== autographMarketValue(other.value)));
+      const titleCategory = autographCategoryFromTitle(canonicalCandidateTitle(listing));
+      if (categoryConflict || meaningfulMetadataText(titleCategory) && titleStatus === 'different') status = 'different';
+    }
+    if (category === 'autographs' && component === 'inscription') {
+      const inscriptionTextObservations = observations.filter(observation => !/^(?:yes|no|true|false|1|0)$/i.test(meaningfulMetadataText(observation.value)));
+      const inscriptionConflict = inscriptionTextObservations.some((observation, index) => inscriptionTextObservations.slice(index + 1).some(other => autographMarketValue(observation.value) !== autographMarketValue(other.value)));
+      if (inscriptionConflict) status = 'different';
+    }
     // Literal watermark scorer evidence is selected provenance, not new parser vocabulary.
     if(category==='stamps' && ['watermark','format','overprintSurcharge'].includes(component) && structuredStatus==='unknown' && titleDerived) status='match';
     if (row.status==='different' && observations.length===0 && meaningfulMetadataText(row.candidateValue)) status='different';
@@ -3777,6 +3844,10 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
       status=structured || titleDerived ? 'match' : row.status;
       if(titleDerived && !meaningfulMetadataText(titleValue)) titleValue=scoringEvidence.flatMap(award=>award.evidence).filter(evidence=>evidence.source==='title').map(evidence=>evidence.value).filter(Boolean).join('; ');
     }
+    if (stampObservationConflict) {
+      awards.length = 0;
+      scoringEvidence.length = 0;
+    }
     return {...row,...(category==='coins'?{}:{scoreComponent:component}),targetValue:comparisonValue(target),candidateValue:comparisonValue(candidate),titleDerivedValue:titleValue,
       status,titleDerivedStatus:titleStatus,candidateField:row.candidateField,
       ...(explanation?{scoreExplanation:[row.scoreExplanation,explanation].filter(Boolean).join(' ')}:{}),
@@ -3785,7 +3856,11 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
   });
   // Selected genuine composite child may remain informative, never paid twice.
   return result.map(row=>{
-    const owner=scopedMetadataOwner(category,type,row.fieldKey??row.targetField);
+    const owner=category === 'stamps' && row.fieldKey === 'gumType'
+      ? { component:'gumType', fieldKey:'gumType', targetAliases:['gum','gumType','gumCondition'], candidateAliases:['gum','gumType','gumCondition'], rowAliases:['gumType','gum','gumCondition'] }
+      : category === 'stamps' && row.fieldKey === 'setName'
+      ? { component:'setName', fieldKey:'setName', targetAliases:['setNameDescription','setName','series'], candidateAliases:['setNameDescription','setName','series'], rowAliases:['setName','setNameDescription','series'] }
+      : scopedMetadataOwner(category,type,row.fieldKey??row.targetField);
     const coinComponent=category==='coins' && (!type || type==='single_coin') ? coinComparisonComponent(row.fieldKey??row.targetField) : undefined;
     if(category==='vintage_toys' && row.scoreComponent && toysOriginalAssessment(listing,targetMetadata,row.scoreComponent) || category==='autographs' && row.fieldKey==='authenticationIncluded' || owner && row.fieldKey===owner.fieldKey || coinComponent && row.fieldKey===coinComponent.fieldKey && ['yearDate','numericGrade','gradingCompany'].includes(coinComponent.scorerField)) return row;
     const awards=(row.rankingContribution?.awards??[]).filter(award=>!ownedAwards.has(award));
@@ -3913,11 +3988,25 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
     keys.clear();
     canonicalKeys.forEach(key => keys.add(key));
   }
+  if (category === 'stamps') {
+    const stampCanonicalKeys = [...keys].map(key => /^(?:gum|gumType|gumCondition)$/i.test(key)
+      ? 'gumType'
+      : /^(?:setNameDescription|setName|series)$/i.test(key) ? 'setName' : key);
+    keys.clear();
+    stampCanonicalKeys.forEach(key => keys.add(key));
+  }
   const originalKeys = [...keys];
-  const ownerKeys = originalKeys.map(key => scopedMetadataOwner(category, targetType, key)?.fieldKey ?? key);
+  const ownerKeys = originalKeys.map(key => category === 'stamps' && /^(?:gum|gumType|gumCondition)$/i.test(key)
+    ? 'gumType'
+    : category === 'stamps' && /^(?:setNameDescription|setName|series)$/i.test(key)
+    ? 'setName'
+    : scopedMetadataOwner(category, targetType, key)?.fieldKey ?? key);
   keys.clear(); ownerKeys.forEach(key => keys.add(key));
   // Alternate original fields remain visible information, never additional owners.
-  originalKeys.forEach(key => { if (scopedMetadataOwner(category,targetType,key)?.fieldKey !== key) keys.add(key); });
+  originalKeys.forEach(key => {
+    const stampAlias = category === 'stamps' && /^(?:gum|gumCondition|setNameDescription|series)$/i.test(key);
+    if (!stampAlias && scopedMetadataOwner(category,targetType,key)?.fieldKey !== key) keys.add(key);
+  });
   // The listing title supplies evidence for specific metadata fields; it is
   // not itself a scored metadata field. Movie identity is the one deliberate
   // exception because the Movie model awards points on its canonical title row.
@@ -3988,8 +4077,8 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
         ? (musicItemTypeLabel(targetDetails.format) || musicItemTypeLabel(targetType) || undefined)?.replace(/\b\w/g, (letter) => letter.toUpperCase())
         : category === "music" && /^(?:condition|mediaCondition)$/i.test(key)
         ? firstMeaningfulValue(targetDetails.condition, targetDetails.mediaCondition, metadataValue(targetMetadata, key), resolvedVisualFieldValue(metadataValue(targetMetadata, key), targetDetails, key))
-        : category === "autographs" && /^(?:authenticationIncluded|authenticated|authenticationStatus|isAuthenticated)$/i.test(key)
-        ? autographTargetAuthenticationState(targetDetails)
+	        : category === "autographs" && /^(?:authenticationIncluded|authenticated|authenticationStatus|isAuthenticated)$/i.test(key)
+	        ? targetType === 'collection_lot' ? firstMeaningfulValue(targetDetails.authenticationIncluded, targetDetails.authenticated, targetDetails.authenticationStatus, targetDetails.isAuthenticated) : autographTargetAuthenticationState(targetDetails)
         : movieIdentity
         ? firstMeaningfulValue(targetDetails.title, targetDetails.movieTitle, extractTargetTitle(targetMetadata))
         : originalArtContext && /^(?:artworkTitleCharacter|artworkTitle|character)$/i.test(key)
@@ -4071,7 +4160,7 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
 		              && /\benvelopes?\b/i.test(canonicalCandidateTitle(listing));
 		            // Keep raw provider metadata visible, but compare the signed surface
           // identified by the envelope title, just as scoring/admission do.
-          const finalStatus = toyAssessment ? toyAssessment.status : toyContext && states
+            let finalStatus = toyAssessment ? toyAssessment.status : toyContext && states
               ? states.target.state === 'conflicted' || states.candidate.state === 'conflicted' ? 'unknown'
                 : states.target.state === 'unknown' || states.candidate.state === 'unknown' ? 'unknown'
                   : states.target.state === states.candidate.state ? 'match' : 'different'
@@ -4082,6 +4171,10 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
               : category === 'disney_pins' && /^(?:condition|mediaCondition)$/i.test(key) && structuredStatus === 'different'
 	                ? 'soft_difference'
                 : structuredStatus === 'different' ? 'different' : titleDerivedStatus !== 'unknown' ? titleDerivedStatus : structuredStatus;
+            if (category === 'stamps' && ['format','sheetType'].includes(key)
+              && meaningfulMetadataText(titleDerivedValue) && titleDerivedStatus === 'different') finalStatus = 'different';
+            if (category === 'stamps' && meaningfulMetadataText(titleDerivedValue)
+              && titleDerivedStatus === 'different' && !['year','scottNumber'].includes(key)) finalStatus = 'different';
 
 								rows.push({
 								fieldKey: key,
@@ -5866,7 +5959,12 @@ function movieCanonicalText(value: unknown): string {
     .replace(/\bthe\b/g, '').replace(/\b(?:movie|film|dvd|blu\s*ray|4k\s+uhd|vhs|laserd?isc)\b/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 }
 function movieTitleComparable(value: unknown): string {
-  return movieCanonicalText(value)
+  const raw = movieCanonicalText(value);
+  const normalizedRaw = raw.replace(/[^a-z0-9]+/gi, ' ').trim();
+  // A year can be the complete movie title (for example, “1917”). Do not
+  // erase that identity before the equality/containment comparison runs.
+  if (/^(?:17|18|19|20)\d{2}$/.test(normalizedRaw)) return normalizedRaw;
+  return raw
     // Grader and numeric grade are separate Movie scoring fields. Remove the
     // complete holder-grade phrase from product-title comparison so harmless
     // title variants such as `CGC 8.0` versus `CGC 8.0 A` do not lose the
@@ -5919,6 +6017,20 @@ function movieSeasonCountFromText(value: unknown): string {
   }
   return text.match(/\bseasons?\s*(\d+)\b/i)?.[1] ?? '';
 }
+function movieReleaseYearFromTitle(value: unknown): string {
+  const text = String(value ?? '')
+    // Marketplace timing/date fields are not the film's release year.
+    .replace(/\bauction\s+(?:ends?|ended|closing)\b[^\d]{0,12}(?:\d{1,2}[\/-])?\d{1,2}[\/-](?:16|17|18|19|20)\d{2}\b/gi, ' ')
+    .replace(/\b(?:ends?|ended|closing)\s+(?:on\s+)?(?:\d{1,2}[\/-])?\d{1,2}[\/-](?:16|17|18|19|20)\d{2}\b/gi, ' ')
+    .replace(/\b(?:date|dated|issued|certificate|cert|serial|sku|upc|ean|catalog(?:ue)?|cat(?:alog)?\.?\s*(?:no|number)?|price)\s*[#:№-]?\s*(?:\d{1,2}[\/-])?\d{1,2}[\/-]?(?:16|17|18|19|20)\d{2}\b/gi, ' ')
+    .replace(/\b(?:certificate|cert|serial|sku|upc|ean|catalog(?:ue)?|cat(?:alog)?\.?\s*(?:no|number)?|price)\s*[#:№-]?\s*(?:16|17|18|19|20)\d{2}\b/gi, ' ')
+    .replace(/[$£€]\s*\d[\d,]*(?:\.\d+)?/g, ' ')
+    .replace(/\b\d[\d,]*(?:\.\d+)?\s*(?:usd|dollars?|pounds?|euros?)\b/gi, ' ')
+    .replace(/\b\d{1,2}[\/-]\d{1,2}[\/-](?:16|17|18|19|20)\d{2}\b/g, ' ')
+    .replace(/\b(?:16|17|18|19|20)\d{2}\s*[-/]\s*\d{1,2}\b/g, ' ');
+  const years = text.match(/\b(?:17|18|19|20)\d{2}\b/g) ?? [];
+  return years.length === 1 ? years[0] : '';
+}
 function movieFormat(value: unknown): string {
   return normalizedChoice(value)
     .replace(/4k_uhd|uhd_4k|uhd_blu_ray|ultra_hd|ultra_high_definition/g, '4k')
@@ -5931,7 +6043,7 @@ function movieFormat(value: unknown): string {
 function movieBoolean(value: unknown): string {
   const normalized = normalizedChoice(value);
   if (/^(?:yes|true|1|sealed|factory_sealed)$/.test(normalized)) return 'yes';
-  if (/^(?:no|false|0|opened|used)$/.test(normalized)) return 'no';
+  if (/^(?:no|false|0|opened|unsealed|not_sealed|used)$/.test(normalized)) return 'no';
   return '';
 }
 
@@ -6261,7 +6373,9 @@ function stampsIdentityConflict(targetMetadata: string, listing: VisualSourceCan
     );
     if (mintConflict) return mintConflict;
     const targetCount = Number(target.numberOfStamps ?? target.quantity);
-    const candidateCount = Number(stampExplicitValue(listing, ["numberOfStamps", "stampCount", "quantity"], [/(?:set|sheet|contains?|includes?)\s*(\d+)\s+stamps?/i]));
+    const candidateCountValue = stampExplicitValue(listing, ["numberOfStamps", "stampCount", "quantity"], [/(?:set|sheet|contains?|includes?)\s*(\d+)\s+stamps?/i])
+      || stampCountFromTitle(canonicalCandidateTitle(listing));
+    const candidateCount = Number(candidateCountValue);
     if (Number.isFinite(targetCount) && targetCount > 0 && Number.isFinite(candidateCount) && candidateCount > 0 && targetCount !== candidateCount) {
       return `Stamp set size differs: target declares ${targetCount} stamps, but the candidate explicitly declares ${candidateCount}.`;
     }
@@ -7051,7 +7165,7 @@ function movieScoreFormatMatches(targetValue: unknown, listing: VisualSourceCand
 function movieScoreBooleanMatches(targetValue: unknown, listing: VisualSourceCandidate): ScorePredicate {
   const target = movieBoolean(meaningfulMetadataText(targetValue));
   if (!target) return null;
-  const witness = scoreCandidateEvidence(listing, ['sealed', 'sealedStatus', 'packaging'], [/(?:factory\s+sealed|sealed|opened|used)/i]);
+  const witness = scoreCandidateEvidence(listing, ['sealed', 'sealedStatus', 'packaging'], [/(?:factory\s+sealed|unsealed|opened|sealed|used)/i]);
   const candidateValue = witness?.value;
   if (!candidateValue) return null;
   const candidate = movieBoolean(candidateValue);
@@ -7060,7 +7174,10 @@ function movieScoreBooleanMatches(targetValue: unknown, listing: VisualSourceCan
 function movieScoreCountMatches(targetValue: unknown, listing: VisualSourceCandidate): ScorePredicate {
   const target = Number(targetValue);
   if (!Number.isFinite(target) || target <= 0) return null;
-  const read = scoreCandidateEvidence(listing, ['numberOfMovies', 'movieCount'], [/(?:contains?|includes?|set\s+of)\s*(\d+)\s+movies?/i, /\b(\d+)\s*[- ]?(?:disc|movie)\s+(?:box\s+)?set\b/i]);
+  // A disc count describes physical media, not the number of films in a box
+  // set. Only explicit movie-content wording or structured movie-count fields
+  // may populate this owner.
+  const read = scoreCandidateEvidence(listing, ['numberOfMovies', 'movieCount'], [/(?:contains?|includes?|set\s+of)\s*(\d+)\s+movies?/i]);
   const seasonCount = read ? '' : movieSeasonCountFromText(canonicalCandidateTitle(listing));
   const witness = read ?? (seasonCount ? { value: seasonCount, source: 'title' as const, field: 'numberOfMovies' } : null);
   const candidateValue = witness?.value;
@@ -7089,7 +7206,7 @@ function moviesOriginalIdentityAssessment(listing: VisualSourceCandidate, target
   const selected=candidateObservations[0],title=canonicalCandidateTitle(listing);
   const opposed=[...targetObservations,...candidateObservations].some(o=>compare(target,scalar(o))==='different');
   const selectedStatus=selected?compare(target,scalar(selected)):compare(target,title);
-  const status=opposed?'different':selectedStatus==='different'&&!selected?'unknown':selectedStatus;
+  const status=opposed?'different':selectedStatus;
   const witness:ScoreEvidence|null=selected?{field:selected.originalField,value:scalar(selected),source:'structured'}:title?{field:box?'boxSetName':'movieTitle',value:title,source:'title'}:null;
   return {predicate:scoreMatch(status==='unknown'?null:status==='match',witness),status,targetObservations,candidateObservations,compare};
 }
@@ -7131,7 +7248,14 @@ export function moviesIndividualVisualScore(listing: VisualSourceCandidate, targ
   const add = (field: typeof MOVIES_INDIVIDUAL_SCORE_FIELDS[number][0], points: number, result: ScorePredicate) => { if (scoreResult(result) === true) { score += points; matched.push(field); awards.push(scoreAward(field, points, result)); } else if (scoreResult(result) === null) unknown.push(field); };
   add('movieTitle', 25, moviesOriginalIdentityAssessment(listing,targetMetadata).predicate);
   add('format', 25, movieScoreFormatMatches(target.format, listing));
-  add('releaseYear', 15, movieScoreValueMatches(firstMeaningfulValue(target.releaseYear, target.year), listing, ['releaseYear', 'year'], [/(?:^|[^0-9])((?:19|20)\d{2})(?:[^0-9]|$)/]));
+  const releaseYearTarget = firstMeaningfulValue(target.releaseYear, target.year);
+  const releaseYearWitness = scoreCandidateEvidence(listing, ['releaseYear', 'year']);
+  const releaseYearTitle = movieReleaseYearFromTitle(canonicalCandidateTitle(listing));
+  const releaseYearEvidence = releaseYearWitness ?? (releaseYearTitle ? { value: releaseYearTitle, source: 'title' as const, field: 'releaseYear' } : null);
+  add('releaseYear', 15, scoreMatch(
+    releaseYearEvidence && String(releaseYearTarget ?? '').trim() === String(releaseYearEvidence.value).trim(),
+    releaseYearEvidence,
+  ));
   add('edition', 15, movieScoreEditionMatches(target.edition, listing));
   add('region', 5, movieScoreValueMatches(target.region, listing, ['region', 'regionCode'], [/(?:Region\s*[0-9A-C]|NTSC|PAL)/i]));
   add('sealed', 5, movieScoreBooleanMatches(firstMeaningfulValue(target.sealed, target.sealedStatus), listing));
@@ -7258,7 +7382,7 @@ function stampTextMatches(targetValue: unknown, candidateText: string): boolean 
  */
 function stampSetStructuredTitleContradicts(targetValue: unknown, title: string): boolean {
   const name=stampComparable(stampCertificateMetadataText(title,'stamps'));
-  if (!name || /\s/.test(name) || /^(?:unrelated|candidate|observation|collectible|set|sheet|block|stamp|stamps|unknown)$/.test(name)) return false;
+  if (!name || /^(?:unrelated(?:\s+observation)?|candidate(?:\s+observation)?|observation|collectible|set|sheet|block|stamp|stamps|unknown)$/.test(name)) return false;
   // A recognized status/format caption supplies that fact, not a set name.
   // Reuse established normalizers; do not build a new title-name vocabulary.
   const status = stampMintComparable(name);
@@ -7268,6 +7392,27 @@ function stampSetStructuredTitleContradicts(targetValue: unknown, title: string)
     || ['original_gum', 'partial_original_gum', 'disturbed_gum', 'regummed', 'no_gum', 'not_applicable'].includes(gum)
     || classifyStampFormat({ title: name }).key !== 'unknown') return false;
   return stampTextMatches(targetValue,name)===false && Boolean(stampValueConflict(targetValue,name,'set name/description'));
+}
+function stampIssueYearFromTitle(value: unknown): string {
+  const text = String(value ?? '')
+    .replace(/\bauction\s+(?:ends?|ended|closing)\b[^\d]{0,12}(?:\d{1,2}[\/-])?\d{1,2}[\/-](?:16|17|18|19|20)\d{2}\b/gi, ' ')
+    .replace(/\b(?:date|dated|issued|certification\s+number|certificate|cert|serial|price|sku|upc|ean)\s*[#:№-]?\s*(?:\d{1,2}[\/-])?\d{1,2}[\/-]?(?:16|17|18|19|20)?\d{2}\b/gi, ' ')
+    .replace(/\b(?:certification\s+number|certificate|cert|serial|price|sku|upc|ean)(?:\s+number)?\s*[#:№-]?\s*(?:16|17|18|19|20)\d{2}\b/gi, ' ')
+    .replace(/[$£€]\s*\d[\d,]*(?:\.\d+)?/g, ' ')
+    .replace(/\b\d{1,2}[\/-]\d{1,2}[\/-](?:16|17|18|19|20)\d{2}\b/g, ' ')
+    .replace(/\b\d{1,2}[\/-](?:16|17|18|19|20)\d{2}\b/g, ' ')
+    .replace(/\b(?:16|17|18|19|20)\d{2}\s*[-/]\s*\d{1,2}\b/g, ' ');
+  const years = text.match(/\b(?:16|17|18|19|20)\d{2}\b/g) ?? [];
+  return years.length === 1 ? years[0] : '';
+}
+function stampCountFromTitle(value: unknown): string {
+  const text = String(value ?? '')
+    .replace(/[$£€]\s*\d[\d,]*(?:\.\d+)?/g, ' ')
+    .replace(/\b(?:certificate|cert|serial|sku|upc|ean)\s*[#:№-]?\s*\d+\b/gi, ' ')
+    .replace(/\b(?:auction\s+(?:closes?|ends?|ended)|closing|ends?)\b[^\d]{0,12}\d{1,2}[\/-]\d{1,2}(?:[\/-]\d{2,4})?/gi, ' ');
+  return text.match(/\b(?:contains?|includes?|set\s+of)\s*(\d+)\s+stamps?\b/i)?.[1]
+    ?? text.match(/\b(\d+)\s+stamps?\b/i)?.[1]
+    ?? '';
 }
 type StampsOriginalAssessment = SportsOriginalScalarAssessment & {
   compare: (left: string, right: string) => MetadataFieldComparison['status'];
@@ -7291,7 +7436,11 @@ function stampsOriginalAssessment(listing: VisualSourceCandidate, targetMetadata
   const pattern = component === 'scottNumber' ? STAMP_SCOTT_TITLE_PATTERN
     : component === 'country' ? /(?:\b(United States|U\.?S\.?A?\.?|Canada|Mexico|Australia|United Kingdom|Great Britain|France|Germany|Japan)\b)/i
     : /(?:^|[^0-9])((?:16|17|18|19|20)\d{2})(?:[^0-9]|$)/i;
-  const titleWitness = scoreCandidateEvidence({ title: canonicalCandidateTitle(listing) }, [], [pattern], { captureOnly: true, category: 'stamps' });
+  const titleWitness = component === 'year'
+    ? (stampIssueYearFromTitle(canonicalCandidateTitle(listing))
+      ? { value: stampIssueYearFromTitle(canonicalCandidateTitle(listing)), source: 'title' as const, field: 'year' }
+      : null)
+    : scoreCandidateEvidence({ title: canonicalCandidateTitle(listing) }, [], [pattern], { captureOnly: true, category: 'stamps' });
   const opposed = [...targetObservations, ...candidateObservations].some(o => compare(target, scalar(o)) === 'different')
     || Boolean(titleWitness && compare(target, titleWitness.value) === 'different');
   const status = opposed ? 'different' : compare(target, selected ? scalar(selected) : titleWitness?.value ?? '');
@@ -7333,7 +7482,12 @@ export function stampDenominationMatches(targetValue: unknown, listing: VisualSo
 function stampStatusMatches(targetValue: unknown, listing: VisualSourceCandidate, aliases: string[], patterns: RegExp[], normalize: (value: unknown) => string): ScorePredicate {
   const target = normalize(meaningfulMetadataText(targetValue));
   if (!target) return null;
-  const witness = scoreCandidateEvidence(listing, aliases, patterns, { captureOnly: true, category: 'stamps' });
+  const details = candidateStructuredDetails(listing);
+  const structuredAlias = aliases.find((alias) => meaningfulMetadataText(listing[alias]) || meaningfulMetadataText(details[alias]));
+  const explicit = stampExplicitValue(listing, aliases, patterns);
+  const witness: ScoreEvidence | null = explicit
+    ? { value: explicit, source: structuredAlias ? 'structured' : 'title', field: structuredAlias ?? aliases[0] }
+    : null;
   const candidate = witness?.value;
   if (!candidate) return null;
   const normalizedCandidate = normalize(candidate);
@@ -7354,6 +7508,10 @@ function stampFormatMatches(targetMetadata: string, listing: VisualSourceCandida
     return original.key==='unknown'?null:stampFormatsCompatible(targetProfile,original);
   });
 }
+function stampCandidateAliasConflict(listing: VisualSourceCandidate, aliases: readonly string[], equivalent: (left: unknown, right: unknown) => boolean): boolean {
+  const observations = originalComponentObservations(listing, aliases, 'candidate').observations;
+  return observations.some((observation, index) => observations.slice(index + 1).some(other => !equivalent(observation.rawScalar, other.rawScalar)));
+}
 export function stampsSingleVisualScore(listing: VisualSourceCandidate, targetMetadata: string): MetadataScoreResult {
   const target = extractTargetItemDetails(targetMetadata);
   const candidate = normalizeVisualSourceCandidate(listing);
@@ -7364,14 +7522,14 @@ export function stampsSingleVisualScore(listing: VisualSourceCandidate, targetMe
   add('scottNumber', 35, stampsOriginalAssessment(listing,targetMetadata,'scottNumber').predicate);
   add('country', 10, stampsOriginalAssessment(listing,targetMetadata,'country').predicate);
   add('year', 15, stampsOriginalAssessment(listing,targetMetadata,'year').predicate);
-  add('denomination', 10, stampDenominationMatches(target.denomination ?? target.faceValue, listing, target.country ?? target.issuingCountry));
+  add('denomination', 10, stampCandidateAliasConflict(listing, ['denomination','faceValue'], (left,right) => stampDenominationsEquivalent(left, right)) ? false : stampDenominationMatches(target.denomination ?? target.faceValue, listing, target.country ?? target.issuingCountry));
   add('format', 5, stampFormatMatches(targetMetadata, listing));
   add('mintOrUsed', 10, stampStatusMatches(target.mintOrUsed, listing, ['mintOrUsed', 'status'], [/\b(Mint|Used|Unused|CTO)\b/i], stampMintComparable));
-  add('hingeStatus', 3, stampStatusMatches(target.hinged ?? target.hingeStatus, listing, ['hinged', 'hingeStatus'], [/\b(Never Hinged|MNH|Mint Never Hinged|NH|Very Lightly Hinged|VLH|Lightly Hinged|LH|Hinged|MH|H|Heavily Hinged|HH|Hinge Remnant|HR)\b/i], stampHingeComparable));
-  add('gumType', 2, stampStatusMatches(target.gum ?? target.gumType ?? target.gumCondition, listing, ['gum', 'gumType', 'gumCondition'], [/\b(Original Gum|OG|Partial Original Gum|POG|Disturbed Gum|DG|Regummed|RG|Mint No Gum|MNG|No Gum|NG|Issued Without Gum)\b/i], stampGumComparable));
+  add('hingeStatus', 3, stampCandidateAliasConflict(listing, ['hinged','hingeStatus'], (left,right) => stampHingeComparable(left) === stampHingeComparable(right)) ? false : stampStatusMatches(target.hinged ?? target.hingeStatus, listing, ['hinged', 'hingeStatus'], [/\b(Never Hinged|MNH|Mint Never Hinged|NH|Very Lightly Hinged|VLH|Lightly Hinged|LH|Hinged|MH|H|Heavily Hinged|HH|Hinge Remnant|HR)\b/i], stampHingeComparable));
+  add('gumType', 2, stampCandidateAliasConflict(listing, ['gum','gumType','gumCondition'], (left,right) => stampGumComparable(left) === stampGumComparable(right)) ? false : stampStatusMatches(target.gum ?? target.gumType ?? target.gumCondition, listing, ['gum', 'gumType', 'gumCondition'], [/\b(Original Gum|OG|Partial Original Gum|POG|Disturbed Gum|DG|Regummed|RG|Mint No Gum|MNG|No Gum|NG|Issued Without Gum)\b/i], stampGumComparable));
   add('perforation', 5, stampScoreValueMatches(target.perforation, listing, ['perforation'], [/\b(perforated|imperforate|imperf|perforation\s*[0-9.]+)\b/i]));
   add('watermark', 3, preserveSelectedPredicateWitness(stampTextMatches(target.watermark,text),listing,['watermark'],value=>stampTextMatches(target.watermark,value)));
-  add('overprintSurcharge', 2, preserveSelectedPredicateWitness(stampTextMatches(target.overprintSurcharge ?? target.overprint,text),listing,['overprintSurcharge','overprint','surcharge'],value=>stampTextMatches(target.overprintSurcharge ?? target.overprint,value)));
+  add('overprintSurcharge', 2, stampCandidateAliasConflict(listing, ['overprintSurcharge','overprint','surcharge'], (left,right) => stampTextMatches(left, String(right)) === true) ? false : preserveSelectedPredicateWitness(stampTextMatches(target.overprintSurcharge ?? target.overprint,text),listing,['overprintSurcharge','overprint','surcharge'],value=>stampTextMatches(target.overprintSurcharge ?? target.overprint,value)));
   return { score, matched, unknown, awards };
 }
 export function stampsSingleVisualCap(score: number): number { if (score >= 90) return 8; if (score >= 80) return 6; if (score >= 70) return 4; if (score >= 50) return 4; return 0; }
@@ -7387,17 +7545,17 @@ export function stampsSetVisualScore(listing: VisualSourceCandidate, targetMetad
   const setNameRead=scoreCandidateEvidence(listing,['setNameDescription','setName','series'],[],{category:'stamps'});
   const setNameResult=stampTextMatches(setNameTarget,text);
   const setNameTitleConflict=stampSetStructuredTitleContradicts(setNameTarget,candidate.title);
-  add('setName',25,setNameRead && setNameTitleConflict ? false : setNameRead && stampTextMatches(setNameTarget,setNameRead.value) === true ? scoreMatch(true,setNameRead) : preserveSelectedPredicateWitness(setNameResult,listing,['setNameDescription','setName','series'],value=>stampTextMatches(setNameTarget,value)));
+  add('setName',25,setNameRead && setNameTitleConflict || stampCandidateAliasConflict(listing, ['setNameDescription','setName','series'], (left,right) => stampTextMatches(left, String(right)) === true) ? false : setNameRead && stampTextMatches(setNameTarget,setNameRead.value) === true ? scoreMatch(true,setNameRead) : preserveSelectedPredicateWitness(setNameResult,listing,['setNameDescription','setName','series'],value=>stampTextMatches(setNameTarget,value)));
   add('country', 15, stampsOriginalAssessment(listing,targetMetadata,'country').predicate);
   add('year', 15, stampsOriginalAssessment(listing,targetMetadata,'year').predicate);
-  add('sheetType', 15, stampScoreValueMatches(target.sheetType ?? target.format, listing, ['sheetType', 'format'], [/\b(Set|Sheet|Souvenir Sheet|Block|First Day Cover)\b/i]));
+  add('sheetType', 15, stampCandidateAliasConflict(listing, ['sheetType','format'], (left,right) => stampFormatsCompatible(classifyStampFormat({title:String(left),itemDetails:JSON.stringify({format:left})}), classifyStampFormat({title:String(right),itemDetails:JSON.stringify({format:right})}))) ? false : stampScoreValueMatches(target.sheetType ?? target.format, listing, ['sheetType', 'format'], [/\b(Set|Sheet|Souvenir Sheet|Block|First Day Cover)\b/i]));
   const targetCount = Number(target.numberOfStamps ?? target.quantity);
   const countWitness = scoreCandidateEvidence(listing, ['numberOfStamps', 'stampCount', 'quantity'], [/(?:set|sheet|contains?|includes?)\s*(\d+)\s+stamps?/i], { captureOnly: true, category: 'stamps' });
   const candidateCount = Number(countWitness?.value);
-  add('numberOfStamps', 10, scoreMatch(Number.isFinite(targetCount) && targetCount > 0 ? (Number.isFinite(candidateCount) && candidateCount > 0 ? candidateCount === targetCount : null) : null, countWitness));
+  add('numberOfStamps', 10, stampCandidateAliasConflict(listing, ['numberOfStamps','stampCount','quantity'], (left,right) => Number(left) === Number(right)) ? false : scoreMatch(Number.isFinite(targetCount) && targetCount > 0 ? (Number.isFinite(candidateCount) && candidateCount > 0 ? candidateCount === targetCount : null) : null, countWitness));
   add('mintOrUsed', 8, stampStatusMatches(target.mintOrUsed, listing, ['mintOrUsed', 'status'], [/\b(Mint|Used|Mixed|Unused|CTO)\b/i], stampMintComparable));
-  add('grade', 5, coinNumericGradeMatches(targetMetadata, candidate));
-  add('gradingCompany', 4, coinGradingCompanyMatches(targetMetadata, candidate));
+  add('grade', 5, stampCandidateAliasConflict(listing, ['grade','numericGrade','finalGrade','professionalGrade'], (left,right) => compareComparableGrades(left, right, { allowBareNumeric: true, category: 'stamps' }) === 'match') ? false : coinNumericGradeMatches(targetMetadata, candidate));
+  add('gradingCompany', 4, stampCandidateAliasConflict(listing, ['certificationCompany','gradingCompany','grader'], (left,right) => normalizedChoice(left) === normalizedChoice(right)) ? false : coinGradingCompanyMatches(targetMetadata, candidate));
   add('format', 3, stampFormatMatches(targetMetadata, listing));
   return contingentGradingScore(listing, targetMetadata, STAMPS_SET_SCORE_FIELDS, { score, matched, unknown, awards });
 }
