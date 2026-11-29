@@ -178,3 +178,95 @@ export function extractCandidateStructuredMetadata(listing: unknown): TestAiMeta
   }
   return result;
 }
+
+/** Physical input observations only. This ledger has no comparison or scoring policy. */
+export type OriginalMetadataObservation = {
+  inputSide: 'target' | 'candidate';
+  originalField: string;
+  normalizedLookupLabel: string;
+  rawScalar: string | number | boolean | null | undefined;
+  physicalPath: string;
+  arrayIndex?: number;
+  arrayPath?: string;
+  sourceChannel: 'structured';
+  wrapperPriority: number;
+};
+export type OriginalMetadataObservationLedger = {
+  observations: OriginalMetadataObservation[];
+  /** A bounded read is not a proof that unvisited observations agree. */
+  truncated: boolean;
+};
+
+/**
+ * Retain accepted originals before projection priority, normalized-key collapse,
+ * array joining and grade convenience recovery. Admission and budgets mirror
+ * extractCandidateStructuredMetadata; no titles, transported flags or arbitrary
+ * nested objects are promoted. Placeholders remain originals, not contrary facts.
+ */
+export function collectOriginalMetadataObservations(
+  input: unknown, inputSide: OriginalMetadataObservation['inputSide'] = 'candidate',
+): OriginalMetadataObservationLedger {
+  const observations: OriginalMetadataObservation[] = [];
+  const ancestors = new WeakSet<object>();
+  let remaining = 2048;
+  let truncated = false;
+  const childPath = (parent: string, key: string) => parent ? `${parent}.${key}` : key;
+  function add(name: string, value: unknown, path: string, priority: number): void {
+    const label = fieldKey(name);
+    if (!label || NON_IDENTITY.test(label) || WRAPPER_PRIORITY.has(label)
+      || /^(?:metadatascore.*|metadataowner.*|rankingcontribution|scoringevidence|scoreexplanation|reasons?|highlights?|receipts?|providerreceipts?)$/.test(label)) return;
+    function scalar(raw: unknown, physicalPath: string, arrayIndex?: number, arrayPath?: string): void {
+      if (raw !== null && raw !== undefined && !['string', 'number', 'boolean'].includes(typeof raw)) return;
+      observations.push({ inputSide, originalField: name, normalizedLookupLabel: label,
+        rawScalar: raw as OriginalMetadataObservation['rawScalar'], physicalPath,
+        ...(arrayIndex !== undefined ? { arrayIndex, arrayPath } : {}),
+        sourceChannel: 'structured', wrapperPriority: priority });
+    }
+    if (Array.isArray(value)) {
+      if (value.length > 256) truncated = true;
+      value.slice(0, 256).forEach((entry, index) => scalar(entry, `${path}[${index}]`, index, path));
+    } else scalar(value, path);
+  }
+  function visit(value: unknown, depth: number, priority: number, path: string): void {
+    if (depth > 6 || remaining-- <= 0) { truncated = true; return; }
+    if (typeof value === 'string') {
+      if (!/^\s*[\[{]/.test(value)) return;
+      if (value.length > 200000) { truncated = true; return; }
+      try { visit(JSON.parse(value), depth + 1, priority, path); } catch { /* malformed wrapper stays absent */ }
+      return;
+    }
+    if (!value || typeof value !== 'object' || ancestors.has(value)) return;
+    ancestors.add(value);
+    try {
+      if (Array.isArray(value)) {
+        if (value.length > 256) truncated = true;
+        value.slice(0, 256).forEach((entry, index) => visit(entry, depth + 1, priority, `${path}[${index}]`));
+        return;
+      }
+      const record = value as TestAiMetadataRecord;
+      const entries = Object.entries(record);
+      const namedField = readMetadataValue(record, ['name', 'key', 'label', 'propertyName']);
+      const namedValueKey = Object.keys(record).find(key => ['value', 'values', 'propertyvalue'].includes(fieldKey(key)));
+      if (namedField && namedValueKey !== undefined) {
+        add(namedField, record[namedValueKey], childPath(path, namedValueKey), priority);
+        return;
+      }
+      if (entries.length > 512) truncated = true;
+      for (const [name, child] of entries.slice(0, 512)) {
+        const normalized = fieldKey(name);
+        const knownDirect = CANONICAL_FIELDS.has(normalized)
+          || normalized.startsWith('custom') && CANONICAL_FIELDS.has(normalized.slice(6));
+        if (!WRAPPER_PRIORITY.has(normalized) && (depth > 0 || knownDirect)) {
+          add(name, child, childPath(path, name), priority);
+        }
+      }
+      const wrappers = entries.filter(([name]) => WRAPPER_PRIORITY.has(fieldKey(name)))
+        .sort(([left], [right]) => WRAPPER_PRIORITY.get(fieldKey(left))! - WRAPPER_PRIORITY.get(fieldKey(right))!);
+      for (const [name, child] of wrappers) {
+        visit(child, depth + 1, priority + WRAPPER_PRIORITY.get(fieldKey(name))!, childPath(path, name));
+      }
+    } finally { ancestors.delete(value); }
+  }
+  visit(input, 0, 0, '');
+  return { observations, truncated };
+}

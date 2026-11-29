@@ -5,7 +5,7 @@ import { runVisualReviewWindow } from "./testAiVisualReviewScheduler";
 import { coinDenominationObservations, isUsCoinDenominationCountry, isUsCoinHalfDollarDenomination, isUsCoinOneCentDenomination, US_COIN_CENT_TITLE_PATTERN, usCoinCentTitleValues, usCoinCentTitleValue } from "../shared/testAiCoinDenomination";
 import { candidateImageReferences } from "../shared/testAiCandidateImages";
 import { autographAuthenticationCompaniesEquivalent, findMaterialMetadataConflicts, metadataConflictReviewReason, mexicanCoinOneOnzaEquivalent, usCoinOneDollarEquivalent, videoGamePlatformComparable, videoGamePlatformFromTitle } from "../shared/testAiMetadataConflict";
-import { findAutographAuthenticatorInText, normalizeAutographAuthenticator } from "../shared/testAiAutographAuthentication";
+import { AUTOGRAPH_AUTHENTICATORS, findAutographAuthenticatorInText, normalizeAutographAuthenticator } from "../shared/testAiAutographAuthentication";
 import { buildSoldReviewBudget } from "../shared/testAiSalesEvidencePolicy";
 import {
   buildMarketplaceTitleEvidence,
@@ -24,7 +24,7 @@ import { assessVintageToyFieldEvidence, compareVintageToyFieldValues, isVintageT
 import { parseTestAiDetails, resolveTestAiDetailValue } from "../shared/testAiCriteria";
 import { canonicalVideoGameGrader, videoGameGradersEquivalent } from "../shared/videoGameGraderEquivalence";
 import { normalizeVideoGameMetadata } from "../shared/videoGameMetadata";
-import { meaningfulMetadataText, readMetadataValue, extractCandidateStructuredMetadata, metadataBooleanState } from "../shared/testAiMetadataValues";
+import { meaningfulMetadataText, readMetadataValue, extractCandidateStructuredMetadata, metadataBooleanState, collectOriginalMetadataObservations, type OriginalMetadataObservation } from "../shared/testAiMetadataValues";
 import type { MetadataScoreResult, RankingAward, RankingAwardEvidence } from "../shared/testAiRankingAwards";
 import { STAMP_SCOTT_TITLE_PATTERN, compareStampScottNumbers, stampScottNumberFromTitle } from "../shared/stampScottNumber";
 import { rankingAwardContribution, rankingAwardFieldKey } from "../shared/testAiRankingAwards";
@@ -34,7 +34,7 @@ import { freezeMetadataRankingPopulation, bindMetadataRankingPopulation, overlay
 import { parsePokemonCardNumber, comparePokemonCardNumbers, readPokemonCardNumbersFromTitle } from "../shared/testAiPokemonCardNumber";
 import { parseToyNumericValue, readToyNumericTitleEvidence, extractToyNumericTitleEvidence, type ToyNumericField } from "../shared/testAiToyNumericEvidence";
 import { determineExplicitGradingState, type ExplicitGradingState as ObservedExplicitGradingState } from "../shared/testAiExplicitGradingState";
-import { compareComparableGrades, parseComparableGrade, parseSourceGradeFromTitle, findStructuredGradeConflict, type ComparableGrade, type ComparableGradeOptions } from "../shared/testAiGradeComparison";
+import { compareComparableGrades, parseComparableGrade, parseSourceGradeFromTitle, readSourceGradeClaimsFromTitle, findStructuredGradeConflict, type ComparableGrade, type ComparableGradeOptions } from "../shared/testAiGradeComparison";
 import { summarizeVisualExecutionOccurrences, type VisualExecution, type VisualExecutionAttempt, type VisualExecutionCounts, type VisualExecutionReasonCode, type VisualExecutionStage, type VisualExecutionFormat } from "../shared/testAiVisualExecution";
 import { normalizeStampDenomination, stampDenominationEvidenceFromTitle, stampDenominationsEquivalent } from "../shared/testAiStampDenomination";
 import { normalizeStampHingeFamily, normalizeStampHingeStatus as stampHingeComparable, normalizeStampStatus as stampMintComparable } from '../shared/testAiStampStatus';
@@ -527,6 +527,76 @@ export function autographMarketExclusionReason(targetMetadata: string, listing: 
     ?? multiItemLotReason(listing, targetMetadata);
 }
 
+type AutographsOriginalAssessment = SportsOriginalScalarAssessment & {
+  compare: (left: string,right: string) => MetadataFieldComparison['status'];
+  candidateState?: 'yes' | 'no' | '';
+  targetState?: 'yes' | 'no' | '';
+};
+/** Exclusive singleton autograph facts only; genuine signer/company composites remain native. */
+function autographsOriginalAssessment(listing: VisualSourceCandidate,targetMetadata: string,
+  component: 'signer' | 'signedItemType' | 'authenticated' | 'authenticationCompany'): AutographsOriginalAssessment {
+  const stateAliases=['authenticationIncluded','authenticated','authenticationStatus','isAuthenticated'];
+  const aliases=component==='signer'?['signer']:component==='signedItemType'?['signedItemType']
+    :component==='authenticated'?stateAliases:['authenticationCompany','customAuthenticationCompany','certificationCompany'];
+  const candidateAliases=component==='signer'?['signer','autographSigner']:component==='signedItemType'?['signedItemType','autographItemType','itemType','productType','form']
+    :component==='authenticated'?stateAliases:[...aliases,'authenticator','gradingCompany'];
+  const targetObservations=originalTargetComponentObservations(targetMetadata,aliases).observations;
+  const candidateObservations=originalComponentObservations(listing,candidateAliases,'candidate').observations
+    .filter(o=>component!=='signedItemType'||normalizedChoice(o.rawScalar)!=='signed_item');
+  if(component==='authenticated') {
+    const roots=Object.fromEntries(Object.entries(listing).filter(([field])=>stateAliases.some(a=>normalizedFieldKey(a)===normalizedFieldKey(field))));
+    for(const o of originalComponentObservations({details:roots},stateAliases,'candidate').observations.map(o=>({...o,physicalPath:o.physicalPath.replace(/^details\./,''),wrapperPriority:0})))
+      if(!candidateObservations.some(other=>other.physicalPath===o.physicalPath))candidateObservations.unshift(o);
+  }
+  const scalar=(o:OriginalMetadataObservation)=>meaningfulMetadataText(o.rawScalar);
+  const explicitState=(value:string):'yes'|'no'|''=> /^(?:yes|true|1|authenticated|authentic|verified)$/.test(normalizedChoice(value))?'yes'
+    :/^(?:no|false|0|unauthenticated|unverified|not_authenticated|not_verified|without)$/.test(normalizedChoice(value))?'no':'';
+  const registered=(value:string)=>AUTOGRAPH_AUTHENTICATORS.some(c=>normalizeAutographAuthenticator(value)===c.shortName);
+  const compare=(left:string,right:string):MetadataFieldComparison['status']=>{
+    if(!meaningfulMetadataText(left)||!meaningfulMetadataText(right)) return 'unknown';
+    if(component==='authenticated') {const a=explicitState(left),b=explicitState(right);return a&&b?a===b?'match':'different':'unknown';}
+    if(component==='signedItemType') {const a=autographObjectType(left),b=autographObjectType(right);return a&&b?a===b?'match':'different':'unknown';}
+    if(component==='signer') return autographMarketValue(left)===autographMarketValue(right)?'match':'different';
+    return autographAuthenticationCompaniesEquivalent(left,right)?'match':registered(left)&&registered(right)?'different':'unknown';
+  };
+  const details=extractTargetItemDetails(targetMetadata),title=canonicalCandidateTitle(listing);
+  const targetValue=(keys:string[])=>autographMarketValue(firstMeaningfulValue(...keys.map(key=>meaningfulMetadataText(metadataValue(targetMetadata,key))||meaningfulMetadataText(details[key]))));
+  const target=component==='signer'?targetValue(aliases):component==='signedItemType'?autographTargetObjectType(targetMetadata,details)
+    :component==='authenticated'?autographTargetAuthenticationState(details):targetValue(aliases);
+  const candidate=candidateObservations[0];
+  const companyRead=scoreCandidateEvidence(listing,['authenticationCompany','customAuthenticationCompany','certificationCompany','authenticator','gradingCompany']);
+  const nativeCompany=autographCandidateAuthentication(listing,companyRead?autographMarketValue(companyRead.value):'');
+  const titleCompany=findAutographAuthenticatorInText(title);
+  const titleState=autographAuthenticationState(autographCandidateAuthentication(listing,''));
+  const multiArray=component==='signer' && candidateObservations.some(o=>o.arrayPath && candidateObservations.some(other=>other.arrayPath===o.arrayPath && compare(scalar(o),scalar(other))==='different'));
+  const compositeSigner=component==='signer' && [...targetObservations,...candidateObservations].some(o=>(autographSignerCount(scalar(o))??1)>1);
+  const titleCompanies=AUTOGRAPH_AUTHENTICATORS.filter(c=>findAutographAuthenticatorInText(title)===c.shortName || c.aliases.some(alias=>new RegExp(`(?:^|[^A-Za-z0-9])${alias.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}(?:$|[^A-Za-z0-9])`,'i').test(title)));
+  const compositeCompany=component==='authenticationCompany' && (titleCompanies.length>1 || [...targetObservations,...candidateObservations].some(o=>/\b(?:dual|multiple|historical|previously|witnessed|issuer)\b|\s[+&/]\s/i.test(scalar(o))));
+  const deferred=multiArray||compositeSigner||compositeCompany;
+  let opposed=!deferred && Boolean(target && [...targetObservations,...candidateObservations].some(o=>compare(target,scalar(o))==='different'));
+  const signerTitle=component==='signer'?autographSignerFromTitle(title,target):'';
+  if(!deferred && component==='signer' && signerTitle && compare(target,signerTitle)==='different') opposed=true;
+  // Envelope/Paper is an explicitly authorized title precedence, not a global object veto.
+  const envelope=component==='signedItemType' && /\benvelopes?\b/i.test(title);
+  if(component==='signedItemType' && !envelope && autographObjectType(title) && compare(target,title)==='different') opposed=true;
+  if(component==='authenticated' && titleState==='yes' && explicitState(target)==='no') opposed=true;
+  if(!deferred && component==='authenticationCompany' && titleCompany && compare(target,titleCompany)==='different') opposed=true;
+  const nativeStateRead=scoreCandidateEvidence(listing,stateAliases);
+  const noCoa=titleState==='no' && nativeStateRead?.field==='isAuthenticated';
+  if(component==='authenticated' && noCoa) opposed=Boolean(target && (targetObservations.some(o=>compare(target,scalar(o))==='different') || candidateObservations.filter(o=>o.normalizedLookupLabel!=='isauthenticated').some(o=>compare(target,scalar(o))==='different')));
+  let candidateState: 'yes'|'no'|''=noCoa?titleState:nativeStateRead?explicitState(nativeStateRead.value):autographAuthenticationState(nativeCompany);
+  if(component==='authenticated' && candidateObservations.length && !candidateState) candidateState='';
+  const targetState=autographTargetAuthenticationState(details);
+  let result:boolean|null=null,witness:ScoreEvidence|null=null;
+  if(component==='signer') {const read=scoreCandidateEvidence(listing,['signer','autographSigner']);const value=deferred?autographMarketValue(read?.value??autographCandidateSigner(listing,target)):candidate?autographMarketValue(scalar(candidate)):signerTitle;result=target&&value?target===value:null;witness=candidate&&!deferred?{field:candidate.originalField,value:scalar(candidate),source:'structured'}:read??{field:'signer',value:signerTitle,source:'title'};}
+  else if(component==='signedItemType') {const value=envelope?'paper':candidate?autographObjectType(scalar(candidate)):autographCandidateObjectType(listing);result=target&&value?target===value:null;witness=!envelope&&candidate?{field:candidate.originalField,value:scalar(candidate),source:'structured'}:{field:'signedItemType',value:title,source:'title'};}
+  else if(component==='authenticated') {result=targetState&&candidateState?targetState===candidateState:null;witness=noCoa?{field:'authenticated',value:title,source:'title'}:candidate?{field:candidate.originalField,value:scalar(candidate),source:'structured'}:companyRead??{field:'authenticated',value:nativeCompany,source:'title'};}
+  else {const value=candidate?autographCandidateAuthentication(listing,autographMarketValue(scalar(candidate))):nativeCompany;const normalized=normalizedChoice(value);result=target&&normalized?autographAuthenticationCompaniesEquivalent(target,normalized)||target===normalized||target.includes(normalized)||normalized.includes(target):null;witness=candidate?{field:candidate.originalField,value:scalar(candidate),source:'structured'}:companyRead??{field:'authenticationCompany',value:nativeCompany,source:'title'};const state=autographsOriginalAssessment(listing,targetMetadata,'authenticated');if(state.status==='different' || state.candidateState!=='yes' || state.targetState!=='yes') result=null;}
+  if(envelope) opposed=target!=='paper' || candidateObservations.some(o=>candidateObservations.some(other=>compare(scalar(o),scalar(other))==='different')) || targetObservations.some(o=>compare(target,scalar(o))==='different');
+  if(opposed) result=false;
+  return {predicate:scoreMatch(result,witness),status:opposed||result===false||component==='authenticated' && titleState==='no' && explicitState(target)==='yes'?'different':result===true?'match':'unknown',targetObservations,candidateObservations,compare,candidateState:component==='authenticated'&&opposed?'':candidateState,targetState};
+}
+
 export function autographMarketRelevanceScore(listing: VisualSourceCandidate, targetMetadata: string): MetadataScoreResult {
   const details = extractTargetItemDetails(targetMetadata);
   const targetValue = (aliases: string[]) => autographMarketValue(firstMeaningfulValue(...aliases.map((key) => meaningfulMetadataText(metadataValue(targetMetadata, key)) || meaningfulMetadataText(details[key]))));
@@ -575,26 +645,12 @@ export function autographMarketRelevanceScore(listing: VisualSourceCandidate, ta
       : target === candidateValue || target.includes(candidateValue) || candidateValue.includes(target);
     if (matches) { score += points; matched.push(label); awards.push(scoreAward(field, points, scoreMatch(true, witness))); }
   };
-  compare(targetSigner, candidateSigner, 35, "signer", 'signer', signerWitness);
-  compare(targetItemType, candidateItemType || autographMarketValue(candidate.title), 25, "signed item type", 'signedItemType', objectWitness);
+  const addOriginal=(field:'signer'|'signedItemType'|'authenticated'|'authenticationCompany',points:number,label:string)=>{const assessment=autographsOriginalAssessment(listing,targetMetadata,field);if(scoreResult(assessment.predicate)===true){score+=points;matched.push(label);awards.push(scoreAward(field,points,assessment.predicate));}else if(scoreResult(assessment.predicate)===null)unknown.push(label);};
+  addOriginal('signer',35,'signer');
+  addOriginal('signedItemType',25,'signed item type');
   compare(targetCategory, candidateCategory || autographMarketValue(candidate.title), 10, "autograph category", 'autographCategory', categoryWitness);
-  if (targetAuthState && candidateAuthState && targetAuthState === candidateAuthState) {
-    score += 10;
-    matched.push("authenticated");
-    awards.push(scoreAward('authenticated', 10, scoreMatch(true, authStateWitness)));
-  } else {
-    unknown.push("authenticated");
-  }
-  const normalizedCandidateCompany = normalizedChoice(candidateAuth);
-  if (meaningfulMetadataText(targetAuth) && candidateAuthState === "yes" && targetAuthState === "yes"
-    && normalizedCandidateCompany && (autographAuthenticationCompaniesEquivalent(targetAuth, normalizedCandidateCompany)
-      || targetAuth === normalizedCandidateCompany || targetAuth.includes(normalizedCandidateCompany) || normalizedCandidateCompany.includes(targetAuth))) {
-    score += 10;
-    matched.push("authentication company");
-    awards.push(scoreAward('authenticationCompany', 10, scoreMatch(true, authWitness)));
-  } else if (!targetAuth || !candidateAuth || candidateAuthState !== "yes" || targetAuthState !== "yes") {
-    unknown.push("authentication company");
-  }
+  addOriginal('authenticated',10,'authenticated');
+  addOriginal('authenticationCompany',10,'authentication company');
   if (!meaningfulMetadataText(targetInscription) || !candidateInscription) unknown.push("inscription");
   else if (targetInscription === candidateInscription || targetInscription.includes(candidateInscription) || candidateInscription.includes(targetInscription)) { score += 10; matched.push("inscription"); awards.push(scoreAward('inscription', 10, scoreMatch(true, inscriptionRead))); }
   return { score, matched, unknown, awards };
@@ -3558,19 +3614,51 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
       const lights=vintageToyScoreValue(vintageToyScoreTargetValue(targetDetails,['lightsWork']),listing,['lightsWork'],'state',/\blights?\s*(?:works?|working)\b/i,/\blights?\s*(?:doesn.t\s+work|not\s+working)\b/i);
       return {...row,status:scoreResult(sound)===true || scoreResult(lights)===true ? 'match' : row.status};
     }
-    const owner=scopedMetadataOwner(category,type,row.fieldKey??row.targetField);
+    const coinComponent=category==='coins' && (!type || type==='single_coin') ? coinComparisonComponent(row.fieldKey??row.targetField) : undefined;
+    const owner=scopedMetadataOwner(category,type,row.fieldKey??row.targetField)
+      ?? (category==='vintage_toys' && row.scoreComponent && toysOriginalAssessment(listing,targetMetadata,row.scoreComponent) ? {component:row.scoreComponent,fieldKey:row.fieldKey!,targetAliases:[],candidateAliases:[],rowAliases:[]} : undefined)
+      ?? (category==='autographs' && row.fieldKey==='authenticationIncluded' ? {component:'authenticated',fieldKey:'authenticationIncluded',targetAliases:['authenticationIncluded','authenticated','authenticationStatus','isAuthenticated'],candidateAliases:['authenticationIncluded','authenticated','authenticationStatus','isAuthenticated'],rowAliases:['authenticationIncluded']} : undefined)
+      ?? (coinComponent && ['yearDate','numericGrade','gradingCompany'].includes(coinComponent.scorerField)
+        ? {component:coinComponent.scorerField,fieldKey:coinComponent.fieldKey,targetAliases:[...coinComponent.valueAliases],candidateAliases:[...coinComponent.valueAliases],rowAliases:[...coinComponent.rowAliases]} : undefined);
     if(!owner || row.fieldKey!==owner.fieldKey) return row;
     const component=owner.component;
     // These existing Coin Set owners already share its native country/type policy.
-    if (category==='coins' && isCoinSetTarget(targetMetadata) && !['numberOfCoins','originalPackagingIncluded'].includes(component)) return row;
-    let targetObservations=metadataOwnerObservations(targetDetails,owner.targetAliases,true);
+    if (category==='coins' && isCoinSetTarget(targetMetadata) && !['yearDate','numberOfCoins','originalPackagingIncluded'].includes(component)) return row;
+    const sportsAssessment = category === 'sports_cards' && component === 'year' ? sportsCardOriginalYearAssessment(listing,targetMetadata)
+      : category === 'sports_cards' && component === 'cardNumber' && sportsCardSingleTarget(targetMetadata) ? sportsCardOriginalNumberAssessment(listing,targetMetadata)
+      : category === 'sports_cards' && component === 'player' && sportsCardSingleTarget(targetMetadata) ? sportsCardOriginalPlayerAssessment(listing,targetMetadata) : null;
+    const comicsAssessment = category === 'comics' && comicsSingleTarget(targetMetadata) ? component === 'grade' ? comicsOriginalGradeAssessment(listing,targetMetadata)
+      : component === 'gradingCompany' ? comicsOriginalCompanyAssessment(listing,targetMetadata)
+      : component === 'comicTitle' || component === 'publisher' ? comicsOriginalIdentityAssessment(listing,targetMetadata,component) : null : null;
+    const stampsAssessment = category === 'stamps' && ['country','year','scottNumber'].includes(component)
+      && (component !== 'scottNumber' || /^(?:single_stamp|stamp)$/.test(type))
+      ? stampsOriginalAssessment(listing,targetMetadata,component as 'scottNumber' | 'country' | 'year') : null;
+    const pokemonAssessment = category === 'pokemon' ? component === 'cardName' && pokemonTargetItemType(targetMetadata)==='single_card' ? pokemonOriginalNameAssessment(listing,targetMetadata)
+      : component === 'language' ? pokemonOriginalLanguageAssessment(listing,targetMetadata)
+      : component === 'grade' ? pokemonOriginalGradeAssessment(listing,targetMetadata) : null : null;
+    const coinsAssessment = category === 'coins' && ['yearDate','numericGrade','gradingCompany','numberOfCoins','originalPackagingIncluded'].includes(component)
+      ? coinsOriginalAssessment(listing,targetMetadata,component as 'yearDate' | 'numericGrade' | 'gradingCompany' | 'numberOfCoins' | 'originalPackagingIncluded') : null;
+    const videoAssessment = category==='video_games' && ['region','grade','completeInBox'].includes(component)
+      ? videoGamesOriginalAssessment(listing,targetMetadata,component as 'region' | 'grade' | 'completeInBox') : null;
+    const moviesAssessment = category==='movies' ? ['movieTitle','boxSetName'].includes(component) ? moviesOriginalIdentityAssessment(listing,targetMetadata)
+      : ['grade','gradingCompany','gradingDetails'].includes(component) ? moviesOriginalGradingAssessment(listing,targetMetadata,component as 'grade'|'gradingCompany'|'gradingDetails') : null : null;
+    const musicAssessment = category==='music' && ['artist','releaseYear','edition'].includes(component) ? musicOriginalAssessment(listing,targetMetadata,component as 'artist'|'releaseYear'|'edition') : null;
+    const autographAssessment = category==='autographs' && ['signer','signedItemType','authenticated','authenticationCompany'].includes(component) ? autographsOriginalAssessment(listing,targetMetadata,component as 'signer'|'signedItemType'|'authenticated'|'authenticationCompany') : null;
+    const toysAssessment = category==='vintage_toys' ? toysOriginalAssessment(listing,targetMetadata,component) : null;
+    const disneyAssessment = category==='disney_pins' && ['pinName','series','pinTradingEvent','numberOfPins','limitedEdition','completeSet'].includes(component) ? disneyOriginalAssessment(listing,targetMetadata,component as 'pinName'|'series'|'pinTradingEvent'|'numberOfPins'|'limitedEdition'|'completeSet') : null;
+    const originalAssessment = sportsAssessment ?? comicsAssessment ?? stampsAssessment ?? pokemonAssessment ?? coinsAssessment ?? videoAssessment ?? moviesAssessment ?? musicAssessment ?? autographAssessment ?? toysAssessment ?? disneyAssessment;
+    const ownerCompare = (left: string, right: string) => (comicsAssessment ?? stampsAssessment ?? pokemonAssessment ?? coinsAssessment ?? videoAssessment ?? moviesAssessment ?? musicAssessment ?? autographAssessment ?? toysAssessment ?? disneyAssessment) ? (comicsAssessment ?? stampsAssessment ?? pokemonAssessment ?? coinsAssessment ?? videoAssessment ?? moviesAssessment ?? musicAssessment ?? autographAssessment ?? toysAssessment ?? disneyAssessment)!.compare(left,right.replace(/\s*\((?:inferred from title|detected in title|from title)\)\s*$/i,'')) : metadataOwnerStatus(category,type,component,left,right);
+    const displayOriginal = (observation: OriginalMetadataObservation) => ({ field: observation.originalField,
+      value: meaningfulMetadataText(observation.rawScalar), path: observation.physicalPath });
+    let targetObservations=originalAssessment ? originalAssessment.targetObservations.map(displayOriginal) : metadataOwnerObservations(targetDetails,owner.targetAliases,true);
     const scalarTarget = ['grade','numericGrade'].includes(component) ? metadataValue(targetMetadata,'grade')
       : component==='gradingCompany' ? targetGrader(targetMetadata) : component==='isGraded' ? metadataValue(targetMetadata,'isGraded') : '';
     const targetDeclared=owner.targetAliases.some(alias=>Object.keys(targetDetails).some(field=>normalizedFieldKey(field)===normalizedFieldKey(alias)));
-    let target=scalarTarget && meaningfulMetadataText(scalarTarget) ? scalarTarget : targetObservations[0]?.value || (owner.titleFallback && !targetDeclared?extractTargetTitle(targetMetadata):row.targetValue);
+    let target=(comicsAssessment ?? stampsAssessment ?? pokemonAssessment ?? coinsAssessment ?? videoAssessment ?? moviesAssessment ?? musicAssessment ?? autographAssessment ?? toysAssessment ?? disneyAssessment) && targetObservations[0] ? targetObservations[0].value : scalarTarget && meaningfulMetadataText(scalarTarget) ? scalarTarget : targetObservations[0]?.value || (owner.titleFallback && !targetDeclared?extractTargetTitle(targetMetadata):row.targetValue);
     target=String(resolvedVisualFieldValue(target,targetDetails,owner.fieldKey) ?? target);
     if (!meaningfulMetadataText(target) && meaningfulMetadataText(row.targetValue)) target=row.targetValue;
-    let observations=metadataOwnerObservations(listing,owner.candidateAliases);
+    let observations=originalAssessment ? originalAssessment.candidateObservations.map(displayOriginal) : metadataOwnerObservations(listing,owner.candidateAliases);
+    if(videoAssessment && component==='completeInBox' && metadataOwnerType(category,type)==='game') observations.push(...originalComponentObservations(listing,['sealed','factorySealed','sealedStatus'],'candidate').observations.map(displayOriginal));
     // Root cryptographic signatures are transport, never collectible metadata.
     if(category==='coins' && component==='signature') observations=observations.filter(observation=>observation.path.includes('.'));
     if(component==='isGraded') {
@@ -3585,13 +3673,16 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
     if(category==='movies' && component==='movieTitle') candidate=observations[0]?.value || 'Unknown';
     if(category==='music' && component==='format') { target=type;candidate=observations[0]?.value || row.candidateValue; }
     let titleValue=row.titleDerivedValue;
+    if(musicAssessment && component==='releaseYear') titleValue=musicAssessment.titleValue ? `${musicAssessment.titleValue} (detected in title)` : 'Unknown';
+    if(videoAssessment && component==='region') titleValue=videoAssessment.titleValue ? `${videoAssessment.titleValue} (detected in title)` : 'Unknown';
+    if (coinsAssessment && ['yearDate','originalPackagingIncluded'].includes(component)) titleValue=coinsAssessment.titleValue ? `${coinsAssessment.titleValue} (detected in title)` : 'Unknown';
     let structured=false,titleDerived=false;
     const scoringEvidence=awards.map(award=>({awardField:award.field,source:award.source,awardedPoints:award.awardedPoints,shared:false,evidence:(award.evidence??[]).map(evidence=>({...evidence}))}));
     for(const award of awards) for(const evidence of award.evidence??[]) {
       if(evidence.source==='structured') {
-        const original=observations.find(value=>normalizedFieldKey(value.field)===normalizedFieldKey(evidence.field) && metadataOwnerStatus(category,type,component,value.value,evidence.value??'')==='match')
-          ?? observations.find(value=>metadataOwnerStatus(category,type,component,value.value,evidence.value??'')==='match');
-        if(original && metadataOwnerStatus(category,type,component,target,original.value)==='match') structured=true;
+        const original=observations.find(value=>normalizedFieldKey(value.field)===normalizedFieldKey(evidence.field) && ownerCompare(value.value,evidence.value??'')==='match')
+          ?? observations.find(value=>ownerCompare(value.value,evidence.value??'')==='match');
+        if(original && ownerCompare(target,original.value)==='match') structured=true;
       } else if(evidence.source==='title' && meaningfulMetadataText(evidence.value)) {
         let display=evidence.value!;
         if(['grade','numericGrade'].includes(component)) display=titleGradeEvidence(evidence.value!,category)?.grade || evidence.value!;
@@ -3609,7 +3700,7 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
           display=pokemonBoolean(evidence.value!) || (positive.test(evidence.value!)?'Yes':negative.test(evidence.value!)?'No':display);
         }
         if(category==='video_games' && component==='completeInBox') display=metadataBooleanState(evidence.value!) || (metadataOwnerType(category,type)==='accessory'?titlePackagingState(canonicalCandidateTitle(listing)):titleCompletenessState(evidence.value!));
-        if(metadataOwnerStatus(category,type,component,target,display)==='match') {
+        if(ownerCompare(target,display)==='match') {
           titleDerived=true;
           // Preserve independent parsed text/format where already supported.
           if (!meaningfulMetadataText(titleValue) && !(category==='stamps' && ['setName','format','perforation','watermark','overprintSurcharge'].includes(component))) titleValue=`${display} (${component==='isGraded'?'inferred from':'detected in'} title)`;
@@ -3628,8 +3719,8 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
     }
     if(category==='comics' && component==='comicTitle' && comicStructuredTitleContradicts(target,canonicalCandidateTitle(listing))) titleValue=canonicalCandidateTitle(listing);
     if(category==='stamps' && component==='setName' && stampSetStructuredTitleContradicts(target,canonicalCandidateTitle(listing))) titleValue=canonicalCandidateTitle(listing);
-    const structuredStatus=metadataOwnerStatus(category,type,component,target,candidate);
-    let titleStatus=metadataOwnerStatus(category,type,component,target,titleValue);
+    const structuredStatus=ownerCompare(target,candidate);
+    let titleStatus=ownerCompare(target,titleValue ?? '');
     let status=structuredStatus==='different'?'different':structuredStatus==='match'?'match':titleStatus;
     // Literal watermark scorer evidence is selected provenance, not new parser vocabulary.
     if(category==='stamps' && ['watermark','format','overprintSurcharge'].includes(component) && structuredStatus==='unknown' && titleDerived) status='match';
@@ -3656,7 +3747,22 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
       if(conflicts.length) status='different';
       else if(readPokemonCardNumbersFromTitle(canonicalCandidateTitle(listing)).ambiguous) status='unknown';
     }
-    const explanation=observations.length>1 && new Set(observations.map(o=>o.value)).size>1
+    if(originalAssessment) status=originalAssessment.status;
+    if(toysAssessment && !observations.length && awards.some(a=>a.source==='title') && row.rankingContribution?.titleDerived) titleDerived=true;
+    if(coinsAssessment && (!type || type==='single_coin')) {
+      if(/^Conflicted \(/.test(row.targetValue)) {target=row.targetValue;status='different';}
+      if(/^Conflicted \(/.test(row.candidateValue)) candidate=row.candidateValue;
+      if(component==='yearDate' && coinsAssessment.titleValue && /^\d{4}$/.test(row.titleDerivedValue??'')) titleValue=row.titleDerivedValue;
+    }
+    const boundedNewAssessment=Boolean(coinsAssessment || videoAssessment || moviesAssessment || musicAssessment || autographAssessment || toysAssessment || disneyAssessment);
+    const arrayOriginal=originalAssessment && [...originalAssessment.candidateObservations,...originalAssessment.targetObservations].some(o=>o.arrayIndex!==undefined && [...originalAssessment.candidateObservations,...originalAssessment.targetObservations].filter(other=>other.arrayPath===o.arrayPath && other.inputSide===o.inputSide).length>1);
+    const opposedOriginal=originalAssessment && observations.some(o=>ownerCompare(observations[0]?.value??'',o.value)==='different');
+    const nestedTargetOriginal=targetObservations.some(o=>/fullItemDetails\.(?:structuredMetadata|itemDetails|details)\./.test(o.path));
+    const existingCoinConflict=coinsAssessment && (!type || type==='single_coin') && (/^Conflicted \(/.test(row.targetValue) || /^Conflicted \(/.test(row.candidateValue));
+    const needsOriginalExplanation=!boundedNewAssessment || disneyAssessment && new Set(observations.map(o=>o.value)).size>1 || arrayOriginal || nestedTargetOriginal || opposedOriginal && !existingCoinConflict;
+    const explanation=originalAssessment && needsOriginalExplanation
+      ? `Original observations: ${[...targetObservations.map(o=>`target:${o.path}=${o.value}`), ...observations.map(o=>`candidate:${o.path}=${o.value}`)].join('; ')}`
+      : !originalAssessment && observations.length>1 && new Set(observations.map(o=>o.value)).size>1
       ? `Original observations: ${observations.map(o=>`${o.path}=${o.value}`).join('; ')}` : '';
     if(awards.length && ['manufacturerOrSet','gradingDetails'].includes(component)) {
       target=owner.targetAliases.map(alias=>({alias,value:readMetadataValue(targetDetails,[alias])})).filter(o=>o.value).map(o=>`${comparisonFieldLabel(o.alias)}: ${o.value}`).join('; ') || row.targetValue;
@@ -3675,7 +3781,8 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
   // Selected genuine composite child may remain informative, never paid twice.
   return result.map(row=>{
     const owner=scopedMetadataOwner(category,type,row.fieldKey??row.targetField);
-    if(owner && row.fieldKey===owner.fieldKey) return row;
+    const coinComponent=category==='coins' && (!type || type==='single_coin') ? coinComparisonComponent(row.fieldKey??row.targetField) : undefined;
+    if(category==='vintage_toys' && row.scoreComponent && toysOriginalAssessment(listing,targetMetadata,row.scoreComponent) || category==='autographs' && row.fieldKey==='authenticationIncluded' || owner && row.fieldKey===owner.fieldKey || coinComponent && row.fieldKey===coinComponent.fieldKey && ['yearDate','numericGrade','gradingCompany'].includes(coinComponent.scorerField)) return row;
     const awards=(row.rankingContribution?.awards??[]).filter(award=>!ownedAwards.has(award));
     if(!owner && awards.length===(row.rankingContribution?.awards??[]).length)return row;
     const compositeEvidence=(row.rankingContribution?.scoringEvidence??[]).filter(evidence=>['gradingDetails','manufacturerOrSet','soundOrLights'].includes(evidence.awardField));
@@ -6769,6 +6876,62 @@ function videoGameScoreIsGraded(targetValue: unknown, listing: VisualSourceCandi
   if (target.state === 'unknown' || candidate.state === 'unknown' || target.state === 'conflicted' || candidate.state === 'conflicted') return null;
   return scoreMatch(target.state === candidate.state, gradingStateScoreWitness(candidate));
 }
+type VideoGamesOriginalAssessment = SportsOriginalScalarAssessment & {
+  compare: (left: string, right: string) => MetadataFieldComparison['status'];
+  titleValue: string;
+};
+/** Video Games policies are independent: Region, structured Grade and explicit CIB. */
+function videoGamesOriginalAssessment(listing: VisualSourceCandidate, targetMetadata: string,
+  component: 'region' | 'grade' | 'completeInBox'): VideoGamesOriginalAssessment {
+  const accessory=videoGameItemTypeLabel(targetItemTypeValue(targetMetadata))==='accessory';
+  const aliases=component==='region'?['region']:component==='grade'?['grade','numericGrade','gameGrade','finalGrade','professionalGrade']
+    : accessory?['completeInBox','originalPackaging','packaging','packageType','boxIncluded']:['completeInBox','complete','isComplete','completeness'];
+  const targetAliases=component==='grade'?['grade','numericGrade','finalGrade','professionalGrade']
+    : component==='completeInBox'?accessory?['completeInBox','originalPackaging']:['completeInBox']:aliases;
+  const targetObservations=originalTargetComponentObservations(targetMetadata,targetAliases).observations;
+  const candidateObservations=originalComponentObservations(listing,aliases,'candidate').observations;
+  // Retain only the existing component reader's explicit root aliases omitted by
+  // generic KNOWN_FIELDS (gameGrade and accessory boxIncluded, among others).
+  const roots=Object.fromEntries(Object.entries(listing).filter(([field])=>aliases.some(alias=>[normalizedFieldKey(alias),`custom${normalizedFieldKey(alias)}`].includes(normalizedFieldKey(field)))));
+  for(const o of originalComponentObservations({details:roots},aliases,'candidate').observations.map(o=>({...o,physicalPath:o.physicalPath.replace(/^details\./,''),wrapperPriority:0})))
+    if(!candidateObservations.some(existing=>existing.physicalPath===o.physicalPath))candidateObservations.push(o);
+  candidateObservations.sort((a,b)=>aliases.map(normalizedFieldKey).indexOf(a.normalizedLookupLabel.replace(/^custom/,''))-aliases.map(normalizedFieldKey).indexOf(b.normalizedLookupLabel.replace(/^custom/,''))||a.wrapperPriority-b.wrapperPriority);
+  const scalar=(o:OriginalMetadataObservation)=>meaningfulMetadataText(o.rawScalar);
+  const accessoryState=(value:string):'yes'|'no'|null=>{
+    const state=videoGameAccessoryCanonicalValue(value);
+    return /^(?:yes|true|1|original_packaging|original_box|included|with_packaging|with_box|open_box|boxed|complete_with_box|complete_with_manuals|with_manuals)$/.test(state)?'yes'
+      : /^(?:no|false|0|no_packaging|no_box|missing|without_packaging|without_box)$/.test(state)?'no':null;
+  };
+  const compare=(left:string,right:string):MetadataFieldComparison['status']=>{
+    if(!meaningfulMetadataText(left)||!meaningfulMetadataText(right))return 'unknown';
+    if(component==='grade')return compareComparableGrades(left,right,{allowBareNumeric:true,category:'video_games'});
+    if(component==='region')return videoGameValuesAgree(left,right,'region')?'match':'different';
+    const a=accessory?accessoryState(left):metadataBooleanState(left),b=accessory?accessoryState(right):metadataBooleanState(right);
+    return a&&b?a===b?'match':'different':'unknown';
+  };
+  const target=targetObservations[0]?scalar(targetObservations[0]):component==='grade'?metadataValue(targetMetadata,'grade'):'';
+  const selected=candidateObservations[0],title=canonicalCandidateTitle(listing);
+  const titleValue=component==='region'?title.match(/\b(NTSC-U|NTSC-J|PAL|Region\s+Free)\b/i)?.[1]??''
+    : component==='grade'?titleGradeEvidence(title,'video_games')?.grade??''
+    : accessory?titlePackagingState(title):titleCompletenessState(title);
+  const opposed=[...targetObservations,...candidateObservations].some(o=>compare(target,scalar(o))==='different')
+    || component==='region' && compare(target,titleValue)==='different';
+  let predicate:ScorePredicate,status:MetadataFieldComparison['status'];
+  if(component==='completeInBox' && !selected) {
+    predicate=accessory?videoGameAccessoryScoreBoolean(target,listing,aliases,[/(?:complete\s+in\s+box|cib|original\s+(?:packaging|box)|no\s+(?:packaging|box))/i]):videoGameScoreCompleteInBox(target,listing);
+    status=opposed?'different':scoreResult(predicate)===true?'match':scoreResult(predicate)===false?'different':'unknown';
+    if(opposed)predicate=scoreMatch(false);
+  } else {
+    const selectedStatus=compare(target,selected?scalar(selected):titleValue);
+    const witness:ScoreEvidence|null=selected?{field:selected.originalField,value:scalar(selected),source:'structured'}
+      : titleValue?{field:component,value:titleValue,source:'title'}:null;
+    predicate=scoreMatch(opposed?false:selectedStatus==='unknown'?null:selectedStatus==='match',witness);
+    // The native structured Grade/title precedence keeps its award, but never lies about Result.
+    status=opposed?'different':selectedStatus==='unknown'?'unknown':component==='grade'&&compare(target,titleValue)==='different'?'different':selectedStatus;
+  }
+  return {predicate,status,targetObservations,candidateObservations,compare,titleValue};
+}
+
 function videoGameScore<T extends readonly (readonly [string, number])[]>(
   listing: VisualSourceCandidate,
   targetMetadata: string,
@@ -6788,31 +6951,31 @@ function videoGameScore<T extends readonly (readonly [string, number])[]>(
     add('gameTitle', 25, videoGameScoreValueMatches(firstMeaningfulValue(target.gameTitle, extractTargetTitle(targetMetadata)), listing, ['gameTitle', 'title'], [], 'title'));
     add('platform', 20, videoGameScoreValueMatches(target.platform, listing, ['platform', 'consoleName'], [/(?:NES|SNES|N64|GameCube|Wii(?:\s+U)?|Switch(?:\s+2)?|PlayStation|PS[1-5]|Xbox(?:\s+(?:360|One|Series\s+X\/S))?|Sega(?:\s+Master\s+System)?|Genesis|Saturn|Dreamcast|PC)/i], 'platform'));
     add('releaseYear', 10, videoGameScoreValueMatches(firstMeaningfulValue(target.releaseYear, target.year), listing, ['releaseYear', 'year'], [/(?:^|[^0-9])((?:19|20)\d{2})(?:[^0-9]|$)/], 'year'));
-    add('region', 10, videoGameScoreValueMatches(target.region, listing, ['region'], [/(?:NTSC-U|NTSC-J|PAL|Region\s+Free)/i], 'region'));
+    add('region', 10, videoGamesOriginalAssessment(listing,targetMetadata,'region').predicate);
     add('edition', 5, videoGameScoreValueMatches(target.edition, listing, ['edition', 'releaseType'], [], 'edition'));
-    add('completeInBox', 5, videoGameScoreCompleteInBox(target.completeInBox, listing));
+    add('completeInBox', 5, videoGamesOriginalAssessment(listing,targetMetadata,'completeInBox').predicate);
     add('isGraded', 10, videoGameScoreIsGraded(firstMeaningfulValue(metadataValue(targetMetadata, 'isGraded'), target.isGraded, target.graded), listing));
     add('gradingCompany', 5, videoGameScoreGradingCompany(firstMeaningfulValue(metadataValue(targetMetadata, 'certificationCompany'), target.gradingCompany, target.certificationCompany, target.grader), listing));
-    add('grade', 10, videoGameScoreGrade(firstMeaningfulValue(metadataValue(targetMetadata, 'grade'), target.grade, target.numericGrade), listing));
+    add('grade', 10, videoGamesOriginalAssessment(listing,targetMetadata,'grade').predicate);
     add('upcEan', 0, videoGameScoreValueMatches(firstMeaningfulValue(target.upc, target.ean), listing, ['upc', 'ean', 'barcode'], [/(?:UPC|EAN|barcode)\s*[:#]?\s*([0-9]{8,14})/i], 'upc'));
   } else if (targetType === 'console') {
     add('consoleName', 30, videoGameScoreValueMatches(firstMeaningfulValue(target.consoleName, extractTargetTitle(targetMetadata)), listing, ['consoleName', 'platform', 'title'], [/(?:NES|SNES|N64|GameCube|Wii(?:\s+U)?|Switch(?:\s+2)?|Sega\s+Genesis|Sega\s+Saturn|Dreamcast|PS[1-5]|Xbox(?:\s+(?:360|One|Series\s+X\/S))?)/i], 'name'));
     add('modelNumber', 10, videoGameScoreValueMatches(target.modelNumber, listing, ['modelNumber', 'model', 'sku'], [], 'model'));
-    add('region', 15, videoGameScoreValueMatches(target.region, listing, ['region'], [/(?:NTSC-U|NTSC-J|PAL|Region\s+Free)/i], 'region'));
+    add('region', 15, videoGamesOriginalAssessment(listing,targetMetadata,'region').predicate);
     add('workingCondition', 10, videoGameScoreValueMatches(target.workingCondition, listing, ['workingCondition', 'functionality', 'tested'], [/(?:Working|Not\s+Working|Untested)/i], 'working'));
     add('originalBoxIncluded', 10, videoGameScoreBoolean(target.originalBoxIncluded, listing, ['originalBoxIncluded', 'originalBox', 'boxIncluded'], [/(?:original\s+box|box\s+included|no\s+box)/i]));
     add('cablesIncluded', 5, videoGameScoreBoolean(target.cablesIncluded, listing, ['cablesIncluded', 'cables'], [/(?:cables?\s+included|no\s+cables?)/i]));
     add('controllersIncluded', 5, videoGameScoreBoolean(target.controllersIncluded, listing, ['controllersIncluded', 'controllers'], [/(?:controllers?\s+included|no\s+controllers?)/i]));
     add('isGraded', 5, videoGameScoreIsGraded(firstMeaningfulValue(metadataValue(targetMetadata, 'isGraded'), target.isGraded, target.graded), listing));
     add('gradingCompany', 5, videoGameConsoleScoreGradingCompany(firstMeaningfulValue(metadataValue(targetMetadata, 'certificationCompany'), target.gradingCompany, target.certificationCompany, target.grader), listing));
-    add('grade', 5, videoGameScoreGrade(firstMeaningfulValue(metadataValue(targetMetadata, 'grade'), target.grade, target.numericGrade), listing));
+    add('grade', 5, videoGamesOriginalAssessment(listing,targetMetadata,'grade').predicate);
   } else {
     add('accessoryType', 20, videoGameAccessoryScoreValueMatches(target.accessoryType, listing, ['accessoryType', 'type', 'accessory_type', 'itemType'], [], 'type'));
     add('accessoryName', 25, videoGameAccessoryScoreValueMatches(target.accessoryName, listing, ['accessoryName', 'name', 'accessory_name', 'modelName', 'title'], [], 'name'));
     add('compatiblePlatform', 20, videoGameAccessoryScoreValueMatches(target.platform, listing, ['platform', 'compatiblePlatform', 'compatibleSystem', 'console', 'system'], [/(?:NES|SNES|N64|GameCube|Wii(?:\s+U)?|Switch(?:\s+2)?|PlayStation|PS[1-5]|Xbox|Sega|PC)/i], 'platform'));
     add('manufacturer', 10, videoGameAccessoryScoreValueMatches(target.manufacturer, listing, ['manufacturer', 'brand', 'maker'], [], 'manufacturer'));
     add('workingCondition', 10, videoGameAccessoryScoreValueMatches(target.workingCondition, listing, ['workingCondition', 'functionality', 'tested', 'working_status'], [/(?:Working|Tested|For\s+Parts|Not\s+Working|Untested)/i], 'working'));
-    add('completeInBox', 10, videoGameAccessoryScoreBoolean(firstMeaningfulValue(target.completeInBox, target.originalPackaging), listing, ['completeInBox', 'originalPackaging', 'packaging', 'packageType', 'boxIncluded'], [/(?:complete\s+in\s+box|cib|original\s+(?:packaging|box)|no\s+(?:packaging|box))/i]));
+    add('completeInBox', 10, videoGamesOriginalAssessment(listing,targetMetadata,'completeInBox').predicate);
     add('isGraded', 5, videoGameScoreIsGraded(firstMeaningfulValue(metadataValue(targetMetadata, 'isGraded'), target.isGraded, target.graded), listing));
   }
   void fields;
@@ -6899,20 +7062,76 @@ function movieScoreCountMatches(targetValue: unknown, listing: VisualSourceCandi
   const candidate = Number(candidateValue);
   return scoreMatch(Number.isFinite(candidate) && candidate > 0 ? candidate === target : null, witness);
 }
+type MoviesOriginalAssessment = SportsOriginalScalarAssessment & {
+  compare: (left: string, right: string) => MetadataFieldComparison['status'];
+};
+/** Movies identity retains native Conan/Disney anchors and literal original channels. */
+function moviesOriginalIdentityAssessment(listing: VisualSourceCandidate, targetMetadata: string): MoviesOriginalAssessment {
+  const box=movieTargetItemType(targetMetadata)==='box_set',aliases=box?['boxSetName','seriesName']:['movieTitle'];
+  const targetObservations=originalTargetComponentObservations(targetMetadata,aliases).observations;
+  const candidateObservations=originalComponentObservations(listing,aliases,'candidate').observations;
+  // Box aliases are existing explicit root scorer inputs, not new generic fields.
+  if(box) {
+    const roots=Object.fromEntries(Object.entries(listing).filter(([field])=>['boxsetname','seriesname','customboxsetname','customseriesname'].includes(normalizedFieldKey(field))));
+    for(const o of originalComponentObservations({details:roots},aliases,'candidate').observations.map(o=>({...o,physicalPath:o.physicalPath.replace(/^details\./,''),wrapperPriority:0})))
+      if(!candidateObservations.some(existing=>existing.physicalPath===o.physicalPath))candidateObservations.push(o);
+    candidateObservations.sort((a,b)=>aliases.map(normalizedFieldKey).indexOf(a.normalizedLookupLabel.replace(/^custom/,''))-aliases.map(normalizedFieldKey).indexOf(b.normalizedLookupLabel.replace(/^custom/,''))||a.wrapperPriority-b.wrapperPriority);
+  }
+  const scalar=(o:OriginalMetadataObservation)=>meaningfulMetadataText(o.rawScalar);
+  const compare=(left:string,right:string):MetadataFieldComparison['status']=>!meaningfulMetadataText(left)||!meaningfulMetadataText(right)?'unknown':movieValuesAgree(left,right)?'match':'different';
+  const details=extractTargetItemDetails(targetMetadata);
+  const target=targetObservations[0]?scalar(targetObservations[0]):meaningfulMetadataText(box?firstMeaningfulValue(details.boxSetName,details.title,extractTargetTitle(targetMetadata)):firstMeaningfulValue(details.title,details.movieTitle,extractTargetTitle(targetMetadata)));
+  const selected=candidateObservations[0],title=canonicalCandidateTitle(listing);
+  const opposed=[...targetObservations,...candidateObservations].some(o=>compare(target,scalar(o))==='different');
+  const selectedStatus=selected?compare(target,scalar(selected)):compare(target,title);
+  const status=opposed?'different':selectedStatus==='different'&&!selected?'unknown':selectedStatus;
+  const witness:ScoreEvidence|null=selected?{field:selected.originalField,value:scalar(selected),source:'structured'}:title?{field:box?'boxSetName':'movieTitle',value:title,source:'title'}:null;
+  return {predicate:scoreMatch(status==='unknown'?null:status==='match',witness),status,targetObservations,candidateObservations,compare};
+}
+/** Movies grade and company are independent, except the native Box AND owner. */
+function moviesOriginalGradingAssessment(listing: VisualSourceCandidate, targetMetadata: string,
+  component:'grade'|'gradingCompany'|'gradingDetails'):MoviesOriginalAssessment {
+  if(component==='gradingDetails') {
+    const grade=moviesOriginalGradingAssessment(listing,targetMetadata,'grade'),company=moviesOriginalGradingAssessment(listing,targetMetadata,'gradingCompany');
+    const status=grade.status==='different'||company.status==='different'?'different':grade.status==='match'&&company.status==='match'?'match':'unknown';
+    return {predicate:scoreComposite(grade.predicate,company.predicate,status==='unknown'?null:status==='match'),status,
+      targetObservations:[...grade.targetObservations,...company.targetObservations],candidateObservations:[...grade.candidateObservations,...company.candidateObservations],
+      compare:(left,right)=>comparisonStatus(left,right,'movies','gradingDetails')};
+  }
+  const aliases=component==='grade'?['grade','numericGrade','professionalGrade','finalGrade']:['certificationCompany','gradingCompany','grader'];
+  const targetObservations=originalTargetComponentObservations(targetMetadata,aliases).observations;
+  const candidateObservations=originalComponentObservations(listing,aliases,'candidate').observations;
+  const scalar=(o:OriginalMetadataObservation)=>meaningfulMetadataText(o.rawScalar);
+  const compare=(left:string,right:string):MetadataFieldComparison['status']=>{
+    if(component==='grade')return compareComparableGrades(left,right,{allowBareNumeric:true,category:'movies'});
+    const a=normalizedGrader(left),b=normalizedGrader(right);
+    return !a||!b||/^(?:UNKNOWN|NONE|RAW|UNGRADED|N\/A)$/.test(a)?'unknown':a===b?'match':'different';
+  };
+  const target=targetObservations[0]?scalar(targetObservations[0]):component==='grade'?metadataValue(targetMetadata,'grade'):targetGrader(targetMetadata);
+  const selected=candidateObservations[0],title=canonicalCandidateTitle(listing);
+  const titleValue=component==='grade'?parseSourceGradeFromTitle(title,{category:'movies'})?.grade??'':candidateGrader({...normalizeVisualSourceCandidate(listing),grader:''});
+  const opposed=[...targetObservations,...candidateObservations].some(o=>compare(target,scalar(o))==='different')
+    || component==='grade' && compare(target,titleValue)==='different';
+  const status=opposed?'different':compare(target,selected?scalar(selected):titleValue);
+  const witness:ScoreEvidence|null=selected?{field:selected.originalField,value:scalar(selected),source:'structured'}
+    :titleValue?{field:component,value:component==='grade'?title:titleValue,source:'title'}:null;
+  return {predicate:scoreMatch(status==='unknown'?null:status==='match',witness),status,targetObservations,candidateObservations,compare};
+}
+
 export function moviesIndividualVisualScore(listing: VisualSourceCandidate, targetMetadata: string): MetadataScoreResult {
   if (movieTargetItemType(targetMetadata) !== 'individual_movie') return { score: 0, matched: [], unknown: [], awards: [] };
   const target = extractTargetItemDetails(targetMetadata);
   const matched: string[] = []; const unknown: string[] = []; let score = 0;
   const awards: RankingAward[] = [];
   const add = (field: typeof MOVIES_INDIVIDUAL_SCORE_FIELDS[number][0], points: number, result: ScorePredicate) => { if (scoreResult(result) === true) { score += points; matched.push(field); awards.push(scoreAward(field, points, result)); } else if (scoreResult(result) === null) unknown.push(field); };
-  add('movieTitle', 25, movieScoreValueMatches(firstMeaningfulValue(target.title, target.movieTitle, extractTargetTitle(targetMetadata)), listing, ['title', 'movieTitle'], [], true));
+  add('movieTitle', 25, moviesOriginalIdentityAssessment(listing,targetMetadata).predicate);
   add('format', 25, movieScoreFormatMatches(target.format, listing));
   add('releaseYear', 15, movieScoreValueMatches(firstMeaningfulValue(target.releaseYear, target.year), listing, ['releaseYear', 'year'], [/(?:^|[^0-9])((?:19|20)\d{2})(?:[^0-9]|$)/]));
   add('edition', 15, movieScoreEditionMatches(target.edition, listing));
   add('region', 5, movieScoreValueMatches(target.region, listing, ['region', 'regionCode'], [/(?:Region\s*[0-9A-C]|NTSC|PAL)/i]));
   add('sealed', 5, movieScoreBooleanMatches(firstMeaningfulValue(target.sealed, target.sealedStatus), listing));
-  add('gradingCompany', 5, coinGradingCompanyMatches(targetMetadata, normalizeVisualSourceCandidate(listing)));
-  add('grade', 5, coinNumericGradeMatches(targetMetadata, normalizeVisualSourceCandidate(listing)));
+  add('gradingCompany', 5, moviesOriginalGradingAssessment(listing,targetMetadata,'gradingCompany').predicate);
+  add('grade', 5, moviesOriginalGradingAssessment(listing,targetMetadata,'grade').predicate);
   return contingentGradingScore(listing, targetMetadata, MOVIES_INDIVIDUAL_SCORE_FIELDS, { score, matched, unknown, awards });
 }
 export function moviesBoxSetVisualScore(listing: VisualSourceCandidate, targetMetadata: string): MetadataScoreResult {
@@ -6921,13 +7140,13 @@ export function moviesBoxSetVisualScore(listing: VisualSourceCandidate, targetMe
   const matched: string[] = []; const unknown: string[] = []; let score = 0;
   const awards: RankingAward[] = [];
   const add = (field: typeof MOVIES_BOX_SET_SCORE_FIELDS[number][0], points: number, result: ScorePredicate) => { if (scoreResult(result) === true) { score += points; matched.push(field); awards.push(scoreAward(field, points, result)); } else if (scoreResult(result) === null) unknown.push(field); };
-  add('boxSetName', 30, movieScoreValueMatches(firstMeaningfulValue(target.boxSetName, target.title, extractTargetTitle(targetMetadata)), listing, ['boxSetName', 'title', 'seriesName'], [], true));
+  add('boxSetName', 30, moviesOriginalIdentityAssessment(listing,targetMetadata).predicate);
   add('format', 20, movieScoreFormatMatches(target.format, listing));
   add('numberOfMovies', 15, movieScoreCountMatches(firstMeaningfulValue(target.numberOfMovies, target.movieCount) ?? movieSeasonCountFromText(firstMeaningfulValue(target.boxSetName, target.title, extractTargetTitle(targetMetadata))), listing));
   add('edition', 15, movieScoreEditionMatches(target.edition, listing));
   add('sealed', 10, movieScoreBooleanMatches(firstMeaningfulValue(target.sealed, target.sealedStatus), listing));
-  const gradeMatch = coinNumericGradeMatches(targetMetadata, normalizeVisualSourceCandidate(listing));
-  const companyMatch = coinGradingCompanyMatches(targetMetadata, normalizeVisualSourceCandidate(listing));
+  const gradeMatch = moviesOriginalGradingAssessment(listing,targetMetadata,'grade').predicate;
+  const companyMatch = moviesOriginalGradingAssessment(listing,targetMetadata,'gradingCompany').predicate;
   add('gradingDetails', 10, scoreComposite(gradeMatch, companyMatch, scoreResult(gradeMatch) === true && scoreResult(companyMatch) === true ? true : scoreResult(gradeMatch) === false || scoreResult(companyMatch) === false ? false : null));
   return contingentGradingScore(listing, targetMetadata, MOVIES_BOX_SET_SCORE_FIELDS, { score, matched, unknown, awards });
 }
@@ -6993,11 +7212,11 @@ export function paperMoneyVisualScore(listing: VisualSourceCandidate, targetMeta
   };
   add('country', 20, coinScoreValueMatches(firstMeaningfulValue(targetDetails.country, targetDetails.issuingCountry), listing, ['country', 'issuingCountry'], [/\b(United States|USA|Canada|Mexico|Australia|United Kingdom|Great Britain|France|Germany|Japan)\b/i]));
   add('denomination', 20, coinScoreValueMatches(firstMeaningfulValue(targetDetails.denomination, targetDetails.noteDenomination, targetDetails.value), listing, ['denomination', 'noteDenomination', 'value'], [/\b(?:\$|£|€|\d+\s*(?:dollars?|cents?|pounds?|euros?))\b/i]));
-  add('yearDate', 15, coinScoreValueMatches(firstMeaningfulValue(targetDetails.year, targetDetails.issueYear), listing, ['year', 'issueYear'], [/(?:^|[^0-9])((?:16|17|18|19|20)\d{2})(?:[^0-9]|$)/i]));
+  add('yearDate', 15, coinsOriginalAssessment(listing,targetMetadata,'yearDate').predicate);
   const seriesTarget=firstMeaningfulValue(targetDetails.series,targetDetails.noteType,targetDetails.design,targetDetails.subject,targetDetails.title,extractTargetTitle(targetMetadata));
   add('titleSeries',15,preserveSelectedPredicateWitness(paperMoneyTextMatches(seriesTarget,candidateText),listing,['series','noteType','design','subject'],value=>paperMoneyTextMatches(seriesTarget,value)));
-  add('numericGrade', 12, coinNumericGradeMatches(targetMetadata, candidate));
-  add('gradingCompany', 8, coinGradingCompanyMatches(targetMetadata, candidate));
+  add('numericGrade', 12, coinsOriginalAssessment(listing,targetMetadata,'numericGrade').predicate);
+  add('gradingCompany', 8, coinsOriginalAssessment(listing,targetMetadata,'gradingCompany').predicate);
   const signatureTarget=firstMeaningfulValue(targetDetails.signature,targetDetails.signed,targetDetails.isSigned);
   const signatureRead=metadataOwnerObservations(listing,['signature','signed','isSigned']).find(observation=>observation.path.includes('.'));
   const signatureState=metadataBooleanState(signatureRead?.value),signatureTargetState=metadataBooleanState(signatureTarget);
@@ -7044,6 +7263,36 @@ function stampSetStructuredTitleContradicts(targetValue: unknown, title: string)
     || ['original_gum', 'partial_original_gum', 'disturbed_gum', 'regummed', 'no_gum', 'not_applicable'].includes(gum)
     || classifyStampFormat({ title: name }).key !== 'unknown') return false;
   return stampTextMatches(targetValue,name)===false && Boolean(stampValueConflict(targetValue,name,'set name/description'));
+}
+type StampsOriginalAssessment = SportsOriginalScalarAssessment & {
+  compare: (left: string, right: string) => MetadataFieldComparison['status'];
+};
+/** Stamps-owned Scott/Country/issue-year policies; existing title capture/lot/certificate exclusions only. */
+function stampsOriginalAssessment(listing: VisualSourceCandidate, targetMetadata: string, component: 'scottNumber' | 'country' | 'year'): StampsOriginalAssessment {
+  const aliases = component === 'scottNumber' ? ['scottNumber', 'catalogNumber', 'catalogNo']
+    : component === 'country' ? ['country', 'issuingCountry'] : ['year', 'issueYear'];
+  const targetObservations = originalTargetComponentObservations(targetMetadata, aliases).observations;
+  const candidateObservations = originalComponentObservations(listing, aliases, 'candidate').observations;
+  const compare = (left: string, right: string): MetadataFieldComparison['status'] => {
+    if (component === 'scottNumber') return compareStampScottNumbers(left, right);
+    const a = component === 'country' ? stampCountryComparable(meaningfulMetadataText(left)) : stampScoreText(meaningfulMetadataText(left));
+    const b = component === 'country' ? stampCountryComparable(meaningfulMetadataText(right)) : stampScoreText(meaningfulMetadataText(right));
+    if (!a || !b || component === 'year' && (!/^(?:16|17|18|19|20)\d{2}$/.test(a) || !/^(?:16|17|18|19|20)\d{2}$/.test(b))) return 'unknown';
+    return a === b ? 'match' : 'different';
+  };
+  const scalar = (o: OriginalMetadataObservation) => meaningfulMetadataText(o.rawScalar);
+  const target = targetObservations[0] ? scalar(targetObservations[0]) : '';
+  const selected = candidateObservations[0];
+  const pattern = component === 'scottNumber' ? STAMP_SCOTT_TITLE_PATTERN
+    : component === 'country' ? /(?:\b(United States|U\.?S\.?A?\.?|Canada|Mexico|Australia|United Kingdom|Great Britain|France|Germany|Japan)\b)/i
+    : /(?:^|[^0-9])((?:16|17|18|19|20)\d{2})(?:[^0-9]|$)/i;
+  const titleWitness = scoreCandidateEvidence({ title: canonicalCandidateTitle(listing) }, [], [pattern], { captureOnly: true, category: 'stamps' });
+  const opposed = [...targetObservations, ...candidateObservations].some(o => compare(target, scalar(o)) === 'different')
+    || Boolean(titleWitness && compare(target, titleWitness.value) === 'different');
+  const status = opposed ? 'different' : compare(target, selected ? scalar(selected) : titleWitness?.value ?? '');
+  const witness: ScoreEvidence | null = selected ? { field: selected.originalField, value: scalar(selected), source: 'structured' }
+    : titleWitness ? { ...titleWitness, field: component } : null;
+  return { predicate: scoreMatch(status === 'unknown' ? null : status === 'match', witness), status, targetObservations, candidateObservations, compare };
 }
 function stampScoreValueMatches(targetValue: unknown, listing: VisualSourceCandidate, aliases: string[], patterns: RegExp[] = []): ScorePredicate {
   const target = stampScoreText(meaningfulMetadataText(targetValue));
@@ -7107,9 +7356,9 @@ export function stampsSingleVisualScore(listing: VisualSourceCandidate, targetMe
   const matched: string[] = []; const unknown: string[] = []; let score = 0;
   const awards: RankingAward[] = [];
   const add = (field: typeof STAMPS_SINGLE_SCORE_FIELDS[number][0], points: number, result: ScorePredicate) => { if (scoreResult(result) === true) { score += points; matched.push(field); awards.push(scoreAward(field, points, result)); } else if (scoreResult(result) === null) unknown.push(field); };
-  add('scottNumber', 35, stampScoreValueMatches(target.scottNumber ?? target.catalogNumber ?? target.catalogNo, listing, ['scottNumber', 'catalogNumber', 'catalogNo'], [STAMP_SCOTT_TITLE_PATTERN]));
-  add('country', 10, stampCountryMatches(target.country ?? target.issuingCountry, listing, ['country', 'issuingCountry'], [/(?:\b(United States|U\.?S\.?A?\.?|Canada|Mexico|Australia|United Kingdom|Great Britain|France|Germany|Japan)\b)/i]));
-  add('year', 15, stampScoreValueMatches(target.year ?? target.issueYear, listing, ['year', 'issueYear'], [/(?:^|[^0-9])((?:16|17|18|19|20)\d{2})(?:[^0-9]|$)/i]));
+  add('scottNumber', 35, stampsOriginalAssessment(listing,targetMetadata,'scottNumber').predicate);
+  add('country', 10, stampsOriginalAssessment(listing,targetMetadata,'country').predicate);
+  add('year', 15, stampsOriginalAssessment(listing,targetMetadata,'year').predicate);
   add('denomination', 10, stampDenominationMatches(target.denomination ?? target.faceValue, listing, target.country ?? target.issuingCountry));
   add('format', 5, stampFormatMatches(targetMetadata, listing));
   add('mintOrUsed', 10, stampStatusMatches(target.mintOrUsed, listing, ['mintOrUsed', 'status'], [/\b(Mint|Used|Unused|CTO)\b/i], stampMintComparable));
@@ -7134,8 +7383,8 @@ export function stampsSetVisualScore(listing: VisualSourceCandidate, targetMetad
   const setNameResult=stampTextMatches(setNameTarget,text);
   const setNameTitleConflict=stampSetStructuredTitleContradicts(setNameTarget,candidate.title);
   add('setName',25,setNameRead && setNameTitleConflict ? false : setNameRead && stampTextMatches(setNameTarget,setNameRead.value) === true ? scoreMatch(true,setNameRead) : preserveSelectedPredicateWitness(setNameResult,listing,['setNameDescription','setName','series'],value=>stampTextMatches(setNameTarget,value)));
-  add('country', 15, stampCountryMatches(target.country ?? target.issuingCountry, listing, ['country', 'issuingCountry'], [/(?:\b(United States|U\.?S\.?A?\.?|Canada|Mexico|Australia|United Kingdom|Great Britain|France|Germany|Japan)\b)/i]));
-  add('year', 15, stampScoreValueMatches(target.year ?? target.issueYear, listing, ['year', 'issueYear'], [/(?:^|[^0-9])((?:16|17|18|19|20)\d{2})(?:[^0-9]|$)/i]));
+  add('country', 15, stampsOriginalAssessment(listing,targetMetadata,'country').predicate);
+  add('year', 15, stampsOriginalAssessment(listing,targetMetadata,'year').predicate);
   add('sheetType', 15, stampScoreValueMatches(target.sheetType ?? target.format, listing, ['sheetType', 'format'], [/\b(Set|Sheet|Souvenir Sheet|Block|First Day Cover)\b/i]));
   const targetCount = Number(target.numberOfStamps ?? target.quantity);
   const countWitness = scoreCandidateEvidence(listing, ['numberOfStamps', 'stampCount', 'quantity'], [/(?:set|sheet|contains?|includes?)\s*(\d+)\s+stamps?/i], { captureOnly: true, category: 'stamps' });
@@ -7342,6 +7591,74 @@ function coinGradingCompanyMatches(targetMetadata: string, candidate: Normalized
   if (!source) return null;
   return scoreMatch(source === target, { value: source, source: structured ? 'structured' : 'title', field: 'gradingCompany' });
 }
+type CoinsOriginalAssessment = SportsOriginalScalarAssessment & {
+  compare: (left: string, right: string) => MetadataFieldComparison['status'];
+  titleValue: string;
+};
+/** Coins-only role fence: a transaction slash-date is not an issue-year occurrence. */
+function coinsOriginalTitleYear(listing: VisualSourceCandidate, paper: boolean): string {
+  const title = canonicalCandidateTitle(listing).replace(/\bAuction\s+ends\s+\d{1,2}\/\d{1,2}\/(?:16|17|18|19|20)\d{2}\b/gi, '');
+  return title.match(paper ? /(?:^|[^0-9])((?:16|17|18|19|20)\d{2})(?:[^0-9]|$)/i
+    : /(?:^|[^0-9])((?:17|18|19|20)\d{2})(?:[^0-9]|$)/i)?.[1] ?? '';
+}
+/** Coins component policies remain explicit; transport/owner verdicts never pay points. */
+function coinsOriginalAssessment(listing: VisualSourceCandidate, targetMetadata: string,
+  component: 'yearDate' | 'numericGrade' | 'gradingCompany' | 'numberOfCoins' | 'originalPackagingIncluded'): CoinsOriginalAssessment {
+  const paper = metadataOwnerType('coins', targetItemTypeValue(targetMetadata)) === 'paper_money';
+  const set = isCoinSetTarget(targetMetadata);
+  const aliases = component === 'yearDate' ? paper ? ['year', 'issueYear'] : set ? ['year', 'yearDate', 'issueYear', 'mintYear'] : ['year', 'issueYear', 'mintYear']
+    : component === 'numericGrade' ? ['grade', 'numericGrade', 'professionalGrade', 'finalGrade']
+    : component === 'gradingCompany' ? ['certificationCompany', 'gradingCompany', 'grader']
+    : component === 'numberOfCoins' ? ['numberOfCoins', 'numberOfCoinsInSet', 'coinCount']
+    : ['originalPackagingIncluded', 'originalPackaging', 'packaging'];
+  const targetObservations = originalTargetComponentObservations(targetMetadata, aliases).observations;
+  const candidateAliases = component === 'numberOfCoins' ? [...aliases, 'quantity'] : aliases;
+  const candidateObservations = originalComponentObservations(listing, candidateAliases, 'candidate').observations;
+  // The existing Coins component reader also accepts its explicit root aliases.
+  // Retain those physical originals locally, without broadening KNOWN_FIELDS.
+  for (const alias of candidateAliases) {
+    const roots = Object.fromEntries(Object.entries(listing).filter(([field]) => [normalizedFieldKey(alias), `custom${normalizedFieldKey(alias)}`].includes(normalizedFieldKey(field))));
+    const originals = originalComponentObservations({ details: roots }, [alias], 'candidate').observations
+      .map(o => ({ ...o, physicalPath: o.physicalPath.replace(/^details\./, ''), wrapperPriority: 0 }));
+    for (const o of originals) if (!candidateObservations.some(existing => existing.physicalPath === o.physicalPath)) candidateObservations.push(o);
+  }
+  candidateObservations.sort((a,b) => candidateAliases.map(normalizedFieldKey).indexOf(a.normalizedLookupLabel.replace(/^custom/,'')) - candidateAliases.map(normalizedFieldKey).indexOf(b.normalizedLookupLabel.replace(/^custom/,'')) || a.wrapperPriority-b.wrapperPriority);
+  const scalar = (o: OriginalMetadataObservation) => meaningfulMetadataText(o.rawScalar);
+  const compare = (left: string, right: string): MetadataFieldComparison['status'] => {
+    if (component === 'numericGrade') return compareComparableGrades(left,right,{allowBareNumeric:true,category:'coins'});
+    if (component === 'gradingCompany') {
+      const a=normalizedGrader(left),b=normalizedGrader(right);
+      return !a || !b || /^(?:UNKNOWN|NONE|RAW|UNGRADED|N\/A)$/.test(a) ? 'unknown' : a===b ? 'match' : 'different';
+    }
+    if (component === 'yearDate') return /^\d{4}$/.test(left) && /^\d{4}$/.test(right)
+      ? coinSetComparisonStatus('year',left,right) : 'unknown';
+    if (component === 'numberOfCoins') {
+      const a=Number(left),b=Number(right);
+      return !left || !right || !Number.isFinite(a) || !Number.isFinite(b) || a<=0 || b<=0 ? 'unknown' : a===b ? 'match' : 'different';
+    }
+    const a=normalizedChoice(left),b=normalizedChoice(right);
+    return /^(?:yes|no)$/.test(a) && /^(?:yes|no)$/.test(b) ? a===b ? 'match' : 'different' : 'unknown';
+  };
+  const nativeTarget=component==='numericGrade'?metadataValue(targetMetadata,'grade'):component==='gradingCompany'?targetGrader(targetMetadata):'';
+  const detailTarget=targetObservations[0]?scalar(targetObservations[0]):'';
+  const scalarOverride=Boolean(nativeTarget && detailTarget && compare(nativeTarget,detailTarget)==='different');
+  const target=nativeTarget || detailTarget;
+  const selected = candidateObservations[0], title=canonicalCandidateTitle(listing);
+  let titleValue = '', titleWitness: ScoreEvidence | null = null;
+  if (component === 'yearDate') titleValue = coinsOriginalTitleYear(listing,paper);
+  else if (component === 'numericGrade') titleValue = parseSourceGradeFromTitle(title,{category:'coins'})?.grade ?? '';
+  else if (component === 'gradingCompany') titleValue = candidateGrader({...normalizeVisualSourceCandidate(listing),grader:''});
+  else if (component === 'numberOfCoins') {
+    titleWitness=scoreCandidateEvidence({title},[],[/(?:set\s+of|contains?|includes?)\s*(\d+)\s+coins?/i,/\b(\d+)\s*[- ]?coin\s+set\b/i],{captureOnly:true});
+    titleValue=titleWitness?.value ?? '';
+  } else titleValue=coinSetPackagingValue({title});
+  if (titleValue && !titleWitness) titleWitness={field:component==='numericGrade'?'grade':component==='yearDate'?'year':component,value:component==='numericGrade'?title:titleValue,source:'title'};
+  const opposed=[...(scalarOverride?[]:targetObservations),...candidateObservations].some(o=>compare(target,scalar(o))==='different');
+  const status=opposed?'different':compare(target,selected?scalar(selected):titleValue);
+  const witness: ScoreEvidence | null=selected?{field:selected.originalField,value:scalar(selected),source:'structured'}:titleWitness;
+  return {predicate:scoreMatch(status==='unknown'?null:status==='match',witness),status,targetObservations,candidateObservations,compare,titleValue};
+}
+
 export function coinsSingleVisualScore(listing: VisualSourceCandidate, targetMetadata: string): MetadataScoreResult {
   const targetDetails = extractTargetItemDetails(targetMetadata);
   const candidate = normalizeVisualSourceCandidate(listing);
@@ -7354,10 +7671,7 @@ export function coinsSingleVisualScore(listing: VisualSourceCandidate, targetMet
     else if (scoreResult(result) === null) unknown.push(field);
   };
   // Core identity remains diagnostic/admission evidence, not an earned component.
-  add('yearDate', 20, coinScoreValueMatches(
-    coinScoreTargetValue(targetDetails, ['year', 'issueYear', 'mintYear']), listing,
-    ['year', 'issueYear', 'mintYear'], [/(?:^|[^0-9])((?:17|18|19|20)\d{2})(?:[^0-9]|$)/i],
-  ));
+  add('yearDate', 20, coinsOriginalAssessment(listing,targetMetadata,'yearDate').predicate);
   add('denomination', 15, coinScoreValueMatches(
     coinScoreTargetValue(targetDetails, ['denomination', 'coinDenomination']), listing,
     ['denomination', 'coinDenomination'], isUsCoinDenominationCountry(targetDetails.country ?? targetDetails.issuingCountry)
@@ -7370,8 +7684,8 @@ export function coinsSingleVisualScore(listing: VisualSourceCandidate, targetMet
   ));
   add('variety', 20, coinSingleVarietyScore(coinScoreTargetValue(targetDetails, ['variety', 'varietyName', 'coin', 'series', 'coinSeries']), listing,
     targetDetails.country ?? targetDetails.issuingCountry));
-  add('numericGrade', 12, coinNumericGradeMatches(targetMetadata, candidate));
-  add('gradingCompany', 8, coinGradingCompanyMatches(targetMetadata, candidate));
+  add('numericGrade', 12, coinsOriginalAssessment(listing,targetMetadata,'numericGrade').predicate);
+  add('gradingCompany', 8, coinsOriginalAssessment(listing,targetMetadata,'gradingCompany').predicate);
   add('designationStrikeFinish', 5, coinScoreValueMatches(
     coinScoreTargetValue(targetDetails, ['designation', 'strike', 'finish']), listing,
     ['designation', 'strike', 'finish'], [COIN_DESIGNATION_TITLE_PATTERN],
@@ -7519,11 +7833,11 @@ export function coinsSetVisualScore(listing: VisualSourceCandidate, targetMetada
     else if (scoreResult(result) === null) unknown.push(field);
   };
   add('setNameSeries', 25, coinSetIdentityScore(listing, targetDetails, 'setName', extractTargetTitle(targetMetadata)));
-  add('yearDate', 20, coinSetIdentityScore(listing, targetDetails, 'year'));
+  add('yearDate', 20, coinsOriginalAssessment(listing,targetMetadata,'yearDate').predicate);
   add('countryIssuingAuthority', 15, coinSetIdentityScore(listing, targetDetails, 'country'));
   add('setType', 15, coinSetIdentityScore(listing, targetDetails, 'setType'));
-  add('numberOfCoins', 15, coinSetNumberMatches(coinSetScoreTargetValue(targetDetails, ['numberOfCoins', 'numberOfCoinsInSet', 'coinCount']), listing));
-  add('originalPackagingIncluded', 10, coinSetPackagingMatches(coinSetScoreTargetValue(targetDetails, ['originalPackagingIncluded', 'originalPackaging', 'packaging']), listing));
+  add('numberOfCoins', 15, coinsOriginalAssessment(listing,targetMetadata,'numberOfCoins').predicate);
+  add('originalPackagingIncluded', 10, coinsOriginalAssessment(listing,targetMetadata,'originalPackagingIncluded').predicate);
   return { score, matched, unknown, awards };
 }
 export function coinsSetVisualCap(score: number): number {
@@ -7561,6 +7875,78 @@ function comicTitleMatches(targetValue: unknown, candidateTitle: string): boolea
  * No new comic-name vocabulary or title precedence policy is introduced. */
 function comicStructuredTitleContradicts(targetValue: unknown, title: string): boolean {
   return Boolean(comicIssueNumber(title) && comicTitleMatches(targetValue,title)===false);
+}
+type ComicsOriginalAssessment = SportsOriginalScalarAssessment & {
+  compare: (left: string, right: string) => MetadataFieldComparison['status'];
+};
+/** Comics numeric grade: independent structured originals, native qualifier tri-state and structured-before-title. */
+function comicsOriginalGradeAssessment(listing: VisualSourceCandidate, targetMetadata: string): ComicsOriginalAssessment {
+  const aliases = ['grade', 'numericGrade', 'finalGrade', 'professionalGrade'];
+  const targetObservations = originalTargetComponentObservations(targetMetadata, aliases).observations;
+  const candidateObservations = originalComponentObservations(listing, aliases, 'candidate').observations;
+  const compare = (left: string, right: string) => compareComparableGrades(left, right, { allowBareNumeric: true, category: 'comics' });
+  const scalar = (o: OriginalMetadataObservation) => meaningfulMetadataText(o.rawScalar);
+  const target = targetObservations[0] ? scalar(targetObservations[0]) : metadataValue(targetMetadata, 'grade');
+  const selected = candidateObservations[0];
+  const structured = selected && parsedComparableGrade(scalar(selected), { allowBareNumeric: true, category: 'comics' });
+  const title = canonicalCandidateTitle(listing), titleGrade = parseSourceGradeFromTitle(title, { category: 'comics' });
+  const opposed = [...targetObservations, ...candidateObservations].some(o => compare(target, scalar(o)) === 'different');
+  const status = opposed ? 'different' : compare(target, structured && selected ? scalar(selected) : titleGrade?.grade ?? '');
+  const witness: ScoreEvidence | null = structured && selected ? { field: selected.originalField, value: scalar(selected), source: 'structured' }
+    : titleGrade ? { field: 'grade', value: title, source: 'title' } : null;
+  return { predicate: scoreMatch(status === 'unknown' ? null : status === 'match', witness), status, targetObservations, candidateObservations, compare };
+}
+/** Comics company is independent of Grade15. Normalization never replaces the provider spelling. */
+function comicsOriginalCompanyAssessment(listing: VisualSourceCandidate, targetMetadata: string): ComicsOriginalAssessment {
+  const aliases = ['gradingCompany', 'certificationCompany', 'grader'];
+  const targetObservations = originalTargetComponentObservations(targetMetadata, aliases).observations;
+  const candidateObservations = originalComponentObservations(listing, aliases, 'candidate').observations;
+  const compare = (left: string, right: string): MetadataFieldComparison['status'] => {
+    const a = normalizedGrader(left), b = normalizedGrader(right);
+    return !a || !b || /^(?:UNKNOWN|NONE|RAW|UNGRADED|N\/A)$/.test(a) ? 'unknown' : a === b ? 'match' : 'different';
+  };
+  const scalar = (o: OriginalMetadataObservation) => meaningfulMetadataText(o.rawScalar);
+  const target = targetObservations[0] ? scalar(targetObservations[0]) : targetGrader(targetMetadata);
+  const selected = candidateObservations[0];
+  const titleCompany = candidateGrader({ ...normalizeVisualSourceCandidate(listing), grader: '' });
+  const opposed = [...targetObservations, ...candidateObservations].some(o => compare(target, scalar(o)) === 'different');
+  const status = opposed ? 'different' : compare(target, selected ? scalar(selected) : titleCompany);
+  const witness: ScoreEvidence | null = selected ? { field: selected.originalField, value: scalar(selected), source: 'structured' }
+    : titleCompany ? { field: 'gradingCompany', value: titleCompany, source: 'title' } : null;
+  return { predicate: scoreMatch(status === 'unknown' ? null : status === 'match', witness), status, targetObservations, candidateObservations, compare };
+}
+/** Literal Comics title/publisher only; no character, arbitrary sourceText or general title-token veto. */
+function comicsOriginalIdentityAssessment(listing: VisualSourceCandidate, targetMetadata: string, component: 'comicTitle' | 'publisher'): ComicsOriginalAssessment {
+  const aliases = component === 'comicTitle' ? ['comicTitle', 'series'] : ['publisher'];
+  const targetObservations = originalTargetComponentObservations(targetMetadata, aliases).observations;
+  const candidateObservations = originalComponentObservations(listing, aliases, 'candidate').observations;
+  // The Comics component's existing scoreCandidateEvidence explicitly accepts
+  // root comicTitle although the generic projection's KNOWN_FIELDS omits it.
+  // Transport only those existing root aliases; do not broaden the collector.
+  if (component === 'comicTitle') {
+    const roots = Object.fromEntries(Object.entries(listing).filter(([field]) => ['comictitle','customcomictitle'].includes(normalizedFieldKey(field))));
+    const rootObservations = originalComponentObservations({ details: roots }, ['comicTitle'], 'candidate').observations
+      .map(o => ({ ...o, physicalPath: o.physicalPath.replace(/^details\./,''), wrapperPriority: 0 }));
+    candidateObservations.unshift(...rootObservations);
+  }
+  const compare = (left: string, right: string): MetadataFieldComparison['status'] => {
+    if (!meaningfulMetadataText(left) || !meaningfulMetadataText(right)) return 'unknown';
+    const result = component === 'comicTitle' ? comicTitleMatches(left, right) : comicValueMatches(left, comicScoreText(right));
+    return result === null ? 'unknown' : result ? 'match' : 'different';
+  };
+  const scalar = (o: OriginalMetadataObservation) => meaningfulMetadataText(o.rawScalar);
+  const details = extractTargetItemDetails(targetMetadata);
+  const target = targetObservations[0] ? scalar(targetObservations[0]) : component === 'comicTitle'
+    ? meaningfulMetadataText(firstMeaningfulValue(details.comicTitle, details.series, details.title, extractTargetTitle(targetMetadata))) : '';
+  const selected = candidateObservations[0], title = canonicalCandidateTitle(listing);
+  const opposed = [...targetObservations, ...candidateObservations].some(o => compare(target, scalar(o)) === 'different')
+    || component === 'comicTitle' && Boolean(selected) && comicStructuredTitleContradicts(target, title);
+  const structuredStatus = selected ? compare(target, scalar(selected)) : 'unknown';
+  const titleStatus = compare(target, title);
+  const status = opposed ? 'different' : structuredStatus === 'match' || titleStatus === 'match' ? 'match' : selected ? structuredStatus : 'unknown';
+  const witness: ScoreEvidence | null = selected && structuredStatus === 'match' ? { field: selected.originalField, value: scalar(selected), source: 'structured' }
+    : titleStatus === 'match' ? { field: component, value: title, source: 'title' } : null;
+  return { predicate: scoreMatch(status === 'unknown' ? null : status === 'match', witness), status, targetObservations, candidateObservations, compare };
 }
 function comicGradeMatches(targetMetadata: string, candidate: NormalizedVisualSourceCandidate): ScorePredicate {
   return coinNumericGradeMatches(targetMetadata, candidate);
@@ -7734,6 +8120,46 @@ function disneyPinsMissingPinsMatches(targetValue: unknown, listing: VisualSourc
   const absence = rawAbsence(listing);
   return scoreMatch(absence ? true : null, absence);
 }
+type DisneyOriginalAssessment = SportsOriginalScalarAssessment & {
+  compare: (left:string,right:string)=>MetadataFieldComparison['status'];
+};
+/** Disney-owned containment, positive count and explicit Boolean parity only. */
+function disneyOriginalAssessment(listing:VisualSourceCandidate,targetMetadata:string,
+  component:'pinName'|'series'|'pinTradingEvent'|'numberOfPins'|'limitedEdition'|'completeSet'):DisneyOriginalAssessment {
+  const aliases=component==='pinTradingEvent'?['pinTradingEvent','event']:component==='numberOfPins'?['numberOfPins','pinCount','quantity']:[component];
+  const targetAliases=component==='numberOfPins'?['numberOfPins']:component==='pinTradingEvent'?['pinTradingEvent']:aliases;
+  const targetObservations=originalTargetComponentObservations(targetMetadata,targetAliases).observations;
+  const candidateObservations=originalComponentObservations(listing,aliases,'candidate').observations;
+  if(component==='completeSet') {
+    const roots=Object.fromEntries(Object.entries(listing).filter(([field])=>normalizedFieldKey(field)==='completeset'));
+    for(const o of originalComponentObservations({details:roots},['completeSet'],'candidate').observations.map(o=>({...o,physicalPath:o.physicalPath.replace(/^details\./,''),wrapperPriority:0})))
+      if(!candidateObservations.some(other=>other.physicalPath===o.physicalPath))candidateObservations.unshift(o);
+  }
+  const details=extractTargetItemDetails(targetMetadata);
+  const targetValue=component==='pinName'?disneyPinsTargetValue(details,['pinName','name'],extractTargetTitle(targetMetadata)):details[component];
+  const target=meaningfulMetadataText(targetValue),candidate=candidateObservations[0];
+  const scalar=(o:OriginalMetadataObservation)=>meaningfulMetadataText(o.rawScalar);
+  const count=(v:string)=>Boolean(v&&Number.isFinite(Number(v))&&Number(v)>0);
+  const boolean=component==='limitedEdition'||component==='completeSet';
+  const compare=(left:string,right:string):MetadataFieldComparison['status']=>{
+    if(!meaningfulMetadataText(left)||!meaningfulMetadataText(right))return 'unknown';
+    if(boolean){const a=metadataBooleanState(left),b=metadataBooleanState(right);return a&&b?a===b?'match':'different':'unknown';}
+    if(component==='numberOfPins')return count(left)&&count(right)?Number(left)===Number(right)?'match':'different':'unknown';
+    const a=disneyPinsScoreText(left),b=disneyPinsScoreText(right);return a&&b?a.includes(b)||b.includes(a)?'match':'different':'unknown';
+  };
+  const opposed=Boolean(target && [...targetObservations,...candidateObservations].some(o=>compare(target,scalar(o))==='different'));
+  let predicate:ScorePredicate=null;
+  if(opposed)predicate=false;
+  else if(candidate){const result=compare(target,scalar(candidate));predicate=scoreMatch(result==='match'?true:result==='different'?false:null,{field:candidate.originalField,value:scalar(candidate),source:'structured'});
+    // Preserve the Pin Name character/title fence for legitimate unopposed identities.
+    if(component==='pinName' && scoreResult(predicate)===true && scoreResult(disneyPinsPinNameMatches(targetValue,listing,details.character))===false)predicate=false;
+  } else if(component==='pinName')predicate=disneyPinsPinNameMatches(targetValue,listing,details.character);
+  else if(component==='numberOfPins')predicate=disneyPinsNumberMatches(targetValue,listing);
+  else if(boolean)predicate=disneyPinsBooleanMatches(targetValue,listing,[component],component==='limitedEdition'?/\blimited edition\b/i:/\bcomplete(?:d)?\s+set\b/i,component==='limitedEdition'?/\bopen edition\b/i:/\bincomplete|missing\s+pins?\b/i);
+  else predicate=disneyPinsValueMatches(targetValue,listing,aliases);
+  return {predicate,status:opposed||scoreResult(predicate)===false?'different':scoreResult(predicate)===true?'match':'unknown',targetObservations,candidateObservations,compare};
+}
+
 export function disneyPinsIndividualVisualScore(listing: VisualSourceCandidate, targetMetadata: string): MetadataScoreResult {
   const details = extractTargetItemDetails(targetMetadata);
   const itemType = disneyPinsTargetItemType(targetMetadata);
@@ -7741,12 +8167,12 @@ export function disneyPinsIndividualVisualScore(listing: VisualSourceCandidate, 
   const matched: string[] = [], unknown: string[] = []; let score = 0;
   const awards: RankingAward[] = [];
   const add=(field: typeof DISNEY_PINS_INDIVIDUAL_SCORE_FIELDS[number][0], points:number, result:ScorePredicate)=>{ if(scoreResult(result)===true){score+=points;matched.push(field);awards.push(scoreAward(field,points,result));} else if(scoreResult(result)===null) unknown.push(field); };
-  add('pinName',25,disneyPinsPinNameMatches(disneyPinsTargetValue(details,['pinName','name'],extractTargetTitle(targetMetadata)),listing,details.character));
+  add('pinName',25,disneyOriginalAssessment(listing,targetMetadata,'pinName').predicate);
   add('character',15,disneyPinsValueMatches(details.character,listing,['character','characters']));
-  add('series',15,disneyPinsValueMatches(details.series,listing,['series']));
+  add('series',15,disneyOriginalAssessment(listing,targetMetadata,'series').predicate);
   add('year',10,disneyPinsYearMatches(details.year,listing));
-  add('pinTradingEvent',10,disneyPinsValueMatches(details.pinTradingEvent,listing,['pinTradingEvent','event']));
-  add('limitedEdition',10,disneyPinsBooleanMatches(details.limitedEdition,listing,['limitedEdition'],/\blimited edition\b/i,/\bopen edition\b/i));
+  add('pinTradingEvent',10,disneyOriginalAssessment(listing,targetMetadata,'pinTradingEvent').predicate);
+  add('limitedEdition',10,disneyOriginalAssessment(listing,targetMetadata,'limitedEdition').predicate);
   add('openEdition',5,disneyPinsBooleanMatches(details.openEdition,listing,['openEdition'],/\bopen edition\b/i,/\blimited edition\b/i));
   add('artistProof',4,disneyPinsBooleanMatches(details.artistProof,listing,['artistProof'],/\b(?:artist proof|AP)\b/i,/\bnot artist proof\b/i));
   add('preProduction',3,disneyPinsBooleanMatches(details.preProduction,listing,['preProduction'],/\b(?:pre-production|PP)\b/i,/\bnot pre-production\b/i));
@@ -7761,11 +8187,11 @@ export function disneyPinsSetVisualScore(listing: VisualSourceCandidate, targetM
   const awards: RankingAward[] = [];
   const add=(field: typeof DISNEY_PINS_SET_SCORE_FIELDS[number][0], points:number, result:ScorePredicate)=>{ if(scoreResult(result)===true){score+=points;matched.push(field);awards.push(scoreAward(field,points,result));} else if(scoreResult(result)===null) unknown.push(field); };
   add('setName',25,disneyPinsValueMatches(disneyPinsTargetValue(details,['setName','name'],extractTargetTitle(targetMetadata)),listing,['setName','name']));
-  add('completeSet',20,disneyPinsBooleanMatches(details.completeSet,listing,['completeSet'],/\bcomplete(?:d)?\s+set\b/i,/\bincomplete|missing\s+pins?\b/i));
-  add('numberOfPins',15,disneyPinsNumberMatches(details.numberOfPins,listing));
-  add('series',15,disneyPinsValueMatches(details.series,listing,['series']));
+  add('completeSet',20,disneyOriginalAssessment(listing,targetMetadata,'completeSet').predicate);
+  add('numberOfPins',15,disneyOriginalAssessment(listing,targetMetadata,'numberOfPins').predicate);
+  add('series',15,disneyOriginalAssessment(listing,targetMetadata,'series').predicate);
   add('charactersIncluded',10,disneyPinsValueMatches(details.charactersIncluded,listing,['charactersIncluded','characters','character']));
-  add('limitedEdition',10,disneyPinsBooleanMatches(details.limitedEdition,listing,['limitedEdition'],/\blimited edition\b/i,/\bopen edition\b/i));
+  add('limitedEdition',10,disneyOriginalAssessment(listing,targetMetadata,'limitedEdition').predicate);
   add('missingPins',5,disneyPinsMissingPinsMatches(details.missingPins,listing));
   return {score,matched,unknown,awards};
 }
@@ -7826,6 +8252,47 @@ function musicScoreBooleanMatches(targetValue: unknown, listing: VisualSourceCan
   return /^(?:yes|true)$/.test(target) ? (positive.test(candidateText) ? true : negative.test(candidateText) ? false : null) : (negative.test(candidateText) ? true : positive.test(candidateText) ? false : null);
 }
 
+type MusicOriginalAssessment = SportsOriginalScalarAssessment & {
+  compare: (left: string, right: string) => MetadataFieldComparison['status'];
+  titleValue?: string;
+};
+/** Music-only artist, release-year and pressing roles. Matrix/color notes are not ordinals. */
+function musicOriginalAssessment(listing: VisualSourceCandidate, targetMetadata: string,
+  component: 'artist' | 'releaseYear' | 'edition'): MusicOriginalAssessment {
+  const aliases = component === 'artist' ? ['artist','performer','artistName']
+    : component === 'releaseYear' ? ['releaseYear','year'] : ['edition','variant','pressingDetails'];
+  const targetObservations = originalTargetComponentObservations(targetMetadata,aliases).observations;
+  const candidateObservations = originalComponentObservations(listing,component === 'edition' ? ['edition','variant','pressing','pressingDetails'] : aliases,'candidate').observations;
+  const details = extractTargetItemDetails(targetMetadata);
+  const scalar = (o: OriginalMetadataObservation) => meaningfulMetadataText(o.rawScalar);
+  const selectedTarget = component === 'artist' ? musicScoreTargetValue(details,aliases)
+    : component === 'releaseYear' ? details.releaseYear ?? details.year : details.edition ?? details.variant ?? details.pressingDetails;
+  const target = meaningfulMetadataText(selectedTarget);
+  const ordinal = (value: string) => /(?:1st|first|2nd|second|3rd|third|4th|fourth|5th|fifth|reissue|later)\s*(?:edition|pressing)/i.test(value);
+  const validYear = (value: string) => /^(?:\d{4}|0)$/.test(musicScoreText(value));
+  const compare = (left: string,right: string): MetadataFieldComparison['status'] => {
+    if (!meaningfulMetadataText(left) || !meaningfulMetadataText(right)) return 'unknown';
+    if (component === 'artist') return musicArtistComparable(left) === musicArtistComparable(right) ? 'match' : 'different';
+    if (component === 'releaseYear') return validYear(left) && validYear(right) ? musicScoreText(left) === musicScoreText(right) ? 'match' : 'different' : 'unknown';
+    return musicEditionsAgree(left,right) ? 'match' : ordinal(left) && ordinal(right) ? 'different' : 'unknown';
+  };
+  const opposed = Boolean(target && [...targetObservations,...candidateObservations].some(o => compare(target,scalar(o)) === 'different'));
+  const candidate = component === 'edition' && ordinal(target)
+    ? candidateObservations.find(o=>ordinal(scalar(o))) ?? candidateObservations[0] : candidateObservations[0];
+  const title = canonicalCandidateTitle(listing);
+  const titleValue = component === 'releaseYear' ? title.match(/(?:^|[^0-9])((?:17|18|19|20)\d{2})(?:[^0-9]|$)/i)?.[1]
+    : component === 'edition' ? title.match(/\b(?:1st|first)\s+(?:edition|pressing)\b/i)?.[0] : undefined;
+  let result: boolean | null = !target ? null : opposed ? false : candidate
+    ? compare(target,scalar(candidate)) === 'match' ? true : compare(target,scalar(candidate)) === 'different' ? false : null
+    : component === 'artist' ? musicScoreText(title).includes(musicScoreText(target)) ? true : null
+    : titleValue ? compare(target,titleValue) === 'match' ? true : compare(target,titleValue) === 'different' ? false : null : null;
+  // Preserve existing non-ordinal edition equality, without turning notes into opposition.
+  if (!opposed && component === 'edition' && candidate && result === null) result = musicEditionsAgree(target,scalar(candidate));
+  const witness: ScoreEvidence | null = candidate ? {field:candidate.originalField,value:scalar(candidate),source:'structured'}
+    : result === true ? {field:component,value:titleValue ?? title,source:'title'} : null;
+  return {predicate:scoreMatch(result,witness),status:opposed || result === false ? 'different' : result === true ? 'match' : 'unknown',targetObservations,candidateObservations,compare,titleValue};
+}
+
 export function musicVisualScore(listing: VisualSourceCandidate, targetMetadata: string): MetadataScoreResult {
   const targetDetails = extractTargetItemDetails(targetMetadata);
   const targetType = musicItemTypeLabel(metadataValue(targetMetadata, 'itemType') || targetDetails.itemType || targetDetails.format);
@@ -7835,14 +8302,14 @@ export function musicVisualScore(listing: VisualSourceCandidate, targetMetadata:
   const awards: RankingAward[] = [];
   let score = 0;
   const add = (field: typeof MUSIC_SCORE_FIELDS[number][0], points: number, result: ScorePredicate) => { if (scoreResult(result) === true) { score += points; matched.push(field); awards.push(scoreAward(field, points, result)); } else if (scoreResult(result) === null) unknown.push(field); };
-  add('artist', 20, musicScoreValueMatches(musicScoreTargetValue(targetDetails, ['artist', 'performer', 'artistName']), listing, ['artist', 'performer', 'artistName']));
+  add('artist', 20, musicOriginalAssessment(listing,targetMetadata,'artist').predicate);
   add('releaseTitle', 15, musicScoreValueMatches(musicScoreTargetValue(targetDetails, ['releaseTitle', 'album', 'albumTitle'], extractTargetTitle(targetMetadata)), listing, ['releaseTitle', 'album', 'albumTitle', 'title']));
   add('format', 15, musicScoreFormatMatches(targetType, listing));
   add('recordLabel', 10, musicScoreRecordLabelMatches(targetDetails.recordLabel, listing));
   add('catalogNumber', 10, musicScoreValueMatches(targetDetails.catalogNumber, listing, ['catalogNumber', 'catalogNo', 'catNo']));
-  add('releaseYear', 8, musicScoreValueMatches(targetDetails.releaseYear ?? targetDetails.year, listing, ['releaseYear', 'year'], [/(?:^|[^0-9])((?:17|18|19|20)\d{2})(?:[^0-9]|$)/i]));
+  add('releaseYear', 8, musicOriginalAssessment(listing,targetMetadata,'releaseYear').predicate);
   add('country', 5, musicScoreValueMatches(targetDetails.country ?? targetDetails.countryOfRelease, listing, ['country', 'countryOfRelease', 'pressingCountry']));
-  add('edition', 5, musicScoreEditionMatches(targetDetails.edition ?? targetDetails.variant ?? targetDetails.pressingDetails, listing));
+  add('edition', 5, musicOriginalAssessment(listing,targetMetadata,'edition').predicate);
   add('packagingIncluded', 2, musicScoreBooleanMatches(targetDetails.packagingIncluded, listing, ['packagingIncluded', 'originalPackaging'], /\b(?:original|complete|with)\s+(?:packaging|case|jewel case|sleeve)\b/i, /\b(?:no|without|missing)\s+(?:original\s+)?(?:packaging|case|jewel case|sleeve)\b/i));
   add('gradingCompany', 5, coinGradingCompanyMatches(targetMetadata, normalizeVisualSourceCandidate(listing)));
   add('grade', 5, coinNumericGradeMatches(targetMetadata, normalizeVisualSourceCandidate(listing)));
@@ -7925,13 +8392,12 @@ export function comicsSingleVisualScore(listing: VisualSourceCandidate, targetMe
     else if (scoreResult(result) === null) unknown.push(field);
   };
   const comicTitleTarget=firstMeaningfulValue(targetDetails.comicTitle,targetDetails.series,targetDetails.title,extractTargetTitle(targetMetadata));
-  const comicTitleRead=scoreCandidateEvidence(listing,['comicTitle','series']);
-  add('comicTitle',20,comicTitleRead && !comicStructuredTitleContradicts(comicTitleTarget,candidate.title) && comicTitleMatches(comicTitleTarget,comicTitleRead.value)===true ? scoreMatch(true,comicTitleRead) : scoreMatch(comicTitleMatches(comicTitleTarget,candidate.title),{value:candidate.title,source:'title',field:'comicTitle'}));
+  add('comicTitle',20,comicsOriginalIdentityAssessment(listing,targetMetadata,'comicTitle').predicate);
   add('issueNumber', 20, comicIssueMatches(firstMeaningfulValue(targetDetails.issueNumber, targetDetails.issueNo, targetDetails.number), candidateText));
-  add('grade', 15, comicGradeMatches(targetMetadata, candidate));
-  add('gradingCompany', 10, comicGradingCompanyMatches(targetMetadata, candidate));
+  add('grade', 15, comicsOriginalGradeAssessment(listing,targetMetadata).predicate);
+  add('gradingCompany', 10, comicsOriginalCompanyAssessment(listing,targetMetadata).predicate);
   add('variant', 10, comicValueMatches(firstMeaningfulValue(targetDetails.variantDescription, targetDetails.variantCover, targetDetails.variant), candidateText));
-  add('publisher',10,preserveSelectedPredicateWitness(comicValueMatches(targetDetails.publisher,candidateText),listing,['publisher'],value=>comicValueMatches(targetDetails.publisher,comicScoreText(value))));
+  add('publisher',10,comicsOriginalIdentityAssessment(listing,targetMetadata,'publisher').predicate);
   add('publicationYear', 5, comicValueMatches(firstMeaningfulValue(targetDetails.publicationYear, targetDetails.year), candidateText));
   add('distributionType', 5, comicValueMatches(targetDetails.distributionType, candidateText));
   add('facsimile', 3, comicBoolean(firstMeaningfulValue(targetDetails.facsimile, targetDetails.original), candidateText, /\b(?:facsimile|facsimile\s*edition|reprint)\b/i, /\b(?:original|first\s*print)\b/i));
@@ -7979,6 +8445,119 @@ function sportsCardTitleNumber(title: string): string | undefined {
 }
 function sportsCardYearMatches(year: string, value: string): boolean {
   return Boolean(year && new RegExp(`\\b${year.replace(/[.*+?^${}()|[\\]\\]/g, '\\$&')}\\b`).test(value));
+}
+
+/** Alias/path selection only. Every category supplies its own comparison policy. */
+function originalComponentObservations(input: unknown, aliases: readonly string[], side: 'target' | 'candidate') {
+  const ledger = collectOriginalMetadataObservations(input, side);
+  const labels = aliases.map(alias => alias.normalize('NFKC').toLowerCase().replace(/[^a-z0-9]+/g, ''));
+  const originals = ledger.observations.filter(observation => labels.includes(observation.normalizedLookupLabel));
+  // Other/custom remains a same-record selector. Its literal placeholder is not
+  // a contrary fact, and the custom scalar retains its own physical path.
+  const customs = ledger.observations.filter(observation => labels.some(label => observation.normalizedLookupLabel === `custom${label}`));
+  const meaningful = originals.filter(observation => meaningfulMetadataText(observation.rawScalar));
+  const recordParent = (observation: OriginalMetadataObservation) => {
+    const path = observation.arrayPath ?? observation.physicalPath;
+    // Literal punctuation in a field label is not wrapper hierarchy.
+    if (path === observation.originalField) return '';
+    const fieldSuffix = `.${observation.originalField}`;
+    if (path.endsWith(fieldSuffix)) return path.slice(0, -fieldSuffix.length);
+    const separator = path.lastIndexOf('.');
+    return separator < 0 ? '' : path.slice(0, separator);
+  };
+  for (const custom of customs) {
+    if (!meaningfulMetadataText(custom.rawScalar)) continue;
+    const parent = recordParent(custom);
+    const sameRecord = originals.filter(observation => recordParent(observation) === parent);
+    const baseLabel = custom.normalizedLookupLabel.slice('custom'.length);
+    const sameSelector = sameRecord.filter(observation => observation.normalizedLookupLabel === baseLabel);
+    if (sameSelector.some(observation => meaningfulMetadataText(observation.rawScalar))) continue;
+    const selectedOther = sameSelector.some(observation => /^other$/i.test(String(observation.rawScalar ?? '').trim()));
+    const fallbackOnly = !sameRecord.some(observation => meaningfulMetadataText(observation.rawScalar));
+    if (selectedOther || fallbackOnly) meaningful.push(custom);
+  }
+  return { observations: meaningful.sort((left, right) => {
+    const aliasRank = (observation: OriginalMetadataObservation) => labels.indexOf(observation.normalizedLookupLabel.replace(/^custom/, ''));
+    return aliasRank(left) - aliasRank(right) || left.wrapperPriority - right.wrapperPriority
+      || Number(right.originalField === aliases[aliasRank(right)]) - Number(left.originalField === aliases[aliasRank(left)]);
+  }), truncated: ledger.truncated };
+}
+/** Native serialized details only: projected top-level convenience scalars are not second originals. */
+function originalTargetComponentObservations(metadata: string, aliases: readonly string[]) {
+  const raw = metadata.match(/(?:^|;)\s*(?:fullItemDetails|itemDetails|details|catalog)=(.*)$/i)?.[1]?.trim();
+  return originalComponentObservations({ fullItemDetails: raw ? parseTestAiDetails(raw) : {} }, aliases, 'target');
+}
+type SportsOriginalScalarAssessment = {
+  predicate: ScorePredicate;
+  status: MetadataFieldComparison['status'];
+  targetObservations: OriginalMetadataObservation[];
+  candidateObservations: OriginalMetadataObservation[];
+};
+
+/** Sports issue-year policy, not a sourceText or outer category conflict gate. */
+function sportsCardOriginalYearAssessment(listing: VisualSourceCandidate, targetMetadata: string): SportsOriginalScalarAssessment {
+  const aliases = ['year', 'releaseYear', 'issueYear'];
+  const targetRead = originalTargetComponentObservations(targetMetadata, aliases);
+  const candidateRead = originalComponentObservations(listing, aliases, 'candidate');
+  const targetObservations = targetRead.observations, candidateObservations = candidateRead.observations;
+  const scalar = (observation: OriginalMetadataObservation) => meaningfulMetadataText(observation.rawScalar);
+  const valid = (value: string) => /^\d{4}$/.test(value);
+  const agree = (left: string, right: string) => sportsCardYearMatches(left, right) && sportsCardYearMatches(right, left);
+  const target = targetObservations[0] ? scalar(targetObservations[0]) : '';
+  const candidate = candidateObservations[0];
+  const title = canonicalCandidateTitle(listing);
+  const titleYears = [...title.matchAll(/\b((?:19|20)\d{2})\b/g)].map(match => match[1]);
+  const titleYear = titleYears.length === 1 ? titleYears[0] : '';
+  const opposed = valid(target) && (targetObservations.some(observation => valid(scalar(observation)) && !agree(target, scalar(observation)))
+    || candidateObservations.some(observation => valid(scalar(observation)) && !agree(target, scalar(observation)))
+    || Boolean(titleYear && !agree(target, titleYear)));
+  const result: boolean | null = !valid(target) ? null : opposed ? false : candidate
+    ? valid(scalar(candidate)) ? agree(target, scalar(candidate)) : null
+    : sportsCardYearMatches(target, title) ? true : null;
+  const witness: ScoreEvidence | null = candidate && valid(scalar(candidate))
+    ? { field: candidate.originalField, value: scalar(candidate), source: 'structured' }
+    : !candidate && result === true ? { field: 'year', value: title, source: 'title' } : null;
+  return { predicate: scoreMatch(result, witness), status: opposed ? 'different' : result === true ? 'match' : 'unknown', targetObservations, candidateObservations };
+}
+
+/** Sports Card Number retains its existing scalar equality and title-number role. */
+function sportsCardOriginalNumberAssessment(listing: VisualSourceCandidate, targetMetadata: string): SportsOriginalScalarAssessment {
+  const aliases = ['cardNumber', 'cardNo', 'number'];
+  const targetRead = originalTargetComponentObservations(targetMetadata, aliases);
+  const candidateRead = originalComponentObservations(listing, aliases, 'candidate');
+  const targetObservations = targetRead.observations, candidateObservations = candidateRead.observations;
+  const scalar = (observation: OriginalMetadataObservation) => meaningfulMetadataText(observation.rawScalar);
+  const target = targetObservations[0] ? scalar(targetObservations[0]) : '';
+  const candidate = candidateObservations[0];
+  const agree = (left: string, right: string) => comparisonComparable(left) === comparisonComparable(right);
+  const title = canonicalCandidateTitle(listing), titleNumber = sportsCardTitleNumber(title);
+  const opposed = Boolean(target && (targetObservations.some(observation => !agree(target, scalar(observation)))
+    || candidateObservations.some(observation => !agree(target, scalar(observation)))
+    || titleNumber && !agree(target, titleNumber)));
+  const result: boolean | null = !target ? null : opposed ? false : candidate ? agree(target, scalar(candidate))
+    : sportsCardExplicitNumber(target, title) ? true : null;
+  const witness: ScoreEvidence | null = candidate ? { field: candidate.originalField, value: scalar(candidate), source: 'structured' }
+    : result === true ? { field: 'cardNumber', value: title, source: 'title' } : null;
+  return { predicate: scoreMatch(result, witness), status: opposed ? 'different' : result === true ? 'match' : 'unknown', targetObservations, candidateObservations };
+}
+/** Full single-player identity only; missing title mentions are not contrary players. */
+function sportsCardOriginalPlayerAssessment(listing: VisualSourceCandidate, targetMetadata: string): SportsOriginalScalarAssessment {
+  const targetRead = originalTargetComponentObservations(targetMetadata, ['player', 'athlete', 'subject']);
+  const candidateRead = originalComponentObservations(listing, ['player', 'athlete', 'subject', 'playerName', 'athleteName'], 'candidate');
+  const targetObservations = targetRead.observations, candidateObservations = candidateRead.observations;
+  const scalar = (observation: OriginalMetadataObservation) => meaningfulMetadataText(observation.rawScalar);
+  const target = targetObservations[0] ? scalar(targetObservations[0]) : '';
+  const candidate = candidateObservations[0];
+  const agree = (left: string, right: string) => titleContainsValue(left, right) && titleContainsValue(right, left);
+  const opposed = Boolean(target && (targetObservations.some(observation => !agree(target, scalar(observation)))
+    || candidateObservations.some(observation => !agree(target, scalar(observation)))));
+  const title = canonicalCandidateTitle(listing);
+  const titleMatch = Boolean(target && titleContainsValue(title, target));
+  const result: boolean | null = !target ? null : opposed ? false : titleMatch ? true : candidate ? agree(target, scalar(candidate)) : null;
+  // Retain the existing title-before-structured Player source priority.
+  const witness: ScoreEvidence | null = titleMatch ? { field: 'player', value: target, source: 'title' }
+    : candidate ? { field: candidate.originalField, value: scalar(candidate), source: 'structured' } : null;
+  return { predicate: scoreMatch(result, witness), status: opposed ? 'different' : result === true ? 'match' : 'unknown', targetObservations, candidateObservations };
 }
 /** Reuse the completeness phrases already recognized by the Set scorer. */
 function sportsCardMissingTitleState(title: string): 'Yes' | 'No' | undefined {
@@ -8051,10 +8630,10 @@ export function sportsCardSingleVisualScore(listing: VisualSourceCandidate, targ
   };
 
   const player = firstMeaningfulValue(targetDetails.player, targetDetails.athlete, targetDetails.subject);
-  add('player', 20, sportsCardPlayerEvidenceMatches(player, candidate), Boolean(player));
+  add('player', 20, sportsCardOriginalPlayerAssessment(listing,targetMetadata).predicate, Boolean(player));
 
   const year = String(firstMeaningfulValue(targetDetails.year, targetDetails.releaseYear, targetDetails.issueYear) ?? '').trim();
-  add('year',15,preserveSelectedPredicateWitness(sportsCardYearMatches(year,candidateTextValue),listing,['year','releaseYear','issueYear'],value=>sportsCardYearMatches(year,value)),Boolean(year));
+  add('year',15,sportsCardOriginalYearAssessment(listing,targetMetadata).predicate,Boolean(year));
 
   const manufacturer = String(firstMeaningfulValue(targetDetails.manufacturer, targetDetails.customManufacturer, targetDetails.brand) ?? '').trim();
   const setName = String(firstMeaningfulValue(targetDetails.setName, targetDetails.series, targetDetails.cardSet) ?? '').trim();
@@ -8064,10 +8643,7 @@ export function sportsCardSingleVisualScore(listing: VisualSourceCandidate, targ
   add('manufacturerOrSet', 15, scoreResult(manufacturerMatch) === true ? manufacturerMatch : setMatch, manufacturerOrSet.length > 0);
 
   const cardNumber = String(firstMeaningfulValue(targetDetails.cardNumber, targetDetails.cardNo, targetDetails.number) ?? '').trim();
-  const cardNumberRead = scoreCandidateEvidence(listing, ['cardNumber','cardNo','number']);
-  const titleCardNumber=sportsCardTitleNumber(candidate.title);
-  const titleCardConflict=Boolean(titleCardNumber && comparisonComparable(cardNumber)!==comparisonComparable(titleCardNumber));
-  add('cardNumber',15,cardNumberRead ? scoreMatch(!titleCardConflict && comparisonComparable(cardNumber)===comparisonComparable(cardNumberRead.value),cardNumberRead) : scoreMatch(sportsCardExplicitNumber(cardNumber,candidate.title),{value:candidate.title,source:'title',field:'cardNumber'}),Boolean(cardNumber));
+  add('cardNumber',15,sportsCardOriginalNumberAssessment(listing,targetMetadata).predicate,Boolean(cardNumber));
 
   const targetGrader = String(firstMeaningfulValue(metadataValue(targetMetadata, 'certificationCompany'), targetDetails.gradingCompany, targetDetails.grader) ?? '').trim();
   const directTitleGrade = titleGradeEvidence(candidate.title, 'sports_cards');
@@ -8152,7 +8728,7 @@ export function sportsCardSetVisualScore(listing: VisualSourceCandidate, targetM
   add('setName', 25, setName ? sportsCardTextEvidenceMatches(setName, candidate) : null);
 
   const year = String(firstMeaningfulValue(targetDetails.year, targetDetails.releaseYear, targetDetails.issueYear) ?? '').trim();
-  add('year',15,preserveSelectedPredicateWitness(year?sportsCardYearMatches(year,candidateText):null,listing,['year','releaseYear','issueYear'],value=>sportsCardYearMatches(year,value)));
+  add('year',15,sportsCardOriginalYearAssessment(listing,targetMetadata).predicate);
 
   const manufacturer = firstMeaningfulValue(targetDetails.manufacturer, targetDetails.customManufacturer, targetDetails.brand);
   add('manufacturer', 15, manufacturer ? sportsCardTextEvidenceMatches(manufacturer, candidate) : null);
@@ -8250,7 +8826,7 @@ export function sportsCardUnopenedVisualScore(listing: VisualSourceCandidate, ta
   const setMatch = scoreResult(manufacturerMatch) === true ? null : sportsCardTextEvidenceMatches(setName, candidate, 'setName');
   add('manufacturerOrSet', 15, manufacturerOrSet.length ? scoreResult(manufacturerMatch) === true ? manufacturerMatch : setMatch : null);
   const year = String(firstMeaningfulValue(targetDetails.year, targetDetails.releaseYear, targetDetails.issueYear) ?? '').trim();
-  add('year',10,preserveSelectedPredicateWitness(year?sportsCardYearMatches(year,candidateText):null,listing,['year','releaseYear','issueYear'],value=>sportsCardYearMatches(year,value)));
+  add('year',10,sportsCardOriginalYearAssessment(listing,targetMetadata).predicate);
 
   const targetCompany = sportsCardUnopenedCompany(meaningfulMetadataText(targetDetails.authenticationCompany));
   const companyValue = readMetadataValue(candidateDetails, ['authenticationCompany']) || meaningfulMetadataText(candidate.authenticationCompany);
@@ -8283,6 +8859,77 @@ const POKEMON_SCORE_FIELDS = {
   set: [['setName', 30], ['language', 15], ['setType', 20], ['cardCount', 15], ['year', 5], ['packaging', 5], ['gradingCompany', 5], ['grade', 5]],
   unopened_product: [['productName', 15], ['setName', 15], ['productType', 20], ['language', 10], ['year', 10], ['factorySealed', 10], ['authentication', 5], ['fromASealedCase', 5], ['gradingCompany', 5], ['grade', 5]],
 } as const;
+type PokemonOriginalAssessment = SportsOriginalScalarAssessment & {
+  compare: (left: string, right: string) => MetadataFieldComparison['status'];
+};
+/** Single-card name retains its native subset relation, but compares original claims pairwise. */
+function pokemonOriginalNameAssessment(listing: VisualSourceCandidate, targetMetadata: string): PokemonOriginalAssessment {
+  const targetObservations = originalTargetComponentObservations(targetMetadata, ['cardName', 'pokemonName']).observations;
+  // Name is an existing TARGET identity alias only. Candidate name remains presentation.
+  const rawDetails = targetMetadata.match(/(?:^|;)\s*fullItemDetails=(.*)$/i)?.[1]?.trim();
+  const originalDetails = rawDetails ? parseTestAiDetails(rawDetails) : {};
+  for (const [field, value] of Object.entries(originalDetails)) if (normalizedFieldKey(field) === 'name') {
+    const values = Array.isArray(value) ? value.slice(0,256) : [value];
+    values.forEach((rawScalar,index) => { if (meaningfulMetadataText(rawScalar) && ['string','number','boolean'].includes(typeof rawScalar)) targetObservations.push({
+      inputSide:'target', originalField:field, normalizedLookupLabel:'name', rawScalar:rawScalar as string|number|boolean,
+      physicalPath:`fullItemDetails.${field}${Array.isArray(value)?`[${index}]`:''}`, sourceChannel:'structured', wrapperPriority:4,
+      ...(Array.isArray(value)?{arrayIndex:index,arrayPath:`fullItemDetails.${field}`}:{}) }); });
+  }
+  const candidateObservations = originalComponentObservations(listing, ['cardName', 'pokemonName'], 'candidate').observations;
+  const compare = (left: string, right: string): MetadataFieldComparison['status'] => {
+    const a = pokemonComparableValue(meaningfulMetadataText(left)), b = pokemonComparableValue(meaningfulMetadataText(right));
+    return !a || !b ? 'unknown' : a.includes(b) || b.includes(a) ? 'match' : 'different';
+  };
+  const scalar = (o: OriginalMetadataObservation) => meaningfulMetadataText(o.rawScalar);
+  const targetDeclared = Object.keys(originalDetails).some(field => ['cardname','pokemonname','name'].includes(normalizedFieldKey(field)));
+  const target = targetObservations[0] ? scalar(targetObservations[0]) : targetDeclared ? '' : extractTargetTitle(targetMetadata);
+  const selected = candidateObservations[0], originals = [...targetObservations,...candidateObservations];
+  const opposed = originals.some((o,index) => compare(target,scalar(o)) === 'different'
+    || originals.slice(index+1).some(other=>compare(scalar(o),scalar(other))==='different'));
+  const title = canonicalCandidateTitle(listing), titleStatus = compare(target,title);
+  const status = opposed ? 'different' : selected ? compare(target,scalar(selected)) : titleStatus === 'match' ? 'match' : 'unknown';
+  const witness: ScoreEvidence | null = selected ? { field:selected.originalField,value:scalar(selected),source:'structured' }
+    : titleStatus === 'match' ? { field:'cardName',value:title,source:'title' } : null;
+  return { predicate:scoreMatch(status==='unknown'?null:status==='match',witness),status,targetObservations,candidateObservations,compare };
+}
+/** Only existing eight language tokens; no target echo, synonyms or bilingual grammar. */
+function pokemonOriginalLanguageAssessment(listing: VisualSourceCandidate, targetMetadata: string): PokemonOriginalAssessment {
+  const targetObservations = originalTargetComponentObservations(targetMetadata,['language']).observations;
+  const candidateObservations = originalComponentObservations(listing,['language'],'candidate').observations;
+  const compare = (left: string, right: string): MetadataFieldComparison['status'] => {
+    const a = pokemonComparableValue(meaningfulMetadataText(left)), b = pokemonComparableValue(meaningfulMetadataText(right));
+    return !a || !b ? 'unknown' : a===b?'match':'different';
+  };
+  const scalar = (o: OriginalMetadataObservation) => meaningfulMetadataText(o.rawScalar);
+  const target = targetObservations[0] ? scalar(targetObservations[0]) : '';
+  const selected = candidateObservations[0], title = canonicalCandidateTitle(listing);
+  const languages = [...title.matchAll(/\b(English|Japanese|French|German|Italian|Spanish|Korean|Chinese)\b/gi)].map(m=>m[1]);
+  const opposed = [...targetObservations,...candidateObservations].some(o=>compare(target,scalar(o))==='different')
+    || languages.some(value=>compare(target,value)==='different');
+  const status = opposed ? 'different' : compare(target,selected?scalar(selected):languages[0]??'');
+  // Preserve the native language alias in RankingAwardEvidence; the ledger
+  // retains the provider's original Language/LANGUAGE spelling and member path.
+  const witness: ScoreEvidence | null = selected ? {field:'language',value:scalar(selected),source:'structured'}
+    : languages[0] ? {field:'language',value:languages[0],source:'title'} : null;
+  return {predicate:scoreMatch(status==='unknown'?null:status==='match',witness),status,targetObservations,candidateObservations,compare};
+}
+/** Pokemon numeric grade only; uncertainty is not rescued by title and company5 remains independent. */
+function pokemonOriginalGradeAssessment(listing: VisualSourceCandidate, targetMetadata: string): PokemonOriginalAssessment {
+  const aliases = ['grade','numericGrade','professionalGrade','finalGrade'];
+  const targetObservations = originalTargetComponentObservations(targetMetadata,aliases).observations;
+  const candidateObservations = originalComponentObservations(listing,aliases,'candidate').observations;
+  const compare = (left: string,right: string) => compareComparableGrades(left,right,{allowBareNumeric:true,category:'pokemon'});
+  const scalar = (o: OriginalMetadataObservation) => meaningfulMetadataText(o.rawScalar);
+  const target = targetObservations[0] ? scalar(targetObservations[0]) : metadataValue(targetMetadata,'grade');
+  const selected = candidateObservations[0], title = canonicalCandidateTitle(listing);
+  const claims = readSourceGradeClaimsFromTitle(title,{category:'pokemon'}), titleGrade = parseSourceGradeFromTitle(title,{category:'pokemon'});
+  const opposed = [...targetObservations,...candidateObservations].some(o=>compare(target,scalar(o))==='different')
+    || claims.some(claim=>compare(target,claim.grade)==='different');
+  const status = opposed ? 'different' : compare(target,selected?scalar(selected):titleGrade?.grade??'');
+  const witness: ScoreEvidence | null = selected ? {field:selected.originalField,value:scalar(selected),source:'structured'}
+    : titleGrade ? {field:'grade',value:title,source:'title'} : null;
+  return {predicate:scoreMatch(status==='unknown'?null:status==='match',witness),status,targetObservations,candidateObservations,compare};
+}
 function pokemonScoreValue(targetValue: unknown, listing: VisualSourceCandidate, aliases: string[], patterns: RegExp[] = [], allowSubset = true): ScorePredicate {
   const target = pokemonComparableValue(meaningfulMetadataText(targetValue));
   if (!target || /^(?:unknown|n a|na|none|not applicable)$/.test(target)) return null;
@@ -8339,10 +8986,10 @@ export function pokemonVisualScore(listing: VisualSourceCandidate, targetMetadat
   const fields = POKEMON_SCORE_FIELDS[type as keyof typeof POKEMON_SCORE_FIELDS] ?? [];
   for (const [field, points] of fields) {
     switch (field) {
-      case 'cardName': add(field, points, pokemonScoreValue(firstMeaningfulValue(target.cardName, target.pokemonName, target.name, extractTargetTitle(targetMetadata)), listing, ['cardName', 'pokemonName', 'name', 'title'], [], true)); break;
+      case 'cardName': add(field, points, pokemonOriginalNameAssessment(listing,targetMetadata).predicate); break;
       case 'setName': add(field, points, pokemonScoreValue(firstMeaningfulValue(target.setName, target.set, target.cardSet, target.series), listing, ['setName', 'set', 'cardSet', 'series'], [], true)); break;
       case 'cardNumber': add(field, points, pokemonScoreCardNumber(firstMeaningfulValue(target.cardNumber, target.cardNo, target.number), listing, targetMetadata)); break;
-      case 'language': add(field, points, pokemonScoreValue(target.language, listing, ['language'], [/(English|Japanese|French|German|Italian|Spanish|Korean|Chinese)/i], false)); break;
+      case 'language': add(field, points, pokemonOriginalLanguageAssessment(listing,targetMetadata).predicate); break;
       case 'finish': add(field, points, pokemonScoreValue(firstMeaningfulValue(target.finish, target.finishVariant), listing, ['finish', 'finishVariant'], [/(Normal|Holo|Reverse\s+Holo|Full\s+Art|Rainbow|Gold)/i], false)); break;
       case 'cardType': add(field, points, pokemonScoreValue(firstMeaningfulValue(target.cardType, target.mechanic, target.variant), listing, ['cardType', 'mechanic', 'variant'], [/(VMAX|VSTAR|\bV\b|\bGX\b|\bex\b|BREAK|Tag\s+Team|Radiant|Amazing\s+Rare|ACE\s+SPEC)/i], false)); break;
       case 'rarity': add(field, points, pokemonScoreValue(target.rarity, listing, ['rarity'], [], true)); break;
@@ -8357,7 +9004,7 @@ export function pokemonVisualScore(listing: VisualSourceCandidate, targetMetadat
       case 'authentication': add(field, points, pokemonScoreValue(firstMeaningfulValue(target.authenticationCompany, target.authenticator), listing, ['authenticationCompany', 'authenticator'], [], false)); break;
       case 'fromASealedCase': add(field, points, pokemonScoreBoolean(firstMeaningfulValue(target.fromASealedCase, target.fromSealedCase), listing, ['fromASealedCase', 'fromSealedCase'], /\b(?:FASC|from\s+(?:a\s+)?sealed\s+case)\b/i, /\b(?:not\s+FASC|not\s+from\s+(?:a\s+)?sealed\s+case)\b/i)); break;
       case 'gradingCompany': add(field, points, coinGradingCompanyMatches(targetMetadata, normalizeVisualSourceCandidate(listing))); break;
-      case 'grade': add(field, points, coinNumericGradeMatches(targetMetadata, normalizeVisualSourceCandidate(listing))); break;
+      case 'grade': add(field, points, pokemonOriginalGradeAssessment(listing,targetMetadata).predicate); break;
     }
   }
   return contingentGradingScore(listing, targetMetadata, fields, { score, matched, unknown, awards });
@@ -8553,6 +9200,56 @@ function vintageToyComparisonScoreMatch(field: string, type: string, details: Re
   return scoreMatch(true, { value: witness, source: 'title', field });
 }
 
+type ToysOriginalAssessment = SportsOriginalScalarAssessment & {
+  compare: (left: string,right: string) => MetadataFieldComparison['status'];
+};
+/** Exact native toy owner contracts; no vehicle, packaging, OR or grade policy changes. */
+function toysOriginalAssessment(listing: VisualSourceCandidate,targetMetadata: string,component:string,
+  original?:ScorePredicate): ToysOriginalAssessment | null {
+  const type=vintageToyScoreType(targetMetadata);
+  const numeric=type==='LEGO' && ['setNumber','pieceCount'].includes(component) || type==='board game/puzzle' && component==='numberOfPieces';
+  const identity=(type==='action figure/doll'||type==='plush/stuffed toy') && component==='toyNameCharacter'
+    || type==='electronic toy' && component==='toyName' || type==='model/kit' && component==='modelKitName'
+    || type==='playset' && component==='playsetName' || type==='board game/puzzle' && component==='gamePuzzleName';
+  const state=type==='electronic toy' && component==='workingCondition' || type==='model/kit' && component==='builtOrUnbuilt';
+  if(!numeric&&!identity&&!state) return null;
+  const definition=vintageToyComparisonComponent(component,type);
+  if(!definition) return null;
+  const targetAliases=component==='pieceCount'?['pieceCount']:definition.aliases.filter(a=>!['name','title','productName'].includes(a));
+  const candidateAliases=definition.candidateAliases.filter(a=>!['name','title','productName'].includes(a));
+  const targetObservations=originalTargetComponentObservations(targetMetadata,targetAliases).observations;
+  const candidateObservations=originalComponentObservations(listing,candidateAliases,'candidate').observations;
+  const scalar=(o:OriginalMetadataObservation)=>meaningfulMetadataText(o.rawScalar);
+  const compare=(left:string,right:string):MetadataFieldComparison['status']=>{
+    if(!meaningfulMetadataText(left)||!meaningfulMetadataText(right))return 'unknown';
+    if(numeric){const a=parseToyNumericValue(left,component as ToyNumericField),b=parseToyNumericValue(right,component as ToyNumericField);return a&&b?a.value===b.value?'match':'different':'unknown';}
+    if(state) return comparisonStatus(left,right,'vintage_toys',component);
+    if(component==='gamePuzzleName')return vintageToyIdentityValuesConflict(left,right)?'different':'match';
+    return vintageToyValuesConflict(left,right)?'different':'match';
+  };
+  const details=extractTargetItemDetails(targetMetadata);
+  const target=targetObservations[0]?scalar(targetObservations[0]):identity?meaningfulMetadataText(extractTargetTitle(targetMetadata)):'';
+  const candidate=candidateObservations[0],title=canonicalCandidateTitle(listing);
+  const opposed=Boolean(target && [...targetObservations,...candidateObservations].some(o=>compare(target,scalar(o))==='different'));
+  const native=original ?? (numeric?vintageToyScoreNumberMatch(target,listing,candidateAliases)
+    :vintageToyComparisonScoreMatch(component,type,details,listing,targetMetadata,vintageToyScoreValue(target,listing,candidateAliases,state&&component==='builtOrUnbuilt'?'state':component==='gamePuzzleName'?'identity':'text'),state?'state':'text'));
+  let result:ScorePredicate=opposed?false:native;
+  if(numeric && !opposed) {
+    const parsedTarget=parseToyNumericValue(target,component as ToyNumericField);
+    const titleRead=extractToyNumericTitleEvidence(title,component as ToyNumericField);
+    const parsed=candidate?parseToyNumericValue(scalar(candidate),component as ToyNumericField):readToyNumericTitleEvidence(title,component as ToyNumericField);
+    const titleOpposed=candidateObservations.some(o=>{const v=parseToyNumericValue(scalar(o),component as ToyNumericField);return v&&titleRead.observations.some(other=>other.value!==v.value);});
+    const unresolved=[...targetObservations,...candidateObservations].some(o=>!parseToyNumericValue(scalar(o),component as ToyNumericField));
+    const valid=parsedTarget && parsed && !unresolved && !titleRead.ambiguous && !titleOpposed;
+    result=scoreMatch(valid?parsed!.value===parsedTarget!.value:null,candidate?{field:candidate.originalField,value:scalar(candidate),source:'structured'}:parsed?{field:component,value:parsed.raw,source:'title'}:null);
+  } else if(state && !opposed && candidate) {
+    const status=compare(target,scalar(candidate));result=status==='match'?scoreMatch(true,{field:candidate.originalField,value:scalar(candidate),source:'structured'}):status==='different'?false:native;
+  } else if(identity && !opposed && candidate && compare(target,scalar(candidate))==='match' && scoreResult(native)!==true) {
+    result=scoreMatch(true,{field:candidate.originalField,value:scalar(candidate),source:'structured'});
+  }
+  return {predicate:result,status:opposed?'different':scoreResult(result)===true?'match':candidate&&compare(target,scalar(candidate))==='different'?'different':'unknown',targetObservations,candidateObservations,compare};
+}
+
 export function vintageToyVisualScore(listing: VisualSourceCandidate, targetMetadata: string): MetadataScoreResult {
   const type = vintageToyScoreType(targetMetadata);
   const details = extractTargetItemDetails(targetMetadata);
@@ -8562,7 +9259,8 @@ export function vintageToyVisualScore(listing: VisualSourceCandidate, targetMeta
   let score = 0;
   const add = (field: string, points: number, value: unknown, aliases: string[], kind: "text" | "identity" | "year" | "number" | "state", positive?: RegExp, negative?: RegExp) => {
     const original = vintageToyScoreValue(value, listing, aliases, kind, positive, negative);
-    const result = vintageToyComparisonScoreMatch(field, type, details, listing, targetMetadata, original, kind);
+    const native = vintageToyComparisonScoreMatch(field, type, details, listing, targetMetadata, original, kind);
+    const result = toysOriginalAssessment(listing,targetMetadata,field,native)?.predicate ?? native;
     if (scoreResult(result) === true) { score += points; matched.push(field); awards.push(scoreAward(field, points, result)); }
     else if (scoreResult(result) === null) unknown.push(field);
   };
