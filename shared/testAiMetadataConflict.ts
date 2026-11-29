@@ -153,6 +153,7 @@ function titlePlatformMatches(value: unknown): string[] {
 /** Resolves the platform actually stated by a Video Games title. Parenthetical platform text wins over series/branding text. */
 export function videoGamePlatformFromTitle(title: unknown): string | null {
   const raw = String(title ?? '');
+  if (/\b(?:unidentified|unknown|mystery|unbranded)\b/i.test(raw)) return null;
   const registryEntry = videoGameConsoleFromTitle(raw);
   if (registryEntry) {
     if (compact(registryEntry.shortName) === 'nes') return 'NES';

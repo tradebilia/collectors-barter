@@ -334,7 +334,11 @@ export function resolveVideoGameConsole(value: unknown): VideoGameConsoleRegistr
 
 export function videoGameConsoleFromTitle(title: unknown): VideoGameConsoleRegistryEntry | null {
   const raw = String(title ?? "");
-  const parenthetical = [...raw.matchAll(/\(([^)]*)\)/g)].map((match) => resolveVideoGameConsole(match[1])).find(Boolean);
-  return parenthetical ?? resolveVideoGameConsole(raw);
+  if (/\b(?:unidentified|unknown|mystery|unbranded)\b/i.test(raw)) return null;
+  const titleMatch = (value: string) => CONSOLE_MATCHES.find((match) => {
+    if (match.compact.length <= 4) return new RegExp(`(?:^|[^a-z0-9])${match.compact.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^a-z0-9])`, 'i').test(value);
+    return compact(value).includes(match.compact);
+  })?.entry ?? null;
+  const parenthetical = [...raw.matchAll(/\(([^)]*)\)/g)].map((match) => titleMatch(match[1])).find(Boolean);
+  return parenthetical ?? titleMatch(raw);
 }
-
