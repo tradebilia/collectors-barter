@@ -4,7 +4,7 @@ import { diagnoseVisualResponse } from "../shared/testAiVisualFailure";
 import { runVisualReviewWindow } from "./testAiVisualReviewScheduler";
 import { coinDenominationObservations, isUsCoinDenominationCountry, isUsCoinHalfDollarDenomination, isUsCoinOneCentDenomination, US_COIN_CENT_TITLE_PATTERN, usCoinCentTitleValues, usCoinCentTitleValue } from "../shared/testAiCoinDenomination";
 import { candidateImageReferences } from "../shared/testAiCandidateImages";
-import { autographAuthenticationCompaniesEquivalent, findMaterialMetadataConflicts, metadataConflictReviewReason, mexicanCoinOneOnzaEquivalent, usCoinOneDollarEquivalent, videoGamePlatformComparable, videoGamePlatformFromTitle } from "../shared/testAiMetadataConflict";
+import { autographAuthenticationCompaniesEquivalent, findMaterialMetadataConflicts, metadataConflictReviewReason, mexicanCoinOneOnzaEquivalent, usCoinOneDollarEquivalent, videoGamePlatformComparable, videoGamePlatformFromTitle, vintageToyFranchiseConflictIsBenign } from "../shared/testAiMetadataConflict";
 import { AUTOGRAPH_AUTHENTICATORS, findAutographAuthenticatorInText, normalizeAutographAuthenticator } from "../shared/testAiAutographAuthentication";
 import { buildSoldReviewBudget } from "../shared/testAiSalesEvidencePolicy";
 import {
@@ -441,6 +441,10 @@ function autographCandidateAuthentication(listing: VisualSourceCandidate, struct
   const title = canonicalCandidateTitle(listing);
   if (/\b(?:no|without|missing)\s+(?:a\s+)?COAs?\b/i.test(title)) return "unauthenticated";
   const company = findAutographAuthenticatorInText(title);
+  // “GOAT” is also ordinary sports-marketing language (for example,
+  // “The GOAT Boxing HOFer”), not necessarily the GOAT Authentics company.
+  // Require the company wording before treating that token as authentication.
+  if (company === 'GOAT' && !/\bGOAT\s+Authentics?\b/i.test(title)) return "";
   if (company) return company;
   if (/\bCOAs?\b|\bcertificates?\s+of\s+authenticity\b/i.test(title)) return "authenticated";
   return /\b(?:authenticated|authentic(?:ated|ity)?)\b/i.test(title) ? "authenticated" : "";
@@ -483,6 +487,8 @@ export function autographValuationEligibility(listing: VisualSourceCandidate, ta
   }
   const identityConflictReason = autographIdentityConflictReason(targetMetadata, listing);
   if (identityConflictReason) reasons.push(identityConflictReason);
+  const authenticationConflictReason = autographAuthenticationConflictReason(targetMetadata, listing);
+  if (authenticationConflictReason) reasons.push(authenticationConflictReason);
   const multiSignatureReason = autographMultiSignatureReason(targetMetadata, listing);
   if (multiSignatureReason) reasons.push(multiSignatureReason);
   const replicaReason = autographReplicaReason(listing);
@@ -591,7 +597,7 @@ function autographsOriginalAssessment(listing: VisualSourceCandidate,targetMetad
   if(component==='signer') {const read=scoreCandidateEvidence(listing,['signer','autographSigner']);const value=deferred?autographMarketValue(read?.value??autographCandidateSigner(listing,target)):candidate?autographMarketValue(scalar(candidate)):signerTitle;result=target&&value?target===value:null;witness=candidate&&!deferred?{field:candidate.originalField,value:scalar(candidate),source:'structured'}:read??{field:'signer',value:signerTitle,source:'title'};}
   else if(component==='signedItemType') {const value=envelope?'paper':candidate?autographObjectType(scalar(candidate)):autographCandidateObjectType(listing);result=target&&value?target===value:null;witness=!envelope&&candidate?{field:candidate.originalField,value:scalar(candidate),source:'structured'}:{field:'signedItemType',value:title,source:'title'};}
   else if(component==='authenticated') {result=targetState&&candidateState?targetState===candidateState:null;witness=noCoa?{field:'authenticated',value:title,source:'title'}:candidate?{field:candidate.originalField,value:scalar(candidate),source:'structured'}:companyRead??{field:'authenticated',value:nativeCompany,source:'title'};}
-  else {const value=candidate?autographCandidateAuthentication(listing,autographMarketValue(scalar(candidate))):nativeCompany;const normalized=normalizedChoice(value);result=target&&normalized?autographAuthenticationCompaniesEquivalent(target,normalized)||target===normalized||target.includes(normalized)||normalized.includes(target):null;witness=candidate?{field:candidate.originalField,value:scalar(candidate),source:'structured'}:companyRead??{field:'authenticationCompany',value:nativeCompany,source:'title'};const state=autographsOriginalAssessment(listing,targetMetadata,'authenticated');if(state.status==='different' || state.candidateState!=='yes' || state.targetState!=='yes') result=null;}
+  else {const value=candidate?autographCandidateAuthentication(listing,autographMarketValue(scalar(candidate))):nativeCompany;const normalized=normalizedChoice(value);result=target&&normalized?autographAuthenticationCompaniesEquivalent(target,normalized)||target===normalized||target.includes(normalized)||normalized.includes(target):null;witness=candidate?{field:candidate.originalField,value:scalar(candidate),source:'structured'}:companyRead??{field:'authenticationCompany',value:nativeCompany,source:'title'};const state=autographsOriginalAssessment(listing,targetMetadata,'authenticated');const companyImpliesAuthentication=Boolean(normalized && state.candidateState!=='no');if(state.status==='different' || !companyImpliesAuthentication || state.targetState==='no') result=null;}
   if(envelope) opposed=target!=='paper' || candidateObservations.some(o=>candidateObservations.some(other=>compare(scalar(o),scalar(other))==='different')) || targetObservations.some(o=>compare(target,scalar(o))==='different');
   if(opposed) result=false;
   return {predicate:scoreMatch(result,witness),status:opposed||result===false||component==='authenticated' && titleState==='no' && explicitState(target)==='yes'?'different':result===true?'match':'unknown',targetObservations,candidateObservations,compare,candidateState:component==='authenticated'&&opposed?'':candidateState,targetState};
@@ -2119,11 +2125,50 @@ export function normalizeExplicitUngradedVisualReviews(
   if (isDisneyPinsMetadata(targetMetadata)) return reviews;
   if (!hasExplicitlyUngradedTarget(targetMetadata)) return reviews;
   return reviews.map((review) => {
-    if (review.verdict !== "unreadable") return review;
     const rationale = review.rationale;
-    const rawMentions = rationale.match(/\b(?:raw|ungraded)\b/gi)?.length ?? 0;
-    const identityMatch = /\b(?:matches?|same|corresponds|visually match(?:es)?|artwork|packaging|layout).{0,220}\b(?:match|matches|same|corresponds|identical|confirmed)\b/i.test(rationale);
-    const unresolvedConflict = /\b(?:different item|different edition|different variant|materially different|conflict(?:ing)?|cannot identify|unable to determine|not enough information)\b/i.test(rationale);
+    const rawMentions = rationale.match(/\b(?:raw|ungraded|not\s+graded|no\s+(?:graded|grading)\s+holder|without\s+(?:a\s+)?graded\s+holder)\b/gi)?.length ?? 0;
+    const identityMatch = /\b(?:matches?|same|corresponds|visually match(?:es)?|artwork|packaging|layout).{0,220}\b(?:match|matches|same|corresponds|identical|confirmed)\b/i.test(rationale)
+      // Some valid model responses list the positive identity observations
+      // (for example, “same ... artwork ... correspond”) without repeating
+      // the word “match”. With no structured visual differences, that is still
+      // affirmative evidence when the deciding pixel evidence says identity
+      // matches. Keep this fallback limited to explicit ungraded targets.
+      || (Array.isArray(review.visualDifferences) && review.visualDifferences.length === 0
+        && /\b(?:same|identical|correspond(?:s|ing)?|matches?|confirmed)\b/i.test(rationale));
+    // Do not treat an explicitly negated phrase such as “no visible identity
+    // or variant conflict” as unresolved evidence. Positive contradiction
+    // wording remains blocked, while the hard-evidence predicate below still
+    // catches actual material differences.
+    const unresolvedConflict = /\b(?:different item|different edition|different variant|materially different|conflicting|cannot identify|unable to determine|not enough information)\b/i.test(rationale);
+    const evidence = decidingVisualEvidence(review);
+    const confirmedRawIdentity = (review.verdict === "rough_match" || review.verdict === "unreadable")
+      && rawMentions >= 1 && identityMatch && evidence?.identityMatches === true
+      && evidence.rawOrLooseVisible !== false && !unresolvedConflict
+      && !hasHardVisualIdentityConflict(review, targetMetadata);
+    if (confirmedRawIdentity) return {
+      ...review,
+      verdict: "match" as const,
+      confidence: review.confidence === "low" ? "medium" as const : review.confidence,
+      rationale: `${rationale} The target is explicitly ungraded and the visual evidence confirms the same raw/ungraded item; the remaining differences are presentation-only and do not require manual review.`,
+      visualAudit: {
+        imageCount: 1,
+        initialVerdict: review.verdict,
+        initialConfidence: review.confidence,
+        initialRationale: review.rationale,
+        decidingRationale: review.rationale,
+        retryStatus: "not_needed" as const,
+        finalPass: "initial" as const,
+        ...review.visualAudit,
+        normalizations: [...(review.visualAudit?.normalizations ?? []), {
+          rule: "explicit_ungraded_nonmaterial_presentation_match",
+          verdictBefore: review.verdict,
+          confidenceBefore: review.confidence,
+          rationaleBefore: review.rationale,
+          verdictAfter: "match" as const,
+        }],
+      },
+    };
+    if (review.verdict !== "unreadable") return review;
     if (rawMentions < 2 || !identityMatch || unresolvedConflict
       || hasHardVisualIdentityConflict(review, targetMetadata)) return review;
     return {
@@ -2678,8 +2723,22 @@ function musicRecordSizesAgree(left: unknown, right: unknown): boolean {
 }
 export function coinSetMaterialMetadataConflicts(targetMetadata: string, listing: VisualSourceCandidate, options?: { ignoreSubjectiveConditionDifferences?: boolean }) {
   const coinSetContext = isCoinSetMetadataTarget(targetMetadata);
+  const category = normalizedChoice(metadataValue(targetMetadata, "category"));
   return findMaterialMetadataConflicts(targetMetadata, listing, options)
     .filter((conflict) => {
+      // Vehicle Type is descriptive Vintage Toys metadata, not a pre-visual
+      // hard gate. Keep the underlying comparison available to scoring and
+      // metadata display, but do not let the source-ingress conflict collector
+      // create an outer metadata hold from it.
+      if (category === 'vintage_toys' && normalizedFieldKey(conflict.field) === 'vehicletype') return false;
+      // A provider may transport an earlier `Conflicted (...)` display summary
+      // even when its original Franchise observations are Batman and the
+      // related Animated Series label. That summary must not override the
+      // matching Batman identity; unrelated originals (for example Marvel)
+      // remain hard conflicts.
+      if (category === 'vintage_toys'
+        && /^(?:franchise|series|line|toyLine|Series\/Franchise)$/i.test(conflict.field)
+        && vintageToyFranchiseConflictIsBenign(conflict.targetValue, conflict.candidateValue)) return false;
       const field = coinSetContext ? coinSetIdentityField(conflict.field) : null;
       // Suppress only actual equivalent country/set-type values. A matching
       // alias cannot erase a different alias: the Coin Set gate checks all.
@@ -4042,7 +4101,10 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
   // Match the renderer's recorded-award identity rule without altering the
   // input snapshot. Duplicate transport copies are not additional points.
   const comparisonAwardKeys = new Set<string>();
-  const comparisonListing = singleCoinContext || toyContext ? { ...listing, metadataScoreAwards: (listing.metadataScoreAwards ?? []).filter(award => {
+  const comparisonAwards = listing.metadataScoreAwards ?? (category === 'autographs'
+    ? autographMarketRelevanceScore(listing, targetMetadata).awards
+    : undefined);
+  const comparisonListing = singleCoinContext || toyContext || category === 'autographs' ? { ...listing, metadataScoreAwards: (comparisonAwards ?? []).filter(award => {
     const identity = `${award.field}|${award.source}|${award.awardedPoints}`;
     if (comparisonAwardKeys.has(identity)) return false;
     comparisonAwardKeys.add(identity);
@@ -4580,6 +4642,21 @@ function sourceText(candidate: NormalizedVisualSourceCandidate): string {
     .join(" ");
 }
 
+function candidateSealedState(candidate: NormalizedVisualSourceCandidate): ExplicitState {
+  // Packaging-specific structured fields are authoritative when they contain
+  // an explicit state. An Unknown packaging value must not turn a title-derived
+  // SEALED declaration into an apparent opposite state.
+  const packagingDetails = Object.entries(candidate.details)
+    .filter(([key]) => /^(?:packagingType|packageType|packageStatus|sealedStatus|sealStatus|sealed|factorySealed|opened|open)$/i.test(key))
+    .map(([key, value]) => `${key} ${candidateText(value)}`)
+    .join(" ");
+  const structured = sealedState(packagingDetails);
+  if (structured !== "unknown") return structured;
+  const title = sealedState(candidate.title);
+  if (title !== "unknown") return title;
+  return sealedState(sourceText(candidate));
+}
+
 function targetText(metadata: string): string {
   const details = extractTargetItemDetails(metadata);
   const detailText = Object.entries(details).map(([key, value]) => `${key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ")} ${candidateText(value)}`);
@@ -4705,7 +4782,7 @@ function universalCandidateConflict(targetMetadata: string, candidate: Normalize
   const gradeConflict = universalGradeConflict(targetMetadata, candidate);
   if (gradeConflict) return gradeConflict;
   const targetSealed = sealedState(target);
-  const candidateSealed = sealedState(source);
+  const candidateSealed = candidateSealedState(candidate);
   if (targetSealed !== "unknown" && candidateSealed !== "unknown" && targetSealed !== candidateSealed) {
     return `Material sealed state differs: target is explicitly ${targetSealed === "yes" ? "sealed" : "not sealed"}, but the candidate explicitly declares the opposite.`;
   }
@@ -5692,7 +5769,13 @@ function vintageToyCandidateValue(listing: VisualSourceCandidate, aliases: strin
   for (const alias of aliases) {
     const directValue = listing[alias as keyof VisualSourceCandidate];
     const structuredValue = resolveTestAiDetailValue(details, alias) || labeledCandidateValue(details, [alias]);
-    const value = directValue ?? structuredValue;
+    // `Conflicted (...)` is a display/projection summary, not a new
+    // marketplace observation. For Franchise, prefer the original localized
+    // values when they are still available so the summary cannot become the
+    // admission authority. Other fields retain their existing behavior.
+    const isFranchiseAlias = /^(?:franchise|series|line|toyLine|Series\/Franchise)$/i.test(alias);
+    const transportedConflict = isFranchiseAlias && typeof directValue === 'string' && /^\s*conflicted\s*\(/i.test(directValue);
+    const value = transportedConflict && structuredValue ? structuredValue : directValue ?? structuredValue;
     const identityAlias = /^(?:brand|manufacturer|maker)$/i.test(alias);
     const compactDirect = candidateText(directValue).toLowerCase().replace(/[^a-z0-9]+/g, "");
     const compactTitle = candidateText(title).toLowerCase().replace(/[^a-z0-9]+/g, "");
@@ -5827,10 +5910,10 @@ function vintageToyIdentityConflict(targetMetadata: string, listing: VisualSourc
       continue;
     }
     if (label === "vehicle type") {
-      // A missing generic word such as "car" is not an explicit conflict;
-      // model names such as Cuda must reach image comparison.
-      const assessment = vintageToyFieldAssessment(targetMetadata, listing, 'vehicleType');
-      if (assessment.status === 'different') return `${categoryLabel} ${label} differs: the candidate explicitly declares a different ${label}.`;
+      // Vehicle Type is descriptive evidence, not a pre-visual hard gate.
+      // Candidate feeds frequently misclassify the same toy under a broad
+      // marketplace form label (for example, Batmobile as Action Figure).
+      // Keep the comparison row/score signal, but allow the images to decide.
       continue;
     }
     if (label === "packaging type") {
@@ -5900,6 +5983,7 @@ function visualMetadataDifferenceSummary(targetMetadata: string, listing: Visual
     if (!candidateText(targetValue)) continue;
     const assessedField = label === 'publisher or brand' ? 'publisherBrand' : label === 'vehicle type' ? 'vehicleType'
       : label === 'packaging type' ? 'packagingType' : label === 'vehicle name' ? 'vehicleName' : label;
+    if (assessedField === 'vehicleType') continue;
     if (isVintageToyEvidenceField(assessedField)) {
       const assessment = vintageToyFieldAssessment(targetMetadata, listing, assessedField);
       if (assessment.status === 'different' && !differences.some(difference => difference.toLowerCase().startsWith(`${label}:`))) {
@@ -6845,7 +6929,9 @@ export function buildDeclaredIdentityReviews<T extends VisualSourceCandidate>(
     const movieIdentityConflictReason = movieIdentityConflict(targetMetadata, listing);
     const musicIdentityConflictReason = musicIdentityConflict(targetMetadata, listing);
     const pokemonIdentityConflictReason = pokemonIdentityConflict(targetMetadata, listing);
-    const materialConflicts = musicMaterialConflicts(targetMetadata, listing, options);
+    const materialConflicts = musicMaterialConflicts(targetMetadata, listing, options)
+      .filter((materialConflict) => !(normalizedChoice(metadataValue(targetMetadata, "category")) === "vintage_toys"
+        && normalizedFieldKey(materialConflict.field) === "vehicletype"));
     const fieldConflict = distributionConflict || facsimileConflict || Boolean(packagingConflict) || Boolean(gradingStateConflict) || Boolean(productFormConflict) || Boolean(sportsCardConflict) || Boolean(sportsCardSetConflictReason) || Boolean(sportsCardUnopenedProductConflictReason) || Boolean(mediaConditionConflict) || Boolean(completenessConflict) || Boolean(vintageToyIdentityConflictReason) || Boolean(compoundNumberConflict) || Boolean(comicSingleIdentityConflictReason) || Boolean(coinSingleIdentityConflictReason) || Boolean(coinSetIdentityConflictReason) || Boolean(paperMoneyIdentityConflictReason) || Boolean(stampsIdentityConflictReason) || Boolean(disneyPinsIdentityConflictReason) || Boolean(videoGameIdentityConflictReason) || Boolean(movieIdentityConflictReason) || Boolean(musicIdentityConflictReason) || Boolean(pokemonIdentityConflictReason) || materialConflicts.length > 0;
     if (!conflict && !fieldConflict) return [];
     const reason = gradingStateConflict ?? sportsCardUnopenedProductConflictReason ?? sportsCardSetConflictReason ?? productFormConflict ?? sportsCardConflict ?? mediaConditionConflict ?? completenessConflict ?? vintageToyIdentityConflictReason ?? compoundNumberConflict ?? comicSingleIdentityConflictReason ?? coinSingleIdentityConflictReason ?? coinSetIdentityConflictReason ?? paperMoneyIdentityConflictReason ?? stampsIdentityConflictReason ?? disneyPinsIdentityConflictReason ?? videoGameIdentityConflictReason ?? movieIdentityConflictReason ?? musicIdentityConflictReason ?? pokemonIdentityConflictReason ?? packagingConflict ?? (materialConflicts.length > 0
@@ -7676,7 +7762,7 @@ export function moviesVisualCap(score: number): number {
   if (score >= 90) return 8;
   if (score >= 80) return 6;
   if (score >= 70) return 4;
-  if (score >= 60) return 2;
+  if (score >= 60) return 4;
   return 0;
 }
 const COMICS_SINGLE_SCORE_FIELDS = [
@@ -9628,7 +9714,7 @@ export function sportsCardSetVisualScore(listing: VisualSourceCandidate, targetM
 export function sportsCardSetVisualCap(score: number): number {
   if (score >= 85) return 10;
   if (score >= 70) return 6;
-  if (score >= 60) return 3;
+  if (score >= 60) return 4;
   if (score >= 50) return 2;
   return 0;
 }
@@ -9721,7 +9807,8 @@ export function sportsCardUnopenedVisualScore(listing: VisualSourceCandidate, ta
 export function sportsCardUnopenedVisualCap(score: number): number {
   if (score >= 90) return 10;
   if (score >= 75) return 6;
-  if (score >= 65) return 3;
+  if (score >= 70) return 3;
+  if (score >= 60) return 4;
   if (score >= 55) return 2;
   return 0;
 }
@@ -10004,7 +10091,7 @@ export function pokemonVisualCap(score: number): number {
   if (score >= 90) return 8;
   if (score >= 80) return 6;
   if (score >= 70) return 4;
-  if (score >= 60) return 2;
+  if (score >= 60) return 4;
   return 0;
 }
 function selectPokemonVisualCandidates<T extends VisualSourceCandidate>(candidates: Array<{ item: T; candidateIndex: number; imageUrl: string | null; imageUrls: string[] }>, targetMetadata: string) {
@@ -10354,7 +10441,7 @@ export function vintageToyVisualCap(score: number): number {
   if (score >= 90) return 8;
   if (score >= 80) return 6;
   if (score >= 70) return 4;
-  if (score >= 60) return 2;
+  if (score >= 60) return 4;
   return 0;
 }
 

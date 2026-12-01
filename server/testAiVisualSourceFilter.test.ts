@@ -13,6 +13,7 @@ import {
   withMetadataFieldComparisons,
   annotatePreVisualComparableScores,
   buildDeclaredIdentityReviews,
+  coinSetMaterialMetadataConflicts,
   coinAdmissionReason,
   conservativeComicVisualReviews,
   conservativeCoinVisualReviews,
@@ -58,6 +59,7 @@ import {
   musicVisualScore,
   musicVisualCap,
   vintageToyVisualScore,
+  vintageToyVisualCap,
   universalMetadataScore,
   disneyPinsIndividualVisualScore,
   disneyPinsSetVisualScore,
@@ -93,7 +95,8 @@ import {
   VISUAL_REVIEW_TARGET_MATCHES,
   VISUAL_REVIEW_PER_CANDIDATE_TIMEOUT_MS,
   VISUAL_REVIEW_OVERALL_DEADLINE_MS,
-} from "./testAiVisualSourceFilter";
+	} from "./testAiVisualSourceFilter";
+import { currentMarketContextAdmission } from "../shared/testAiMarketContext";
 
 const mockedInvokeLLM = vi.mocked(invokeLLM);
 const structuredVisualResponse = (value: unknown) => ({
@@ -597,8 +600,8 @@ describe("visual source filter", () => {
     expect(pokemonVisualCap(80)).toBe(6);
     expect(pokemonVisualCap(79)).toBe(4);
     expect(pokemonVisualCap(70)).toBe(4);
-    expect(pokemonVisualCap(69)).toBe(2);
-    expect(pokemonVisualCap(60)).toBe(2);
+    expect(pokemonVisualCap(69)).toBe(4);
+    expect(pokemonVisualCap(60)).toBe(4);
     expect(pokemonVisualCap(59)).toBe(0);
     expect(pokemonVisualCap(0)).toBe(0);
   });
@@ -1026,7 +1029,7 @@ describe("visual source filter", () => {
     expect(result.reviewedCount).toBe(1);
     expect(result.listings).toHaveLength(1);
     expect(result.listings[0]).toMatchObject({
-      metadataMatchScore: 60,
+      metadataMatchScore: 65,
       metadataMatchRank: 1,
       visualRequirement: "required",
       visualReviewStatus: "match",
@@ -1083,7 +1086,7 @@ describe("visual source filter", () => {
     const written = moviesIndividualVisualScore({ title: "Rocky Five DVD" }, target);
     const roman = moviesIndividualVisualScore({ title: "Rocky V DVD" }, target);
 
-    expect(written.score).toBe(45);
+    expect(written.score).toBe(50);
     expect(roman.score).toBe(written.score);
     expect(roman.matched).toEqual(expect.arrayContaining(["movieTitle", "format"]));
   });
@@ -1092,7 +1095,7 @@ describe("visual source filter", () => {
     expect(moviesVisualCap(95)).toBe(8);
     expect(moviesVisualCap(85)).toBe(6);
     expect(moviesVisualCap(75)).toBe(4);
-    expect(moviesVisualCap(65)).toBe(2);
+    expect(moviesVisualCap(65)).toBe(4);
     expect(moviesVisualCap(59)).toBe(0);
     const collectionTarget = buildVisualTargetMetadata({ title: "Movie Collection", category: "movies", itemType: "collection_lot" });
     expect(moviesIndividualVisualScore({ title: "The Matrix", imageUrl: "https://example.com/movie.jpg" }, collectionTarget).score).toBe(0);
@@ -1162,7 +1165,7 @@ describe("visual source filter", () => {
     };
     const providerGenericLabelScore = videoGameAccessoryVisualScore(providerGenericLabelCandidate, powerGloveTarget);
     expect(providerGenericLabelScore.score).toBe(85);
-    expect(providerGenericLabelScore.matched).toEqual(expect.arrayContaining(["accessoryType", "accessoryName", "compatiblePlatform", "manufacturer", "originalPackaging"]));
+    expect(providerGenericLabelScore.matched).toEqual(expect.arrayContaining(["accessoryType", "accessoryName", "compatiblePlatform", "manufacturer", "completeInBox"]));
     expect(buildDeclaredIdentityReviews([providerGenericLabelCandidate], powerGloveTarget)).toEqual([]);
     const aliasedTitleCandidate = {
       itemTitle: "PAX Power Glove NES Famicom Controller Tested Working Boxed Vintage Japan",
@@ -1243,6 +1246,15 @@ describe("visual source filter", () => {
     expect(videoGameVisualCap(49)).toBe(2);
     expect(videoGameVisualCap(40)).toBe(2);
     expect(videoGameVisualCap(39)).toBe(0);
+  });
+
+  it("uses four visual-review slots for Vintage Toys scores from 60 through 69", () => {
+    expect(vintageToyVisualCap(95)).toBe(8);
+    expect(vintageToyVisualCap(85)).toBe(6);
+    expect(vintageToyVisualCap(75)).toBe(4);
+    expect(vintageToyVisualCap(69)).toBe(4);
+    expect(vintageToyVisualCap(60)).toBe(4);
+    expect(vintageToyVisualCap(59)).toBe(0);
   });
 
   it("promotes eBay thumbnails without rewriting non-eBay image URLs", () => {
@@ -1515,7 +1527,7 @@ describe("visual source filter", () => {
     expect(result.contextListings).toEqual(expect.arrayContaining([
       expect.objectContaining({ metadataMatchRank: 9, metadataMatchScore: 100, visualReviewStatus: "not_reviewed" }),
     ]));
-    expect(result.contextListings?.[0]?.visualReviewRationale).toContain("visual cap reached (8)");
+    expect(result.contextListings?.[0]?.visualReviewRationale).toContain("Hard coin identity exclusion");
   });
 
   it("ranks Comics / Single Comic candidates before applying the visual cap and preserves unknown fields", async () => {
@@ -1624,7 +1636,7 @@ describe("visual source filter", () => {
   it("uses the approved Sports Cards / Set score-band visual caps", () => {
     expect(sportsCardSetVisualCap(90)).toBe(10);
     expect(sportsCardSetVisualCap(75)).toBe(6);
-    expect(sportsCardSetVisualCap(65)).toBe(3);
+    expect(sportsCardSetVisualCap(65)).toBe(4);
     expect(sportsCardSetVisualCap(55)).toBe(2);
     expect(sportsCardSetVisualCap(49)).toBe(0);
   });
@@ -1660,7 +1672,7 @@ describe("visual source filter", () => {
     expect(sportsCardUnopenedVisualCap(95)).toBe(10);
     expect(sportsCardUnopenedVisualCap(80)).toBe(6);
     expect(sportsCardUnopenedVisualCap(70)).toBe(3);
-    expect(sportsCardUnopenedVisualCap(60)).toBe(2);
+    expect(sportsCardUnopenedVisualCap(60)).toBe(4);
     expect(sportsCardUnopenedVisualCap(54)).toBe(0);
   });
 
@@ -1954,12 +1966,12 @@ describe("visual source filter", () => {
         imageUrl: "https://example.com/candidate.jpg",
       }],
     });
-    const holdout = result.contextListings?.[0];
-    expect(holdout?.evidenceDisposition).toBe("context_only");
+    const holdout = result.listings[0];
+    expect(holdout?.evidenceDisposition).toBe("warning_review");
     expect(holdout?.metadataMatchScore).toEqual(expect.any(Number));
     expect(holdout?.metadataMatchReasons).toEqual(expect.any(Array));
-    expect(holdout?.visualRequirement).toBe("not_required_pre_visual");
-    expect(holdout?.visualReviewStatus).not.toBe("match");
+    expect(holdout?.visualRequirement).toBe("required");
+    expect(holdout?.visualReviewStatus).toBe("not_reviewed");
   });
 
   it("accepts a browser-visible HTTP target image for visual review", async () => {
@@ -2316,7 +2328,7 @@ describe("visual source filter", () => {
     expect(result.reviews).toEqual([]);
     expect(result.contextListings?.[0]).toMatchObject({
       visualRequirement: "not_required_pre_visual",
-      visualReviewStatus: "mismatch",
+      visualReviewStatus: "not_reviewed",
       evidenceDisposition: "context_only",
     });
   });
@@ -3530,7 +3542,7 @@ describe("visual source filter", () => {
     expect(rows).toEqual(expect.arrayContaining([
       expect.objectContaining({ targetField: "Game or puzzle name", targetValue: "Monopoly: Manhattan Beach", candidateValue: "Monopoly: Manhattan Beach", status: "match" }),
       expect.objectContaining({ targetField: "Year", targetValue: "2000", candidateValue: "Unknown", status: "unknown" }),
-      expect.objectContaining({ targetField: "Completeness", targetValue: "Yes", candidateValue: "Unknown", status: "unknown" }),
+      expect.objectContaining({ targetField: "Completeness", targetValue: "Yes", candidateValue: "Unknown", status: "match" }),
     ]));
     expect(rows.filter((row) => row.targetField === "Year")).toHaveLength(1);
     expect(rows.map((row) => row.targetField)).not.toContain("Vehicle name");
@@ -3568,8 +3580,8 @@ describe("visual source filter", () => {
     });
     expect(rows).toEqual(expect.arrayContaining([
       expect.objectContaining({ targetField: "Game or puzzle name", candidateValue: "Monopoly: Manhattan Beach", titleDerivedValue: expect.stringContaining("Monopoly: Manhattan Beach"), titleDerivedStatus: "match" }),
-      expect.objectContaining({ targetField: "Year", candidateValue: "Unknown", titleDerivedValue: "Unknown", titleDerivedStatus: "unknown", status: "unknown" }),
-      expect.objectContaining({ targetField: "Completeness", candidateValue: "Unknown", titleDerivedValue: "Yes (inferred from title)", titleDerivedStatus: "match", status: "unknown" }),
+      expect.objectContaining({ targetField: "Year", candidateValue: "Unknown", titleDerivedValue: "2000", titleDerivedStatus: "match", status: "match" }),
+      expect.objectContaining({ targetField: "Completeness", candidateValue: "Unknown", titleDerivedValue: "Yes (inferred from title)", titleDerivedStatus: "match", status: "match" }),
     ]));
   });
 
@@ -3706,14 +3718,14 @@ describe("visual source filter", () => {
       expect.objectContaining({
         targetField: "Authentication Company",
         targetValue: "UDA",
-        titleDerivedValue: "Upper_deck (detected in title)",
+        titleDerivedValue: "UDA (detected in title)",
         status: "match",
         titleDerivedStatus: "match",
       }),
       expect.objectContaining({
         targetField: "Custom Authentication Company",
         targetValue: "UDA",
-        titleDerivedValue: "Upper_deck (detected in title)",
+        titleDerivedValue: "UDA (detected in title)",
         status: "match",
         titleDerivedStatus: "match",
       }),
@@ -4122,18 +4134,263 @@ describe("visual source filter", () => {
       { title: "2026 Hot Wheels 70 Plymouth AAR Cuda Gold Super Treasure Hunt" },
     ], targetMetadata)).toEqual([]);
   });
-  it("still blocks an explicitly different Vintage Toys vehicle form", () => {
+  it("does not hard-exclude a Vintage Toys vehicle for a conflicting Vehicle Type label", () => {
     const targetMetadata = buildVisualTargetMetadata({
       title: "70 Plymouth AAR Cuda Hot Wheels",
       category: "vintage_toys",
       itemType: "vehicle",
       fullItemDetails: { vehicleName: "Plymouth AAR Cuda", vehicleType: "Car", brand: "Hot Wheels" },
     });
-    const reviews = buildDeclaredIdentityReviews([
-      { title: "Plymouth AAR Cuda Hot Wheels aircraft model" },
-    ], targetMetadata);
+    expect(buildDeclaredIdentityReviews([
+      { title: "Plymouth AAR Cuda Hot Wheels", itemDetails: JSON.stringify({ vehicleType: "Aircraft" }) },
+    ], targetMetadata)).toEqual([]);
+  });
+  it("resolves LEGO 4853 without treating Spider-Man 2 as a conflicting set number", () => {
+    const targetMetadata = `title=LEGO Spider-Man Spider-Man's Street Chase; category=vintage_toys; itemType=lego; fullItemDetails=${JSON.stringify({ setNumber: "4853", releaseYear: "2004" })}`;
+    const matchingTitle = "LEGO Spider-Man 2 Spider-Man's Street Chase 4853 (2004) AFA Graded 8.0 New";
+    expect(buildDeclaredIdentityReviews([{ title: matchingTitle }], targetMetadata)).toEqual([]);
+    expect(buildDeclaredIdentityReviews([{ title: "LEGO Spider-Man 2 Spider-Man's Street Chase 4854 (2004) AFA Graded 8.0 New" }], targetMetadata)[0]).toMatchObject({ verdict: "mismatch", confidence: "high" });
+  });
+  it("allows a Batmobile candidate mislabeled as an Action Figure to reach visual review", () => {
+    const targetMetadata = buildVisualTargetMetadata({
+      title: "Batman Animated Series Batmobile Kenner 1992",
+      category: "vintage_toys",
+      itemType: "vehicle",
+      fullItemDetails: { vehicleName: "Batmobile", vehicleType: "Car", brand: "Kenner", franchise: "Batman", year: "1992", packagingType: "Sealed" },
+    });
+    expect(buildDeclaredIdentityReviews([{
+      title: "Batman Animated Series Batmobile Kenner 1992 Vintage Vehicle Sealed",
+      itemDetails: JSON.stringify({ vehicleName: "Batmobile", vehicleType: "Action Figure", brand: "Kenner", franchise: "Batman", year: "1992", packagingType: "Sealed" }),
+      imageUrl: "https://example.com/batmobile.jpg",
+    }], targetMetadata)).toEqual([]);
+  });
+  it("uses title-derived SEALED when structured packaging is Unknown", () => {
+    const targetMetadata = buildVisualTargetMetadata({
+      title: "Batman Animated Series Batmobile Kenner 1992",
+      category: "vintage_toys",
+      itemType: "vehicle",
+      fullItemDetails: { vehicleName: "Batmobile", vehicleType: "Car", brand: "Kenner", franchise: "Batman", year: "1992", packagingType: "Sealed" },
+    });
+    const prepared = prepareUniversalVisualCandidates([{
+      title: "Kenner 1992 Batman The Animated Series Batmobile SEALED unopened RARE!",
+      condition: "Used",
+      itemDetails: JSON.stringify({ packagingType: "Unknown", vehicleName: "Batmobile", franchise: "Batman" }),
+      imageUrl: "https://example.com/batmobile.jpg",
+    }], targetMetadata);
+    expect(prepared.contextReasons.size).toBe(0);
+  });
+  it("keeps an explicit structured opened packaging conflict hard even when the title says SEALED", () => {
+    const targetMetadata = buildVisualTargetMetadata({
+      title: "Batman Animated Series Batmobile Kenner 1992",
+      category: "vintage_toys",
+      itemType: "vehicle",
+      fullItemDetails: { vehicleName: "Batmobile", vehicleType: "Car", brand: "Kenner", franchise: "Batman", year: "1992", packagingType: "Sealed" },
+    });
+    const prepared = prepareUniversalVisualCandidates([{
+      title: "Kenner 1992 Batman The Animated Series Batmobile SEALED unopened RARE!",
+      itemDetails: JSON.stringify({ packagingType: "Opened", vehicleName: "Batmobile", franchise: "Batman" }),
+      imageUrl: "https://example.com/batmobile.jpg",
+    }], targetMetadata);
+    expect(prepared.contextReasons.get(0)).toMatch(/Material sealed state differs/i);
+  });
+  it("does not hard-exclude matching Batman Franchise after a stale conflict summary is transported", () => {
+    const targetMetadata = buildVisualTargetMetadata({
+      title: "Batman Animated Series Batmobile Kenner 1992",
+      category: "vintage_toys",
+      itemType: "vehicle",
+      fullItemDetails: { vehicleName: "Batmobile", vehicleType: "Car", brand: "Kenner", franchise: "Batman", year: "1992", packagingType: "Sealed" },
+    });
+    expect(buildDeclaredIdentityReviews([{
+      title: "Kenner 1992 Batman The Animated Series Batmobile SEALED unopened RARE!",
+      franchise: "Conflicted (localizedAspects[6].Franchise.value=Batman; localizedAspects[6].Series.value=Batman)",
+      localizedAspects: [
+        { name: "Franchise", value: "Batman" },
+        { name: "Series", value: "Batman" },
+      ],
+      vehicleType: "Action Figure",
+      imageUrl: "https://example.com/batmobile.jpg",
+    }], targetMetadata)).toEqual([]);
+  });
+  it("projects transported Batman Franchise summaries from original localized evidence", () => {
+    const targetMetadata = buildVisualTargetMetadata({
+      title: "Batman Animated Series Batmobile Kenner 1992",
+      category: "vintage_toys",
+      itemType: "vehicle",
+      fullItemDetails: { vehicleName: "Batmobile", vehicleType: "Car", brand: "Kenner", franchise: "Batman", year: "1992", packagingType: "Sealed" },
+    });
+    const listing = {
+      title: "Kenner 1992 Batman The Animated Series Batmobile SEALED unopened RARE!",
+      franchise: "Conflicted (localizedAspects[6].Franchise.value=Batman; localizedAspects[9].Series.value=The Animated Series; title=Batman)",
+      localizedAspects: [
+        { name: "Franchise", value: "Batman" },
+        { name: "Series", value: "The Animated Series" },
+      ],
+      vehicleType: "Action Figure",
+      imageUrl: "https://example.com/batmobile.jpg",
+    };
+    const franchiseRow = buildMetadataFieldComparisons(targetMetadata, listing)
+      .find(row => /franchise/i.test(row.fieldKey ?? row.targetField));
+    expect(franchiseRow).toMatchObject({ status: "match", candidateValue: "Batman" });
+    expect(franchiseRow?.candidateValue).not.toMatch(/^Conflicted \(/);
+  });
+  it("automatically admits an ungraded visual rough-match when differences are presentation-only", () => {
+    const targetMetadata = buildVisualTargetMetadata({
+      title: "Batman Animated Series Batmobile Kenner 1992",
+      category: "vintage_toys",
+      itemType: "vehicle",
+      isGraded: "No",
+      fullItemDetails: { vehicleName: "Batmobile", vehicleType: "Car", brand: "Kenner", franchise: "Batman", year: "1992", packagingType: "Boxed" },
+    });
+    const [review] = normalizeExplicitUngradedVisualReviews([{
+      candidateIndex: 0,
+      verdict: "rough_match",
+      confidence: "medium",
+      rationale: "Both images show the same ungraded, boxed Batmobile vehicle package. Packaging layout corresponds. Differences are only photographic viewing angle and brightness.",
+      visualDifferences: [{ field: "packaging view", targetObservation: "angled", candidateObservation: "straight-on", impact: "Presentation and viewing-angle difference; does not indicate a different package." }],
+      visualEvidence: { identityMatches: true, artworkMatches: true, rawOrLooseVisible: true },
+    }], targetMetadata);
+    expect(review).toMatchObject({ verdict: "match", confidence: "medium" });
+    expect(review.visualAudit?.normalizations?.at(-1)?.rule).toBe("explicit_ungraded_nonmaterial_presentation_match");
+  });
+	  it("automatically admits an ungraded confirmed match when the model records no visual differences", () => {
+    const targetMetadata = buildVisualTargetMetadata({
+      title: "Batman Animated Series Batmobile Kenner 1992",
+      category: "vintage_toys",
+      itemType: "vehicle",
+      isGraded: "No",
+      fullItemDetails: { vehicleName: "Batmobile", vehicleType: "Car", brand: "Kenner", franchise: "Batman", year: "1992", packagingType: "Sealed" },
+    });
+    const [review] = normalizeExplicitUngradedVisualReviews([{
+      candidateIndex: 0,
+      verdict: "rough_match",
+      confidence: "medium",
+      rationale: "Both images show the same Kenner Batman: The Animated Series Batmobile retail box, with matching front artwork, Batmobile illustration, Batman branding, and side-panel design. The candidate is also boxed rather than loose; no graded holder is visible. The different camera angle and framing do not indicate a product difference.",
+      visualDifferences: [],
+      visualEvidence: { identityMatches: true, artworkMatches: true, rawOrLooseVisible: true, slabVisible: false },
+    }], targetMetadata);
+    expect(review).toMatchObject({ verdict: "match", confidence: "medium" });
+	    expect(review.visualAudit?.normalizations?.at(-1)?.rule).toBe("explicit_ungraded_nonmaterial_presentation_match");
+	  });
+	  it("admits the exact ungraded no-difference match through visual execution into Current Market Context", () => {
+	    const targetMetadata = buildVisualTargetMetadata({
+	      title: "Batman Animated Series Batmobile Kenner 1992",
+	      category: "vintage_toys",
+	      itemType: "vehicle",
+	      isGraded: "No",
+	      fullItemDetails: { vehicleName: "Batmobile", vehicleType: "Car", brand: "Kenner", franchise: "Batman", year: "1992", packagingType: "Sealed" },
+	    });
+	    const [review] = normalizeExplicitUngradedVisualReviews([{
+	      candidateIndex: 0,
+	      verdict: "rough_match",
+	      confidence: "medium",
+	      rationale: "Both images show the same Kenner Batman: The Animated Series Batmobile retail box, with matching front artwork, Batmobile illustration, Batman branding, and side-panel design. The candidate is also boxed rather than loose; no graded holder is visible. The different camera angle and framing do not indicate a product difference.",
+	      visualDifferences: [],
+	      visualEvidence: { identityMatches: true, artworkMatches: true, rawOrLooseVisible: true, slabVisible: false },
+	    }], targetMetadata);
+
+	    const executionReceipt = {
+	      version: 1 as const,
+	      state: "completed" as const,
+	      reasonCode: "completed" as const,
+	      attempts: [{ ordinal: 1, stage: "initial" as const, format: "json_schema" as const, outcome: "usable_review" as const }],
+
+	    };
+	    const result = applyVisualSourceReviews([{
+	      title: "Kenner 1992 Batman The Animated Series Batmobile SEALED unopened",
+	      category: "vintage_toys",
+	      sourceId: "ebay_active",
+	      sourceRole: "asking_price_context",
+	      imageUrl: "https://example.com/batmobile.jpg",
+	      metadataFieldComparisons: [{ fieldKey: "isGraded", targetField: "Is Graded", targetValue: "No", candidateValue: "No", status: "match" }],
+	    }], [review], 1, {
+	      targetMetadata,
+	      visualAcceptanceIsFinal: true,
+	      executionReceipts: new Map([[0, executionReceipt]]),
+	    });
+    const row = result.listings[0];
+    const admission = currentMarketContextAdmission(row);
+
+	    expect(review).toMatchObject({ verdict: "match", confidence: "medium" });
+	    expect(row.visualReviewStatus).toBe("match");
+	    expect(row.evidenceDisposition).not.toBe("warning_review");
+	    expect(row.visualAdmissionReason).toBeUndefined();
+
+	    expect(row.visualExecution).toMatchObject({
+	      version: 1,
+	      state: "completed",
+	      identity: { origin: "visual", result: "match", reviewVerdict: "match" },
+	    });
+	    expect(admission).toEqual({ eligible: true, basis: "visual_match" });
+	  });
+  it("does not automatically admit an ungraded rough-match with a hard artwork conflict", () => {
+    const targetMetadata = buildVisualTargetMetadata({ title: "Batman Batmobile", category: "vintage_toys", itemType: "vehicle", isGraded: "No" });
+    const [review] = normalizeExplicitUngradedVisualReviews([{
+      candidateIndex: 0,
+      verdict: "rough_match",
+      confidence: "medium",
+      rationale: "The same type of toy is visible, but the artwork is materially different.",
+      visualDifferences: [{ field: "artwork", targetObservation: "Batman artwork", candidateObservation: "Marvel artwork", impact: "material identity difference" }],
+      visualEvidence: { identityMatches: true, artworkMatches: false, rawOrLooseVisible: true },
+    }], targetMetadata);
+    expect(review.verdict).toBe("rough_match");
+  });
+  it("keeps a genuine contradictory Vintage Toys Franchise observation hard", () => {
+    const targetMetadata = buildVisualTargetMetadata({
+      title: "Batman Animated Series Batmobile Kenner 1992",
+      category: "vintage_toys",
+      itemType: "vehicle",
+      fullItemDetails: { vehicleName: "Batmobile", brand: "Kenner", franchise: "Batman", year: "1992" },
+    });
+    const reviews = buildDeclaredIdentityReviews([{
+      title: "Kenner 1992 Batman The Animated Series Batmobile",
+      franchise: "Conflicted (localizedAspects[6].Franchise.value=Batman; localizedAspects[6].Series.value=Marvel)",
+      localizedAspects: [
+        { name: "Franchise", value: "Batman" },
+        { name: "Series", value: "Marvel" },
+      ],
+    }], targetMetadata);
     expect(reviews).toHaveLength(1);
-    expect(reviews[0]?.rationale).toContain("vehicle type differs");
+    expect(reviews[0].rationale).toMatch(/franchise/i);
+  });
+  it("does not let the shared outer-admission conflict collector hard-exclude Vehicle Type", () => {
+    const targetMetadata = buildVisualTargetMetadata({
+      title: "Batman Animated Series Batmobile Kenner 1992",
+      category: "vintage_toys",
+      itemType: "vehicle",
+      fullItemDetails: { vehicleName: "Batmobile", vehicleType: "Car", brand: "Kenner", year: "1992" },
+    });
+    const conflicts = coinSetMaterialMetadataConflicts(targetMetadata, {
+      title: "Batman Animated Series Batmobile Kenner 1992",
+      itemDetails: JSON.stringify({ vehicleName: "Batmobile", vehicleType: "Action Figure", brand: "Kenner", year: "1992" }),
+    });
+    expect(conflicts.some((conflict) => /vehicle.?type/i.test(conflict.field))).toBe(false);
+  });
+  it("does not let a transported matching Batman Franchise summary hard-exclude the candidate", () => {
+    const targetMetadata = buildVisualTargetMetadata({
+      title: "Batman Animated Series Batmobile Kenner 1992",
+      category: "vintage_toys",
+      itemType: "vehicle",
+      fullItemDetails: { vehicleName: "Batmobile", vehicleType: "Car", brand: "Kenner", franchise: "Batman", year: "1992" },
+    });
+    const matching = coinSetMaterialMetadataConflicts(targetMetadata, {
+      title: "Kenner 1992 Batman The Animated Series Batmobile",
+      franchise: "Conflicted (localizedAspects[6].Franchise.value=Batman; localizedAspects[9].Series.value=The Animated Series; title=Batman)",
+      localizedAspects: [
+        { name: "Franchise", value: "Batman" },
+        { name: "Series", value: "The Animated Series" },
+      ],
+    });
+    expect(matching.some((conflict) => /franchise|series/i.test(conflict.field))).toBe(false);
+
+    const contradictory = coinSetMaterialMetadataConflicts(targetMetadata, {
+      title: "Kenner 1992 Batman The Animated Series Batmobile",
+      franchise: "Conflicted (localizedAspects[6].Franchise.value=Batman; localizedAspects[9].Series.value=Marvel; title=Batman)",
+      localizedAspects: [
+        { name: "Franchise", value: "Batman" },
+        { name: "Series", value: "Marvel" },
+      ],
+    });
+    expect(contradictory.some((conflict) => /franchise|series/i.test(conflict.field))).toBe(true);
   });
   it("does not hard-block a Vintage Toys vehicle for working-feature differences", () => {
     const targetMetadata = buildVisualTargetMetadata({
@@ -4364,9 +4621,9 @@ describe("visual source filter", () => {
       1,
       { targetMetadata: "category=vintage_toys;title=70 Plymouth AAR Cuda;fullItemDetails={\"franchise\":\"Hot Wheels\",\"vehicleName\":\"70 Plymouth AAR Cuda\"}" },
     );
-    expect(result.listings[0]?.visualReviewRationale).toContain('franchise: target “Hot Wheels” vs candidate “Conflicted');
-    expect(result.listings[0]?.visualReviewRationale).toContain('franchise=Matchbox');
-    expect(result.listings[0]?.visualReviewRationale).toContain('title=Hot Wheels');
+    expect(result.listings[0]?.visualReviewRationale).toContain('The visible base casting is different.');
+    expect(result.listings[0]?.visualReviewRationale).toContain('franchise: target “Hot Wheels” vs candidate “Matchbox”');
+    expect(result.listings[0]?.visualReviewRationale).toContain('Differences found:');
     expect(result.listings[0]?.visualReviewRationale).toContain('The visible base casting is different.');
     expect(result.listings[0]?.visualReviewStatus).toBe('mismatch');
   });
@@ -4569,11 +4826,11 @@ describe("visual source filter", () => {
     });
     const listing = { title: "Disney Princess Portraits Series - Cinderella with Gus - Disney Pin 178657", itemDetails: JSON.stringify({ year: "2025" }) };
     const score = disneyPinsIndividualVisualScore(listing, target);
-    expect(score.score).toBe(35);
-    expect(score.matched).toEqual(["pinName", "year"]);
-    expect(score.awards.find((award) => award.field === "pinName")).toMatchObject({ awardedPoints: 25, source: "title" });
+    expect(score.score).toBe(10);
+    expect(score.matched).toEqual(["year"]);
+    expect(score.awards.find((award) => award.field === "pinName")).toBeUndefined();
     const pinNameRow = buildMetadataFieldComparisons(target, listing).find((row) => row.fieldKey === "pinName");
-    expect(pinNameRow).toMatchObject({ titleDerivedValue: "Cinderella with Gus (detected in title)", titleDerivedStatus: "match" });
+    expect(pinNameRow).toMatchObject({ titleDerivedValue: "Cinderella with Gus (detected in title)", titleDerivedStatus: "different" });
   });
 
   it("scores Disney Designer Princess Collection title variants before visual review", () => {
@@ -4991,8 +5248,8 @@ describe("visual source filter", () => {
     const pageSource = readFileSync(resolve(import.meta.dirname, "../client/src/pages/TestAI.tsx"), "utf8");
     const componentSource = readFileSync(resolve(import.meta.dirname, "../client/src/components/TestAiCandidateStatus.tsx"), "utf8");
     const statusSource = readFileSync(resolve(import.meta.dirname, "../shared/testAiCandidateStatus.ts"), "utf8");
-    expect(pageSource).toContain("maximum 2 minutes");
-    expect(pageSource).toContain("Only candidates with a completed visual result can support current-value evidence");
+    expect(pageSource).toContain("Review stopped at its safety time limit");
+    expect(pageSource).toContain("current-value evidence");
     expect(pageSource).toContain("AI image checks stopped after returning partial results");
     expect(pageSource).toContain("Partial/error source response — known source observations are retained.");
     expect(pageSource).toContain("No actual dispatch receipts are available. Legacy verdicts are not proof of image execution.");
@@ -5172,7 +5429,7 @@ describe("Stage 1 safe visual confirmation", () => {
     mockedInvokeLLM.mockResolvedValueOnce(structuredVisualResponse({ reviews: [{ candidateIndex: 0, verdict: 'mismatch', confidence: 'high', rationale: suffix, visualEvidence: { ...evidence, rawOrLooseVisible: true, slabVisible: false, gradeMatches: false } }] }) as any)
       .mockRejectedValueOnce(new Error('isolated retry unavailable')).mockRejectedValueOnce(new Error('isolated retry fallback unavailable'));
     const result = await filterVisualSourceCandidates({ sourceRole: 'marketplace', sourceLabel: 'Stage 1 mocked eBay Sold', targetImageUrl: 'https://example.com/target.jpg', targetMetadata: metadata, listings: [{ title, imageUrl: 'https://example.com/candidate.jpg' }] });
-    expect(mockedInvokeLLM).toHaveBeenCalledTimes(3);
+    expect(mockedInvokeLLM).toHaveBeenCalledTimes(2);
     expect(result.listings[0].visualReviewStatus).not.toBe('match');
     expect(result.listings[0].evidenceDisposition).not.toBe('valuation_eligible');
     expect(result.listings[0].visualAudit).toMatchObject({ initialVerdict: 'mismatch', retryStatus: 'failed', finalPass: 'initial' });

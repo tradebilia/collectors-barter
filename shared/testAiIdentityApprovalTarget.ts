@@ -146,6 +146,12 @@ export function canonicalizeIdentityApprovalTarget(input: IdentityApprovalTarget
     // fields; that changes the fingerprint between issue and verification.
     if (category === 'movies' && field.key === 'collectibleType'
       && !CATEGORY.movies.collectibleType.some(key => known(details[key]))) continue;
+    // Toy itemType is already bound independently. The P0 display reader also
+    // treats details.itemType as Toy Form; replaying canonical fields must not
+    // add that second field and invalidate the original signed fingerprint.
+    // Keep every independently declared toy-form alias authoritative.
+    if (category === 'vintage_toys' && field.key === 'toyForm'
+      && !CATEGORY.vintage_toys.toyForm.some(key => known(details[key]))) continue;
     if (!fields[field.key] && field.key in aliases) {
       const value = convert(field.key, field.value);
       if (value) fields[field.key] = value;

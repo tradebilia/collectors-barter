@@ -166,7 +166,33 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
     && trustedInput.date === null && trustedInput.saleStatus === 'completed'
     && trustedInput.priceBasis === 'sold' && trustedInput.evidenceDisposition === 'valuation_eligible');
   const transactionLotConflict = verification.verified && signedTransactionLotConflict(options?.target, trustedInput);
-  const transactionIdentityPresent = verification.verified && hasMeaningfulTransactionIdentity(trustedInput);
+  // A signed visual approval proves that the reviewed images matched, but it
+  // must not override a contradictory structured identity on an undated
+  // Mercari sale. Re-run the canonical comparable identity check without the
+  // transported approval and retain only explicit hard-conflict blockers. This
+  // preserves sparse-but-compatible candidates while preventing a wrong grade,
+  // catalog/card number, athlete/title identity, or bundle from becoming an
+  // authoritative undated valuation.
+  const mercariUndatedIdentityProbe = mercariUndated && !autographNoVisual && options?.target
+    ? scoreComparable(options.target, { ...trustedInput, identityApproval: undefined })
+    : null;
+  const mercariUndatedIdentityConflictCodes = new Set([
+    'CATALOG_NUMBER_CONFLICT',
+    'CATEGORY_IDENTITY_CONFLICT',
+    'UNIVERSAL_IDENTITY_CONFLICT',
+    'VARIANT_CONFLICT',
+    'GRADE_ADJACENT',
+    'CERTIFICATION_ADJACENT',
+  ]);
+  const mercariUndatedIdentityConflicts = mercariUndatedIdentityProbe
+    ? (mercariUndatedIdentityProbe.identityAdmission?.blockerCodes ?? []).filter((code) => mercariUndatedIdentityConflictCodes.has(code))
+    : [];
+  const mercariUndatedIdentityConflict = mercariUndatedIdentityConflicts.length > 0;
+  // Availability and authority are separate facts. A failed signature/approval
+  // check does not mean the supplied ID or URL is missing. It still fails the
+  // provenance gate; only verified identity can authorize valuation.
+  const transactionIdentityAvailable = hasMeaningfulTransactionIdentity(trustedInput);
+  const transactionIdentityPresent = verification.verified && transactionIdentityAvailable;
   const economics = evaluateAdapterEconomicPolicy({ ...trustedInput, sourceAdapter: sourceId, priceBasis: resolvedPriceBasis,
     buyerPremium, recency: dateInfo.recency });
   const statedTradeValue = options?.target?.statedTradeValue;
@@ -198,9 +224,13 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
   if (saleStatus !== 'completed') reasons.push(saleStatus === 'active' ? 'active asking listing is not a completed sale' : 'completed-sale status is not verifiable for this source');
   if (resolvedPriceBasis === 'unknown') reasons.push('price basis is not verifiable as sold, closed, or realized');
   if (economics.reason) reasons.push(economics.reason);
-  if (!transactionIdentityPresent && !mercariSourceIdentityMissing) reasons.push('meaningful observed provider record ID or valid listing/transaction URL is missing; retained as context only');
+  if (!transactionIdentityAvailable && !mercariSourceIdentityMissing) reasons.push('meaningful observed provider record ID or valid listing/transaction URL is missing; retained as context only');
   if (highValuePriceConflict && priceSafety.reason) reasons.push(priceSafety.reason);
   if (mercariUndated) reasons.push('Qualified undated Mercari exception: sale date remains Unknown; timing is unverified and sold=true reported sold price is used as reported, not proof of a recent sale or a private accepted-offer amount.');
+  if (mercariUndatedIdentityConflict) {
+    const details = (mercariUndatedIdentityProbe?.identityAdmission?.reasonDetails ?? []).filter((reason) => /differs|conflict|bundle|lot|grade|certif/i.test(reason)).slice(0, 3);
+    reasons.push(`Mercari undated candidate identity conflicts with the target; signed visual approval cannot override ${details?.join('; ') || mercariUndatedIdentityConflicts.join(', ')}.`);
+  }
   if (mercariAutographUndated) reasons.push('Qualified Autographs market-context exception: exact visual review is not required; the verified sold=true reported price remains usable market evidence while sale date remains Unknown.');
   if (dateInfo.recency === 'undated' && !mercariUndated && !mercariAutographUndated) reasons.push('sale date is missing, invalid, or future-dated');
   if (dateInfo.recency === 'historical') reasons.push('sale date is older than one year');
@@ -228,6 +258,7 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
     && !highValuePriceConflict
     && visualReviewStatus !== 'mismatch'
     && !transactionLotConflict
+    && !mercariUndatedIdentityConflict
     && (visualRequirement !== 'required' || (visualReviewStatus === 'match' && Boolean(identityApproval)));
   const valuationEligible = financiallyEligible
     && (sourceId === 'mercari_sold_comps' ? (mercariUndated || mercariAutographUndated) : dateInfo.recency === 'recent' || dateInfo.recency === 'extended');
@@ -244,7 +275,7 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
   if (saleStatus !== 'completed') blockerCodes.push('NOT_COMPLETED');
   if (resolvedPriceBasis === 'unknown') blockerCodes.push('UNKNOWN_PRICE_BASIS');
   if (economics.blocker) blockerCodes.push(economics.blocker);
-  if (!transactionIdentityPresent && !mercariSourceIdentityMissing) blockerCodes.push('TRANSACTION_IDENTITY_MISSING');
+  if (!transactionIdentityAvailable && !mercariSourceIdentityMissing) blockerCodes.push('TRANSACTION_IDENTITY_MISSING');
   if (priceSafety.applies && priceSafety.status === 'too_low') blockerCodes.push('HIGH_VALUE_PRICE_TOO_LOW');
   if (priceSafety.applies && priceSafety.status === 'too_high') blockerCodes.push('HIGH_VALUE_PRICE_TOO_HIGH');
   if (dateInfo.recency === 'undated' && !mercariUndated && !mercariAutographUndated) blockerCodes.push('INVALID_DATE');

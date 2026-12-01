@@ -172,6 +172,31 @@ describe('Sold-Comps API key validation', () => {
     expect(result.excluded.map((entry) => entry.reasons.join(' ')).join(' ')).toMatch(/platform|lot|25%|250%/i);
   });
 
+  it('keeps Vintage Toys Vehicle Type-only mismatches eligible for visual review', () => {
+    const targetMetadata = `title=Batman Animated Series Batmobile; category=vintage_toys; itemType=vehicle; fullItemDetails=${JSON.stringify({
+      vehicleName: 'Batmobile', vehicleType: 'Car', brand: 'Kenner', year: '1992',
+    })}`;
+    const candidate = {
+      title: 'Batman Animated Series Batmobile Kenner 1992',
+      itemUrl: 'https://example.test/batmobile',
+      itemDetails: JSON.stringify({
+        vehicleName: 'Batmobile', vehicleType: 'Action Figure', brand: 'Kenner', year: '1992',
+      }),
+    };
+
+    const result = assessSoldCompsPreVisionCandidates({
+      category: 'vintage_toys',
+      targetMetadata,
+      listings: [candidate],
+      ignoreSubjectiveConditionDifferences: true,
+    });
+
+    expect(result.excluded).toHaveLength(0);
+    expect(result.eligible).toHaveLength(1);
+    expect(result.eligible[0]).not.toHaveProperty('preVisionExclusionReasons');
+    expect(result.eligible[0]).not.toHaveProperty('visualExecution');
+  });
+
   it('Mercari Video Game title gate excludes unrelated and manual-only records before vision', () => {
     const result = assessSoldCompsPreVisionCandidates({
       category: 'video_games',

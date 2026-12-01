@@ -137,6 +137,12 @@ export function compareVintageToyFieldValues(field: VintageToyEvidenceField, lef
   if (!a || !b) return 'unknown';
   if (a === b) return 'match';
   if (field === 'franchise' && a === 'hot wheels' && /^(?:hot wheels (?:treasure hunt|super treasure hunt))$/.test(b)) return 'match';
+  // eBay sometimes exposes the franchise as `Batman` and the related
+  // localized Series aspect as `The Animated Series`. That qualifier is a
+  // presentation of the Batman franchise, not a second competing franchise.
+  // Keep this equivalence deliberately bounded; unrelated families such as
+  // Batman versus Marvel must remain contradictory.
+  if (field === 'franchise' && ((a === 'batman' && b === 'the animated series') || (b === 'batman' && a === 'the animated series'))) return 'match';
   return 'different';
 }
 function negated(title: string, start: number, end: number): boolean {
@@ -207,6 +213,16 @@ function titleObservations(field: VintageToyEvidenceField, title: string, expect
     });
   } else if (field === 'workingFeatures') {
     scan(/\b(?:working\s+features?|operational\s+features?)\s*[:=\-]\s*(yes|no|true|false|1|0)\b/gi, 1);
+    // In vintage-toy listings, NIB means New in Box. For this operational
+    // field it is affirmative evidence that the toy is working/usable, but
+    // do not infer Yes when the same title explicitly says it does not work.
+    const explicitNonWorking = /\b(?:not\s+working|does\s+not\s+work|non[-\s]?working|dead|for\s+parts|parts\s+only)\b/i.test(title);
+    if (!explicitNonWorking) {
+      for (const match of title.matchAll(/\b(?:NIB|new\s+in\s+box)\b/gi)) {
+        const start = match.index ?? 0;
+        if (!negated(title, start, start + match[0].length)) push('Yes');
+      }
+    }
   } else if (field === 'tagsAttached') {
     scan(/\b(?:with\s+tags?|tags?\s+attached)\b/gi); scan(/\b(?:no\s+tags?|without\s+tags?|tags?\s+missing)\b/gi);
     return result.map(o => ({ ...o, value: /\b(?:no|without|missing)\b/i.test(o.value) ? 'No' : 'Yes' }));
@@ -327,7 +343,16 @@ export function assessVintageToyFieldEvidence(options: VintageToyFieldEvidenceIn
   const truncated = targetRead.truncated || candidateRead.truncated || targetTitle.length > 4096 || candidateTitle.length > 4096;
   const echoGuard = field === 'brand' || field === 'publisherBrand' || field === 'franchise';
   const targetOriginal = targetRead.observations;
-  const candidateOriginal = candidateRead.observations.filter(o => !echoGuard || text(o.value) !== text(candidateTitle));
+  const candidateOriginal = candidateRead.observations.filter(o => {
+    if (echoGuard && text(o.value) === text(candidateTitle)) return false;
+    // A prior projection may transport its display-only conflict summary back
+    // onto the candidate (for example, franchise: "Conflicted (...)"). It is
+    // not a new marketplace observation and must not override equivalent raw
+    // localized aspects that are still present. Genuine contrary observations
+    // remain in the stream and continue to produce a hard difference.
+    if (field === 'franchise' && /^\s*conflicted\s*\(/i.test(String(o.value))) return false;
+    return true;
+  });
   const operational = field === 'workingFeatures' || field === 'tagsAttached';
   const target = operational ? targetOriginal.filter(o => known(field, o.value)) : targetOriginal;
   const candidate = operational ? candidateOriginal.filter(o => known(field, o.value)) : candidateOriginal;

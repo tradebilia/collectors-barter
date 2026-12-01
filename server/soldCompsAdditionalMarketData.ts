@@ -531,11 +531,12 @@ export async function lookupMercariSoldComps(input: AdditionalSoldCompsInput, fe
       reviewOpportunity.eligibleCount = eligibleCount.value;
       reviewOpportunity.evaluations.push({ attempt: retrievalCoverage.length, supported: supported.value, eligibleCount: eligibleCount.value });
       if (!preparationTimeRemaining()) break;
-      // Unsupported/context-only workflows retain their existing bounded minimal-progress stop.
-      if (!supported.value && result.items.length > 0) {
-        reviewOpportunity.stopReason = 'unsupported_context';
-        break;
-      }
+      // A batch with no review opportunity is not evidence that the ladder is
+      // exhausted: rows may be wrong, status-held, image-ineligible, or below
+      // the category threshold while still needing to remain in the retained
+      // ledger. Continue through the bounded fallback tiers in that case.
+      // Only a supported batch with an actual selected candidate may stop the
+      // search early; the hard query/deadline bounds remain authoritative.
       if (supported.value && eligibleCount.value > 0) {
         reviewOpportunity.stopReason = 'eligible_review_opportunity';
         break;

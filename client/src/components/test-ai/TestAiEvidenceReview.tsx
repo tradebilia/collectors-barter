@@ -35,6 +35,16 @@ export function evidenceReviewCandidates(source: EvidenceReviewSource): any[] {
       return mergeCandidateDisplayGroups([array(packet.audit.ledger)], { sourceId: source.id });
     }
   }
+  // eBay Sold-Comps follows the same server-final ledger contract. The route
+  // signs the canonical row in audit.ledger, while listings/visual copies are
+  // retained for display compatibility. Do not merge an older unsigned copy
+  // into the automatic Item A audit or it can recreate a provenance/approval
+  // hold even though the server already admitted the exact row.
+  if (source.id === 'sold_comps') {
+    if (Array.isArray(packet?.audit?.ledger) && packet.audit.ledger.length) {
+      return mergeCandidateDisplayGroups([array(packet.audit.ledger)], { sourceId: source.id });
+    }
+  }
   const groups = source.id === 'ebay_active' ? [collectEbayCandidateDisplayOccurrences(packet)] : [
     ...sourceRetainedDisplayGroups(packet), ...sourceVisualDisplayGroups(packet),
     array(packet?.preVisionFilter?.excludedListings), array(packet?.activeListings),

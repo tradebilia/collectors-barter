@@ -334,7 +334,19 @@ async function fetchEbayItemDetails(itemId: string, token: string) {
 }
 
 async function enrichEbayItemDetails(items: any[], token: string) {
-  const enrichableItems = items.filter((item) => item?.itemId).slice(0, EBAY_ACTIVE_DETAIL_ENRICHMENT_CAP);
+  // Browse summaries already contain everything required for identity filtering,
+  // ranking, visual admission, and display when they have a usable title, URL,
+  // price, image, and item specifics payload. Do not turn every retained search
+  // row into a second provider request just to re-fetch the same observation.
+  // Keep detail enrichment for genuinely incomplete summaries, where it can
+  // still supply missing gallery/auction/specifics data.
+  const enrichableItems = items.filter((item) => item?.itemId && (
+    !item.title
+    || !item.itemWebUrl
+    || !item.price
+    || (!item.image?.imageUrl && !item.imageUrl && !(Array.isArray(item.imageUrls) && item.imageUrls.length > 0))
+    || !item.itemSpecifics
+  )).slice(0, EBAY_ACTIVE_DETAIL_ENRICHMENT_CAP);
   let cursor = 0;
   const worker = async () => {
     while (cursor < enrichableItems.length) {
@@ -1200,9 +1212,12 @@ function prepareMercariSourceIngress(rows: readonly AdditionalSoldCompsListing[]
   const statusHeld: any[] = [];
   const soldLabeled = population.listings.filter((listing, index) => {
     const facts = getMercariObservedFacts(rows[index]);
-    // The request is sold=true. Do not apply a second active/unknown gate to
-    // sold-mode rows; preserve any row-status contradiction for diagnostics.
-    if (facts?.report?.requestedMode === 'sold') return true;
+    // The request is sold=true, but the provider-observed status remains the
+    // stop/opportunity signal. A provider-active/unknown row is retained as
+    // diagnostics/context and must not satisfy the sold review opportunity;
+    // contradictory original fields remain visible without manufacturing an
+    // extra fallback search when the provider itself observed a sold row.
+    if (facts?.report?.requestedMode === 'sold' && facts.report.observedStatus === 'sold') return true;
     const reason = facts?.report?.listingStatus === 'active'
       ? 'Mercari sold-mode row retained for visual review; row status says active and is shown as a diagnostic conflict.'
       : 'Mercari sold-mode row retained for visual review; row status is unknown or unverified and is shown as a diagnostic.';
@@ -2084,7 +2099,13 @@ export function sealSoldCompsFinalVisualListings<T extends MarketSale>(sales: T[
   return sales.map((original) => {
     // URL-to-saleId fallbacks are not independent IDs. Inspect actual URL/raw
     // scalar identity before minting, then sign the exact prepared object.
-    const sale = prepareSourceTransactionIdentity(original);
+    const rawSource = { ...((original as MarketSale & { rawMetadata?: Record<string, unknown> }).rawMetadata ?? {}), ...original };
+    const sourceIdentity = resolveEbaySoldSourceIdentity(rawSource);
+    const serverRowReference = sourceIdentity.saleId === null && sourceIdentity.url === null
+      ? deriveEbaySoldRowFingerprint(rawSource) : null;
+    const sale = prepareSourceTransactionIdentity({ ...original,
+      saleId: original.saleId ?? serverRowReference,
+      url: original.url ?? sourceIdentity.url });
     const row = sale as T & Pick<VisualSourceReview, 'visualEvidence' | 'visualAudit' | 'visualDifferences'>;
     const audit = row.visualAudit;
     const confidence = audit?.finalPass === 'high_resolution_retry' ? audit.retryConfidence : audit?.initialConfidence;
@@ -2124,6 +2145,7 @@ export function sealSoldCompsFinalVisualListings<T extends MarketSale>(sales: T[
       ? createServerFinalIdentityApproval({ sale: approvalSale, target: context.target, reviewedTarget: context.reviewedTarget,
           targetImageReference: context.targetImageReference, expectedImageReference: context.expectedImageReference,
           targetMetadata: context.targetMetadata, review, acquiredAt, visualAcceptanceIsFinal: true,
+          serverOwnedIdentity: typeof sale.saleId === 'string' && sale.saleId.startsWith('server-row:'),
           onRejected: reason => approvalFailures.push(reason) })
       : null;
     const finalApprovalReason = approvalFailures.length
@@ -2144,6 +2166,7 @@ export function sealSoldCompsFinalVisualListings<T extends MarketSale>(sales: T[
       : structuredApprovalFailure ? { ...approvalSale, approvalFailure: structuredApprovalFailure } : approvalSale;
     const sealed = sealCanonicalObservation('sold_comps', sealedSale, {
       acquiredAt, signingKey: context.signingKey, query: context.query, identityApproval: approval ?? undefined,
+      serverOwnedIdentity: typeof sale.saleId === 'string' && sale.saleId.startsWith('server-row:'),
     });
     return { ...sealedSale, saleId: original.saleId, url: original.url, ...sealed };
   });
@@ -3670,7 +3693,11 @@ export const testAIRouter = router({
           // Keep eBay's existing lack of a request timeout and all-tier union.
           const result = await retrieveItemsAttempt(() => fetch(url, { headers: { Authorization: `Bearer ${apiKey}` } }),
             { query: fetchQuery, stage: 'search', attempt: retrievalCoverage.length + 1 },
-            { idFields: ['saleId', 'id', 'itemId'], titleFields: ['title'], priceFields: ['soldPrice', 'price'] });
+            // Some completed rows legitimately omit both provider identity
+            // fields. Title and positive realized price are sufficient for the
+            // server-owned fingerprint path below; rows without those facts
+            // remain rejected before matching.
+            { titleFields: ['title'], priceFields: ['soldPrice', 'price'] });
           retrievalCoverage.push(result.receipt);
           if (result.receipt.status === 'error' && result.receipt.outcome !== 'row_rejection') {
             const issue = retrievalIssue(result.receipt);
@@ -4136,9 +4163,12 @@ export const testAIRouter = router({
           date: item.endedAt ?? null,
           // Preserve the original scalar type for the existing financial
           // identity check; display normalization must not launder invalid IDs.
+          // If the provider omitted both ID and URL, retain the server-owned
+          // row fingerprint created at ingress instead of dropping identity.
           ...(() => {
             const identity = resolveEbaySoldSourceIdentity({ ...item.rawMetadata, ...item });
-            return { saleId: identity.saleId ?? identity.url, url: identity.url };
+            const source = { ...item.rawMetadata, ...item };
+            return { saleId: identity.saleId ?? item.saleId ?? deriveEbaySoldRowFingerprint(source) ?? identity.url, url: identity.url };
           })(),
           sourceId: 'sold_comps',
           saleStatus: 'completed' as const,
@@ -5596,8 +5626,8 @@ export const testAIRouter = router({
       // The client only transports marketplace observations. The server owns
       // the final status, date, currency, price-basis, visual, and disposition
       // decision before any record can reach deterministic valuation.
-      const normalizedLeftSales = normalizeAnalysisMarketSales((leftHistoricalTrendSales ?? []) as MarketSale[], analysisNow, { category: analysisLeftItem.category, target: analysisLeftItem as ComparableTarget, side: 'item_a', analysisRunId });
-      const normalizedRightSales = normalizeAnalysisMarketSales((rightHistoricalTrendSales ?? []) as MarketSale[], analysisNow, { category: analysisRightItem.category, target: analysisRightItem as ComparableTarget, side: 'item_b', analysisRunId });
+      const normalizedLeftSales = normalizeAnalysisMarketSales((leftHistoricalTrendSales ?? []) as MarketSale[], analysisNow, { category: analysisLeftItem.category, target: analysisLeftItem as ComparableTarget, side: 'item_a', analysisRunId, signingKey: ENV.jwtSecret });
+      const normalizedRightSales = normalizeAnalysisMarketSales((rightHistoricalTrendSales ?? []) as MarketSale[], analysisNow, { category: analysisRightItem.category, target: analysisRightItem as ComparableTarget, side: 'item_b', analysisRunId, signingKey: ENV.jwtSecret });
       // History follows the same final occurrence decisions as Evidence Review,
       // not a source label, a provider date, or the first few returned rows.
       const leftSnapshotInput = {

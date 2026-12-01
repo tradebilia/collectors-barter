@@ -226,6 +226,29 @@ afterEach(() => {
 });
 
 describe('Stage 3 ACTUAL getSoldCompsData -> shared A/B transport -> ACTUAL analyzeTrade', () => {
+  it('admits an ID-less and URL-less Sold-Comps row after route serialization', async () => {
+    const providerRow = rows(KOBE.title, 1)[0];
+    providerRows = [{ ...providerRow, saleId: undefined, id: undefined, url: null } as unknown as ProviderRow];
+    const source = await acquire();
+    expect(source.audit).toMatchObject({ rawReceived: 1, valuationEligible: 1 });
+    expect(source.listings).toHaveLength(1);
+    expect(source.listings[0].saleId).toMatch(/^server-row:[a-f0-9]{32}$/);
+    expect(source.listings[0].provenanceToken).toEqual(expect.any(String));
+    expect(source.listings[0].provenance?.canonicalTransactionId).toMatch(/^record:sold_comps:server_row_[a-f0-9]{32}$/);
+
+    // Match the browser boundary: the source response is converted to the
+    // shared analysis payload, then JSON serialized before analyzeTrade sees it.
+    const transported = wire(buildSoldCompsAnalysisSales(source, true));
+    const result = await analyze(transported, transported);
+    for (const profile of [result.leftMarketProfile, result.rightMarketProfile]) {
+      expect(profile.primaryValue).toBe(100);
+      expect(profile.authoritativeSaleCount).toBe(1);
+      expect(profile.comparables[0].valuationUse?.sourceAdmission.verification).toBe('verified');
+      expect(profile.comparables[0].valuationUse?.sourceAdmission.blockerCodes).toEqual([]);
+      expect(profile.comparables[0].valuationUse?.use.code).toBe('CURRENT_SALES_PRIMARY');
+    }
+  });
+
   it.each(['1996 Kobe Bryant #138 PSA 10', '1996 Kobe Bryant PSA 10', 'Kobe Bryant'])
   ('retains genuine graded Kobe approval despite title omissions on BOTH actual analyzer sides: %s', async (title) => {
     providerRows = rows(title);
@@ -484,7 +507,7 @@ describe('Stage 3 ACTUAL getSoldCompsData -> shared A/B transport -> ACTUAL anal
   it.each([
     ['zero price', { soldPrice: '0' }, 'invalid_price'],
     ['nonfinite price', { soldPrice: 'Infinity' }, 'invalid_price'],
-    ['missing usable transaction', { saleId: '', id: '', url: null }, 'invalid_id'],
+    ['missing title', { title: '' }, 'invalid_title'],
   ] as Array<[string, Record<string, unknown>, RetrievalRejectionCode]>)
   ('rejects %s at provider-minimal validation before images and supplies no actual final price', async (_label, patch, rejectionCode) => {
     providerRows = rows(KOBE.title, 1, patch);

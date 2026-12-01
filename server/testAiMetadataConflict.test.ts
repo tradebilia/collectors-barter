@@ -113,6 +113,22 @@ describe("shared metadata conflict comparison", () => {
     ]));
   });
 
+  it("keeps Vintage Toys Vehicle Type out of the shared hard-conflict stream", () => {
+    const vintageToyTarget = buildVisualTargetMetadata({
+      title: "1989 Batman Batmobile",
+      category: "vintage_toys",
+      itemType: "action_figure",
+      fullItemDetails: { vehicleType: "Car", toyName: "Batman" },
+    });
+    const conflicts = findMaterialMetadataConflicts(vintageToyTarget, {
+      title: "1989 Batman Batmobile Action Figure",
+      vehicleType: "Action Figure",
+      toyName: "Batman",
+    });
+
+    expect(conflicts.some(conflict => /vehicle.?type/i.test(conflict.field))).toBe(false);
+  });
+
   it("uses a candidate custom Brand when the provider stores Brand as Other", () => {
     const vintageToyTarget = buildVisualTargetMetadata({
       title: "Donkey Kong Nintendo plush",

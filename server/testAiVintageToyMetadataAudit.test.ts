@@ -92,6 +92,21 @@ describe('Vintage Toy smart metadata evidence audit', () => {
   it.each(['No international shipping Batmobile', 'Batmobile Unopened Box', 'Batmobile no returns'])('does not search arbitrary title %s for working No', title => {
     const { output } = run({ workingFeatures: 'No' }, { title }); expect(points(output, 'workingFeatures')).toBe(0);
   });
+  it('treats NIB as New in Box and awards Working Features Yes from the title', () => {
+    const { output } = run({ workingFeatures: 'Yes' }, { title: '1992 Vintage Kenner Batman The Animated Series Batmobile NIB' });
+    expect(row(output, 'workingFeatures')).toMatchObject({
+      titleDerivedValue: expect.stringContaining('Yes'),
+      titleDerivedStatus: 'match',
+      status: 'match',
+      rankingContribution: { awardedPoints: 10, titleDerived: true },
+    });
+    expect(points(output, 'workingFeatures')).toBe(10);
+  });
+  it('does not infer Working Features Yes from NIB when the title explicitly says not working', () => {
+    const { output } = run({ workingFeatures: 'Yes' }, { title: '1992 Vintage Kenner Batman The Animated Series Batmobile NIB not working' });
+    expect(points(output, 'workingFeatures')).toBe(0);
+    expect(row(output, 'workingFeatures').status).not.toBe('match');
+  });
   it.each([['Car', 'Automobile'], ['Truck', 'Pickup'], ['Spaceship', 'Space Ship']])('compares equivalent vehicle families %s/%s without false hard conflict', (a, b) => {
     const { output, metadata } = run({ vehicleType: a }, { title: 'Batmobile', itemDetails: { vehicleType: b } });
     expect(points(output, 'vehicleType')).toBe(15); expect(row(output, 'vehicleType').status).toBe('match');

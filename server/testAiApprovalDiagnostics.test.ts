@@ -209,6 +209,18 @@ describe('server final approval diagnostics preserve the actual deciding visual 
     expect(decision.label).toBe('USED IN VALUATION');
   });
 
+  it('does not block a matched eBay sale solely because the provider omitted its ID and URL', () => {
+    const { sealed, normalized, profile, comparable, decision } = sealAndAnalyze(matchedSale({ saleId: null, url: null }));
+    expect(sealed.saleId).toBeNull();
+    expect(sealed.identityApproval).toBeDefined();
+    expect(sealed.provenance?.canonicalTransactionId).toMatch(/^record:sold_comps:server_row_[a-f0-9]{32}$/);
+    expect(normalized.saleId).toMatch(/^server-row:[a-f0-9]{32}$/);
+    expect(comparable.valuationUse?.sourceAdmission.blockerCodes).toEqual([]);
+    expect(comparable.valuationUse?.sourceAdmission.normalizationEligible).toBe(true);
+    expect(profile.primaryValue).toBe(125);
+    expect(decision.label).toBe('USED IN VALUATION');
+  });
+
   it('retains the legacy approval policy grading safeguard', () => {
     const row = matchedSale();
     const result = mint(row, reviewFor(row), false);

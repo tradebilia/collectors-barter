@@ -54,7 +54,8 @@ describe('Automatic Item A-only audit', () => {
     await render(); await tick(); await act(async () => respond());
     expect(container.textContent).toContain('Final Item A audit completed');
     const decisionReason = container.querySelector('[data-final-decision-code] p')?.textContent ?? '';
-    expect(decisionReason).toContain('visual AI review was not completed');
+    expect(decisionReason).toContain('Required server-final identity approval is missing or not bound to this target and image');
+    expect(decisionReason).not.toContain('visual AI review was not completed');
     expect(decisionReason).not.toContain('APPROVAL_UNGRADED_STATE_UNCONFIRMED');
     expect(decisionReason).not.toContain('REQUIRED_APPROVAL_MISSING');
     expect(container.textContent).toContain('REQUIRED_APPROVAL_MISSING');
@@ -156,6 +157,19 @@ describe('Bounded audit population', () => {
     expect(intake.sources.find(source => source.id === 'ebay_active')?.rows).toHaveLength(1);
     expect(intake.submitted.map(row => row.sourceId)).toEqual(['sold_comps']);
     expect(intake.sources.find(source => source.id === 'ebay_active')?.role).toBe('asking_price_context');
+  });
+  it('uses the signed Sold-Comps ledger instead of an unsigned duplicate when the provider omitted ID and URL', () => {
+    const signed = { title: '1992 Vintage Kenner Batman Batmobile NIB SEALED VHFT', price: 500, currency: 'USD',
+      saleId: 'server-row:0123456789abcdef0123456789abcdef', url: null, sourceId: 'sold_comps',
+      evidenceDisposition: 'valuation_eligible', provenanceToken: 'signed-server-row-token',
+      visualReviewStatus: 'match', visualRequirement: 'required' };
+    const stale = { ...signed, saleId: null, provenanceToken: null, evidenceDisposition: 'context_only', visualReviewStatus: 'not_reviewed' };
+    const intake = buildItemAuditSubmission([{ id: 'sold_comps', label: 'Sold-Comps', kind: 'market_completed', packet: {
+      listings: [stale], audit: { ledger: [signed] },
+    } }], 'signed-ledger-test');
+    expect(intake.submitted).toHaveLength(1);
+    expect(intake.submitted[0]).toMatchObject({ saleId: signed.saleId, provenanceToken: signed.provenanceToken, evidenceDisposition: 'valuation_eligible' });
+    expect(intake.submitted[0]).not.toMatchObject({ provenanceToken: null });
   });
   it('balances sources at the 120-row limit and gives every omitted card an explicit audit-cap reason', () => {
     const intake = buildItemAuditSubmission(['a', 'b'].map(id => ({ id, label: id, kind: 'market_completed', packet: {

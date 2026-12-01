@@ -143,4 +143,22 @@ describe('identity-target-v1 semantic binding', () => {
       expect(identityApprovalCandidateFieldsCompatible(gameFields, canonicalizeIdentityApprovalCandidateFields('video_games', values).fields)).toBe(false);
     }
   });
+
+  it('round-trips the exact raw sealed Batmobile target without inventing Toy Form from itemType', () => {
+    const toy = { title: 'Kenner 1992 Batman The Animated Series Batmobile SEALED unopened', category: 'vintage_toys', itemType: 'vehicle',
+      itemDetails: { vehicleName: 'Batmobile', brand: 'Kenner', franchise: 'Batman', year: '1992', packagingType: 'sealed', isGraded: 'No', quantity: '1' } };
+    const original = canonicalizeIdentityApprovalTarget(toy);
+    expect(original.fields.toyForm).toBeUndefined();
+    const reconstructed = canonicalizeIdentityApprovalTarget({ category: original.fields.category, itemType: original.fields.itemType, itemDetails: original.fields });
+    expect(reconstructed.conflicts).toEqual([]);
+    expect(reconstructed.serialized).toBe(original.serialized);
+    // Real independently declared forms remain bound; this is not a form-policy relaxation.
+    for (const alias of ['toyForm', 'objectType', 'productType', 'toyType']) {
+      const declared = canonicalizeIdentityApprovalTarget({ ...toy, itemDetails: { ...toy.itemDetails, [alias]: 'vehicle' } });
+      expect(declared.fields.toyForm).toBe('vehicle');
+      expect(canonicalizeIdentityApprovalTarget({ category: declared.fields.category, itemType: declared.fields.itemType, itemDetails: declared.fields }).serialized).toBe(declared.serialized);
+      expect(identityApprovalTargetsEquivalent({ ...toy, itemDetails: { ...toy.itemDetails, [alias]: 'vehicle' } },
+        { ...toy, itemDetails: { ...toy.itemDetails, [alias]: 'action figure' } })).toBe(false);
+    }
+  });
 });

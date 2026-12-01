@@ -67,4 +67,16 @@ describe('Item A-only final valuation audit', () => {
     expect(result.snapshot.evidence.reviewFlags).toContain('Wrong release / identity requires review');
     expect(result.snapshot.profile.primaryValue).toBeNull(); expect(result.analysisRunId).toBe('synthetic-run');
   });
+  it('keeps invalid provenance held without falsely reporting a missing provider ID or listing URL', async () => {
+    for (const identity of [{ saleId: '304775878422', url: null }, { saleId: null, url: 'https://www.ebay.com/itm/304775878422' }]) {
+      const result = await caller().auditItemValuation({ item, sales: [{ title: 'Batman LaserDisc', price: 500, currency: 'USD',
+        date: new Date().toISOString(), sourceId: 'sold_comps', provenanceToken: 'invalid.proof', ...identity }] });
+      const row = result.snapshot.profile.comparables[0];
+      expect(row.valuationUse?.sourceAdmission.blockerCodes).toContain('PROVENANCE_UNVERIFIED');
+      expect(row.valuationUse?.sourceAdmission.blockerCodes).not.toContain('TRANSACTION_IDENTITY_MISSING');
+      expect(row.valuationUse?.sourceAdmission.reasonDetails?.join('; ')).not.toContain('provider record ID or valid listing/transaction URL is missing');
+      expect(row.valuationUse?.use.code).not.toBe('CURRENT_SALES_PRIMARY');
+      expect(result.snapshot.profile.primaryValue).toBeNull();
+    }
+  });
 });

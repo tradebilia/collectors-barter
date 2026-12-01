@@ -134,7 +134,12 @@ export function isConfirmedCurrentMarketVisualMatch(row: CandidateDisplayRow): b
   if (audit?.retryStatus === 'failed' || audit?.adjudicationStatus === 'unavailable') return false;
   if (audit?.finalPass === 'high_resolution_retry') {
     if (audit.retryVerdict !== 'match' || !receipt.attempts.some(attempt => attempt.stage === 'high_resolution_retry' && attempt.outcome === 'usable_review')) return false;
-  } else if (audit?.finalPass === 'initial' && audit.initialVerdict !== 'match') return false;
+  } else if (audit?.finalPass === 'initial' && audit.initialVerdict !== 'match') {
+    const explicitlyNormalizedUngradedMatch = audit.initialVerdict === 'rough_match'
+      && audit.normalizations?.some((normalization: { rule?: string; verdictAfter?: string }) => normalization.rule === 'explicit_ungraded_nonmaterial_presentation_match'
+        && normalization.verdictAfter === 'match') === true;
+    if (!explicitlyNormalizedUngradedMatch) return false;
+  }
   return true;
 }
 

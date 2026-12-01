@@ -523,6 +523,10 @@ function metadataTarget(metadata: string): IdentityApprovalTargetInput | null {
 function hardDecidingDifference(difference: NonNullable<VisualSourceReview['visualDifferences']>[number], category: string, targetFields?: Record<string, string>, candidateTitle = '', candidateMintYear = ''): boolean {
   if (!/hard|material|conflict|mismatch/i.test(difference.impact)
     || /serial|tracking|qr|barcode|(?:certification|certificate|cert)[ _-]*(?:id|number)/i.test(difference.field)) return false;
+  // Vehicle Type is descriptive marketplace metadata for Vintage Toys, not a
+  // final identity gate. Keep the difference available for comparison while
+  // allowing the visual identity review to decide whether the toy matches.
+  if (category === 'vintage_toys' && /^(?:vehicle[ _-]*type|vehicle[ _-]*form)$/i.test(difference.field.trim())) return false;
   // Disney Pins are identified by the primary pin itself. Generic backing
   // cards and packaging are secondary evidence; explicit event/set release
   // requirements are enforced separately by disneyPinsEvidenceIsExact.
@@ -565,6 +569,8 @@ export type ServerFinalIdentityApprovalOptions = {
   candidateIdentityFields?: Record<string, string>;
   /** Production issuers bind the completed visual decision without repeating identity reconciliation. */
   visualAcceptanceIsFinal?: boolean;
+  /** Provider routes may bind a server-owned row fingerprint when eBay omitted both ID and URL. */
+  serverOwnedIdentity?: boolean;
   /** Diagnostic callback only. Never changes approval or signing authority. */
   onRejected?: (reason: string) => void;
 };
@@ -590,7 +596,7 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
   if (!picture || picture !== imageFingerprint(options.expectedImageReference)) return reject('APPROVAL_TARGET_IMAGE_BINDING_INVALID: reviewed target image is missing or differs from the valuation target image.');
   const acquiredAt = (options.acquiredAt ?? new Date()).toISOString();
   const facts = normalizedFacts(CANONICAL_ADAPTER_REGISTRY[adapterId], sale, {
-    serverOwnedIdentity: adapterId === 'mercari_sold_comps',
+    serverOwnedIdentity: adapterId === 'mercari_sold_comps' || options.serverOwnedIdentity === true,
   });
   if (canonical.fields.category === 'coins' && (!canonical.fields.itemType || canonical.fields.itemType === 'single coin')) {
     // Preserve every original provider declaration independently of the preferred
@@ -802,7 +808,7 @@ function authorityStillBound(sale: MarketSale, authority: VerifiedApproval): boo
   // otherwise normalizedFacts strips that reference as browser-supplied and
   // incorrectly invalidates an otherwise valid signed approval.
   const current = normalizedFacts(CANONICAL_ADAPTER_REGISTRY[adapterId], sale, {
-    serverOwnedIdentity: adapterId === 'mercari_sold_comps'
+    serverOwnedIdentity: (adapterId === 'mercari_sold_comps' || adapterId === 'sold_comps')
       && typeof sale.saleId === 'string' && sale.saleId.startsWith('server-row:'),
   });
   // Compare every original signed fact unchanged except this privately verified

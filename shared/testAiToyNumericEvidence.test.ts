@@ -62,11 +62,19 @@ describe('parseToyNumericValue', () => {
     expect(parseToyNumericValue('100 pieces', 'setNumber')).toBeNull();
     expect(parseToyNumericValue('Piece Count: 100', 'setNumber')).toBeNull();
   });
+
+  it('preserves explicit short set declarations while title parsing rejects unlabelled short numbers', () => {
+    expect(parseToyNumericValue('Set #2', 'setNumber')).toEqual({ value: '2', raw: 'Set #2' });
+    expect(parseToyNumericValue('LEGO set no. 20', 'setNumber')).toEqual({ value: '20', raw: 'LEGO set no. 20' });
+    expect(parseToyNumericValue('100', 'setNumber')).toEqual({ value: '100', raw: '100' });
+    expect(parseToyNumericValue('4853', 'setNumber')).toEqual({ value: '4853', raw: '4853' });
+  });
 });
 
 describe('readToyNumericTitleEvidence: LEGO set numbers', () => {
   it.each([
     ['LEGO 6285 Black Seas Barracuda', '6285'],
+    ['LEGO Spider-Man 2 Spider-Man’s Street Chase 4853 (2004) AFA Graded 8.0 New', '4853'],
     ['LEGO Pirates 6285 Black Seas Barracuda complete', '6285'],
     ['LEGO set number: 6285 Black Seas Barracuda', '6285'],
     ['LEGO Pirates Set #6285 complete', '6285'],
@@ -90,6 +98,7 @@ describe('readToyNumericTitleEvidence: LEGO set numbers', () => {
     'LEGO quantity: 6285', 'LEGO 6285 pieces', 'LEGO 6285 pcs', 'LEGO Piece Count: 6285',
     'LEGO ABC6285', 'LEGO 6285A', 'LEGO set #12345678', 'LEGO 123456786285',
     'LEGO 6,285', 'LEGO 6285.00', 'LEGO set #6285/100', 'LEGO 6285-6286',
+    'LEGO Spider-Man 2 Spider-Man’s Street Chase (2004)',
   ])('does not salvage unsupported set evidence from %s', (title) => {
     expect(readToyNumericTitleEvidence(title, 'setNumber')).toBeNull();
   });
@@ -100,10 +109,34 @@ describe('readToyNumericTitleEvidence: LEGO set numbers', () => {
     'LEGO set number 6285 set number 6286',
     'LEGO 006285 and 6285',
     'LEGO 6285 and 12345678',
-    'LEGO 6285 and 0',
   ])('leaves multiple conflicting or malformed observations ambiguous: %s', (title) => {
     expect(readToyNumericTitleEvidence(title, 'setNumber')).toBeNull();
     expect(extractToyNumericTitleEvidence(title, 'setNumber').ambiguous).toBe(true);
+  });
+
+  it('ignores an unlabelled zero rather than poisoning a valid set capture', () => {
+    expect(readToyNumericTitleEvidence('LEGO 6285 and 0', 'setNumber')).toEqual({ value: '6285', raw: '6285' });
+  });
+
+  it('ignores an unlabeled title number while resolving the valid LEGO set number', () => {
+    const title = 'LEGO Spider-Man 2 Spider-Man’s Street Chase 4853 (2004) AFA Graded 8.0 New';
+    expect(extractToyNumericTitleEvidence(title, 'setNumber')).toEqual({
+      observations: [{ value: '4853', raw: '4853' }],
+      ambiguous: false,
+    });
+    expect(readToyNumericTitleEvidence(title, 'setNumber')).toEqual({ value: '4853', raw: '4853' });
+  });
+
+  it.each(['LEGO Spider-Man 2 Spider-Man’s Street Chase (2004)', 'LEGO 20 Street Chase (2004)'])
+    ('does not treat an unlabelled short title number as a set number: %s', (title) => {
+      expect(readToyNumericTitleEvidence(title, 'setNumber')).toBeNull();
+      expect(extractToyNumericTitleEvidence(title, 'setNumber')).toEqual({ observations: [], ambiguous: false });
+    });
+
+  it('does not guess between two genuine multi-digit LEGO identifiers', () => {
+    const title = 'LEGO 4853 4854 Spider-Man';
+    expect(extractToyNumericTitleEvidence(title, 'setNumber').ambiguous).toBe(true);
+    expect(readToyNumericTitleEvidence(title, 'setNumber')).toBeNull();
   });
 
   it('retains all actual captures without picking a target-shaped occurrence', () => {

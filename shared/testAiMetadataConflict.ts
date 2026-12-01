@@ -77,6 +77,23 @@ function compact(value: unknown): string {
   return key(value).replace(/[^a-z0-9]+/g, '');
 }
 
+/**
+ * A transported marketplace conflict summary is not a new Franchise fact.
+ * Keep this equivalence deliberately narrow: Batman and its related Animated
+ * Series label are compatible, while unrelated values such as Marvel remain
+ * genuine contradictions.
+ */
+export function vintageToyFranchiseConflictIsBenign(targetValue: unknown, candidateValue: unknown): boolean {
+  const target = compact(targetValue);
+  const rawCandidate = String(candidateValue ?? '');
+  const observed = [...rawCandidate.matchAll(/(?:franchise|series|title)\.value\s*=\s*([^;)]+)/gi)]
+    .map(match => compact(match[1]))
+    .filter(Boolean);
+  const candidates = observed.length ? observed : [compact(candidateValue)];
+  const compatible = new Set(['batman', 'theanimatedseries']);
+  return target === 'batman' && candidates.length > 0 && candidates.every(value => compatible.has(value));
+}
+
 /** U.S. inventory convention: bare 1 and Dollar labels are one dollar. */
 export function usCoinOneDollarEquivalent(value: unknown): boolean {
   const text = String(value ?? '').trim().toLowerCase().replace(/[-‐‑‒–—―]+/g, ' ').replace(/\s+/g, ' ');
@@ -509,6 +526,11 @@ export function findMaterialMetadataConflicts(
     // Working-feature status is optional operational context for Vintage Toys,
     // not a hard identity discriminator for visual matching.
     && !(category === 'vintage_toys' && /^(?:workingfeatures|features)$/.test(compact(field)))
+    // Vehicle Type is descriptive marketplace metadata for Vintage Toys, not a
+    // hard identity discriminator. It remains available to the category scorer
+    // and metadata comparison builder, but never enters the shared hard-conflict
+    // stream that can suppress visual review.
+    && !(category === 'vintage_toys' && compact(field) === 'vehicletype')
     // Stamp perforation varies across listings. Keep its comparison and score,
     // but neither the canonical field nor its provider alias can veto identity.
     && !(category === 'stamps' && /^(?:perforation|perf)$/i.test(field))

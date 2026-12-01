@@ -271,6 +271,17 @@ describe('identity-approval-v1 server authority', () => {
     ]) expect(mint(approvalSale(), finalReview({ visualDifferences: [{ field, targetObservation, candidateObservation, impact: 'hard material conflict' }] }))).toBeNull();
   });
 
+  it('does not treat Vintage Toys Vehicle Type as a final hard identity gate', () => {
+    const toyTarget = {
+      title: 'Batman Animated Series Batmobile Kenner 1992', category: 'vintage_toys', itemType: 'vehicle',
+      itemDetails: JSON.stringify({ vehicleName: 'Batmobile', brand: 'Kenner', franchise: 'Batman', year: '1992', vehicleType: 'Car' }),
+    };
+    const toyReview = finalReview({ visualDifferences: [{
+      field: 'Vehicle Type', targetObservation: 'Car', candidateObservation: 'Action Figure', impact: 'hard material conflict',
+    }] });
+    expect(mint(approvalSale({ title: 'Batman Animated Series Batmobile Kenner 1992' }), toyReview, toyTarget, toyTarget)).not.toBeNull();
+  });
+
   it('does not treat the generic visual date flag as a Movie identity gate', () => {
     const movieTarget = { title: 'Batman (1989) Laserdisc', category: 'movies', itemType: 'individual_movie',
       itemDetails: JSON.stringify({ movieTitle: 'Batman', year: '1989', format: 'LaserDisc' }) };

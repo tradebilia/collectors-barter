@@ -79,6 +79,12 @@ export function extractToyNumericTitleEvidence(title: unknown, field: ToyNumeric
     const piecePrefix = PIECES_LABEL.test(before) && !/[0-9]+\s+(?:pieces?|pcs)\s*$/i.test(before);
     const explicitPieces = piecePrefix || PIECES_SUFFIX.test(after) || COUNT_SUFFIX.test(after);
     if (isSet) {
+      // Unlabelled one- and two-digit title numbers are normally sequels or
+      // franchise entries (for example, Spider-Man 2), not LEGO set IDs.
+      // Explicit Set #/Set Number declarations remain authoritative, even
+      // when the declared value is short, so genuine structured conflicts are
+      // not silently erased.
+      if (raw.length < 3 && !explicitSet) continue;
       if (explicitPieces || YEAR.test(raw) && !explicitSet) continue;
       // A standalone "2 sets" is quantity. After another plausible identifier,
       // "6285 and 6286 sets" must remain conflicted, not silently choose 6285.
