@@ -33,6 +33,9 @@ export function hasExcludedSourceTitleGradeClaim(title: string): boolean {
 function isVideoGames(category = ''): boolean {
   return category.toLowerCase().replace(/[^a-z0-9]+/g, '') === 'videogames';
 }
+function isVintageToys(category = ''): boolean {
+  return category.toLowerCase().replace(/[^a-z0-9]+/g, '') === 'vintagetoys';
+}
 
 /** Canonical decimal strings avoid rounding or IEEE-754 equality collapse. */
 function canonicalDecimal(value: string): string | null {
@@ -57,7 +60,12 @@ function parseObservedGrade(value: string, options: ComparableGradeOptions): Com
   const numeric = canonicalDecimal(match[2]);
   if (!numeric) return null;
   const designation = match[1]?.toUpperCase().replace(/[\s-]+/g, '') ?? null;
-  const tail = match[4].trim();
+  let tail = match[4].trim();
+  // Vintage-toy AFA listings may append `Y-EX+` after the numeric grade.
+  // This bounded label is a condition descriptor, not a second grade or a
+  // recognized certification qualifier. Preserve the numeric fact while
+  // leaving all other unknown suffixes rejected below.
+  if (isVintageToys(options.category) && /^Y[-\s]*(?:EX|EF|XF|NM|MT)\+?$/i.test(tail)) tail = '';
   if (/^\+/.test(tail)) return null; // Numeric '++' is not a known grade fact.
   const qualifiers: string[] = [];
   let qualifierUncertain = false;

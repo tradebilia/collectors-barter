@@ -5907,7 +5907,9 @@ function vintageToyIdentityConflict(targetMetadata: string, listing: VisualSourc
     const candidateValue = vintageToyCandidateValue(listing, aliases);
     if (kind === "year") {
       const year = String(targetValue).match(/\b(?:17|18|19|20)\d{2}\b/)?.[0];
-      if (year && candidateValue && /\b(?:17|18|19|20)\d{2}\b/.test(candidateValue) && !new RegExp(`\\b${year}\\b`).test(candidateValue)) {
+      const candidateIsApproximateDecade = /\b(?:17|18|19|20)\d{2}['’]?s\b/i.test(candidateValue)
+        || /\b(?:17|18|19|20)\d{2}['’]?s\b/i.test(title);
+      if (year && candidateValue && !candidateIsApproximateDecade && /\b(?:17|18|19|20)\d{2}\b/.test(candidateValue) && !new RegExp(`\\b${year}\\b`).test(candidateValue)) {
         return `${categoryLabel} ${label} differs: target is ${year}, but the candidate explicitly declares a different year.`;
       }
       continue;
@@ -10228,9 +10230,11 @@ function vintageToyScoreYearMatch(targetValue: unknown, listing: VisualSourceCan
   const target = String(targetValue ?? "").match(/\b(?:17|18|19|20)\d{2}\b/)?.[0];
   if (!target) return null;
   const candidate = vintageToyScoreCandidateText(listing, aliases);
-  const candidateYear = candidate.explicit.match(/\b(?:17|18|19|20)\d{2}\b/)?.[0];
-  if (candidateYear) return scoreMatch(candidateYear === target, { value: candidate.explicit, source: 'structured', field: aliases[0] });
   const title = canonicalCandidateTitle(listing);
+  if (/\b(?:17|18|19|20)\d{2}['’]?s\b/i.test(candidate.explicit)
+    || /\b(?:17|18|19|20)\d{2}['’]?s\b/i.test(title)) return null;
+  const candidateYear = candidate.explicit.match(/\b(?:17|18|19|20)\d{2}\b/)?.[0];
+  if (candidateYear) return scoreMatch(candidateYear === target, { value: candidate.explicit, source: "structured", field: aliases[0] });
   if (/\b(?:auction|transaction|sold|sale|purchase|purchased|ended\s+at|end\s+date)\b/i.test(title)) return null;
   const titleYear = title.match(/\b(?:17|18|19|20)\d{2}\b/)?.[0];
   return scoreMatch(titleYear ? titleYear === target : null, titleYear ? { value: titleYear, source: 'title', field: aliases[0] } : null);

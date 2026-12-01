@@ -4,6 +4,8 @@ import { resolve } from "node:path";
 vi.mock("./_core/llm", () => ({ invokeLLM: vi.fn() }));
 import { invokeLLM } from "./_core/llm";
 import { findMaterialMetadataConflicts } from "../shared/testAiMetadataConflict";
+import { assessVintageToyFieldEvidence, compareVintageToyFieldValues } from "../shared/testAiVintageToyFieldEvidence";
+import { compareComparableGrades, parseComparableGrade } from "../shared/testAiGradeComparison";
 import { titleCompletenessState } from "../shared/testAiTitleEvidence";
 import {
   applyVisualSourceReviews,
@@ -3420,6 +3422,48 @@ describe("visual source filter", () => {
     expect(buildDeclaredIdentityReviews([
       { title: "MOTU MAN AT ARMS Mint Sealed MOC Vintage 1983 AFA 75.0 Masters of the Universe", imageUrl: "https://example.com/man-at-arms.jpg" },
     ], target)).toEqual([]);
+  });
+
+  it("canonicalizes MOTU title evidence and keeps a decade year approximate", () => {
+    const assessment = assessVintageToyFieldEvidence({
+      field: "franchise",
+      target: { franchise: "Masters of the Universe" },
+      candidate: {},
+      candidateTitle: "1980's MOTU Series 1 Man-At-Arms, AFA GRADED 75 Y-EX+",
+    });
+    expect(assessment.titleObservations.map(observation => observation.value)).toContain("Masters of the Universe");
+    expect(assessment.status).toBe("match");
+
+    const year = assessVintageToyFieldEvidence({
+      field: "year",
+      target: { year: "1982" },
+      candidate: {},
+      candidateTitle: "1980's MOTU Series 1 Man-At-Arms, AFA GRADED 75 Y-EX+",
+    });
+    expect(year.titleDerivedValue).toContain("1980s (approximate decade)");
+    expect(year.status).toBe("unknown");
+    expect(compareVintageToyFieldValues("year", "1982", "1980's")).toBe("unknown");
+  });
+
+  it("does not hard-exclude a decade-only year, but preserves exact-year conflicts", () => {
+    const target = buildVisualTargetMetadata({
+      title: "1982 Man-At-Arms Mattel AFA 75.00",
+      category: "vintage_toys",
+      itemType: "action_figure",
+      grade: "75.00",
+      certificationCompany: "AFA",
+      fullItemDetails: { toyNameCharacter: "Man-At-Arms", franchise: "Masters of the Universe", year: "1982", packagingType: "Carded" },
+    });
+    const approximate = { title: "1980's MOTU Series 1 Man-At-Arms, AFA GRADED 75 Y-EX+", itemDetails: JSON.stringify({ franchise: "Masters of the Universe", year: "1980's", grade: "75 Y-EX+", certificationCompany: "AFA", packagingType: "Carded" }) };
+    expect(buildDeclaredIdentityReviews([approximate], target)).toEqual([]);
+    const exactConflict = buildDeclaredIdentityReviews([{ title: "1983 MOTU Series 1 Man-At-Arms AFA 75", itemDetails: JSON.stringify({ franchise: "Masters of the Universe", year: "1983", grade: "75", certificationCompany: "AFA", packagingType: "Carded" }) }], target);
+    expect(exactConflict[0]?.rationale).toContain("year differs");
+  });
+
+  it("matches 75.00 with 75 Y-EX+ numerically while retaining numeric conflicts", () => {
+    expect(parseComparableGrade("75 Y-EX+", { allowBareNumeric: true, category: "vintage_toys" })).toMatchObject({ numeric: "75" });
+    expect(compareComparableGrades("75.00", "75 Y-EX+", { allowBareNumeric: true, category: "vintage_toys" })).toBe("match");
+    expect(compareComparableGrades("75.00", "80 Y-EX+", { allowBareNumeric: true, category: "vintage_toys" })).toBe("different");
   });
 
   it("does not hard-exclude a title-confirmed character when structured Toy Name / Character is an aggregate list", async () => {

@@ -133,7 +133,10 @@ function mastersUniverseFamily(value: string): string | null {
 export function compareVintageToyFieldValues(field: VintageToyEvidenceField, left: unknown, right: unknown): VintageToyFieldStatus {
   if (field === 'grade') return compareComparableGrades(left, right, { allowBareNumeric: true, category: 'vintage_toys' });
   if (!bare(left) || !bare(right)) return 'unknown';
-  if (field === 'year' || field === 'releaseYear') { const a = year(left), b = year(right); return a && b ? a === b ? 'match' : 'different' : 'unknown'; }
+  if (field === 'year' || field === 'releaseYear') {
+    if (/\b(?:17|18|19|20)\d{2}['’]?s\b/i.test(bare(left)) || /\b(?:17|18|19|20)\d{2}['’]?s\b/i.test(bare(right))) return 'unknown';
+    const a = year(left), b = year(right); return a && b ? a === b ? 'match' : 'different' : 'unknown';
+  }
   if (field === 'workingFeatures' || field === 'tagsAttached') { const a = metadataBooleanState(bare(left)), b = metadataBooleanState(bare(right)); return a && b ? a === b ? 'match' : 'different' : 'unknown'; }
   if (field === 'packagingType') return packagingStatus(left, right);
   const a = field === 'vehicleType' ? vintageToyVehicleTypeComparable(left) : field === 'certificationCompany' ? vintageToyCompanyComparable(left) : text(left);
@@ -174,7 +177,7 @@ function actualTitlePhrase(title: string, value: string): string | null {
 }
 const COMPANIES = 'PSA|AFA|CAS|UKG|CGC|CBCS|BGS|BVG|BCCG|SGC|PCGS|NGC|WATA|VGA|HGA|CSG|ISA|GMA|PSE|ASG|PMG|ICG|ANACS|AMG';
 const KNOWN_BRANDS = ['Hot Wheels', 'Matchbox', 'Nintendo', 'Hasbro', 'Mattel', 'Corgi', 'Tyco', 'Ty', 'Kenner', 'Steiff', 'Monogram', 'Texas Instruments', 'Parker Brothers'];
-const KNOWN_FRANCHISES = ['Hot Wheels', 'Matchbox', 'Nintendo', 'Batman', 'Batmania', 'Transformers', 'Star Wars', 'Disney'];
+const KNOWN_FRANCHISES = ['Hot Wheels', 'Matchbox', 'Nintendo', 'Batman', 'Batmania', 'Transformers', 'Star Wars', 'Disney', 'Masters of the Universe', 'MOTU', 'He-Man'];
 function titleObservations(field: VintageToyEvidenceField, title: string, expected: string): VintageToyFieldObservation[] {
   const result: VintageToyFieldObservation[] = [];
   function push(value: string) { if (value && !result.some(o => o.value === value)) result.push({ field, value, source: 'title', path: 'title' }); }
@@ -258,7 +261,11 @@ function titleObservations(field: VintageToyEvidenceField, title: string, expect
       if (!labeled && /^\s+(?:plymouth|ford|chevrolet|chevy|dodge|pontiac|ferrari|mustang|cuda|corvette)\b/i.test(after)) continue;
       if (!negated(title, start, start + 4)) dates.push(match[0]);
     }
-    [...new Set(dates)].forEach(push);
+    for (const value of [...new Set(dates)]) {
+      const index = title.indexOf(value);
+      const surrounding = index >= 0 ? title.slice(index, index + value.length + 2) : value;
+      push(/^(?:17|18|19|20)\d{2}['’]?s$/i.test(surrounding.trim()) ? `${value}s (approximate decade)` : value);
+    }
   } else if (field === 'vehicleName') {
     for (const match of actualTitleSpans(title, expected)) {
       const start = match.index ?? 0, end = start + match[0].length;
@@ -280,7 +287,10 @@ function titleObservations(field: VintageToyEvidenceField, title: string, expect
     for (const value of [...KNOWN_FRANCHISES, expected].filter(value => Boolean(value) && !/^hot wheels (?:super )?treasure hunt$/.test(text(value)))) for (const match of actualTitleSpans(title, value)) {
       const start = match.index ?? 0, end = start + match[0].length;
       if (negated(title, start, end)) continue;
-      if (text(value) !== 'hot wheels') { push(match[0]); continue; }
+      if (text(value) !== 'hot wheels') {
+        push(mastersUniverseFamily(text(value)) ? 'Masters of the Universe' : match[0]);
+        continue;
+      }
       // A child owns its own affirmative span in the same bounded family
       // clause. Never specialize from an unrelated/negated whole-title hit.
       const children = [...title.matchAll(/\b(?:super[\s_-]+)?treasure[\s_-]+hunt\b/gi)].filter(child => {
