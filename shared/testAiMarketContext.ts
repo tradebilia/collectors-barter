@@ -4,6 +4,7 @@ import { hasCandidateImageReference } from './testAiCandidateImages';
 import { meaningfulMetadataText, metadataBooleanState } from './testAiMetadataValues';
 import { parseComparableGrade, readSourceGradeClaimsFromTitle } from './testAiGradeComparison';
 import { isRetiredTestAiSource } from './testAiRetiredSources';
+import { highScoreVisualAdmission } from './testAiHighScoreAdmission';
 
 export function isCurrentMarketContextSource(input: {
   sourceId?: string | null;
@@ -145,8 +146,15 @@ export function isConfirmedCurrentMarketVisualMatch(row: CandidateDisplayRow): b
 
 export type CurrentMarketContextAdmission = {
   eligible: boolean;
-  basis: 'visual_match' | 'candidate_image_unavailable' | 'held';
+  basis: 'visual_match' | 'high_score_visual_uncertainty' | 'candidate_image_unavailable' | 'held';
 };
+function highScoreContextAdmission(row: CandidateDisplayRow) {
+  const hard = isHardCandidateDisplayException(row) || candidateExecutionReceipt(row)?.hardExclusion === true
+    || row.evidenceDisposition === 'rejected_objective_conflict'
+    || row.valuationUse?.use?.code === 'FINAL_HARD_EXCLUDED';
+  return highScoreVisualAdmission({ metadataMatchScore: row.metadataMatchScore, visualReviewStatus: row.visualReviewStatus,
+    strongVisualContradiction: row.visualReviewStatus === 'mismatch' || row.visualIdentityResult === 'mismatch', existingHardSafeguard: hard });
+}
 
 /** One cohort for cards, Run Summary and asking-price metrics. No image means
  * absent candidate references, not a failed fetch, missing target, pending review,
@@ -158,9 +166,12 @@ export function currentMarketContextAdmission(row: CandidateDisplayRow): Current
     || ['CURRENT_SALES_PRIMARY', 'HISTORIC_MARKET_CONTEXT', 'FINAL_HARD_EXCLUDED'].includes(row.valuationUse?.use?.code)
     || isHardCandidateDisplayException(row) || candidateExecutionReceipt(row)?.hardExclusion
     || row.evidenceDisposition === 'rejected_objective_conflict'
-    || row.evidenceDisposition === 'pre_vision_score_excluded'
-    || currentMarketContextGradingHold(row)) return held;
+    || row.evidenceDisposition === 'pre_vision_score_excluded') return held;
+  const gradingHold = currentMarketContextGradingHold(row);
+  const highScoreAdmission = highScoreContextAdmission(row);
+  if (gradingHold?.kind === 'conflict' || gradingHold && !highScoreAdmission.eligible) return held;
   if (isConfirmedCurrentMarketVisualMatch(row)) return { eligible: true, basis: 'visual_match' };
+  if (highScoreAdmission.eligible) return { eligible: true, basis: 'high_score_visual_uncertainty' };
   if (hasCandidateImageReference(row) || formatCandidateDisplayPrice(row) === 'Price unavailable') return held;
   if ([row.visualReviewStatus, row.visualIdentityResult].some(value => value && value !== 'not_reviewed')) return held;
   const receipt = candidateExecutionReceipt(row);

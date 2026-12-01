@@ -382,19 +382,24 @@ export function candidateFinalDecision(row: CandidateDisplayRow): CandidateFinal
   // Apply the grading review only after recorded hard exclusions have had a
   // chance to explain themselves (for example, Stamp Used versus Unused).
   // Unknown grading is not itself a pre-visual exclusion.
+  const contextAdmission = currentMarketContextAdmission(row);
   const gradingHold = activeContext ? currentMarketContextGradingHold(row) : null;
-  if (gradingHold) return {
+  if (gradingHold && !contextAdmission.eligible) return {
     label: gradingHold.kind === 'conflict' ? 'NOT USED — HARD EXCLUSION' : 'NOT USED — REVIEW REQUIRED',
     reason: `${gradingHold.kind === 'conflict' ? 'Hard exclusion: ' : ''}${gradingHold.reason} Not included in Current Market Context or its asking-price summary.`,
     code: gradingHold.kind === 'conflict' ? 'ACTIVE_GRADING_CONFLICT' : 'ACTIVE_GRADING_REVIEW_REQUIRED',
     className: gradingHold.kind === 'conflict' ? red : amber,
   };
-  const contextAdmission = currentMarketContextAdmission(row);
   const activeContextPrice = formatCandidateDisplayPrice(row);
   if (contextAdmission.eligible && contextAdmission.basis === 'visual_match') {
     return { label: 'MATCH CONFIRMED — CURRENT MARKET CONTEXT',
       reason: `Image match confirmed. This active listing is current asking-price activity at ${activeContextPrice}, not a completed sale. It is retained for current-market context and commentary, but it does not set the primary sold-price value.`,
       code: 'ACTIVE_MARKET_CONTEXT_MATCH', className: green };
+  }
+  if (contextAdmission.eligible && contextAdmission.basis === 'high_score_visual_uncertainty') {
+    return { label: 'CURRENT MARKET CONTEXT — HIGH METADATA SCORE',
+      reason: `Visual confirmation is incomplete, but the metadata score of ${Number(row.metadataMatchScore)}/100 met the high-score admission threshold and no material visual contradiction was recorded. This active listing is retained for current-market context at ${activeContextPrice}, not treated as a confirmed match, and does not set the primary sold-price value.`,
+      code: 'ACTIVE_HIGH_SCORE_VISUAL_UNCERTAINTY', className: amber };
   }
   if (contextAdmission.eligible && contextAdmission.basis === 'candidate_image_unavailable') {
     return { label: 'CURRENT MARKET CONTEXT — CANDIDATE IMAGE UNAVAILABLE',

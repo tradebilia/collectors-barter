@@ -7,6 +7,7 @@ import { isRetiredTestAiObservation } from '../shared/testAiRetiredSources';
 import { getVerifiedIdentityApproval, hasVerifiedMercariUndatedSale, transferVerifiedIdentityApproval, verifyCanonicalObservation,
   MERCARI_REPORTED_SOLD_PRICE_BASIS } from './testAiCanonicalObservation';
 import { randomUUID } from 'node:crypto';
+import { highScoreVisualAdmission } from '../shared/testAiHighScoreAdmission';
 import { FINAL_VALUATION_USE_VERSION, boundedFinalSourceCorrelation, makeFinalAuditRef,
   boundedFinalDisplayCorrelation, boundedDiagnosticVisualExecution, retainServerNormalizationReport, structuredSourceAdmissionBlocker,
   type NormalizationBlockerCode, type ValuationUseSide } from '../shared/testAiValuationUse';
@@ -166,6 +167,17 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
     && trustedInput.date === null && trustedInput.saleStatus === 'completed'
     && trustedInput.priceBasis === 'sold' && trustedInput.evidenceDisposition === 'valuation_eligible');
   const transactionLotConflict = verification.verified && signedTransactionLotConflict(options?.target, trustedInput);
+  // Preserve the trusted-row identity path for normal signed visual approvals.
+  // A separate transported-row probe is used only to carry the explicit,
+  // non-authoritative metadata score into the bounded unresolved-visual rule.
+  const identityProbe = options?.target ? scoreComparable(options.target, { ...trustedInput, identityApproval: undefined }).identityAdmission : null;
+  const transportedIdentityProbe = options?.target ? scoreComparable(options.target, { ...input, identityApproval: undefined }).identityAdmission : null;
+  const highScoreVisualUncertaintyAdmission = Boolean((identityProbe?.basis === 'high_score_visual_uncertainty'
+    || transportedIdentityProbe?.basis === 'high_score_visual_uncertainty')
+    && highScoreVisualAdmission({ metadataMatchScore: input.metadataMatchScore, visualReviewStatus: input.visualReviewStatus ?? visualReviewStatus,
+      strongVisualContradiction: visualReviewStatus === 'mismatch' }).eligible
+    && visualReviewStatus !== 'mismatch'
+    && !['rejected_objective_conflict', 'omitted_by_cap', 'not_visually_reviewed_window'].includes(String(trustedInput.evidenceDisposition)));
   // A signed visual approval proves that the reviewed images matched, but it
   // must not override a contradictory structured identity on an undated
   // Mercari sale. Re-run the canonical comparable identity check without the
@@ -236,7 +248,7 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
   if (dateInfo.recency === 'historical') reasons.push('sale date is older than one year');
   if (dateInfo.recency === 'extended') reasons.push('sale date is older than one year and is admitted only under the labeled illiquid-market extension policy');
   if (visualReviewStatus === 'mismatch') reasons.push(`visual comparison requires review${trustedInput.visualReviewRationale ? `: ${safeText(trustedInput.visualReviewRationale, 300)}` : ''}`);
-  if (visualRequirement === 'required' && (visualReviewStatus !== 'match' || !identityApproval)) reasons.push('a required visual identity review has no valid server-final target/source/image-bound approval; retained for review');
+  if (visualRequirement === 'required' && (visualReviewStatus !== 'match' || !identityApproval) && !highScoreVisualUncertaintyAdmission) reasons.push('a required visual identity review has no valid server-final target/source/image-bound approval; retained for review');
   if (transactionLotConflict) reasons.push('signed transaction quantity or explicit lot/bundle sale form is not a single retail product; no guessed unit price is used');
   if (restrictiveInputDisposition) reasons.push(`source disposition retained: ${restrictiveInputDisposition}`);
 
@@ -246,7 +258,7 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
     // A signed target/image-bound visual approval supersedes stale pre-visual
     // source disposition labels. Provenance, price, completion, currency,
     // identity reference, visual mismatch, and lot checks remain mandatory.
-    && (!restrictiveInputDisposition || Boolean(identityApproval))
+    && (!restrictiveInputDisposition || Boolean(identityApproval) || highScoreVisualUncertaintyAdmission)
     && price !== null
     && Number.isFinite(price)
     && price > 0
@@ -259,7 +271,7 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
     && visualReviewStatus !== 'mismatch'
     && !transactionLotConflict
     && !mercariUndatedIdentityConflict
-    && (visualRequirement !== 'required' || (visualReviewStatus === 'match' && Boolean(identityApproval)));
+    && (visualRequirement !== 'required' || (visualReviewStatus === 'match' && Boolean(identityApproval) || highScoreVisualUncertaintyAdmission));
   const valuationEligible = financiallyEligible
     && (sourceId === 'mercari_sold_comps' ? (mercariUndated || mercariAutographUndated) : dateInfo.recency === 'recent' || dateInfo.recency === 'extended');
   const historicMarketContextEligible = financiallyEligible
@@ -268,7 +280,7 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
   // Missing title is deliberately not a term of the existing eligibility gate.
   const blockerCodes: NormalizationBlockerCode[] = [];
   if (!verification.verified && !mercariSourceIdentityMissing) blockerCodes.push('PROVENANCE_UNVERIFIED');
-  if (restrictiveInputDisposition) blockerCodes.push('SOURCE_DISPOSITION_RESTRICTIVE');
+  if (restrictiveInputDisposition && !highScoreVisualUncertaintyAdmission) blockerCodes.push('SOURCE_DISPOSITION_RESTRICTIVE');
   if (price === null || !Number.isFinite(price) || price <= 0) blockerCodes.push('INVALID_PRICE');
   if (!currency) blockerCodes.push('UNKNOWN_CURRENCY');
   else if (currency !== 'USD') blockerCodes.push('UNSUPPORTED_CURRENCY');
@@ -283,7 +295,7 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
   if (visualReviewStatus === 'mismatch') blockerCodes.push('VISUAL_MISMATCH');
   if (transactionLotConflict) blockerCodes.push('TRANSACTION_LOT_CONFLICT');
   if (transactionLotConflict && identityApproval) blockerCodes.push('APPROVED_LOT_CONFLICT');
-  if (visualRequirement === 'required' && (visualReviewStatus !== 'match' || !identityApproval)) blockerCodes.push('REQUIRED_APPROVAL_MISSING');
+  if (visualRequirement === 'required' && (visualReviewStatus !== 'match' || !identityApproval) && !highScoreVisualUncertaintyAdmission) blockerCodes.push('REQUIRED_APPROVAL_MISSING');
   const warningCodes: string[] = [];
   if (!safeText(trustedInput.title, 600)) warningCodes.push('MISSING_TITLE');
   if (economics.warning) warningCodes.push(economics.warning);
@@ -316,6 +328,8 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
   };
   const evidenceDisposition: NonNullable<MarketSale['evidenceDisposition']> = valuationEligible
     ? 'valuation_eligible'
+    : highScoreVisualUncertaintyAdmission && dateInfo.recency === 'historical'
+      ? 'context_only'
     : restrictiveInputDisposition === 'rejected_objective_conflict'
       ? 'rejected_objective_conflict'
       : restrictiveInputDisposition === 'omitted_by_cap'

@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest';
+import { highScoreVisualAdmission } from '../shared/testAiHighScoreAdmission';
+import { currentMarketContextAdmission } from '../shared/testAiMarketContext';
+import { scoreComparable, type ComparableTarget, type MarketSale } from './testAiComparableEngine';
+import { sealCanonicalObservation } from './testAiCanonicalObservation';
+import { normalizeAnalysisMarketSale } from './testAiMarketEvidence';
+
+const target: ComparableTarget = {
+  title: 'Star Wars VHS 1977', category: 'movies', itemType: 'vhs',
+  itemDetails: JSON.stringify({ movieTitle: 'Star Wars', releaseYear: '1977', format: 'VHS' }),
+};
+const baseSale: MarketSale = {
+  title: 'Star Wars VHS 1977', price: 125, currency: 'USD', date: '2026-11-20T00:00:00.000Z',
+  saleStatus: 'completed', priceBasis: 'sold', sourceId: 'sold_comps', sourceAdapter: 'sold_comps', saleId: 'sale-1',
+  visualRequirement: 'required', evidenceDisposition: 'warning_review', visualReviewStatus: 'unreadable', metadataMatchScore: 90,
+};
+
+describe('high metadata score visual admission policy', () => {
+  it('admits 90/100 with unresolved visual evidence without calling it a match', () => {
+    const decision = highScoreVisualAdmission({ metadataMatchScore: 90, visualReviewStatus: 'unreadable' });
+    expect(decision).toMatchObject({ eligible: true, score: 90, visualUncertainty: true });
+    expect(decision.reason).toContain('Visual confirmation incomplete');
+    const comparable = scoreComparable(target, baseSale);
+    expect(comparable.accepted).toBe(true);
+    expect(comparable.identityAdmission?.basis).toBe('high_score_visual_uncertainty');
+    expect(comparable.identityAdmission?.serverFinalApprovalVerified).toBe(false);
+  });
+
+  it('keeps 79/100 under the existing unresolved-visual hold', () => {
+    const decision = highScoreVisualAdmission({ metadataMatchScore: 79, visualReviewStatus: 'unreadable' });
+    expect(decision.eligible).toBe(false);
+    const comparable = scoreComparable(target, { ...baseSale, metadataMatchScore: 79 });
+    expect(comparable.accepted).toBe(false);
+  });
+
+  it('keeps a strong visual mismatch blocked at 90/100', () => {
+    expect(highScoreVisualAdmission({ metadataMatchScore: 90, visualReviewStatus: 'mismatch' }).eligible).toBe(false);
+    const comparable = scoreComparable(target, { ...baseSale, visualReviewStatus: 'mismatch' });
+    expect(comparable.accepted).toBe(false);
+    expect(comparable.identityAdmission?.blockerCodes).toContain('VISUAL_MISMATCH');
+  });
+
+  it('keeps an explicit hard metadata conflict blocked at 90/100', () => {
+    expect(highScoreVisualAdmission({ metadataMatchScore: 90, visualReviewStatus: 'unreadable', existingHardSafeguard: true }).eligible).toBe(false);
+    const comparable = scoreComparable(target, { ...baseSale, title: 'Indiana Jones VHS 1981' });
+    expect(comparable.accepted).toBe(false);
+  });
+
+  it('admits an unresolved active listing to context without presenting it as confirmed', () => {
+    const row: any = {
+      ...baseSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 90,
+      visualReviewStatus: 'unreadable', imageUrl: 'https://example.test/candidate.jpg',
+      metadataFieldComparisons: [{ fieldKey: 'grade', targetValue: 'AFA 75', candidateValue: 'unknown', status: 'unknown' }],
+    };
+    const admission = currentMarketContextAdmission(row);
+    expect(admission).toEqual({ eligible: true, basis: 'high_score_visual_uncertainty' });
+  });
+
+  it('admits signed recent and historic sales to their respective final contexts', () => {
+    const seal = (date: string) => {
+      const sale: MarketSale = { ...baseSale, date, evidenceDisposition: 'warning_review' };
+      const signed = sealCanonicalObservation('sold_comps', sale, { acquiredAt: new Date('2026-09-28T12:00:00.000Z'), signingKey: 'high-score-policy-key' });
+      return normalizeAnalysisMarketSale({ ...sale, provenanceToken: signed.provenanceToken, provenance: signed.provenance }, new Date('2026-09-28T12:00:00.000Z'), {
+        signingKey: 'high-score-policy-key', target,
+      });
+    };
+    const recent = seal('2026-09-20T00:00:00.000Z');
+    const historic = seal('2024-01-20T00:00:00.000Z');
+    expect(recent.valuationEligible).toBe(true);
+    expect(recent.sale.evidenceDisposition).toBe('valuation_eligible');
+    expect(historic.valuationEligible).toBe(false);
+    expect(historic.sale.evidenceDisposition).toBe('context_only');
+  });
+});

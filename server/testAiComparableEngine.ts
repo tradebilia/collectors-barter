@@ -20,6 +20,7 @@ import { FINAL_VALUATION_USE_VERSION, boundedFinalSourceCorrelation, makeFinalAu
 import type { MetadataRankingBinding } from '../shared/testAiRankingPopulation';
 import { comparePokemonCardNumbers, parsePokemonCardNumber, readPokemonCardNumbersFromTitle,
   type PokemonCardNumberComparison } from '../shared/testAiPokemonCardNumber';
+import { highScoreVisualAdmission } from '../shared/testAiHighScoreAdmission';
 import { classifyDisneyPinForm, disneyPinFormsConflict } from '../shared/testAiDisneyPinForm';
 import { stampDenominationEvidenceFromTitle, normalizeStampDenomination } from '../shared/testAiStampDenomination';
 import { stampCountryFromTitle, stampCountriesEquivalent } from '../shared/testAiStampCountry';
@@ -184,7 +185,7 @@ export interface ComparableMatch {
   evidenceDisposition?: string | null;
   evidenceReasons?: string[] | null;
   identityApproval?: unknown;
-  identityAdmissionBasis?: 'server_final_visual' | 'server_autograph_market_relevance' | 'title_evidence';
+  identityAdmissionBasis?: 'server_final_visual' | 'server_autograph_market_relevance' | 'title_evidence' | 'high_score_visual_uncertainty';
   visualEvidence?: VisualEvidence;
   visualAudit?: unknown;
   visualDifferences?: unknown[] | null;
@@ -2184,10 +2185,19 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   // security/economic guards that still make the record incomparable: missing
   // approval, unusable price, explicit lot/bundle, or visual mismatch.
   const approvedIdentity = Boolean(identityApproval) && !transactionLotConflict && !visualMismatch;
+  const highScoreAdmission = highScoreVisualAdmission({
+    metadataMatchScore: sale.metadataMatchScore,
+    visualReviewStatus: sale.visualReviewStatus,
+    strongVisualContradiction: visualMismatch,
+    existingHardSafeguard: transactionLotConflict || unsignedMetadataConflict || materialVariantConflict || materialNumberConflict
+      || categoryHardConflict || universalHardConflict || approvalHardStateConflict || signedFormConflicts.length > 0
+      || (restrictiveSourceDisposition && sale.evidenceDisposition !== 'warning_review')
+      || categoryNeedsReview || universalNeedsReview || identity.readiness !== 'ready' || !priceIsUsable,
+  });
   if (approvedIdentity) reasons.push('identity confirmed by server-final target/source/image-bound visual approval; title omissions do not reopen identity');
   if (signedFormConflicts.length) reasons.push(...signedFormConflicts.map((conflict) => `signed structured form conflict: ${conflict}`));
   if (transactionLotConflict) reasons.push('explicit transaction lot/bundle cannot supply a single-product comparable price');
-  if (requiredApprovalMissing || transportedApprovalUnverified) reasons.push('required or transported identity approval is not verified for this target/image; title-only admission is withheld');
+  if ((requiredApprovalMissing && !highScoreAdmission.eligible) || transportedApprovalUnverified) reasons.push('required or transported identity approval is not verified for this target/image; title-only admission is withheld');
   const finalCategoryIdentity = approvedIdentity ? {
     ...categoryIdentity,
     status: 'direct_confirmed' as const,
@@ -2236,16 +2246,18 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
         ? 'contextual'
     : identityApproval && (approvalHardStateConflict || signedFormConflicts.length || restrictiveSourceDisposition)
       ? 'rejected'
-    : requiredApprovalMissing || transportedApprovalUnverified
+    : (requiredApprovalMissing && !highScoreAdmission.eligible) || transportedApprovalUnverified
       ? 'contextual'
     : categoryNeedsReview || universalNeedsReview
       ? 'contextual'
     : autographMarketPolicy && !autographMarketPolicy.eligible
       ? 'contextual'
-    : visualMismatch || materialVariantReview || sale.evidenceDisposition === 'warning_review' || boundedScore < 48
+    : visualMismatch || materialVariantReview || sale.evidenceDisposition === 'warning_review' && !highScoreAdmission.eligible || boundedScore < 48
       ? 'contextual'
     : identity.readiness !== 'ready'
       ? 'contextual'
+    : highScoreAdmission.eligible
+      ? 'near'
     : autographMarketPolicy?.eligible
       ? 'near'
       : boundedScore >= 80
@@ -2258,7 +2270,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
     ? undefined
     : transactionLotConflict
       ? 'explicit transaction lot/bundle is not a single-product comparable; no guessed unit price'
-    : requiredApprovalMissing || transportedApprovalUnverified
+    : (requiredApprovalMissing && !highScoreAdmission.eligible) || transportedApprovalUnverified
       ? 'server-final identity approval is missing, unverified, or bound to a different target/image; review required'
     : materialGradeConflict
       ? 'same underlying object is grade-adjacent; retained for secondary evidence, excluded from direct valuation'
@@ -2280,6 +2292,8 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
               ? 'explicit catalog or issue number differs from target'
               : materialVariantReview
                 ? 'sale declares a variant or release detail that requires review'
+            : highScoreAdmission.eligible
+              ? highScoreAdmission.reason
             : visualMismatch
               ? 'visual comparison flagged the record for manual review'
             : identity.readiness !== 'ready'
@@ -2306,7 +2320,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   if (materialVariantConflict && !approvedIdentity) identityBlockerCodes.push('VARIANT_CONFLICT');
   if (materialGradeConflict && !approvedIdentity) identityBlockerCodes.push('GRADE_ADJACENT');
   if (materialCompanyConflict && !approvedIdentity) identityBlockerCodes.push('CERTIFICATION_ADJACENT');
-  if (requiredApprovalMissing || transportedApprovalUnverified) identityBlockerCodes.push('REQUIRED_APPROVAL_MISSING');
+  if ((requiredApprovalMissing && !highScoreAdmission.eligible) || transportedApprovalUnverified) identityBlockerCodes.push('REQUIRED_APPROVAL_MISSING');
   if (categoryNeedsReview && !approvedIdentity) identityBlockerCodes.push('CATEGORY_REVIEW_REQUIRED');
   if (universalNeedsReview && !approvedIdentity) identityBlockerCodes.push('UNIVERSAL_REVIEW_REQUIRED');
   if (visualMismatch) identityBlockerCodes.push('VISUAL_MISMATCH');
@@ -2326,8 +2340,8 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
     titleCategoryIdentity: { ...titleCategoryIdentity, confirmedFields: [...titleCategoryIdentity.confirmedFields],
       unconfirmedFields: [...titleCategoryIdentity.unconfirmedFields], conflicts: [...titleCategoryIdentity.conflicts] },
     serverFinalApprovalVerified: Boolean(identityApproval),
-    basis: accepted ? approvedIdentity ? 'server_final_visual' : autographMarketPolicy?.eligible ? 'server_autograph_market_relevance' : 'title_evidence' : 'not_admitted',
-    reasonDetails: [...blockingUniversalConflicts, ...(autographMarketPolicy?.eligible === false ? autographMarketPolicy.reasons : [])].slice(0, 20),
+    basis: accepted ? approvedIdentity ? 'server_final_visual' : highScoreAdmission.eligible ? 'high_score_visual_uncertainty' : autographMarketPolicy?.eligible ? 'server_autograph_market_relevance' : 'title_evidence' : 'not_admitted',
+    reasonDetails: [...blockingUniversalConflicts, ...(highScoreAdmission.eligible ? [highScoreAdmission.reason] : []), ...(autographMarketPolicy?.eligible === false ? autographMarketPolicy.reasons : [])].slice(0, 20),
     visualReviewStatus: sale.visualReviewStatus ?? 'not_reviewed', blockerCodes: identityBlockerCodes,
   };
   return {
