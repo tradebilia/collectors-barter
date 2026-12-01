@@ -26,6 +26,7 @@ import { normalizeMarketplaceCandidate } from '../shared/testAiMarketplaceCandid
 import { normalizeTestAiEvidence } from '../shared/testAiEvidenceNormalization';
 import { createNotDispatchedVisualExecution, type VisualExecution, type VisualExecutionReasonCode } from '../shared/testAiVisualExecution';
 import { buildMetadataFieldComparisons, buildVisualTargetMetadata, filterVisualSourceCandidates } from './testAiVisualSourceFilter';
+import { assessSoldCompsPreVisionCandidates } from './testAIRouter';
 
 type Row = Record<string, any>;
 const TITLE = '1950 MINT SILVER SET of U.S. COINS LUSTROUS CHOICE/GEM BRILLIANT UNCIRCULATED';
@@ -331,5 +332,63 @@ describe('rendered price cohorts and final receipt controls', () => {
     expect(summarizeCurrentMarketPrices([sold, historic])).toEqual(EMPTY);
     expect(summarizeUsedValuationPrices([sold, historic])).toEqual(EMPTY);
     expect(summarizeHistoricMarketContext([historic]).count).toBe(0);
+  });
+});
+
+describe('Vintage Toys LEGO Piece Count remains informational end to end', () => {
+  it('retains 4853 with Piece Count 79 versus 73 for visual review and final display', async () => {
+    const metadata = buildVisualTargetMetadata({
+      title: 'LEGO Spider-Man Spider-Man\'s Street Chase', category: 'vintage_toys', itemType: 'lego',
+      grade: '8.0', certificationCompany: 'AFA', isGraded: 'Yes',
+      fullItemDetails: { setNumber: '4853', pieceCount: '79', releaseYear: '2004', theme: 'Spider-Man', complete: 'Yes', packagingType: 'sealed', minifiguresIncluded: 'Yes', retiredStatus: 'Yes', grade: '8.0', certificationCompany: 'AFA', isGraded: 'Yes' },
+    });
+    const candidate = {
+      title: 'LEGO Spider-Man 2 Spider-Man\'s Street Chase 4853 (2004) AFA Graded 8.0 New',
+      itemDetails: JSON.stringify({ setNumber: '4853', pieceCount: '73', releaseYear: '2004', theme: 'Spider-Man', complete: 'Yes', packagingType: 'sealed', minifiguresIncluded: 'Yes', retiredStatus: 'Yes', grade: '8.0', certificationCompany: 'AFA', isGraded: 'Yes' }),
+      imageUrl: IMAGE, imageUrls: [IMAGE], price: 220, currency: 'USD',
+      sourceId: 'ebay_active', sourceRole: 'asking_price_context', saleStatus: 'active', priceBasis: 'asking',
+    };
+
+    const routeAssessment = assessSoldCompsPreVisionCandidates({
+      category: 'vintage_toys', targetMetadata: metadata, listings: [candidate], targetIsGraded: true,
+      ignoreSubjectiveConditionDifferences: true,
+    });
+    expect(routeAssessment.excluded).toHaveLength(0);
+    expect(routeAssessment.eligible).toHaveLength(1);
+
+    offline.model.mockResolvedValueOnce({ choices: [{ message: { content: JSON.stringify({ reviews: [{
+      candidateIndex: 0, verdict: 'match', confidence: 'high', rationale: 'Synthetic visual review confirms the same LEGO set.',
+      visualDifferences: [], visualEvidence: { identityMatches: true, artworkMatches: true, rawOrLooseVisible: false, slabVisible: true },
+    }] }) } }] });
+    const result = await filterVisualSourceCandidates({
+      sourceRole: 'marketplace', sourceLabel: 'Offline eBay Active LEGO', targetImageUrl: TARGET_IMAGE,
+      targetMetadata: metadata, visualProvider: 'openai', listings: [candidate],
+    });
+    const row: any = result.listings[0];
+    const pieceRow = row.metadataFieldComparisons.find((comparison: any) => comparison.fieldKey === 'pieceCount');
+    expect(pieceRow).toMatchObject({ targetValue: '79', candidateValue: '73', status: 'different' });
+    expect(row.evidenceDisposition).not.toBe('rejected_objective_conflict');
+    expect(row.visualExecution?.hardExclusion).not.toBe(true);
+    expect(row.visualExecution?.identity).toMatchObject({ origin: 'visual', result: 'match' });
+
+    const decision = candidateFinalDecision({ ...row, sourceId: 'ebay_active', sourceRole: 'asking_price_context', saleStatus: 'active', priceBasis: 'asking', price: 220, currency: 'USD' });
+    expect(decision.label).not.toBe('NOT USED — HARD EXCLUSION');
+    expect(decision.code).toBe('ACTIVE_MARKET_CONTEXT_MATCH');
+  });
+
+  it('still hard-rejects a genuine LEGO set-number mismatch before visual review', () => {
+    const metadata = buildVisualTargetMetadata({
+      title: 'LEGO Spider-Man Spider-Man\'s Street Chase', category: 'vintage_toys', itemType: 'lego',
+      fullItemDetails: { setNumber: '4853', pieceCount: '79', releaseYear: '2004', theme: 'Spider-Man', complete: 'Yes', packagingType: 'sealed' },
+    });
+    const mismatch = {
+      title: 'LEGO Spider-Man 2 Spider-Man\'s Street Chase 4854 (2004)',
+      itemDetails: JSON.stringify({ setNumber: '4854', pieceCount: '79', releaseYear: '2004', theme: 'Spider-Man', complete: 'Yes', packagingType: 'sealed' }),
+      imageUrl: IMAGE, imageUrls: [IMAGE], price: 220, currency: 'USD',
+    };
+    const assessment = assessSoldCompsPreVisionCandidates({ category: 'vintage_toys', targetMetadata: metadata, listings: [mismatch] });
+    expect(assessment.eligible).toHaveLength(0);
+    expect(assessment.excluded).toHaveLength(1);
+    expect(assessment.excluded[0].reasons.join(' ')).toMatch(/set(?:Number| number) differs/i);
   });
 });

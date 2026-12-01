@@ -2726,6 +2726,11 @@ export function coinSetMaterialMetadataConflicts(targetMetadata: string, listing
   const category = normalizedChoice(metadataValue(targetMetadata, "category"));
   return findMaterialMetadataConflicts(targetMetadata, listing, options)
     .filter((conflict) => {
+      // Piece Count is supporting Vintage Toys evidence, never item identity.
+      // Keep its comparison row available to scoring/table code, but prevent
+      // any aliased or transported count conflict from becoming a material
+      // hard gate if it reaches this shared wrapper.
+      if (category === 'vintage_toys' && ['piececount', 'pieces', 'numberofpieces'].includes(normalizedFieldKey(conflict.field))) return false;
       // Vehicle Type is descriptive Vintage Toys metadata, not a pre-visual
       // hard gate. Keep the underlying comparison available to scoring and
       // metadata display, but do not let the source-ingress conflict collector
