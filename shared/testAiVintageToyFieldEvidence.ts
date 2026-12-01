@@ -126,6 +126,10 @@ function packagingStatus(left: unknown, right: unknown): VintageToyFieldStatus {
 }
 /** Known family-to-child direction only. Two specific lines remain distinct. */
 export function vintageToyFranchiseComparable(value: unknown): string { return text(value); }
+function mastersUniverseFamily(value: string): string | null {
+  const normalized = value.replace(/\bthe\b/g, '').replace(/\s+/g, ' ').trim();
+  return normalized === 'masters of universe' || normalized === 'motu' || normalized === 'he man' ? 'masters of universe' : null;
+}
 export function compareVintageToyFieldValues(field: VintageToyEvidenceField, left: unknown, right: unknown): VintageToyFieldStatus {
   if (field === 'grade') return compareComparableGrades(left, right, { allowBareNumeric: true, category: 'vintage_toys' });
   if (!bare(left) || !bare(right)) return 'unknown';
@@ -137,6 +141,11 @@ export function compareVintageToyFieldValues(field: VintageToyEvidenceField, lef
   if (!a || !b) return 'unknown';
   if (a === b) return 'match';
   if (field === 'franchise' && a === 'hot wheels' && /^(?:hot wheels (?:treasure hunt|super treasure hunt))$/.test(b)) return 'match';
+  // Marketplace feeds sometimes put the character name in the Franchise /
+  // Series aspect. MOTU, Masters of the Universe, and He-Man are the same
+  // bounded franchise family for this comparison; unrelated franchises stay
+  // strict contradictions.
+  if (field === 'franchise' && mastersUniverseFamily(a) && mastersUniverseFamily(a) === mastersUniverseFamily(b)) return 'match';
   // eBay sometimes exposes the franchise as `Batman` and the related
   // localized Series aspect as `The Animated Series`. That qualifier is a
   // presentation of the Batman franchise, not a second competing franchise.

@@ -80,8 +80,8 @@ function compact(value: unknown): string {
 /**
  * A transported marketplace conflict summary is not a new Franchise fact.
  * Keep this equivalence deliberately narrow: Batman and its related Animated
- * Series label are compatible, while unrelated values such as Marvel remain
- * genuine contradictions.
+ * Series label, plus Masters of the Universe/MOTU/He-Man, are compatible;
+ * unrelated values such as Marvel remain genuine contradictions.
  */
 export function vintageToyFranchiseConflictIsBenign(targetValue: unknown, candidateValue: unknown): boolean {
   const target = compact(targetValue);
@@ -90,8 +90,10 @@ export function vintageToyFranchiseConflictIsBenign(targetValue: unknown, candid
     .map(match => compact(match[1]))
     .filter(Boolean);
   const candidates = observed.length ? observed : [compact(candidateValue)];
-  const compatible = new Set(['batman', 'theanimatedseries']);
-  return target === 'batman' && candidates.length > 0 && candidates.every(value => compatible.has(value));
+  const batman = new Set(['batman', 'theanimatedseries']);
+  const mastersUniverse = new Set(['mastersoftheuniverse', 'motu', 'heman']);
+  const compatible = target === 'batman' ? batman : target === 'mastersoftheuniverse' ? mastersUniverse : null;
+  return Boolean(compatible && candidates.length > 0 && candidates.every(value => compatible.has(value)));
 }
 
 /** U.S. inventory convention: bare 1 and Dollar labels are one dollar. */

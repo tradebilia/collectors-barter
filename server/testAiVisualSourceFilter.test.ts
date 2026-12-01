@@ -4434,6 +4434,26 @@ describe("visual source filter", () => {
     expect(reviews).toHaveLength(1);
     expect(reviews[0].rationale).toMatch(/franchise/i);
   });
+  it("treats MOTU, Masters of the Universe, and He-Man as one bounded Franchise family", () => {
+    const targetMetadata = buildVisualTargetMetadata({
+      title: "Man-At-Arms Masters of the Universe MOTU 1982 Mattel",
+      category: "vintage_toys",
+      itemType: "action_figure",
+      fullItemDetails: { toyNameCharacter: "Man-At-Arms", brand: "Mattel", franchise: "Masters of the Universe", year: "1982" },
+    });
+    const listing = {
+      title: "Man-at-Arms 12-back Masters of the Universe MOTU 1982 Mattel Figure NEW SEALED",
+      franchise: "He-Man",
+      localizedAspects: [{ name: "Franchise", value: "He-Man" }],
+      imageUrl: "https://example.com/motu-man-at-arms.jpg",
+    };
+    const franchiseRow = buildMetadataFieldComparisons(targetMetadata, listing)
+      .find(row => /franchise/i.test(row.fieldKey ?? row.targetField));
+    expect(franchiseRow).toMatchObject({ status: "match", titleDerivedStatus: "match" });
+    expect(franchiseRow?.candidateValue).toBe("He-Man");
+    expect(coinSetMaterialMetadataConflicts(targetMetadata, listing).some(conflict => /franchise|series/i.test(conflict.field))).toBe(false);
+    expect(buildDeclaredIdentityReviews([listing], targetMetadata)).toEqual([]);
+  });
   it("does not let the shared outer-admission conflict collector hard-exclude Vehicle Type", () => {
     const targetMetadata = buildVisualTargetMetadata({
       title: "Batman Animated Series Batmobile Kenner 1992",
