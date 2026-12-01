@@ -391,4 +391,22 @@ describe('Vintage Toys LEGO Piece Count remains informational end to end', () =>
     expect(assessment.excluded).toHaveLength(1);
     expect(assessment.excluded[0].reasons.join(' ')).toMatch(/set(?:Number| number) differs/i);
   });
+
+  it('does not treat an arbitrary LEGO listing title as candidate completeness', () => {
+    const metadata = buildVisualTargetMetadata({
+      title: 'LEGO Spider-Man Spider-Man\'s Street Chase', category: 'vintage_toys', itemType: 'lego',
+      fullItemDetails: { setNumber: '4853', pieceCount: '79', releaseYear: '2004', theme: 'Spider-Man 2', complete: 'Yes', packagingType: 'sealed' },
+    });
+    const candidate = {
+      title: 'LEGO Spider-Man 2 Spider-Man\'s Street Chase 4853 (2004) AFA Graded 8.0 New',
+      itemDetails: JSON.stringify({ setNumber: '4853', pieceCount: '73', releaseYear: '2004', theme: 'Spider-Man 2', packagingType: 'Box' }),
+      imageUrl: IMAGE, imageUrls: [IMAGE], price: 220, currency: 'USD',
+    };
+    const assessment = assessSoldCompsPreVisionCandidates({ category: 'vintage_toys', targetMetadata: metadata, listings: [candidate] });
+    expect(assessment.excluded).toHaveLength(0);
+    expect(assessment.eligible).toHaveLength(1);
+    expect(assessment.eligible[0].metadataFieldComparisons).toEqual(expect.arrayContaining([
+      expect.objectContaining({ fieldKey: 'complete', candidateValue: 'Unknown', status: 'unknown' }),
+    ]));
+  });
 });

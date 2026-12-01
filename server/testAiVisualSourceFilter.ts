@@ -19,7 +19,7 @@ import { attachedStampPairAssessment, isAttachedStampPairTarget, stampPairTitleE
 import { autographReplicaReasonFromText } from "../shared/testAiAutographEvidence";
 import { extractMarketplaceLotQuantity, isExplicitMultiItemListing } from "../shared/testAiMarketplaceCandidate";
 import { withoutMarketplaceLotIdentifiers } from "../shared/testAiLotIdentifier";
-import { vintageToyCardedCompleteness, vintageToyTitleCompletenessState } from "../shared/testAiVintageToyCompleteness";
+import { vintageToyCardedCompleteness, vintageToyExplicitCompleteness, vintageToyTitleCompletenessState } from "../shared/testAiVintageToyCompleteness";
 import { assessVintageToyFieldEvidence, compareVintageToyFieldValues, isVintageToyEvidenceField, VINTAGE_TOY_FIELD_ALIASES, vintageToyVehicleTypeComparable, type VintageToyEvidenceField } from "../shared/testAiVintageToyFieldEvidence";
 import { parseTestAiDetails, resolveTestAiDetailValue } from "../shared/testAiCriteria";
 import { canonicalVideoGameGrader, videoGameGradersEquivalent } from "../shared/videoGameGraderEquivalence";
@@ -5807,7 +5807,10 @@ function vintageToyState(value: unknown): string {
   if (!normalized || /unknown|n_a|na|none/.test(normalized)) return "";
   if (/^(?:yes|true|1|complete|working|tested|sealed|factory_sealed|original)$/.test(normalized)) return "yes";
   if (/^(?:no|false|0|incomplete|not_working|untested|opened|loose|missing)$/.test(normalized)) return "no";
-  return normalized;
+  // Arbitrary descriptive text is not a state. In particular, never turn a
+  // marketplace title/slug into a completeness value when the structured
+  // field is absent; only the bounded title parsers below may supply aliases.
+  return "";
 }
 function vintageToyExplicitVehicleType(value: unknown): string {
   const assessment = assessVintageToyFieldEvidence({ field: 'vehicleType', target: {}, candidate: {}, candidateTitle: candidateText(value) });
@@ -5910,7 +5913,15 @@ function vintageToyIdentityConflict(targetMetadata: string, listing: VisualSourc
         continue;
       }
       const targetState = vintageToyState(targetValue);
-      const candidateState = vintageToyState(targetType === "board game/puzzle" ? candidateValue : candidateValue || title);
+      const candidateState = label === "complete status"
+        ? (() => {
+            const structuredState = vintageToyState(candidateValue);
+            if (structuredState) return structuredState;
+            if (targetType === "board game/puzzle") return "";
+            const titleState = vintageToyExplicitCompleteness(title);
+            return titleState === "yes" || titleState === "no" ? titleState : "";
+          })()
+        : vintageToyState(targetType === "board game/puzzle" ? candidateValue : candidateValue || title);
       if (targetState && candidateState && targetState !== candidateState) return `${categoryLabel} ${label} differs: target “${targetState}” vs candidate “${candidateState}”.`;
       continue;
     }
@@ -6021,11 +6032,8 @@ function visualMetadataDifferenceSummary(targetMetadata: string, listing: Visual
 }
 
 function vintageToyCompleteness(value: unknown): "complete" | "incomplete" | null {
-  const normalized = normalizedChoice(value);
-  if (!normalized) return null;
-  if (/^(?:no|false|0|incomplete)$/.test(normalized) || /incomplete|missing_(?:parts|piece|accessory)/.test(normalized)) return "incomplete";
-  if (/^(?:yes|true|1|complete)$/.test(normalized) || /\bcomplete\b/.test(normalized)) return "complete";
-  return null;
+  const state = vintageToyExplicitCompleteness(value);
+  return state === "yes" ? "complete" : state === "no" ? "incomplete" : null;
 }
 
 function vintageToyCompletenessConflict(targetMetadata: string, listing: VisualSourceCandidate): string | null {
@@ -6037,9 +6045,11 @@ function vintageToyCompletenessConflict(targetMetadata: string, listing: VisualS
   // exists. Board Game completeness must come from structured metadata only;
   // preserve the established title-state safeguard for other toy types.
   const targetType = vintageToyTargetItemType(targetMetadata);
-  const candidateCompleteness = vintageToyCompleteness(candidateDetails.completeness ?? candidateDetails.isComplete ?? candidateDetails.complete
-    ?? (targetType === "board game/puzzle" ? undefined : canonicalCandidateTitle(listing)))
+  const candidateCompleteness = vintageToyCompleteness(candidateDetails.completeness ?? candidateDetails.isComplete ?? candidateDetails.complete)
     ?? (targetType === "board game/puzzle" ? null : (() => {
+      const explicitTitle = vintageToyExplicitCompleteness(canonicalCandidateTitle(listing));
+      if (explicitTitle === 'yes') return 'complete';
+      if (explicitTitle === 'no') return 'incomplete';
       const carded = vintageToyCardedCompleteness(canonicalCandidateTitle(listing), listing);
       return carded?.state === 'yes' ? 'complete' : carded?.state === 'no' ? 'incomplete' : null;
     })());
