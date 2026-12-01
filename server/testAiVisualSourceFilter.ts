@@ -5768,6 +5768,12 @@ function vintageToyIdentityValuesConflict(targetValue: unknown, candidateValue: 
   return ![...target].every((token) => candidate.has(token)) && ![...candidate].every((token) => target.has(token));
 }
 
+function vintageToyAggregateIdentityTitleMatch(targetValue: unknown, structuredValue: unknown, title: string): boolean {
+  const structured = candidateText(structuredValue).trim();
+  if (!structured || !title || !/[;,/]|\band\b/i.test(structured)) return false;
+  return vintageToyIdentityValuesConflict(targetValue, title) === false;
+}
+
 function vintageToyCandidateValue(listing: VisualSourceCandidate, aliases: string[]): string {
   const details = candidateStructuredDetails(listing);
   const title = canonicalCandidateTitle(listing);
@@ -5964,7 +5970,18 @@ function vintageToyIdentityConflict(targetMetadata: string, listing: VisualSourc
     const identityConflict = isIdentityField
       ? vintageToyIdentityValuesConflict(targetValue, comparisonValue)
       : vintageToyValuesConflict(targetValue, candidateValue || (label === "brand" ? "" : title));
-    if (comparisonValue && identityConflict) return `${categoryLabel} ${label} differs: ${isIdentityField && !candidateValue ? "the candidate title explicitly identifies a different " : "the candidate explicitly declares a different "}${label}.`;
+    if (comparisonValue && identityConflict) {
+      // Some marketplace feeds put the entire character assortment in a
+      // single Toy Name / Character aspect (for example, every figure in a
+      // Masters of the Universe wave). That broad aspect is not a claim that
+      // the pictured item is a different character when the listing title
+      // independently identifies the target character. Keep the structured
+      // value for comparison/scoring, but do not let it veto the title match.
+      const aggregateTitleMatch = label === "toy name or character"
+        && vintageToyAggregateIdentityTitleMatch(targetValue, candidateValue, title);
+      if (aggregateTitleMatch) continue;
+      return `${categoryLabel} ${label} differs: ${isIdentityField && !candidateValue ? "the candidate title explicitly identifies a different " : "the candidate explicitly declares a different "}${label}.`;
+    }
   }
   return null;
 }
@@ -6945,8 +6962,16 @@ export function buildDeclaredIdentityReviews<T extends VisualSourceCandidate>(
     const musicIdentityConflictReason = musicIdentityConflict(targetMetadata, listing);
     const pokemonIdentityConflictReason = pokemonIdentityConflict(targetMetadata, listing);
     const materialConflicts = musicMaterialConflicts(targetMetadata, listing, options)
-      .filter((materialConflict) => !(normalizedChoice(metadataValue(targetMetadata, "category")) === "vintage_toys"
-        && normalizedFieldKey(materialConflict.field) === "vehicletype"));
+      .filter((materialConflict) => {
+        const vintageToy = normalizedChoice(metadataValue(targetMetadata, "category")) === "vintage_toys";
+        if (vintageToy && normalizedFieldKey(materialConflict.field) === "vehicletype") return false;
+        if (vintageToy && normalizedFieldKey(materialConflict.field) === "toynamecharacter") {
+          const targetIdentity = targetDetails.toyNameCharacter ?? targetDetails.toyName ?? targetDetails.character;
+          const structuredIdentity = vintageToyCandidateValue(listing, ["toyNameCharacter", "toyName", "character", "name"]);
+          if (vintageToyAggregateIdentityTitleMatch(targetIdentity, structuredIdentity, title)) return false;
+        }
+        return true;
+      });
     const fieldConflict = distributionConflict || facsimileConflict || Boolean(packagingConflict) || Boolean(gradingStateConflict) || Boolean(productFormConflict) || Boolean(sportsCardConflict) || Boolean(sportsCardSetConflictReason) || Boolean(sportsCardUnopenedProductConflictReason) || Boolean(mediaConditionConflict) || Boolean(completenessConflict) || Boolean(vintageToyIdentityConflictReason) || Boolean(compoundNumberConflict) || Boolean(comicSingleIdentityConflictReason) || Boolean(coinSingleIdentityConflictReason) || Boolean(coinSetIdentityConflictReason) || Boolean(paperMoneyIdentityConflictReason) || Boolean(stampsIdentityConflictReason) || Boolean(disneyPinsIdentityConflictReason) || Boolean(videoGameIdentityConflictReason) || Boolean(movieIdentityConflictReason) || Boolean(musicIdentityConflictReason) || Boolean(pokemonIdentityConflictReason) || materialConflicts.length > 0;
     if (!conflict && !fieldConflict) return [];
     const reason = gradingStateConflict ?? sportsCardUnopenedProductConflictReason ?? sportsCardSetConflictReason ?? productFormConflict ?? sportsCardConflict ?? mediaConditionConflict ?? completenessConflict ?? vintageToyIdentityConflictReason ?? compoundNumberConflict ?? comicSingleIdentityConflictReason ?? coinSingleIdentityConflictReason ?? coinSetIdentityConflictReason ?? paperMoneyIdentityConflictReason ?? stampsIdentityConflictReason ?? disneyPinsIdentityConflictReason ?? videoGameIdentityConflictReason ?? movieIdentityConflictReason ?? musicIdentityConflictReason ?? pokemonIdentityConflictReason ?? packagingConflict ?? (materialConflicts.length > 0

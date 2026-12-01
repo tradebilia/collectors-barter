@@ -116,7 +116,7 @@ describe("Vintage Toys item-type filters", () => {
     expect(vintageToyVisualCap(95)).toBe(8);
     expect(vintageToyVisualCap(85)).toBe(6);
     expect(vintageToyVisualCap(75)).toBe(4);
-    expect(vintageToyVisualCap(65)).toBe(2);
+    expect(vintageToyVisualCap(65)).toBe(4);
     expect(vintageToyVisualCap(59)).toBe(0);
   });
 

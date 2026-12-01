@@ -3422,6 +3422,81 @@ describe("visual source filter", () => {
     ], target)).toEqual([]);
   });
 
+  it("does not hard-exclude a title-confirmed character when structured Toy Name / Character is an aggregate list", async () => {
+    const target = buildVisualTargetMetadata({
+      title: "1982 Man-At-Arms Mattel AFA 75",
+      category: "vintage_toys",
+      itemType: "action_figure",
+      grade: "75",
+      certificationCompany: "AFA",
+      fullItemDetails: {
+        toyNameCharacter: "Man-At-Arms",
+        brand: "Mattel",
+        franchise: "Masters of the Universe",
+        year: "1982",
+        packagingType: "Carded",
+        complete: "Yes",
+      },
+    });
+    const candidate = {
+      title: "1982 Mattel Masters of the Universe Man-At-Arms AFA 75 Mint On Card",
+      imageUrl: "https://example.com/man-at-arms-aggregate.jpg",
+      itemDetails: JSON.stringify({
+        toyNameCharacter: "He-Man, Skeletor, Teela, Mer-Man, Beast Man, Faker, Zodac, Stratos, Man-At-Arms",
+        brand: "Mattel",
+        franchise: "Masters of the Universe",
+        year: "1982",
+        packagingType: "Carded",
+        complete: "Yes",
+      }),
+    };
+
+    expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
+    const comparisons = buildMetadataFieldComparisons(target, candidate);
+    expect(comparisons.some((row) => String(row.titleDerivedValue ?? "").includes("Man-At-Arms"))).toBe(true);
+    expect(vintageToyVisualScore(candidate, target).score).toBeGreaterThan(0);
+
+    const result = await filterVisualSourceCandidates({
+      sourceRole: "ebay",
+      sourceLabel: "Vintage toy market range",
+      targetMetadata: target,
+      targetImageUrl: "https://example.com/target-man-at-arms.jpg",
+      listings: [candidate],
+    });
+    expect(result.listings).toHaveLength(1);
+    expect(result.listings[0]).not.toMatchObject({ rejectedObjectiveConflict: true });
+    expect(result.contextListings?.[0]?.hardException).not.toBe(true);
+    expect(result.preVisualExcludedCount).toBe(0);
+  });
+
+  it("keeps a genuine single-character contradiction as a Vintage Toys hard exclusion", async () => {
+    const target = buildVisualTargetMetadata({
+      title: "Man-At-Arms Mattel Masters of the Universe",
+      category: "vintage_toys",
+      itemType: "action_figure",
+      fullItemDetails: { toyNameCharacter: "Man-At-Arms", brand: "Mattel", franchise: "Masters of the Universe" },
+    });
+    const candidate = {
+      title: "1982 Mattel Masters of the Universe Skeletor AFA 75 Mint On Card",
+      imageUrl: "https://example.com/skeletor.jpg",
+      itemDetails: JSON.stringify({ toyNameCharacter: "Skeletor", brand: "Mattel", franchise: "Masters of the Universe" }),
+    };
+
+    const reviews = buildDeclaredIdentityReviews([candidate], target);
+    expect(reviews[0]?.verdict).toBe("mismatch");
+    expect(reviews[0]?.rationale).toContain("toy name or character differs");
+    const result = await filterVisualSourceCandidates({
+      sourceRole: "ebay",
+      sourceLabel: "Vintage toy market range",
+      targetMetadata: target,
+      targetImageUrl: "https://example.com/target-man-at-arms.jpg",
+      listings: [candidate],
+    });
+    expect(result.listings).toHaveLength(0);
+    expect(result.contextListings?.[0]?.visualExecution).toMatchObject({ hardExclusion: true });
+    expect(result.preVisualExcludedCount).toBe(1);
+  });
+
   it("uses a custom value when a target field is stored as Other", () => {
     const target = buildVisualTargetMetadata({
       title: "Nintendo Donkey Kong plush",
