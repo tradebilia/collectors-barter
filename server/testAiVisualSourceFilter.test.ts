@@ -4151,6 +4151,13 @@ describe("visual source filter", () => {
     expect(buildDeclaredIdentityReviews([{ title: matchingTitle }], targetMetadata)).toEqual([]);
     expect(buildDeclaredIdentityReviews([{ title: "LEGO Spider-Man 2 Spider-Man's Street Chase 4854 (2004) AFA Graded 8.0 New" }], targetMetadata)[0]).toMatchObject({ verdict: "mismatch", confidence: "high" });
   });
+  it("allows a LEGO candidate through visual review when only Piece Count differs", () => {
+    const targetMetadata = `title=LEGO Spider-Man Spider-Man's Street Chase; category=vintage_toys; itemType=lego; fullItemDetails=${JSON.stringify({ setNumber: "4853", pieceCount: "79", releaseYear: "2004" })}`;
+    expect(buildDeclaredIdentityReviews([{
+      title: "LEGO Spider-Man 2 Spider-Man's Street Chase 4853 (2004) AFA Graded 8.0 New",
+      itemDetails: JSON.stringify({ setNumber: "4853", pieceCount: "73", releaseYear: "2004" }),
+    }], targetMetadata)).toEqual([]);
+  });
   it("allows a Batmobile candidate mislabeled as an Action Figure to reach visual review", () => {
     const targetMetadata = buildVisualTargetMetadata({
       title: "Batman Animated Series Batmobile Kenner 1992",

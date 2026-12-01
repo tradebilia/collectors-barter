@@ -129,6 +129,38 @@ describe("shared metadata conflict comparison", () => {
     expect(conflicts.some(conflict => /vehicle.?type/i.test(conflict.field))).toBe(false);
   });
 
+  it("does not hard-exclude a LEGO candidate for a Piece Count mismatch", () => {
+    const legoTarget = buildVisualTargetMetadata({
+      title: "LEGO Spider-Man Spider-Man's Street Chase 4853",
+      category: "vintage_toys",
+      itemType: "lego",
+      fullItemDetails: { setNumber: "4853", pieceCount: "79", releaseYear: "2004" },
+    });
+    const conflicts = findMaterialMetadataConflicts(legoTarget, {
+      title: "LEGO Spider-Man 2 Spider-Man's Street Chase 4853 (2004)",
+      itemDetails: JSON.stringify({ setNumber: "4853", pieceCount: "73", releaseYear: "2004" }),
+    });
+    expect(conflicts.some(conflict => /piece/i.test(conflict.field))).toBe(false);
+    expect(conflicts.some(conflict => /setnumber/i.test(conflict.field))).toBe(false);
+  });
+
+  it("still hard-conflicts a genuine LEGO set-number mismatch independently of Piece Count", () => {
+    const legoTarget = buildVisualTargetMetadata({
+      title: "LEGO Spider-Man Spider-Man's Street Chase 4853",
+      category: "vintage_toys",
+      itemType: "lego",
+      fullItemDetails: { setNumber: "4853", pieceCount: "79" },
+    });
+    const conflicts = findMaterialMetadataConflicts(legoTarget, {
+      title: "LEGO Spider-Man Spider-Man's Street Chase 4854",
+      itemDetails: JSON.stringify({ setNumber: "4854", pieceCount: "73" }),
+    });
+    expect(conflicts).toEqual(expect.arrayContaining([
+      expect.objectContaining({ field: "setNumber", targetValue: "4853", candidateValue: "4854" }),
+    ]));
+    expect(conflicts.some(conflict => /piece/i.test(conflict.field))).toBe(false);
+  });
+
   it("uses a candidate custom Brand when the provider stores Brand as Other", () => {
     const vintageToyTarget = buildVisualTargetMetadata({
       title: "Donkey Kong Nintendo plush",

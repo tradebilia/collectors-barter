@@ -370,6 +370,12 @@ function toyNumericConflicts(targetMetadata: string, target: MetadataRecord, can
   candidateRecord: MetadataRecord, candidateTitle: string): MetadataConflict[] {
   const conflicts: MetadataConflict[] = [];
   for (const [field, aliases] of Object.entries(TOY_NUMERIC_ALIASES)) {
+    // Piece counts are supporting metadata, not item identity. Marketplace
+    // feeds and manual entry frequently contain transcription errors, so a
+    // count mismatch must remain visible to comparison/scoring but must not
+    // prevent visual review or create a hard exclusion. LEGO set numbers are
+    // still handled below as genuine identity evidence.
+    if (field === 'pieceCount') continue;
     const numericField = field as ToyNumericField;
     const parse = (value: unknown) => parseToyNumericValue(value, numericField);
     const isField = (value: string) => aliases.some(alias => compact(alias) === compact(value));
