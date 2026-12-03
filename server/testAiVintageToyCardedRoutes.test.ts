@@ -165,6 +165,39 @@ afterEach(() => {
 });
 
 describe('Actual Goldin vintage-toy carded completeness route → wire → verification → analysis', () => {
+  it('Hake’s hidden-price context preserves the authoritative Vintage Toys metadata score and title-derived awards', async () => {
+    const hakesTarget = {
+      title: 'Teenage Mutant Ninja Turtles Shredder Series 1/10', category: 'vintage_toys', itemType: 'action_figure',
+      grade: '85', certificationCompany: 'AFA', imageUrl: IMAGE,
+      itemDetails: JSON.stringify({ toyName: 'Shredder', franchise: 'Teenage Mutant Ninja Turtles', year: '1988',
+        isGraded: 'Yes', grade: '85', certificationCompany: 'AFA' }),
+    };
+    boundaries.specialist.mockResolvedValue({
+      status: 'success', source: 'hakes', label: 'Hake’s Auctions', query: 'synthetic TMNT query',
+      sales: [], context: [{
+        sourceId: 'hakes', provider: 'Hake’s Auctions', title: 'TEENAGE MUTANT NINJA TURTLES (1988) - SHREDDER SERIES 1/10 BACK AFA 85 NM+',
+        lotId: 'hakes-tmnt-shredder-1988', url: 'https://synthetic.invalid/hakes/tmnt-shredder-1988', imageUrl: IMAGE,
+        price: null, currency: 'USD', date: null, saleStatus: 'completed', completed: true,
+        identityMatched: true, valuationEligible: false,
+        exclusionReason: 'Price hidden until Hake’s login; retained as context only',
+      }],
+      messages: ['Synthetic Hake’s hidden-price context record'], recordCap: 50,
+    });
+
+    const source = await caller().getSpecialistMarketplaceData({ ...hakesTarget, sourceId: 'hakes' }) as Row;
+    expect(source.sales).toHaveLength(0);
+    expect(source.context).toHaveLength(1);
+    const candidate = source.context[0] as Row;
+    expect(candidate).toMatchObject({ metadataMatchScore: 55, valuationEligible: false, price: null });
+    expect(candidate.metadataScoreAwards).toEqual(expect.arrayContaining([
+      expect.objectContaining({ field: 'franchise', awardedPoints: 15, source: 'title' }),
+      expect.objectContaining({ field: 'year', awardedPoints: 5, source: 'title' }),
+    ]));
+    expect(candidate.metadataFieldComparisons.find((row: Row) => row.fieldKey === 'franchise')?.rankingContribution).toMatchObject({ potentialPoints: 15, awardedPoints: 15 });
+    expect(candidate.metadataFieldComparisons.find((row: Row) => row.fieldKey === 'year')?.rankingContribution).toMatchObject({ potentialPoints: 5, awardedPoints: 5 });
+    expect(candidate.exclusionReason).toMatch(/hidden|login|context/i);
+  });
+
   it.each([true, false])('exact screenshot title earns real complete 10/title and rank 90, then CURRENT_SALES_PRIMARY (image=%s)', async (imagePresent) => {
     const original = goldinRow('exact-screenshot', { imageUrl: imagePresent ? IMAGE : null });
     const { source, sale, verified } = await route(original);

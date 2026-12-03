@@ -3401,17 +3401,30 @@ export const testAIRouter = router({
         itemDetails: input.itemDetails,
       });
       const resultWithComparisons = result.status === 'success'
-        ? {
-          ...result,
-          sales: result.sales.map((record: any) => ({
-            ...record,
-            metadataFieldComparisons: record.metadataFieldComparisons ?? buildMetadataFieldComparisons(targetMetadata, record),
-          })),
-          context: result.context.map((record: any) => ({
-            ...record,
-            metadataFieldComparisons: record.metadataFieldComparisons ?? buildMetadataFieldComparisons(targetMetadata, record),
-          })),
-        }
+        ? (() => {
+          // Specialist adapters return normalized records, but not every
+          // adapter owns the shared Test AI score pipeline. Hake's could
+          // therefore display title-derived comparison rows while leaving
+          // metadataMatchScore and awards absent (rendered as zero/unavailable).
+          // Score the complete retained population before splitting sales from
+          // context so rank and provenance stay aligned with each occurrence.
+          const population = sourceMetadataRankingPopulation(
+            [...result.sales, ...result.context], input.sourceId, targetMetadata,
+          );
+          const salesCount = result.sales.length;
+          const scored = population.listings as any[];
+          return {
+            ...result,
+            sales: scored.slice(0, salesCount).map((record: any) => ({
+              ...record,
+              metadataFieldComparisons: record.metadataFieldComparisons ?? buildMetadataFieldComparisons(targetMetadata, record),
+            })),
+            context: scored.slice(salesCount).map((record: any) => ({
+              ...record,
+              metadataFieldComparisons: record.metadataFieldComparisons ?? buildMetadataFieldComparisons(targetMetadata, record),
+            })),
+          };
+        })()
         : result;
       if (input.sourceId === 'weiss' && resultWithComparisons.status === 'success') {
         // Preserve the existing no-image-dispatch handoff; this is relevance only.
