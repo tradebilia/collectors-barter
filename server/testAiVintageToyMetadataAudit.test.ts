@@ -62,6 +62,48 @@ describe('Vintage Toy smart metadata evidence audit', () => {
     const { output } = run({ franchise: a }, { title: 'Batmobile', itemDetails: { franchise: b } });
     expect(points(output, 'franchise')).toBe(0); expect(row(output, 'franchise').status).not.toBe('match');
   });
+  it('matches Playmates Toys with Playmates and TMNT with Teenage Mutant Ninja Turtles across all admission layers', () => {
+    const metadata = target({
+      toyNameCharacter: 'Scratch the Cat',
+      brand: 'Playmates',
+      franchise: 'Teenage Mutant Ninja Turtles',
+      year: '1993',
+    }, 'action_figure', 'Scratch the Cat Playmates Teenage Mutant Ninja Turtles');
+    const candidate = {
+      title: 'Scratch the Cat Teenage Mutant Ninja Turtles TMNT 1993 Playmates NEW SEALED',
+      itemDetails: { brand: 'Playmates Toys', franchise: 'TMNT', year: '1993' },
+    };
+    const { output } = run({
+      toyNameCharacter: 'Scratch the Cat',
+      brand: 'Playmates',
+      franchise: 'Teenage Mutant Ninja Turtles',
+      year: '1993',
+    }, candidate, 'action_figure', 'Scratch the Cat Playmates Teenage Mutant Ninja Turtles');
+    expect(row(output, 'brand')).toMatchObject({ candidateValue: 'Playmates Toys', status: 'match', rankingContribution: { awardedPoints: 15 } });
+    expect(row(output, 'franchise')).toMatchObject({ candidateValue: 'TMNT', titleDerivedValue: expect.stringContaining('Teenage Mutant Ninja Turtles'), status: 'match', rankingContribution: { awardedPoints: 15 } });
+    expect(findMaterialMetadataConflicts(metadata, candidate).filter(conflict => /brand|franchise/i.test(conflict.field))).toEqual([]);
+    expect(buildDeclaredIdentityReviews([candidate], metadata)).toEqual([]);
+  });
+  it('does not hard-exclude a title-confirmed character when explicit identity text adds the same toy franchise', () => {
+    const metadata = target({ toyNameCharacter: 'Scratch Cat', brand: 'Playmates', franchise: 'Teenage Mutant Ninja Turtles', year: '1993' }, 'action_figure', 'Scratch Cat');
+    const candidate = {
+      title: '1993 TMNT Scratch The Cat Authentic Teenage Mutant Ninja Turtles Playmates',
+      itemDetails: { toyNameCharacter: 'TMNT Scratch The Cat', brand: 'Playmates', franchise: 'Teenage Mutant Ninja Turtles', year: '1993' },
+    };
+    const { output } = run({ toyNameCharacter: 'Scratch Cat', brand: 'Playmates', franchise: 'Teenage Mutant Ninja Turtles', year: '1993' }, candidate, 'action_figure', 'Scratch Cat');
+    expect(row(output, 'toyName')).toMatchObject({ status: 'match', rankingContribution: { awardedPoints: 25 } });
+    expect(findMaterialMetadataConflicts(metadata, candidate).filter(conflict => /toy|character|name/i.test(conflict.field))).toEqual([]);
+    expect(buildDeclaredIdentityReviews([candidate], metadata)).toEqual([]);
+  });
+  it('does not hard-exclude the screenshot-shaped RAR1 Scratch the Cat listing', () => {
+    const metadata = target({ toyNameCharacter: 'Scratch the Cat', brand: 'Playmates', franchise: 'Teenage Mutant Ninja Turtles', year: '1993' }, 'action_figure', 'Scratch the Cat');
+    const candidate = {
+      title: 'RARE 1993 TMNT SCRATCH THE CAT – ORIGINAL PLAYMATES TOYS',
+      itemDetails: { toyNameCharacter: 'TMNT Scratch The Cat / Leonardo / Donatello', brand: 'Playmates Toys', franchise: 'TMNT', year: '1993' },
+    };
+    expect(buildDeclaredIdentityReviews([candidate], metadata)).toEqual([]);
+    expect(findMaterialMetadataConflicts(metadata, candidate).filter(conflict => /toy|character|name/i.test(conflict.field))).toEqual([]);
+  });
   it.each([['Ty', 'Tyco'], ['Nintendo', 'Hasbro'], ['Hot Wheels', 'Matchbox']])('does not accept brand substrings or contrary brands %s/%s', (a, b) => {
     const { output } = run({ brand: a }, { title: `${a} Batmobile`, itemDetails: { brand: b } });
     expect(points(output, 'brand')).toBe(0); expect(row(output, 'brand').status).toBe('different');

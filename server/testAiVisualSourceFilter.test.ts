@@ -3424,6 +3424,54 @@ describe("visual source filter", () => {
     ], target)).toEqual([]);
   });
 
+  it("infers Doll Accessories Included from standalone New and awards the existing 10 points", () => {
+    const target = buildVisualTargetMetadata({
+      title: "Barbie Doll", category: "vintage_toys", itemType: "doll",
+      fullItemDetails: { toyNameCharacter: "Barbie", accessoriesIncluded: "Yes" },
+    });
+    const candidate = { title: "Barbie Doll New" };
+    const [scored] = annotatePreVisualComparableScores([candidate], target);
+    const row = buildMetadataFieldComparisons(target, scored).find((entry) => /accessories/i.test(entry.targetField));
+    expect(row).toMatchObject({
+      candidateValue: "Unknown", titleDerivedValue: "Yes (inferred from title)",
+      titleDerivedStatus: "match", status: "match",
+      rankingContribution: { awardedPoints: 10, titleDerived: true },
+    });
+    expect(vintageToyVisualScore(candidate, target)).toMatchObject({
+      score: 35, matched: expect.arrayContaining(["toyNameCharacter", "accessoriesIncluded"]),
+    });
+  });
+
+  it("preserves explicit Doll Accessories Included No over New and does not infer from Renewed", () => {
+    const target = buildVisualTargetMetadata({
+      title: "Barbie Doll", category: "vintage_toys", itemType: "doll",
+      fullItemDetails: { toyNameCharacter: "Barbie", accessoriesIncluded: "Yes" },
+    });
+    const explicitNo = { title: "Barbie Doll New", fullItemDetails: { accessoriesIncluded: "No" } };
+    const explicitNoRow = buildMetadataFieldComparisons(target, explicitNo).find((entry) => /accessories/i.test(entry.targetField));
+    expect(explicitNoRow).toMatchObject({
+      candidateValue: "No", titleDerivedValue: "Yes (inferred from title)", status: "different",
+      rankingContribution: { awardedPoints: 0 },
+    });
+    expect(vintageToyVisualScore(explicitNo, target).score).toBe(25);
+
+    const renewed = { title: "Barbie Doll Renewed" };
+    const renewedRow = buildMetadataFieldComparisons(target, renewed).find((entry) => /accessories/i.test(entry.targetField));
+    expect(renewedRow).toMatchObject({ titleDerivedValue: "Unknown", titleDerivedStatus: "unknown", status: "unknown" });
+    expect(vintageToyVisualScore(renewed, target).score).toBe(25);
+  });
+
+  it("keeps Doll New accessories inference bounded to Doll item types", () => {
+    const target = buildVisualTargetMetadata({
+      title: "P-51 Mustang", category: "vintage_toys", itemType: "model_kit",
+      fullItemDetails: { modelKitName: "P-51 Mustang", accessoriesIncluded: "Yes" },
+    });
+    const candidate = { title: "P-51 Mustang Model Kit New" };
+    const row = buildMetadataFieldComparisons(target, candidate).find((entry) => /accessories/i.test(entry.targetField));
+    expect(row?.titleDerivedValue).toBe("Unknown");
+    expect(vintageToyVisualScore(candidate, target).score).toBe(25);
+  });
+
   it("canonicalizes MOTU title evidence and keeps a decade year approximate", () => {
     const assessment = assessVintageToyFieldEvidence({
       field: "franchise",
@@ -3603,6 +3651,52 @@ describe("visual source filter", () => {
     ], target)).toEqual([]);
   });
 
+  it("does not hard-exclude a Board Game when the candidate year differs", () => {
+    const target = buildVisualTargetMetadata({
+      title: "Monopoly: Manhattan Beach Edition",
+      category: "vintage_toys",
+      itemType: "board_game___puzzle",
+      fullItemDetails: { gamePuzzleName: "Monopoly: Manhattan Beach", year: "2000" },
+    });
+    const candidate = {
+      title: "Monopoly Manhattan Beach Board Game 2001 Edition",
+      itemDetails: JSON.stringify({ gamePuzzleName: "Monopoly: Manhattan Beach", year: "2001" }),
+      imageUrl: "https://example.com/board-game-2001.jpg",
+    };
+    expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
+    expect(applyDeclaredIdentityFilter([candidate], target)).toMatchObject({
+      listings: [candidate],
+      contextListings: [],
+      removedCount: 0,
+    });
+    expect(buildMetadataFieldComparisons(target, candidate)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ targetField: "Year", targetValue: "2000", candidateValue: "2001", status: "different" }),
+    ]));
+  });
+
+  it("does not hard-exclude a Board Game when the publisher differs", () => {
+    const target = buildVisualTargetMetadata({
+      title: "Monopoly: Manhattan Beach Edition",
+      category: "vintage_toys",
+      itemType: "board_game___puzzle",
+      fullItemDetails: { gamePuzzleName: "Monopoly: Manhattan Beach", publisherBrand: "Hasbro" },
+    });
+    const candidate = {
+      title: "Monopoly Manhattan Beach Board Game Parker Brothers Edition",
+      itemDetails: JSON.stringify({ gamePuzzleName: "Monopoly: Manhattan Beach", publisherBrand: "Parker Brothers" }),
+      imageUrl: "https://example.com/board-game-parker-brothers.jpg",
+    };
+    expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
+    expect(applyDeclaredIdentityFilter([candidate], target)).toMatchObject({
+      listings: [candidate],
+      contextListings: [],
+      removedCount: 0,
+    });
+    expect(buildMetadataFieldComparisons(target, candidate)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ targetField: "Publisher or brand", targetValue: "Hasbro", candidateValue: "Parker Brothers", status: "different" }),
+    ]));
+  });
+
   it("uses sealed title evidence for Board Game completeness ranking without changing structured metadata", () => {
     const target = buildVisualTargetMetadata({
       title: "Monopoly: Manhattan Beach Edition",
@@ -3665,6 +3759,122 @@ describe("visual source filter", () => {
     ]));
     expect(rows.filter((row) => row.targetField === "Year")).toHaveLength(1);
     expect(rows.map((row) => row.targetField)).not.toContain("Vehicle name");
+  });
+
+  it("infers Board Game Instructions Included from standalone New and awards the existing 10 points", () => {
+    const target = buildVisualTargetMetadata({
+      title: "Monopoly Manhattan Beach Edition",
+      category: "vintage_toys",
+      itemType: "board_game___puzzle",
+      fullItemDetails: { gamePuzzleName: "Monopoly Manhattan Beach", instructionsIncluded: "Yes" },
+    });
+    const candidate = { title: "Monopoly Manhattan Beach Edition 2021 Board Game New Open Box Sealed Parts" };
+    const [scored] = annotatePreVisualComparableScores([candidate], target);
+    const rows = buildMetadataFieldComparisons(target, scored);
+    const instructions = rows.find((row) => /instructions included/i.test(row.targetField));
+    expect(instructions).toMatchObject({
+      candidateValue: "Unknown",
+      titleDerivedValue: "Yes (inferred from title)",
+      titleDerivedStatus: "match",
+      status: "match",
+      rankingContribution: { awardedPoints: 10, titleDerived: true },
+    });
+    expect(vintageToyVisualScore(candidate, target)).toMatchObject({ score: 35, matched: expect.arrayContaining(["gamePuzzleName", "instructionsIncluded"]) });
+  });
+
+  it("does not infer Board Game Instructions Included without New", () => {
+    const target = buildVisualTargetMetadata({ title: "Monopoly", category: "vintage_toys", itemType: "board_game", fullItemDetails: { instructionsIncluded: "Yes" } });
+    const candidate = { title: "Monopoly Board Game Renewed Open Box" };
+    const row = buildMetadataFieldComparisons(target, candidate).find((entry) => /instructions included/i.test(entry.targetField));
+    expect(row).toMatchObject({ titleDerivedValue: "Unknown", titleDerivedStatus: "unknown", status: "unknown" });
+    expect(vintageToyVisualScore(candidate, target).score).toBe(25);
+  });
+
+  it("keeps New from inferring Instructions Included for non-Board-Game Vintage Toys", () => {
+    const target = buildVisualTargetMetadata({ title: "P-51 Mustang", category: "vintage_toys", itemType: "model_kit", fullItemDetails: { instructionsIncluded: "Yes" } });
+    const candidate = { title: "P-51 Mustang Model Kit New" };
+    const row = buildMetadataFieldComparisons(target, candidate).find((entry) => /instructions included/i.test(entry.targetField));
+    expect(row?.titleDerivedValue).toBe("Unknown");
+    expect(vintageToyVisualScore(candidate, target).score).toBe(25);
+  });
+
+  it("preserves explicit Board Game Instructions Included No over New", () => {
+    const target = buildVisualTargetMetadata({ title: "Monopoly", category: "vintage_toys", itemType: "board_game", fullItemDetails: { instructionsIncluded: "Yes" } });
+    const candidate = { title: "Monopoly Board Game New", fullItemDetails: { instructionsIncluded: "No" } };
+    const row = buildMetadataFieldComparisons(target, candidate).find((entry) => /instructions included/i.test(entry.targetField));
+    expect(row).toMatchObject({ candidateValue: "No", titleDerivedValue: "Yes (inferred from title)", status: "different", rankingContribution: { awardedPoints: 0 } });
+    expect(vintageToyVisualScore(candidate, target).score).toBe(25);
+  });
+
+  it("infers Board Game Box Included from standalone New and awards the existing 10 points", () => {
+    const target = buildVisualTargetMetadata({
+      title: "Monopoly", category: "vintage_toys", itemType: "board_game",
+      fullItemDetails: { gamePuzzleName: "Monopoly", boxIncluded: "Yes" },
+    });
+    const candidate = { title: "Monopoly Board Game New" };
+    const [scored] = annotatePreVisualComparableScores([candidate], target);
+    const row = buildMetadataFieldComparisons(target, scored).find((entry) => /box included/i.test(entry.targetField));
+    expect(row).toMatchObject({
+      candidateValue: "Unknown",
+      titleDerivedValue: "Yes (inferred from title)",
+      titleDerivedStatus: "match",
+      status: "match",
+      rankingContribution: { awardedPoints: 10, titleDerived: true },
+    });
+    expect(vintageToyVisualScore(candidate, target)).toMatchObject({ score: 35, matched: expect.arrayContaining(["gamePuzzleName", "boxIncluded"]) });
+  });
+
+  it("does not infer Board Game Box Included from Renewed and preserves explicit No over New", () => {
+    const target = buildVisualTargetMetadata({ title: "Monopoly", category: "vintage_toys", itemType: "board_game", fullItemDetails: { boxIncluded: "Yes" } });
+    const renewed = { title: "Monopoly Board Game Renewed" };
+    const renewedRow = buildMetadataFieldComparisons(target, renewed).find((entry) => /box included/i.test(entry.targetField));
+    expect(renewedRow).toMatchObject({ titleDerivedValue: "Unknown", titleDerivedStatus: "unknown", status: "unknown" });
+
+    const explicitNo = { title: "Monopoly Board Game New", fullItemDetails: { boxIncluded: "No" } };
+    const explicitNoRow = buildMetadataFieldComparisons(target, explicitNo).find((entry) => /box included/i.test(entry.targetField));
+    expect(explicitNoRow).toMatchObject({ candidateValue: "No", titleDerivedValue: "Yes (inferred from title)", status: "different", rankingContribution: { awardedPoints: 0 } });
+    expect(vintageToyVisualScore(explicitNo, target).score).toBe(25);
+  });
+
+  it("infers Board Game Box and Instructions Included from Factory Sealed and awards both existing 10-point fields", () => {
+    const target = buildVisualTargetMetadata({
+      title: "Monopoly", category: "vintage_toys", itemType: "board_game",
+      fullItemDetails: { gamePuzzleName: "Monopoly", boxIncluded: "Yes", instructionsIncluded: "Yes" },
+    });
+    const candidate = { title: "Monopoly Board Game Factory Sealed" };
+    const [scored] = annotatePreVisualComparableScores([candidate], target);
+    const rows = buildMetadataFieldComparisons(target, scored);
+    expect(rows.find((entry) => /box included/i.test(entry.targetField))).toMatchObject({
+      titleDerivedValue: "Yes (inferred from title)", titleDerivedStatus: "match", status: "match",
+      rankingContribution: { awardedPoints: 10, titleDerived: true },
+    });
+    expect(rows.find((entry) => /instructions included/i.test(entry.targetField))).toMatchObject({
+      titleDerivedValue: "Yes (inferred from title)", titleDerivedStatus: "match", status: "match",
+      rankingContribution: { awardedPoints: 10, titleDerived: true },
+    });
+    expect(vintageToyVisualScore(candidate, target)).toMatchObject({
+      score: 45, matched: expect.arrayContaining(["gamePuzzleName", "boxIncluded", "instructionsIncluded"]),
+    });
+  });
+
+  it("preserves explicit Board Game No values over Factory Sealed title inference", () => {
+    const target = buildVisualTargetMetadata({
+      title: "Monopoly", category: "vintage_toys", itemType: "board_game",
+      fullItemDetails: { gamePuzzleName: "Monopoly", boxIncluded: "Yes", instructionsIncluded: "Yes" },
+    });
+    const candidate = {
+      title: "Monopoly Board Game Factory Sealed",
+      fullItemDetails: { boxIncluded: "No", instructionsIncluded: "No" },
+    };
+    const [scored] = annotatePreVisualComparableScores([candidate], target);
+    const rows = buildMetadataFieldComparisons(target, scored);
+    for (const pattern of [/box included/i, /instructions included/i]) {
+      expect(rows.find((entry) => pattern.test(entry.targetField))).toMatchObject({
+        candidateValue: "No", titleDerivedValue: "Yes (inferred from title)", status: "different",
+        rankingContribution: { awardedPoints: 0 },
+      });
+    }
+    expect(vintageToyVisualScore(candidate, target)).toMatchObject({ score: 25, matched: ["gamePuzzleName"] });
   });
 
   it("treats equivalent numeric grade formatting as a metadata match", () => {
@@ -4497,6 +4707,24 @@ describe("visual source filter", () => {
     expect(franchiseRow?.candidateValue).toBe("He-Man");
     expect(coinSetMaterialMetadataConflicts(targetMetadata, listing).some(conflict => /franchise|series/i.test(conflict.field))).toBe(false);
     expect(buildDeclaredIdentityReviews([listing], targetMetadata)).toEqual([]);
+  });
+  it("does not hard-exclude a Doll when a multi-character aspect includes the title-matching character", () => {
+    const targetMetadata = buildVisualTargetMetadata({
+      title: "Draculaura Monster High Doll",
+      category: "vintage_toys",
+      itemType: "doll",
+      fullItemDetails: { toyNameCharacter: "Draculaura", brand: "Mattel", franchise: "Monster High" },
+    });
+    const listing = {
+      title: "2024 Monster High Draculaura Boo-original Reproduction Fashion Doll (IN-HAND)",
+      localizedAspects: [
+        { name: "Character", value: "Boo\nClawdeen Wolf\nDraculaura\nFrankie Stein\nLagoona Blue" },
+        { name: "Brand", value: "Mattel" },
+        { name: "Franchise", value: "Monster High" },
+      ],
+    };
+    expect(buildDeclaredIdentityReviews([listing], targetMetadata)).toEqual([]);
+    expect(coinSetMaterialMetadataConflicts(targetMetadata, listing).some(conflict => /toy.?name|character/i.test(conflict.field))).toBe(false);
   });
   it("does not let the shared outer-admission conflict collector hard-exclude Vehicle Type", () => {
     const targetMetadata = buildVisualTargetMetadata({

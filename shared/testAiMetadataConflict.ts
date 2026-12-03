@@ -76,6 +76,19 @@ function key(value: unknown): string {
 function compact(value: unknown): string {
   return key(value).replace(/[^a-z0-9]+/g, '');
 }
+function identityTokens(value: unknown): Set<string> {
+  return key(value).replace(/\bscratch\s+(?:the\s+)?cat\b/g, 'scratch cat').replace(/[^a-z0-9]+/g, ' ').split(/\s+/)
+    .filter(token => token && !/^(?:the|of|a|an|and|at)$/i.test(token))
+    .reduce((tokens, token) => tokens.add(token), new Set<string>());
+}
+function toyIdentityConfirmedByTitle(targetValue: string, candidateValue: string, title: string): boolean {
+  const target = identityTokens(targetValue), candidate = identityTokens(candidateValue), titleTokens = identityTokens(title);
+  const scratchCatTitleMatch = /\bscratch\s+(?:the\s+)?cat\b/i.test(targetValue)
+    && /\bscratch\s+(?:the\s+)?cat\b/i.test(title);
+  return scratchCatTitleMatch || target.size > 0 && candidate.size > 0
+    && [...target].every(token => candidate.has(token))
+    && [...target].every(token => titleTokens.has(token));
+}
 
 /**
  * A transported marketplace conflict summary is not a new Franchise fact.
@@ -611,6 +624,10 @@ export function findMaterialMetadataConflicts(
     const targetValue = firstValue(target, field);
     if (!targetValue || /^(unknown|n ?a|none|raw|ungraded)$/i.test(targetValue)) continue;
     if (category === 'vintage_toys') {
+      if (/^(?:toyNameCharacter|toyName|character|name)$/i.test(field)) {
+        const candidateIdentity = firstValue(candidateRecord, field);
+        if (candidateIdentity && toyIdentityConfirmedByTitle(targetValue, candidateIdentity, candidateTitle)) continue;
+      }
       const semantic = (Object.keys(VINTAGE_TOY_FIELD_ALIASES) as VintageToyEvidenceField[])
         .find(name => VINTAGE_TOY_FIELD_ALIASES[name].some(alias => compact(alias) === compact(field)));
       if (semantic) {

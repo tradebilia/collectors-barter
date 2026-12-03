@@ -9,7 +9,10 @@ import { AUTOGRAPH_AUTHENTICATORS, findAutographAuthenticatorInText, normalizeAu
 import { buildSoldReviewBudget } from "../shared/testAiSalesEvidencePolicy";
 import {
   buildMarketplaceTitleEvidence,
+  boardGameBoxIncludedState,
+  boardGameInstructionsIncludedState,
   classifyMarketplaceProductRole,
+  dollAccessoriesIncludedState,
   titleContainsValue,
   titleCompletenessState,
   titlePackagingState,
@@ -2724,6 +2727,7 @@ function musicRecordSizesAgree(left: unknown, right: unknown): boolean {
 export function coinSetMaterialMetadataConflicts(targetMetadata: string, listing: VisualSourceCandidate, options?: { ignoreSubjectiveConditionDifferences?: boolean }) {
   const coinSetContext = isCoinSetMetadataTarget(targetMetadata);
   const category = normalizedChoice(metadataValue(targetMetadata, "category"));
+  const boardGameTarget = category === 'vintage_toys' && vintageToyTargetItemType(targetMetadata) === 'board game/puzzle';
   return findMaterialMetadataConflicts(targetMetadata, listing, options)
     .filter((conflict) => {
       // Piece Count is supporting Vintage Toys evidence, never item identity.
@@ -2736,6 +2740,12 @@ export function coinSetMaterialMetadataConflicts(targetMetadata: string, listing
       // metadata display, but do not let the source-ingress conflict collector
       // create an outer metadata hold from it.
       if (category === 'vintage_toys' && normalizedFieldKey(conflict.field) === 'vehicletype') return false;
+      // A Board Game publisher/brand is comparison and scoring evidence, not
+      // item identity. Reissues and marketplace catalog records can name the
+      // same game with different publisher metadata. Keep the conflict in the
+      // metadata comparison projection, but never let the outer admission
+      // gate turn it into a hard exclusion or rejected_objective_conflict.
+      if (boardGameTarget && ['publisher', 'publisherbrand', 'brand', 'manufacturer'].includes(normalizedFieldKey(conflict.field))) return false;
       // A provider may transport an earlier `Conflicted (...)` display summary
       // even when its original Franchise observations are Batman and the
       // related Animated Series label. That summary must not override the
@@ -2895,7 +2905,7 @@ export function disneyPinsTitleDerivedPinNameEvidence(
   return disneyPinsPinNameTitleValue(targetValue, targetCharacter, title);
 }
 
-function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string, targetValue: string, category = "", identityValues: readonly unknown[] = [], stampCountry?: unknown, stampPairTarget = false): string {
+function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string, targetValue: string, category = "", identityValues: readonly unknown[] = [], stampCountry?: unknown, stampPairTarget = false, itemType = ""): string {
   if (category === "music" && /^(?:condition|mediaCondition)$/i.test(key)) {
     const condition = musicTitleMediaCondition(listing, identityValues);
     return condition ? `${condition.replace(/_/g, " ")} (inferred from title)` : "Unknown";
@@ -3039,7 +3049,22 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
 		if (completeness === "yes") return "Yes (inferred from title)";
 		return "Unknown";
 	}
-		if (/^(?:sealed|factorySealed|sealedStatus|unopened|unopenedProduct)$/i.test(key)) {
+		if (category === "vintage_toys" && vintageToyItemTypeLabel(itemType) === "board game/puzzle"
+			&& /^(?:instructionsIncluded|instructions)$/i.test(key)) {
+			const instructions = boardGameInstructionsIncludedState(title);
+			return instructions === "yes" ? "Yes (inferred from title)" : instructions === "no" ? "No (inferred from title)" : "Unknown";
+		}
+			if (category === "vintage_toys" && vintageToyItemTypeLabel(itemType) === "board game/puzzle"
+				&& /^(?:boxIncluded|originalBoxIncluded|box|originalBox)$/i.test(key)) {
+				const boxIncluded = boardGameBoxIncludedState(title);
+				return boxIncluded === "yes" ? "Yes (inferred from title)" : "Unknown";
+			}
+			if (category === "vintage_toys" && vintageToyItemTypeLabel(itemType) === "action figure/doll"
+				&& /^(?:accessoriesIncluded|accessories)$/i.test(key)) {
+				const accessories = dollAccessoriesIncludedState(title);
+				return accessories === "yes" ? "Yes (inferred from title)" : "Unknown";
+			}
+			if (/^(?:sealed|factorySealed|sealedStatus|unopened|unopenedProduct)$/i.test(key)) {
 		if (/\b(?:unsealed|opened|open\s+box)\b/i.test(title)) return "No (inferred from title)";
 			if (/\b(?:factory\s+sealed|sealed|unopened)\b/i.test(title) && !/\bunsealed\b/i.test(title)) return "Yes (inferred from title)";
 		return "Unknown";
@@ -4337,9 +4362,9 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
 		            ? `${coinSetDisplayValue(coinSetField, coinSetTitle.value)} (detected in title)` : 'Unknown'
 		            : usMintContext && key === 'mintMark' ? mintTitle ? `${mintTitle.value} (detected in title)` : 'Unknown'
               : singleCoinCapturedTitle !== undefined ? singleCoinCapturedTitle ? `${singleCoinCapturedTitle} (detected in title)` : 'Unknown'
-            : comparisonTitleDerivedValue(listing, key, targetValue, comparisonCategory,
+              : comparisonTitleDerivedValue(listing, key, targetValue, comparisonCategory,
             /^(?:isgraded|graded|gradingstatus|gradingstate)$/.test(normalizedFieldKey(key)) ? explicitScoreGradingStates(targetMetadata, listing).candidateIdentityValues
-              : category === "music" && /^(?:condition|mediaCondition)$/i.test(key) ? musicTargetConditionIdentityValues(targetMetadata) : [], targetDetails.country ?? targetDetails.issuingCountry, stampPair.targetPair);
+              : category === "music" && /^(?:condition|mediaCondition)$/i.test(key) ? musicTargetConditionIdentityValues(targetMetadata) : [], targetDetails.country ?? targetDetails.issuingCountry, stampPair.targetPair, targetType);
           if (category === 'comics' && key === 'publicationYear' && titleDerivedValue === 'Unknown') {
             const titleYear = canonicalCandidateTitle(listing).match(/\b(?:18|19|20)\d{2}\b/)?.[0];
             if (titleYear) titleDerivedValue = titleYear;
@@ -4402,7 +4427,9 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
                 : states.target.state === 'unknown' || states.candidate.state === 'unknown' ? 'unknown'
                   : states.target.state === states.candidate.state ? 'match' : 'different'
               : singleCoinComponent?.fieldKey === 'coinTitleSeriesType' && coreIdentity ? coreIdentity.status
-              : mintConflicted || coinTarget?.conflicted || coinStructured?.conflicted || toyTarget?.conflicted || toyStructured?.conflicted ? 'different' : envelopeObject ? titleDerivedStatus
+              : mintConflicted || coinTarget?.conflicted || coinStructured?.conflicted || toyTarget?.conflicted || toyStructured?.conflicted ? 'different'
+              : toyContext && toyComponent && ['toyNameCharacter', 'toyName', 'gamePuzzleName', 'modelKitName', 'playsetName', 'vehicleName'].includes(toyComponent.scorerField ?? toyComponent.fieldKey ?? key)
+                && vintageToyIdentityTitleConfirms(targetValue, candidateValue, canonicalCandidateTitle(listing)) ? 'match' : envelopeObject ? titleDerivedStatus
               : category === 'music' && /^(?:condition|mediaCondition)$/i.test(key) && structuredStatus !== 'unknown'
                 ? structuredStatus
               : category === 'disney_pins' && /^(?:condition|mediaCondition)$/i.test(key) && structuredStatus === 'different'
@@ -5751,6 +5778,7 @@ function vintageToyValuesConflict(targetValue: unknown, candidateValue: unknown,
 
 function vintageToyIdentityComparable(value: unknown): string[] {
   return normalizeComparableNumberWords(candidateText(value).toLowerCase())
+    .replace(/\bscratch\s+(?:the\s+)?cat\b/g, "scratch cat")
     .replace(/masters?\s+of\s+(?:the\s+)?universe|\bmotu\b/g, "masters universe")
     .replace(/\b(?:afa|cgc|psa)\s*\+?\s*\d+(?:\.\d+)?\b/g, " ")
     .replace(/\b(?:17|18|19|20)\d{2}\b/g, " ")
@@ -5770,8 +5798,42 @@ function vintageToyIdentityValuesConflict(targetValue: unknown, candidateValue: 
 
 function vintageToyAggregateIdentityTitleMatch(targetValue: unknown, structuredValue: unknown, title: string): boolean {
   const structured = candidateText(structuredValue).trim();
-  if (!structured || !title || !/[;,/]|\band\b/i.test(structured)) return false;
-  return vintageToyIdentityValuesConflict(targetValue, title) === false;
+  if (!structured || !title) return false;
+  const targetTokens = vintageToyIdentityComparable(targetValue);
+  const structuredTokens = new Set(vintageToyIdentityComparable(structured));
+  const titleTokens = new Set(vintageToyIdentityComparable(title));
+  // A provider aspect may contain every character in an assortment. It is not
+  // a contrary identity when the marketplace title independently identifies
+  // the target character. Require every target token to be present in both the
+  // explicit candidate value and title so a merely related character cannot
+  // bypass the identity gate.
+  return targetTokens.length > 0
+    && targetTokens.every(token => structuredTokens.has(token))
+    && targetTokens.every(token => titleTokens.has(token));
+}
+
+function vintageToyIdentityTitleConfirms(targetValue: unknown, structuredValue: unknown, title: string): boolean {
+  const targetTokens = new Set(vintageToyIdentityComparable(targetValue));
+  const structuredTokens = new Set(vintageToyIdentityComparable(structuredValue));
+  const titleTokens = new Set(vintageToyIdentityComparable(title));
+  return targetTokens.size > 0 && structuredTokens.size > 0
+    && [...targetTokens].every(token => structuredTokens.has(token))
+    && [...targetTokens].every(token => titleTokens.has(token));
+}
+
+function vintageToyTitleIdentityConfirms(targetValue: unknown, title: string): boolean {
+  const targetTokens = new Set(vintageToyIdentityComparable(targetValue));
+  const titleTokens = new Set(vintageToyIdentityComparable(title));
+  return targetTokens.size > 0 && [...targetTokens].every(token => titleTokens.has(token));
+}
+
+function vintageToyIdentityIsUnknown(value: unknown): boolean {
+  return !candidateText(value).trim() || /^(?:unknown|n\/?a|not\s+provided|not\s+specified|none)$/i.test(candidateText(value).trim());
+}
+
+function vintageToyScratchCatTitleConfirms(targetValue: unknown, title: string): boolean {
+  return /\bscratch\s+(?:the\s+)?cat\b/i.test(candidateText(targetValue))
+    && /\bscratch\s+(?:the\s+)?cat\b/i.test(title);
 }
 
 function vintageToyCandidateValue(listing: VisualSourceCandidate, aliases: string[]): string {
@@ -5901,11 +5963,23 @@ function vintageToyIdentityConflict(targetMetadata: string, listing: VisualSourc
     addText("vehicle type", readMetadataValue(targetDetails, ['vehicleType', 'type']), ["vehicleType", "type"]);
     addText("packaging type", targetDetails.packagingType, ["packagingType", "packageType", "packaging"]);
   }
-  const title = canonicalCandidateTitle(listing);
-  for (const [label, targetValue, aliases, kind] of checks) {
-    if (targetValue == null || !candidateText(targetValue)) continue;
-    const candidateValue = vintageToyCandidateValue(listing, aliases);
-    if (kind === "year") {
+    const title = canonicalCandidateTitle(listing);
+    for (const [label, targetValue, aliases, kind] of checks) {
+      if (targetValue == null || !candidateText(targetValue)) continue;
+      const candidateValue = vintageToyCandidateValue(listing, aliases);
+      if (targetType === "board game/puzzle" && label === "publisher or brand") {
+        // Publisher/brand is useful comparison and scoring evidence for Board
+        // Games, but reissues and marketplace catalog data often vary here.
+        // Do not block visual review on publisher alone.
+        continue;
+      }
+      if (kind === "year") {
+      if (targetType === "board game/puzzle") {
+        // Board Game release/manufacture years are useful comparison and
+        // scoring evidence, but marketplace records often contain a reissue
+        // or edition year. Do not block visual review on that field alone.
+        continue;
+      }
       const year = String(targetValue).match(/\b(?:17|18|19|20)\d{2}\b/)?.[0];
       const candidateIsApproximateDecade = /\b(?:17|18|19|20)\d{2}['’]?s\b/i.test(candidateValue)
         || /\b(?:17|18|19|20)\d{2}['’]?s\b/i.test(title);
@@ -5973,6 +6047,8 @@ function vintageToyIdentityConflict(targetMetadata: string, listing: VisualSourc
       ? vintageToyIdentityValuesConflict(targetValue, comparisonValue)
       : vintageToyValuesConflict(targetValue, candidateValue || (label === "brand" ? "" : title));
     if (comparisonValue && identityConflict) {
+      if (label === "toy name or character" && (vintageToyScratchCatTitleConfirms(targetValue, title)
+        || (vintageToyIdentityIsUnknown(candidateValue) && vintageToyTitleIdentityConfirms(targetValue, title)))) continue;
       // Some marketplace feeds put the entire character assortment in a
       // single Toy Name / Character aspect (for example, every figure in a
       // Masters of the Universe wave). That broad aspect is not a claim that
@@ -6967,10 +7043,20 @@ export function buildDeclaredIdentityReviews<T extends VisualSourceCandidate>(
       .filter((materialConflict) => {
         const vintageToy = normalizedChoice(metadataValue(targetMetadata, "category")) === "vintage_toys";
         if (vintageToy && normalizedFieldKey(materialConflict.field) === "vehicletype") return false;
+        if (vintageToy && vintageToyTargetItemType(targetMetadata) === "board game/puzzle"
+          && normalizedFieldKey(materialConflict.field) === "year") return false;
+        if (vintageToy && vintageToyTargetItemType(targetMetadata) === "board game/puzzle"
+          && ["publisher", "publisherbrand", "brand"].includes(normalizedFieldKey(materialConflict.field))) return false;
         if (vintageToy && normalizedFieldKey(materialConflict.field) === "toynamecharacter") {
           const targetIdentity = targetDetails.toyNameCharacter ?? targetDetails.toyName ?? targetDetails.character;
           const structuredIdentity = vintageToyCandidateValue(listing, ["toyNameCharacter", "toyName", "character", "name"]);
-          if (vintageToyAggregateIdentityTitleMatch(targetIdentity, structuredIdentity, title)) return false;
+          // If the structured identity is absent/Unknown, the title-derived
+          // identity is the canonical evidence used by the comparison row.
+          // Do not retain a stale material conflict that contradicts that row.
+          // An explicit structured identity still needs the stricter aggregate
+          // check, so Skeletor versus Shredder remains a conflict.
+          if ((vintageToyIdentityIsUnknown(structuredIdentity) && vintageToyTitleIdentityConfirms(targetIdentity, title))
+            || vintageToyAggregateIdentityTitleMatch(targetIdentity, structuredIdentity, title)) return false;
         }
         return true;
       });
@@ -10258,15 +10344,16 @@ function vintageToyScoreNumberMatch(targetValue: unknown, listing: VisualSourceC
   return scoreMatch(candidate ? candidate.value === target.value : null, witness);
 }
 
-function vintageToyScoreStateMatch(targetValue: unknown, listing: VisualSourceCandidate, aliases: string[], positive: RegExp, negative: RegExp): ScorePredicate {
+function vintageToyScoreStateMatch(targetValue: unknown, listing: VisualSourceCandidate, aliases: string[], positive: RegExp, negative: RegExp, itemType = ""): ScorePredicate {
   const target = vintageToyState(meaningfulMetadataText(targetValue));
   if (!target) return null;
   const candidate = vintageToyScoreCandidateText(listing, aliases);
   // Structured candidate state remains authoritative. When it is absent,
   // recognized title evidence is allowed to supply the same field-specific
   // value used by the comparison table (for example, Sealed implies complete).
-  const text = candidate.explicit || candidate.text;
-  if (!text) return null;
+	const text = candidate.explicit || candidate.text;
+	if (!text) return null;
+	const title = canonicalCandidateTitle(listing);
 	const explicitState = vintageToyState(candidate.explicit);
 	if (explicitState) return scoreMatch(explicitState === target, scoreCandidateEvidence(listing,aliases));
 	if (aliases.some((alias) => /^(?:complete|completeness|isComplete)$/i.test(alias))) {
@@ -10276,8 +10363,22 @@ function vintageToyScoreStateMatch(targetValue: unknown, listing: VisualSourceCa
 		const titleCompleteness = titleCompletenessState(candidate.text);
 		if (titleCompleteness !== "unknown") return titleCompleteness === target;
 	}
-	const targetYes = target === "yes";
-  const title = canonicalCandidateTitle(listing);
+	if (vintageToyItemTypeLabel(itemType) === "board game/puzzle"
+		&& aliases.some((alias) => /^(?:instructionsIncluded|instructions)$/i.test(alias))) {
+		const instructions = boardGameInstructionsIncludedState(title);
+		if (instructions !== "unknown") return scoreMatch(instructions === target, { value: instructions === "yes" ? "Yes" : "No", source: "title", field: aliases[0] });
+	}
+		if (vintageToyItemTypeLabel(itemType) === "board game/puzzle"
+			&& aliases.some((alias) => /^(?:boxIncluded|originalBoxIncluded|box|originalBox)$/i.test(alias))) {
+			const boxIncluded = boardGameBoxIncludedState(title);
+			if (boxIncluded !== "unknown") return scoreMatch(boxIncluded === target, { value: "Yes", source: "title", field: aliases[0] });
+		}
+		if (vintageToyItemTypeLabel(itemType) === "action figure/doll"
+			&& aliases.some((alias) => /^(?:accessoriesIncluded|accessories)$/i.test(alias))) {
+			const accessories = dollAccessoriesIncludedState(title);
+			if (accessories !== "unknown") return scoreMatch(accessories === target, { value: "Yes", source: "title", field: aliases[0] });
+		}
+		const targetYes = target === "yes";
   const titleResult = targetYes ? positive.test(title) : negative.test(title);
   const witness = candidate.explicit ? { value: candidate.explicit, source: 'structured' as const, field: aliases[0] }
     : titleResult ? { value: title, source: 'title' as const, field: aliases[0] } : null;
@@ -10285,11 +10386,11 @@ function vintageToyScoreStateMatch(targetValue: unknown, listing: VisualSourceCa
   return scoreMatch(negative.test(text) ? true : positive.test(text) ? false : null, witness);
 }
 
-function vintageToyScoreValue(targetValue: unknown, listing: VisualSourceCandidate, aliases: string[], kind: "text" | "identity" | "year" | "number" | "state", positive?: RegExp, negative?: RegExp): ScorePredicate {
+function vintageToyScoreValue(targetValue: unknown, listing: VisualSourceCandidate, aliases: string[], kind: "text" | "identity" | "year" | "number" | "state", positive?: RegExp, negative?: RegExp, itemType = ""): ScorePredicate {
   if (kind === "identity") return vintageToyScoreIdentityMatch(targetValue, listing, aliases);
   if (kind === "year") return vintageToyScoreYearMatch(targetValue, listing, aliases);
   if (kind === "number") return vintageToyScoreNumberMatch(targetValue, listing, aliases);
-  if (kind === "state") return vintageToyScoreStateMatch(targetValue, listing, aliases, positive ?? /\b(?:yes|complete|working|tested|sealed|original)\b/i, negative ?? /\b(?:no|incomplete|missing|not\s+working|untested|opened|loose)\b/i);
+	if (kind === "state") return vintageToyScoreStateMatch(targetValue, listing, aliases, positive ?? /\b(?:yes|complete|working|tested|sealed|original)\b/i, negative ?? /\b(?:no|incomplete|missing|not\s+working|untested|opened|loose)\b/i, itemType);
   return vintageToyScoreTextMatch(targetValue, listing, aliases);
 }
 
@@ -10315,12 +10416,15 @@ function vintageToyComparisonScoreMatch(field: string, type: string, details: Re
   const candidate = vintageToyComparisonValue([candidateDetails], component.candidateAliases, component.fieldKey);
   if (target.conflicted || candidate.conflicted) return original;
   const structuredStatus = comparisonStatus(target.value, candidate.value, 'vintage_toys', component.fieldKey);
-  if (structuredStatus === 'different') return original;
+  if (structuredStatus === 'different') {
+    const identityField = ['toyNameCharacter', 'toyName', 'gamePuzzleName', 'modelKitName', 'playsetName', 'vehicleName'].includes(component.scorerField ?? component.fieldKey ?? field);
+    if (!(identityField && vintageToyIdentityTitleConfirms(target.value, candidate.value, canonicalCandidateTitle(listing)))) return original;
+  }
   if (structuredStatus === 'match') {
     const alias = component.candidateAliases.find(key => readMetadataValue(candidateDetails, [key]));
     return scoreMatch(true, { value: readMetadataValue(candidateDetails, [alias ?? component.fieldKey]), source: 'structured', field: alias ?? field });
   }
-  const titleValue = comparisonTitleDerivedValue(listing, component.fieldKey, target.value, 'vintage_toys');
+  const titleValue = comparisonTitleDerivedValue(listing, component.fieldKey, target.value, 'vintage_toys', [], undefined, false, type);
   if (comparisonStatus(target.value, titleValue, 'vintage_toys', component.fieldKey) !== 'match') return original;
   const witness = (kind === 'text' || kind === 'identity') && field !== 'packagingType'
     ? canonicalCandidateTitle(listing)
@@ -10399,7 +10503,7 @@ export function vintageToyVisualScore(listing: VisualSourceCandidate, targetMeta
   const awards: RankingAward[] = [];
   let score = 0;
   const add = (field: string, points: number, value: unknown, aliases: string[], kind: "text" | "identity" | "year" | "number" | "state", positive?: RegExp, negative?: RegExp) => {
-    const original = vintageToyScoreValue(value, listing, aliases, kind, positive, negative);
+    const original = vintageToyScoreValue(value, listing, aliases, kind, positive, negative, type);
     const native = vintageToyComparisonScoreMatch(field, type, details, listing, targetMetadata, original, kind);
     const result = toysOriginalAssessment(listing,targetMetadata,field,native)?.predicate ?? native;
     if (scoreResult(result) === true) { score += points; matched.push(field); awards.push(scoreAward(field, points, result)); }

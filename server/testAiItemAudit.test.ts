@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ llm: vi.fn(() => { throw new Error('No model may run in an Item A audit'); }) }));
 vi.mock('./_core/env', () => ({ ENV: { jwtSecret: 'synthetic-item-a-audit-signing-key', appId: 'synthetic-test' } }));
 vi.mock('./_core/llm', () => ({ invokeLLM: mocks.llm }));
-import { testAIRouter } from './testAIRouter';
+import { analysisMarketSaleTransportSchema, testAIRouter } from './testAIRouter';
 import { normalizeTestAiEvidence } from '../shared/testAiEvidenceNormalization';
 import { stampCandidateDisplayIntake } from '../shared/testAiCandidateLedger';
 import { auditItemValuation } from './testAiItemAudit';
@@ -12,6 +12,24 @@ const item = { title: 'Batman LaserDisc', category: 'movies', itemType: 'individ
 const caller = (role: 'admin' | 'user' | null = 'admin') => testAIRouter.createCaller({ user: role ? { id: 1, role } as any : null, req: { headers: {} } as any, res: {} as any });
 afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });
 describe('Item A-only final valuation audit', () => {
+  it('accepts and preserves provider-specific nested diagnostic fields in final-audit sale transport', () => {
+    const parsed = analysisMarketSaleTransportSchema.parse({
+      title: 'Scratch the Cat',
+      visualDifferences: [{ field: 'artwork', targetObservation: 'target', candidateObservation: 'candidate', impact: 'context', providerReasonCode: 'photo-angle' }],
+      metadataFieldComparisons: [{ targetField: 'Toy Name', targetValue: 'Scratch the Cat', candidateField: 'toyNameCharacter', candidateValue: 'TMNT Scratch The Cat', status: 'match', providerFieldPath: 'itemSpecifics[0]' }],
+      displayCorrelation: { version: 'stage5-display-v1', side: 'item_a', sourceId: 'sold', runId: 'run', occurrenceKey: 'occ', requestOccurrenceRef: 'request', providerOccurrenceId: 'provider-occ' },
+    });
+    expect(parsed.visualDifferences?.[0]).toHaveProperty('providerReasonCode', 'photo-angle');
+    expect(parsed.metadataFieldComparisons?.[0]).toHaveProperty('providerFieldPath', 'itemSpecifics[0]');
+    expect(parsed.displayCorrelation).toHaveProperty('providerOccurrenceId', 'provider-occ');
+  });
+  it('accepts long server-final approval diagnostics from hard-exclusion rows', () => {
+    const detail = `MERCARI_HARD_EXCLUSION: ${'candidate metadata difference; '.repeat(80)}`;
+    const parsed = analysisMarketSaleTransportSchema.parse({
+      approvalFailure: { boundary: 'server_final_approval', code: 'MERCARI_HARD_EXCLUSION', plainEnglish: 'The candidate was held.', detail },
+    });
+    expect(parsed.approvalFailure?.detail).toBe(detail);
+  });
   it('runs with no Item B, no source lookup or model call and never uses the owner estimate as a missing value', async () => {
     const fetch = vi.fn(() => { throw new Error('No lookup may run'); }); vi.stubGlobal('fetch', fetch);
     const result = await caller().auditItemValuation({ item, sales: [], evidenceSummary: normalizeTestAiEvidence(item, []) });

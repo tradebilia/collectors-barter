@@ -4,14 +4,16 @@ import { CANONICAL_ADAPTER_REGISTRY, sealCanonicalObservation, verifyCanonicalOb
 
 describe('sandbox specialist source activation', () => {
   it('activates the registered test sources and excludes HTTP 403-blocked or unapproved sources', () => {
-    expect(SANDBOX_SPECIALIST_SOURCES).toHaveLength(16);
+    expect(SANDBOX_SPECIALIST_SOURCES).toHaveLength(15);
     expect(SANDBOX_SPECIALIST_SOURCES.map((source) => source.id)).not.toContain('cng');
     expect(getSandboxSpecialistSource('cng')).toBeNull();
     expect(SANDBOX_SPECIALIST_SOURCES.map((source) => source.id)).not.toContain('coin_archives');
     expect(getSandboxSpecialistSource('coin_archives')).toBeNull();
     expect(SANDBOX_SPECIALIST_SOURCES.map((source) => source.id)).not.toContain('omega_auctions');
     expect(SANDBOX_SPECIALIST_SOURCES.map((source) => source.id)).not.toContain('propstore');
-    expect(SANDBOX_SPECIALIST_SOURCES.map((source) => source.id)).toEqual(expect.arrayContaining(['bertoia', 'hakes', 'lcg', 'weiss', 'nate_sanders', 'tcgplayer_reef']));
+    expect(SANDBOX_SPECIALIST_SOURCES.map((source) => source.id)).toEqual(expect.arrayContaining(['hakes', 'lcg', 'weiss', 'nate_sanders', 'tcgplayer_reef']));
+    expect(SANDBOX_SPECIALIST_SOURCES.map((source) => source.id)).not.toContain('bertoia');
+    expect(getSandboxSpecialistSource('bertoia')).toBeNull();
     for (const removed of ['university_archives', 'swann', 'heritage', 'rr_auction', 'alexander_historical']) {
       expect(SANDBOX_SPECIALIST_SOURCES.map((source) => source.id)).not.toContain(removed);
       expect(getSandboxSpecialistSource(removed)).toBeNull();
@@ -47,7 +49,6 @@ describe('sandbox specialist source activation', () => {
     expect(getSandboxSpecialistSource('goldin')?.searchInstruction).not.toContain('maximum 12 candidates');
     expect(getSandboxSpecialistSource('weiss')?.searchContract).toBe('automatic_title_search');
     expect(getSandboxSpecialistSource('morphy')?.searchContract).toBe('public_locator_required');
-    expect(getSandboxSpecialistSource('bertoia')?.searchContract).toBe('price_table_locator_required');
   });
 
   it('has a matching signed canonical adapter for every activated source', () => {

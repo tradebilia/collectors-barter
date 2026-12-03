@@ -6,7 +6,7 @@ import { PERMISSION_PENDING_MARKET_SOURCES, type PermissionPendingMarketSource }
 const SPECIALIST_PENDING_PROVIDER_IDS = [
   "specialist_ngc",
   "specialist_rumsey", "specialist_cherrystone", "specialist_raritan", "specialist_omega_auctions",
-  "specialist_bertoia", "specialist_morphy", "specialist_theriaults", "specialist_propstore",
+  "specialist_morphy", "specialist_theriaults", "specialist_propstore",
   "specialist_poster_auctions", "specialist_comicconnect", "specialist_heritage",
   "specialist_university_archives", "specialist_swann", "specialist_rr_auction", "specialist_alexander_historical",
   "specialist_goldin", "specialist_hakes", "specialist_lcg",
@@ -15,7 +15,7 @@ const SPECIALIST_PENDING_PROVIDER_IDS = [
 const SPECIALIST_PROVIDER_ID_BY_SOURCE = {
   ngc: "specialist_ngc",
   rumsey: "specialist_rumsey", cherrystone: "specialist_cherrystone", raritan: "specialist_raritan", omega_auctions: "specialist_omega_auctions",
-  bertoia: "specialist_bertoia", morphy: "specialist_morphy", theriaults: "specialist_theriaults", propstore: "specialist_propstore",
+  morphy: "specialist_morphy", theriaults: "specialist_theriaults", propstore: "specialist_propstore",
   poster_auctions: "specialist_poster_auctions", comicconnect: "specialist_comicconnect", heritage: "specialist_heritage",
   university_archives: "specialist_university_archives", swann: "specialist_swann", rr_auction: "specialist_rr_auction", alexander_historical: "specialist_alexander_historical",
   goldin: "specialist_goldin", hakes: "specialist_hakes", lcg: "specialist_lcg",

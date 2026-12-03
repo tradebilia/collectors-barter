@@ -20,6 +20,28 @@ export function titleCompletenessState(title: unknown): TitlePackagingState {
   return "unknown";
 }
 
+/** Board Game-only convention: New or Factory Sealed implies instructions are included. */
+export function boardGameInstructionsIncludedState(title: unknown): TitlePackagingState {
+  const normalized = normalizeMarketplaceTitle(title);
+  if (!normalized) return "unknown";
+  if (/\b(?:no|without|missing)\s+instructions?\b/.test(normalized)) return "no";
+  return /\bnew\b|\bfactory\s+sealed\b/.test(normalized) ? "yes" : "unknown";
+}
+
+/** Board Game-only convention: New or Factory Sealed implies the original box is included. */
+export function boardGameBoxIncludedState(title: unknown): TitlePackagingState {
+  const normalized = normalizeMarketplaceTitle(title);
+  if (!normalized) return "unknown";
+  return /\bnew\b|\bfactory\s+sealed\b/.test(normalized) ? "yes" : "unknown";
+}
+
+/** Doll-only convention: a standalone New title implies accessories are included. */
+export function dollAccessoriesIncludedState(title: unknown): TitlePackagingState {
+  const normalized = normalizeMarketplaceTitle(title);
+  if (!normalized) return "unknown";
+  return /\bnew\b/.test(normalized) ? "yes" : "unknown";
+}
+
 export type MarketplaceProductRole =
   | "whole_item"
   | "replacement_part"

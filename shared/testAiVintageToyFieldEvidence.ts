@@ -98,6 +98,9 @@ export function vintageToyVehicleTypeComparable(value: unknown): string {
 export function vintageToyCompanyComparable(value: unknown): string {
   return text(value).replace(/\s+(?:grading(?:\s+services)?|cards|comics)$/, '');
 }
+function vintageToyBrandFamily(value: string): string | null {
+  return /^playmates(?: toys)?$/.test(value) ? 'playmates' : null;
+}
 function year(value: unknown): string | null {
   return bare(value).match(/^(?:(?:release\s*year|year)\s*[:=\-]?\s*)?((?:17|18|19|20)\d{2})$/i)?.[1] ?? null;
 }
@@ -130,6 +133,9 @@ function mastersUniverseFamily(value: string): string | null {
   const normalized = value.replace(/\bthe\b/g, '').replace(/\s+/g, ' ').trim();
   return normalized === 'masters of universe' || normalized === 'motu' || normalized === 'he man' ? 'masters of universe' : null;
 }
+function teenageMutantNinjaTurtlesFamily(value: string): string | null {
+  return /^(?:teenage mutant ninja turtles|tmnt)$/.test(value) ? 'teenage mutant ninja turtles' : null;
+}
 export function compareVintageToyFieldValues(field: VintageToyEvidenceField, left: unknown, right: unknown): VintageToyFieldStatus {
   if (field === 'grade') return compareComparableGrades(left, right, { allowBareNumeric: true, category: 'vintage_toys' });
   if (!bare(left) || !bare(right)) return 'unknown';
@@ -143,12 +149,14 @@ export function compareVintageToyFieldValues(field: VintageToyEvidenceField, lef
   const b = field === 'vehicleType' ? vintageToyVehicleTypeComparable(right) : field === 'certificationCompany' ? vintageToyCompanyComparable(right) : text(right);
   if (!a || !b) return 'unknown';
   if (a === b) return 'match';
+  if ((field === 'brand' || field === 'publisherBrand') && vintageToyBrandFamily(a) && vintageToyBrandFamily(a) === vintageToyBrandFamily(b)) return 'match';
   if (field === 'franchise' && a === 'hot wheels' && /^(?:hot wheels (?:treasure hunt|super treasure hunt))$/.test(b)) return 'match';
   // Marketplace feeds sometimes put the character name in the Franchise /
   // Series aspect. MOTU, Masters of the Universe, and He-Man are the same
   // bounded franchise family for this comparison; unrelated franchises stay
   // strict contradictions.
   if (field === 'franchise' && mastersUniverseFamily(a) && mastersUniverseFamily(a) === mastersUniverseFamily(b)) return 'match';
+  if (field === 'franchise' && teenageMutantNinjaTurtlesFamily(a) && teenageMutantNinjaTurtlesFamily(a) === teenageMutantNinjaTurtlesFamily(b)) return 'match';
   // eBay sometimes exposes the franchise as `Batman` and the related
   // localized Series aspect as `The Animated Series`. That qualifier is a
   // presentation of the Batman franchise, not a second competing franchise.
@@ -176,8 +184,8 @@ function actualTitlePhrase(title: string, value: string): string | null {
   return actualTitleSpans(title, value)[0]?.[0] ?? null;
 }
 const COMPANIES = 'PSA|AFA|CAS|UKG|CGC|CBCS|BGS|BVG|BCCG|SGC|PCGS|NGC|WATA|VGA|HGA|CSG|ISA|GMA|PSE|ASG|PMG|ICG|ANACS|AMG';
-const KNOWN_BRANDS = ['Hot Wheels', 'Matchbox', 'Nintendo', 'Hasbro', 'Mattel', 'Corgi', 'Tyco', 'Ty', 'Kenner', 'Steiff', 'Monogram', 'Texas Instruments', 'Parker Brothers'];
-const KNOWN_FRANCHISES = ['Hot Wheels', 'Matchbox', 'Nintendo', 'Batman', 'Batmania', 'Transformers', 'Star Wars', 'Disney', 'Masters of the Universe', 'MOTU', 'He-Man'];
+const KNOWN_BRANDS = ['Hot Wheels', 'Matchbox', 'Nintendo', 'Hasbro', 'Mattel', 'Playmates', 'Playmates Toys', 'Corgi', 'Tyco', 'Ty', 'Kenner', 'Steiff', 'Monogram', 'Texas Instruments', 'Parker Brothers'];
+const KNOWN_FRANCHISES = ['Hot Wheels', 'Matchbox', 'Nintendo', 'Batman', 'Batmania', 'Transformers', 'Star Wars', 'Disney', 'Masters of the Universe', 'MOTU', 'He-Man', 'Teenage Mutant Ninja Turtles', 'TMNT'];
 function titleObservations(field: VintageToyEvidenceField, title: string, expected: string): VintageToyFieldObservation[] {
   const result: VintageToyFieldObservation[] = [];
   function push(value: string) { if (value && !result.some(o => o.value === value)) result.push({ field, value, source: 'title', path: 'title' }); }

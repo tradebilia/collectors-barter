@@ -409,4 +409,24 @@ describe('Vintage Toys LEGO Piece Count remains informational end to end', () =>
       expect.objectContaining({ fieldKey: 'complete', candidateValue: 'Unknown', status: 'unknown' }),
     ]));
   });
+
+  it('keeps a Board Game publisher mismatch visible without creating an outer hard exclusion', () => {
+    const metadata = buildVisualTargetMetadata({
+      title: 'Monopoly', category: 'vintage_toys', itemType: 'board_game___puzzle',
+      fullItemDetails: { gamePuzzleName: 'Monopoly', publisherBrand: 'Parker Brothers', year: '1965', complete: 'Yes', instructionsIncluded: 'Yes', boxIncluded: 'Yes' },
+    });
+    const candidate = {
+      title: 'MONOPOLY 1965 Complete Board Game',
+      itemDetails: JSON.stringify({ gamePuzzleName: 'Monopoly', publisherBrand: 'MONOPOLY', year: '1965', complete: 'Yes', instructionsIncluded: 'Yes', boxIncluded: 'Yes' }),
+      imageUrl: IMAGE, imageUrls: [IMAGE], price: 40, currency: 'USD',
+      sourceId: 'ebay_active', sourceRole: 'asking_price_context', saleStatus: 'active', priceBasis: 'asking',
+    };
+
+    const assessment = assessSoldCompsPreVisionCandidates({ category: 'vintage_toys', targetMetadata: metadata, listings: [candidate] });
+    expect(assessment.excluded).toHaveLength(0);
+    expect(assessment.eligible).toHaveLength(1);
+    expect(assessment.eligible[0].metadataFieldComparisons).toEqual(expect.arrayContaining([
+      expect.objectContaining({ fieldKey: 'publisherBrand', targetValue: 'Parker Brothers', candidateValue: 'MONOPOLY', status: 'different' }),
+    ]));
+  });
 });

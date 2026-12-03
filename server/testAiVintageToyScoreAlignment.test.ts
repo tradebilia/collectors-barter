@@ -59,6 +59,24 @@ describe('Vintage Toy scoring component row alignment', () => {
     expect(buildDeclaredIdentityReviews([screenshotCandidate], screenshotTarget).length).toBeGreaterThan(0); // year policy is not repaired here
   });
 
+  it('does not report a character difference when Unknown structured metadata is confirmed by the title', () => {
+    const metadata = target('action_figure', { toyNameCharacter: 'Shredder', brand: 'Playmates', franchise: 'TMNT' }, '1988 TMNT Shredder');
+    const candidate = { title: '1988 TMNT Shredder UNPUNCHED Carded MOC Playmates', toyNameCharacter: 'Unknown' };
+    const input = scored(metadata, candidate);
+    const projected = withMetadataFieldComparisons(metadata, input.listing);
+    const name = row(projected.metadataFieldComparisons, 'toyName');
+
+    expect(name).toMatchObject({ candidateValue: 'Unknown', titleDerivedValue: 'Shredder (detected in title)', status: 'match' });
+    expect(buildDeclaredIdentityReviews([candidate], metadata).some(review => /toy name or character differs/i.test(review.rationale))).toBe(false);
+  });
+
+  it('keeps an explicit contrary structured character as a real conflict', () => {
+    const metadata = target('action_figure', { toyNameCharacter: 'Shredder' }, '1988 TMNT Shredder');
+    const candidate = { title: '1988 TMNT Shredder Carded', itemDetails: { toyNameCharacter: 'Skeletor' } };
+    const reviews = buildDeclaredIdentityReviews([candidate], metadata);
+    expect(reviews.some(review => /toy name or character differs/i.test(review.rationale))).toBe(true);
+  });
+
   it.each(subtypeCases)('projects all existing components and actual identity values for %s', (type, nameKey, name, details, points) => {
     const metadata = target(type, { ...details, isGraded: 'Yes', grade: '80', certificationCompany: 'AFA' }, name);
     const input = scored(metadata, { title: name, itemDetails: { ...details, isGraded: 'Yes', grade: '80', certificationCompany: 'AFA' } });

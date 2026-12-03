@@ -4,7 +4,6 @@ export type PermissionPendingMarketSourceId =
   | 'cherrystone'
   | 'raritan'
   | 'omega_auctions'
-  | 'bertoia'
   | 'morphy'
   | 'theriaults'
   | 'propstore'
@@ -98,18 +97,6 @@ export const PERMISSION_PENDING_MARKET_SOURCES: readonly PermissionPendingMarket
     liveTestStatus: 'deferred',
     liveTestSummary: 'A bounded public test previously verified a stable lot, Sold state, auction date, GBP hammer price, and item ID. Owner removed Omega Auctions from the current sandbox source set on 2026-09-29; the test result is retained for audit only.',
     permissionNote: 'Deferred by owner. Do not query, display as an available sandbox source, or activate Omega Auctions unless the owner explicitly reactivates it.',
-  },
-  {
-    id: 'bertoia',
-    label: 'Bertoia Auctions',
-    categories: ['vintage_toys'],
-    sourceUrl: 'https://www.bertoiaauctions.com/toy-auctions/past-auctions/',
-    purpose: 'Specialist antique-toy price-realized catalog/PDF records.',
-    priceBasis: 'unknown',
-    status: 'pending_permission',
-    liveTestStatus: 'partial',
-    liveTestSummary: 'Two public results PDFs expose lot/date/amount/basis, but catalogue routes do not expose a reliable title-to-lot join or explicit currency for completed lots.',
-    permissionNote: 'Awaiting written permission before converting public catalogs or PDFs into retained records.',
   },
   {
     id: 'morphy',
