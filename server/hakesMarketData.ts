@@ -105,6 +105,19 @@ async function getHtml(url: string): Promise<{ html: string; finalUrl: string } 
     return { error: error instanceof Error && error.name === 'TimeoutError' ? 'Hake’s timed out; no retry was attempted.' : 'Hake’s could not be reached; no access workaround was attempted.' };
   }
 }
+function canonicalImageUrl(value: string, base = HAKES_BASE): string | null {
+  try {
+    const url = new URL(value, base);
+    if (url.protocol !== 'https:' || !['hakes.com', 'www.hakes.com', 's1.img.bidsquare.com'].includes(url.hostname.toLowerCase())) return null;
+    url.hash = '';
+    return url.toString();
+  } catch { return null; }
+}
+function extractImageUrl(document: Document, fallback: string | null): string | null {
+  const detailImage = document.querySelector('#lot-image[href]')?.getAttribute('href')
+    ?? document.querySelector('[data-zoom-id="lot-image"][data-image]')?.getAttribute('data-image');
+  return canonicalImageUrl(detailImage ?? '', document.URL) ?? fallback;
+}
 function base(input: SpecialistMarketplaceLookupInput, requestUrl: string | null): SpecialistMarketplaceLookupResult {
   return { source: 'hakes', label: "Hake's Auction Results", status: 'success', searchContract: 'automatic_title_search', query: buildHakesQuery(input), sales: [], context: [], messages: [], requestUrl, recordCap: MAX_RECORDS };
 }
@@ -139,7 +152,8 @@ export async function lookupHakes(input: SpecialistMarketplaceLookupInput): Prom
       let detailCompleted = completed;
       let detailPrice = price;
       let detailPremium: number | null = null;
-      if (lotUrl && detailPages < MAX_DETAIL_PAGES && (!detailCompleted || detailPrice === null)) {
+      let imageUrl = canonicalImageUrl(card.querySelector('img[src]')?.getAttribute('src') ?? '', catalog.finalUrl);
+      if (lotUrl && detailPages < MAX_DETAIL_PAGES && (!detailCompleted || detailPrice === null || !imageUrl)) {
         detailPages += 1;
         const lot = await getHtml(lotUrl);
         if (!('error' in lot)) {
@@ -148,10 +162,11 @@ export async function lookupHakes(input: SpecialistMarketplaceLookupInput): Prom
           detailCompleted = explicitCompleted(detailBody);
           detailPrice = detailCompleted ? extractPrice(detailBody) : null;
           detailPremium = buyerPremiumPercentage(detailBody);
+          imageUrl = extractImageUrl(lotDocument, imageUrl);
         }
       }
       const priceHidden = hiddenPrice(detailBody) && detailPrice === null;
-      records.push({ sourceId: 'hakes', provider: "Hake's Auction Results", title, description: detailBody.slice(0, 2_000) || null, lotId: extractLotId(card, lotUrl, detailBody), auctionName: text(document.querySelector('h1')?.textContent || document.title) || null, url: lotUrl ?? catalog.finalUrl, imageUrl: canonicalUrl(card.querySelector('img[src]')?.getAttribute('src') ?? '') ?? null, saleStatus: detailCompleted && detailPrice ? 'completed' : 'unknown', completed: Boolean(detailCompleted && detailPrice), price: detailPrice, currency: detailPrice ? 'USD' : null, date: extractDate(detailBody) ?? extractDate(body) ?? eventDate, grade: null, certificationCompany: review.certificationCompany, priceBasis: detailPrice ? 'closed' : 'unknown', buyerPremiumIncluded: detailPremium !== null ? detailBody.match(/includes?\s+\d+(?:\.\d+)?%\s+buyer.?s?\s+premium/i) !== null : null, winningBid: detailPrice, buyerPremiumPercentage: detailPremium, identityMatched: true, matchedTokens: review.tokens, exclusionReason: !detailCompleted || !detailPrice ? (priceHidden ? 'The matching Hake’s lot is closed, but its realized price is hidden behind Login for Price.' : 'The matching Hake’s lot did not expose an explicit completed-sale status and realized price.') : 'Context-only pending source activation and category-specific admission review.', valuationEligible: false });
+      records.push({ sourceId: 'hakes', provider: "Hake's Auction Results", title, description: detailBody.slice(0, 2_000) || null, lotId: extractLotId(card, lotUrl, detailBody), auctionName: text(document.querySelector('h1')?.textContent || document.title) || null, url: lotUrl ?? catalog.finalUrl, imageUrl, saleStatus: detailCompleted && detailPrice ? 'completed' : 'unknown', completed: Boolean(detailCompleted && detailPrice), price: detailPrice, currency: detailPrice ? 'USD' : null, date: extractDate(detailBody) ?? extractDate(body) ?? eventDate, grade: null, certificationCompany: review.certificationCompany, priceBasis: detailPrice ? 'closed' : 'unknown', buyerPremiumIncluded: detailPremium !== null ? detailBody.match(/includes?\s+\d+(?:\.\d+)?%\s+buyer.?s?\s+premium/i) !== null : null, winningBid: detailPrice, buyerPremiumPercentage: detailPremium, identityMatched: true, matchedTokens: review.tokens, exclusionReason: !detailCompleted || !detailPrice ? (priceHidden ? 'The matching Hake’s lot is closed, but its realized price is hidden behind Login for Price.' : 'The matching Hake’s lot did not expose an explicit completed-sale status and realized price.') : 'Context-only pending source activation and category-specific admission review.', valuationEligible: false });
     }
     if (records.length >= MAX_RECORDS) break;
   }

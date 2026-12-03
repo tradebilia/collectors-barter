@@ -102,7 +102,7 @@ describe('Hake’s full public catalog adapter', () => {
   it('retains a matching closed lot when Hake’s hides the realized price', async () => {
     const pastHtml = `<a href="/auctions/hakes-auctions/september-2026-pop-culture-auction-24709/catalog">View Catalog</a>`;
     const catalogHtml = `<div class="gtm-visible_item" id="stl-1234567"><a href="/online-auctions/hakes-auctions/star-wars-1-1234567">STAR WARS #1 CGC 9.8</a> Lot 1 Login for Price September 30, 2026</div>`;
-    const detailHtml = `<html><body><h1>STAR WARS #1 CGC 9.8</h1><p>Auction ended. Bidding has ended for this item. Login for Price.</p></body></html>`;
+    const detailHtml = `<html><body><h1>STAR WARS #1 CGC 9.8</h1><a id="lot-image" href="https://s1.img.bidsquare.com/item/xl/3996/39966981.jpeg?t=1XjCLL">Hover to zoom</a><p>Auction ended. Bidding has ended for this item. Login for Price.</p></body></html>`;
     vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(new Response(pastHtml, { status: 200, headers: { 'content-type': 'text/html' } }))
       .mockResolvedValueOnce(new Response(catalogHtml, { status: 200, headers: { 'content-type': 'text/html' } }))
@@ -110,7 +110,7 @@ describe('Hake’s full public catalog adapter', () => {
 
     const result = await lookupHakes(target);
     expect(result.sales).toHaveLength(0);
-    expect(result.context[0]).toMatchObject({ title: 'STAR WARS #1 CGC 9.8', price: null, completed: false, valuationEligible: false });
+    expect(result.context[0]).toMatchObject({ title: 'STAR WARS #1 CGC 9.8', imageUrl: 'https://s1.img.bidsquare.com/item/xl/3996/39966981.jpeg?t=1XjCLL', price: null, completed: false, valuationEligible: false });
     expect(result.context[0]?.exclusionReason).toMatch(/hidden behind Login for Price/i);
   });
 
