@@ -11031,6 +11031,7 @@ function prepareVisualSourceReviewSelection<T extends VisualSourceCandidate>(arg
   targetMetadata: string;
   universalPreparation: UniversalPreparation<T>;
   ignoreSubjectiveConditionDifferences?: boolean;
+  reviewAllImageBearingCandidates?: boolean;
 }) {
   const { targetMetadata, universalPreparation } = args;
   const preparedListings = universalPreparation.listings;
@@ -11074,7 +11075,7 @@ function prepareVisualSourceReviewSelection<T extends VisualSourceCandidate>(arg
       const imageUrls = normalizeVisualSourceCandidate(item).imageUrls;
       return { item, candidateIndex, imageUrl: imageUrls[0] ?? null, imageUrls };
     })
-    .filter((entry) => !preVisualExcludedIndexes.has(entry.candidateIndex));
+    .filter((entry) => args.reviewAllImageBearingCandidates || !preVisualExcludedIndexes.has(entry.candidateIndex));
   allCandidates = annotateUniversalScores(allCandidates, targetMetadata);
   const rankedItems = new Map<number, T>(allCandidates.map((candidate) => [candidate.candidateIndex, candidate.item]));
   const pokemonType = pokemonTargetItemType(targetMetadata);
@@ -11388,12 +11389,22 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
 			    });
 			  }
   const selectionPreparation = prepareVisualSourceReviewSelection({ targetMetadata, universalPreparation,
-    ignoreSubjectiveConditionDifferences: args.ignoreSubjectiveConditionDifferences });
+    ignoreSubjectiveConditionDifferences: args.ignoreSubjectiveConditionDifferences,
+    reviewAllImageBearingCandidates: args.reviewAllImageBearingCandidates });
   const { preVisualUniversalReasons, preVisualLotReasons, declaredReviews, declaredReviewByIndex, preVisualExcludedIndexes,
     preVisualContextListings, rankedItems } = selectionPreparation;
+  if (args.reviewAllImageBearingCandidates) {
+    // Named specialist routes such as Hake’s have already applied their own
+    // server-side identity admission. Their explicit review-all request must
+    // still reach vision even when the generic metadata scorer labels a title
+    // variation as a pre-visual conflict.
+    preVisualExcludedIndexes.clear();
+    preVisualContextListings.splice(0, preVisualContextListings.length);
+    preVisualLotReasons.clear();
+  }
   preparedListings.forEach((_, index) => {
     const universalCode = universalPreparation.contextCodes.get(index);
-    if (universalCode) holdAt(index, universalCode, true, universalCode !== "universal_duplicate_hold" && declaredReviewByIndex.has(index));
+    if (universalCode && !args.reviewAllImageBearingCandidates) holdAt(index, universalCode, true, universalCode !== "universal_duplicate_hold" && declaredReviewByIndex.has(index));
     else if (preVisualLotReasons.has(index)) holdAt(index, "multi_item_hold", true);
     else if (declaredReviewByIndex.has(index)) holdAt(index, "declared_identity_conflict", true, true);
   });
@@ -11404,8 +11415,10 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
   const allCandidates = selectionPreparation.allCandidates;
   let rankedSelection = selectionPreparation.rankedSelection;
   if (args.reviewAllImageBearingCandidates && rankedSelection) {
-    const selected = rankedSelection.ranked.filter((candidate) =>
-      !preVisualExcludedIndexes.has(candidate.candidateIndex) && candidate.imageUrls.length > 0);
+    // Specialist audit callers explicitly request review of every image-bearing
+    // candidate. Do not let the ordinary metadata/declared-conflict selection
+    // window suppress the independent visual comparison before it runs.
+    const selected = rankedSelection.ranked.filter((candidate) => candidate.imageUrls.length > 0);
     const selectedIndexes = new Set(selected.map((candidate) => candidate.candidateIndex));
     rankedSelection = { ...rankedSelection, selected,
       excluded: rankedSelection.ranked.filter((candidate) => !selectedIndexes.has(candidate.candidateIndex)).map((candidate) => candidate.item),
@@ -11608,7 +11621,8 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
         .filter((candidate) => candidate.imageUrls.length > 0)
         .map((candidate) => ({ ...candidate, imageUrl: candidate.imageUrl as string }))
       : candidates;
-    const reviewQueue = prioritizeVisualSourceCandidates(reviewCandidates, targetMetadata, declaredReviews, Boolean(reviewBudget));
+    const reviewQueue = prioritizeVisualSourceCandidates(reviewCandidates, targetMetadata,
+      args.reviewAllImageBearingCandidates ? [] : declaredReviews, Boolean(reviewBudget));
     if (reviewBudget) reviewBudget.queuedCount = reviewQueue.length;
     const queuedIndexes = new Set(reviewQueue.map((candidate) => candidate.candidateIndex));
     reviewCandidates.filter((candidate) => !queuedIndexes.has(candidate.candidateIndex))

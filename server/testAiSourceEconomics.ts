@@ -3,7 +3,7 @@ import type { MarketSale } from './testAiComparableEngine';
 /** Mapping policy only. This version is diagnostic, not a new signing domain. */
 export const NAMED_SOURCE_MAPPING_POLICY = 'stage6-named-source-mapping-v1' as const;
 export type NamedSourceAdapter = 'sold_comps' | 'the_card_api' | 'cardsight_ai' | 'lelands'
-  | 'pristine_auction' | 'comicconnect' | 'weiss' | 'goldin';
+  | 'pristine_auction' | 'comicconnect' | 'weiss' | 'goldin' | 'hakes';
 export type NamedSourceRole = 'signed_item_relevance' | 'original_art_relevance' | 'source_observation';
 export type NamedSourceMappingOptions = {
   partition?: 'sales' | 'context';
@@ -246,6 +246,38 @@ export function mapNamedSourceEconomics<T extends SourceRow>(
         caveats.push('Goldin reported a hammer-only price rather than a price including the buyer premium.');
       }
       break;
+    case 'hakes':
+      mapped.originMarketplace = 'hakes';
+      mapped.saleStatus = observedCompleted ? 'completed' : row.saleStatus ?? 'unknown';
+      mapped.completedStatusBasis = observedCompleted ? "Hake's completed lot result" : null;
+      mapped.priceBasis = row.priceBasis ?? 'unknown';
+      mapped.buyerPremium = inclusion(row.buyerPremiumIncluded);
+      convention = mapped.buyerPremium === 'included' ? 'reported_included_total' : 'premium_unresolved';
+      if (!observedCompleted) {
+        hold = true;
+        caveats.push("Hake's did not confirm that this lot was completed.");
+      }
+      if (!['sold', 'closed', 'realized'].includes(String(mapped.priceBasis).toLowerCase())) {
+        hold = true;
+        caveats.push("Hake's did not identify the amount as a completed-sale price.");
+      }
+      if (positiveScalar(row.price) === null) {
+        hold = true;
+        caveats.push("Hake's did not provide a positive sale amount.");
+      }
+      if (String(row.currency ?? '').toUpperCase() !== 'USD') {
+        hold = true;
+        caveats.push("Hake's did not report the sale amount in USD.");
+      }
+      if (mapped.buyerPremium !== 'included') {
+        hold = true;
+        caveats.push("Hake's did not confirm that the reported price includes the buyer premium.");
+      }
+      if (options?.partition !== 'context' && row.evidenceDisposition === 'valuation_eligible'
+        && observedCompleted && mapped.priceBasis === 'closed' && positiveScalar(row.price) !== null
+        && String(row.currency ?? '').toUpperCase() === 'USD' && mapped.buyerPremium === 'included'
+        && row.identityMatched === true) hold = false;
+      break;
   }
   if (role !== 'source_observation' && !eligibleAutographSale) hold = true;
   if (adapterId !== 'sold_comps' && adapterId !== 'the_card_api' && row.completed === false) {
@@ -253,11 +285,14 @@ export function mapNamedSourceEconomics<T extends SourceRow>(
     if (adapterId !== 'cardsight_ai') mapped.saleStatus = row.saleStatus === 'active' ? 'active' : 'unknown';
   }
   // Generic source signatures never supply required final image approval.
-  if (row.visualRequirement === 'required') {
+  const hakesVisualApproval = adapterId === 'hakes'
+    && row.visualReviewStatus === 'match'
+    && row.visualExecution?.state === 'completed';
+  if (row.visualRequirement === 'required' && !hakesVisualApproval) {
     hold = true;
     caveats.push('Required final image approval is not issued by this source mapping.');
   }
-  if (!hold && goldinAutographGateApproved) {
+  if (!hold && (goldinAutographGateApproved || adapterId === 'hakes')) {
     mapped.valuationEligible = true;
     mapped.exclusionReason = null;
   }

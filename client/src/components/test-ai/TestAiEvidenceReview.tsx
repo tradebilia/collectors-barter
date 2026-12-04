@@ -12,6 +12,39 @@ import { TestAiNumistaGuideReference, numistaReferencePrices, type NumistaGuideR
 
 export type EvidenceReviewSource = { id: string; label: string; kind?: string; packet?: any; rows?: any[]; status?: string; message?: string | null };
 
+function hakesLotKey(row: any): string {
+  // Different Hake’s projections can disagree about which provider identifier
+  // survived normalization. The stable sale facts are the safer identity when
+  // they agree, so do not let a lotId/sourceRecordId mismatch recreate a card.
+  const rawPrice = row?.price && typeof row.price === 'object' ? row.price.value ?? row.price.amount ?? row.price.price : row?.price;
+  const normalizedPrice = Number.isFinite(Number(rawPrice)) ? Number(rawPrice) : String(rawPrice ?? '').trim().toLowerCase();
+  const normalizedTitle = String(row?.title ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const fingerprint = [normalizedTitle, normalizedPrice]
+    .map((value) => String(value ?? '').trim().toLowerCase()).join('|');
+  if (fingerprint.replace(/\|/g, '').length > 0) return `facts:${fingerprint}`;
+  const explicit = [row?.canonicalTransactionId, row?.sourceRecordId, row?.lotId, row?.saleId, row?.url]
+    .find((value) => (typeof value === 'string' && value.trim()) || (typeof value === 'number' && Number.isFinite(value)));
+  return `id:${String(explicit ?? '').trim().toLowerCase()}`;
+}
+
+function hakesRowStrength(row: any): number {
+  return (row?.valuationEligible === true ? 16 : 0)
+    + (row?.evidenceDisposition === 'valuation_eligible' ? 8 : 0)
+    + (row?.visualReviewStatus === 'match' ? 4 : 0)
+    + (row?.visualExecution?.state === 'completed' ? 2 : 0)
+    + (row?.provenanceToken ? 1 : 0);
+}
+
+function dedupeHakesSales(rows: any[]): any[] {
+  const byLot = new Map<string, any>();
+  for (const row of rows) {
+    const key = hakesLotKey(row);
+    const previous = byLot.get(key);
+    if (!previous || hakesRowStrength(row) > hakesRowStrength(previous)) byLot.set(key, row);
+  }
+  return [...byLot.values()];
+}
+
 function ngcCertificationStatus(status?: string): string {
   return status === 'loading' ? 'Looking up certification details'
     : status === 'success' ? 'Certification details returned · not marketplace candidates'
@@ -44,6 +77,13 @@ export function evidenceReviewCandidates(source: EvidenceReviewSource): any[] {
     if (Array.isArray(packet?.audit?.ledger) && packet.audit.ledger.length) {
       return mergeCandidateDisplayGroups([array(packet.audit.ledger)], { sourceId: source.id });
     }
+  }
+  // Hake’s uses the same named-source contract: `sales` is the sealed,
+  // completed-sale population and `context` contains active/hidden/incomplete
+  // records. Submit only the sealed sales rows; the source panel still shows
+  // the retained context population separately.
+  if (source.id === 'hakes' && Array.isArray(packet?.sales) && packet.sales.length) {
+    return mergeCandidateDisplayGroups([dedupeHakesSales(array(packet.sales))], { sourceId: source.id });
   }
   const groups = source.id === 'ebay_active' ? [collectEbayCandidateDisplayOccurrences(packet)] : [
     ...sourceRetainedDisplayGroups(packet), ...sourceVisualDisplayGroups(packet),
@@ -136,7 +176,9 @@ export function TestAiEvidenceReview({ item, side, summary: suppliedSummary, sou
   const groups = sources.filter(source => !isRetiredTestAiSource(source.id) && !isRetiredTestAiSource(source.label))
     .map(source => ({ ...source, candidates: evidenceReviewCandidates(source) }));
   const reconciledGroups = groups.map(source => ({ ...source,
-    candidates: reconcileCandidateFinalUse(source.candidates, context.outcome, { side: scopeSide, sourceId: source.id }),
+    candidates: source.id === 'hakes'
+      ? dedupeHakesSales(reconcileCandidateFinalUse(source.candidates, context.outcome, { side: scopeSide, sourceId: source.id }))
+      : reconcileCandidateFinalUse(source.candidates, context.outcome, { side: scopeSide, sourceId: source.id }),
   }));
   const displayed = reconciledGroups.flatMap(source => source.candidates);
   const used = displayed.filter(row => row.valuationUse?.use?.code === 'CURRENT_SALES_PRIMARY').length;

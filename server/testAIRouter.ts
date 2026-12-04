@@ -1587,6 +1587,26 @@ function soldComparableKey(item: any): string {
     .toLowerCase();
 }
 
+function hakesCompletedSaleKey(item: any): string {
+  const rawPrice = item?.price && typeof item.price === 'object' ? item.price.value ?? item.price.amount ?? item.price.price : item?.price;
+  const normalizedPrice = Number.isFinite(Number(rawPrice)) ? Number(rawPrice) : String(rawPrice ?? '').trim().toLowerCase();
+  const normalizedTitle = String(item?.title ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const facts = [normalizedTitle, normalizedPrice]
+    .map((value) => String(value ?? '').trim().toLowerCase()).join('|');
+  if (facts.replace(/\|/g, '')) return `facts:${facts}`;
+  return `id:${String(item?.canonicalTransactionId ?? item?.sourceRecordId ?? item?.lotId ?? item?.saleId ?? item?.url ?? '').trim().toLowerCase()}`;
+}
+
+function dedupeHakesRecords(records: any[]): any[] {
+  const seen = new Set<string>();
+  return records.filter((record) => {
+    const key = hakesCompletedSaleKey(record);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 function playerSurname(value: string | null | undefined): string | null {
   const parts = String(value ?? '').trim().split(/\s+/).filter(Boolean);
   if (!parts.length) return null;
@@ -3435,13 +3455,16 @@ export const testAIRouter = router({
         };
       }
       if (input.sourceId === 'hakes' && resultWithComparisons.status === 'success') {
-        const candidateRecords = [...resultWithComparisons.sales, ...resultWithComparisons.context].map((record) => ({
+        const candidateRecords = dedupeHakesRecords([...resultWithComparisons.sales, ...resultWithComparisons.context]).map((record) => ({
           ...record,
           imageUrl: visualSourceCandidateImage(record),
+          imageUrls: visualSourceCandidateImage(record) ? [visualSourceCandidateImage(record)] : [],
         }));
         // Hake’s is reviewed for image evidence even when its metadata score
-        // is below the normal Vintage Toys visual minimum. This is audit-only:
-        // source activation remains separate and Hake’s cannot enter valuation.
+        // is below the normal Vintage Toys visual minimum. A verified closed
+        // USD sale may enter valuation only after that independent visual
+        // review matches; current, hidden-price, incomplete, missing-image,
+        // and visual-mismatch records remain context-only.
         const visualFilter = await filterVisualSourceCandidates({
           sourceRole: 'marketplace',
           sourceLabel: 'Hake’s specialist auction records',
@@ -3449,24 +3472,55 @@ export const testAIRouter = router({
           visualProvider: input.visualProvider,
           targetMetadata,
           listings: candidateRecords,
-          rankingPopulation: sourceMetadataRankingPopulation(candidateRecords, input.sourceId, targetMetadata),
           reviewAllImageBearingCandidates: true,
         });
-        const forceContextOnly = (record: any) => ({
-          ...record,
-          evidenceDisposition: 'context_only',
-          valuationEligible: false,
-          evidenceReasons: [
-            ...(Array.isArray(record.evidenceReasons) ? record.evidenceReasons : []),
-            'Hake’s remains context-only until source activation is separately approved.',
-          ],
+        const reviewed = [...visualFilter.listings, ...(visualFilter.contextListings ?? [])].map((record: any) => {
+          const verifiedCompletedSale = record.completed === true
+            && record.priceBasis === 'closed'
+            && Number(record.price) > 0
+            && String(record.currency ?? '').toUpperCase() === 'USD'
+            && record.identityMatched === true
+            && record.buyerPremiumIncluded !== false;
+          const hasVisualRequirement = Boolean(input.imageUrl && visualSourceCandidateImage(record));
+          const visualMatch = String(record.visualReviewStatus ?? '').toLowerCase() === 'match'
+            && record.visualExecution?.state === 'completed';
+          const eligible = verifiedCompletedSale && hasVisualRequirement && visualMatch
+            && record.evidenceDisposition !== 'rejected_objective_conflict';
+          if (eligible) {
+            return {
+              ...record,
+              evidenceDisposition: 'valuation_eligible',
+              valuationEligible: true,
+              evidenceReasons: [...(Array.isArray(record.evidenceReasons) ? record.evidenceReasons : []),
+                'Verified Hake’s completed USD sale with closed price, buyer-premium treatment, identity match, and completed visual match.'],
+            };
+          }
+          const reason = !verifiedCompletedSale
+            ? 'Hake’s record lacks a verified completed USD sale with a positive closed price and buyer-premium-safe economics.'
+            : !hasVisualRequirement
+              ? 'Hake’s valuation requires an image comparison when the target or candidate image is unavailable; retained as context-only.'
+              : !visualMatch
+                ? 'Hake’s completed sale did not receive a completed visual image match; retained as context-only.'
+                : 'Hake’s visual review identified an objective identity conflict; retained as context-only.';
+          return {
+            ...record,
+            evidenceDisposition: 'context_only',
+            valuationEligible: false,
+            evidenceReasons: [...(Array.isArray(record.evidenceReasons) ? record.evidenceReasons : []), reason],
+          };
         });
-        const reviewed = [...visualFilter.listings, ...(visualFilter.contextListings ?? [])].map(forceContextOnly);
+        const valuationRecords = reviewed.filter((record: any) => record.evidenceDisposition === 'valuation_eligible')
+          .map((record: any) => mapNamedSourceEconomics('hakes', record, { partition: 'sales' }));
+        const contextRecords = reviewed.filter((record: any) => record.evidenceDisposition !== 'valuation_eligible')
+          .map((record: any) => mapNamedSourceEconomics('hakes', record, { partition: 'context' }));
+        const sealedVisualReview = attachCanonicalSourceProvenance('hakes', [...valuationRecords, ...contextRecords], { query: result.query });
+        const sealedValuationRecords = sealedVisualReview.filter((record: any) => record.evidenceDisposition === 'valuation_eligible');
+        const sealedContextRecords = sealedVisualReview.filter((record: any) => record.evidenceDisposition !== 'valuation_eligible');
         return {
           ...resultWithComparisons,
-          sales: [],
-          context: reviewed,
-          visualReviewListings: reviewed,
+          sales: sealedValuationRecords,
+          context: sealedContextRecords,
+          visualReviewListings: sealedVisualReview,
           visualFilter,
         };
       }

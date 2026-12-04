@@ -3366,7 +3366,9 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
   };
   const reviewSources = [...summary.sources, ...Object.keys(extraReviewPackets)
     .filter(id => !summary.sources.some(source => source.id === id) && enabledSources.has(id as SourceId))
-    .map(id => ({ id, label: DATA_SOURCES[id as SourceId]?.label || id, status: evidenceStatus(extraReviewPackets[id]) }))];
+    .map(id => ({ id, label: DATA_SOURCES[id as SourceId]?.label || id, status: evidenceStatus(extraReviewPackets[id]) }))]
+    .filter((source, index, all) => !(source.id === 'hakes' || /hake['’]s/i.test(source.label ?? ''))
+      || !all.slice(0, index).some(previous => previous.id === 'hakes' || /hake['’]s/i.test(previous.label ?? '')));
   // UI-only loading: the evidence summary keeps its existing server-valid statuses.
   // Never use a page-wide query counter or hide the entire audit behind Item B.
   const pendingSources: Record<string, boolean> = { ...sourcePending,
@@ -3379,7 +3381,12 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
     pwcc: pwccQuery.isFetching, comic_book_realm: comicBookRealmQuery.isFetching,
   };
   const auditSources = reviewSources.map(source => ({ ...source,
-    status: pendingSources[source.id] ? 'loading' : source.status,
+    // Hake’s is an automatic specialist lookup. Its packet is the authoritative
+    // handoff for both the candidate card and the final Item A audit; do not let
+    // the audit fire once with zero rows while that packet is still in flight.
+    status: source.id === 'hakes' && !extraReviewPackets.hakes
+      ? 'loading'
+      : pendingSources[source.id] ? 'loading' : source.status,
     packet: extraReviewPackets[source.id] ?? reviewPackets[source.id],
   }));
   const sourceDetails = <>
@@ -3867,7 +3874,7 @@ function QueryTrace({ item, sources }: { item: SelectedItem; sources: QueryTrace
   </section>;
 }
 // ─── AI Analysis Section ─────────────────────────────────────────────────────
-function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysisItem, leftEbayData, rightEbayData, leftSources, rightSources, leftSoldCompsData, rightSoldCompsData, leftMercariSoldCompsData, rightMercariSoldCompsData, leftHipstampData, rightHipstampData, leftTheCardApiData, rightTheCardApiData, leftCardsightAiData, rightCardsightAiData, leftLelandsData, rightLelandsData, leftPristineAuctionData, rightPristineAuctionData, leftCollectAuctionData, rightCollectAuctionData, leftSiriusSportsAuctionData, rightSiriusSportsAuctionData, leftPcgsAuctionData, rightPcgsAuctionData, leftComicConnectData, rightComicConnectData, leftGoldinSales, rightGoldinSales, leftHistoricalTrendData, rightHistoricalTrendData, leftEvidenceSummary, rightEvidenceSummary, onFinalDisplayOutcome }: {
+function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysisItem, leftEbayData, rightEbayData, leftSources, rightSources, leftSoldCompsData, rightSoldCompsData, leftMercariSoldCompsData, rightMercariSoldCompsData, leftHipstampData, rightHipstampData, leftTheCardApiData, rightTheCardApiData, leftCardsightAiData, rightCardsightAiData, leftLelandsData, rightLelandsData, leftPristineAuctionData, rightPristineAuctionData, leftCollectAuctionData, rightCollectAuctionData, leftSiriusSportsAuctionData, rightSiriusSportsAuctionData, leftPcgsAuctionData, rightPcgsAuctionData, leftComicConnectData, rightComicConnectData, leftGoldinSales, rightGoldinSales, leftHakesSales, rightHakesSales, leftHistoricalTrendData, rightHistoricalTrendData, leftEvidenceSummary, rightEvidenceSummary, onFinalDisplayOutcome }: {
   leftItem: SelectedItem;
   rightItem: SelectedItem;
   leftAnalysisItem?: SelectedItem | null;
@@ -3900,6 +3907,8 @@ function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysi
   rightComicConnectData: any;
   leftGoldinSales: any[];
   rightGoldinSales: any[];
+  leftHakesSales: any[];
+  rightHakesSales: any[];
   leftHistoricalTrendData?: any;
   rightHistoricalTrendData?: any;
   leftEvidenceSummary?: NormalizedEvidenceSummary | null;
@@ -3932,8 +3941,8 @@ function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysi
     leftTarget: { selected: leftItem, effective: effectiveLeftItem },
     rightTarget: { selected: rightItem, effective: effectiveRightItem },
     leftSources, rightSources,
-    leftSourceInputs: { ebay_active: leftEbayData, hipstamp: leftHipstampData, sold_comps: leftSoldCompsData, mercari_sold_comps: leftMercariSoldCompsData, the_card_api: leftTheCardApiData, cardsight_ai: leftCardsightAiData, lelands: leftLelandsData, pristine_auction: leftPristineAuctionData, collect_auction: leftCollectAuctionData, sirius_sports_auctions: leftSiriusSportsAuctionData, pcgs: leftPcgsAuctionData, comicconnect: leftComicConnectData, goldin: leftGoldinSales, one_thirty_point: leftHistoricalTrendData },
-    rightSourceInputs: { ebay_active: rightEbayData, hipstamp: rightHipstampData, sold_comps: rightSoldCompsData, mercari_sold_comps: rightMercariSoldCompsData, the_card_api: rightTheCardApiData, cardsight_ai: rightCardsightAiData, lelands: rightLelandsData, pristine_auction: rightPristineAuctionData, collect_auction: rightCollectAuctionData, sirius_sports_auctions: rightSiriusSportsAuctionData, pcgs: rightPcgsAuctionData, comicconnect: rightComicConnectData, goldin: rightGoldinSales, one_thirty_point: rightHistoricalTrendData },
+    leftSourceInputs: { ebay_active: leftEbayData, hipstamp: leftHipstampData, sold_comps: leftSoldCompsData, mercari_sold_comps: leftMercariSoldCompsData, the_card_api: leftTheCardApiData, cardsight_ai: leftCardsightAiData, lelands: leftLelandsData, pristine_auction: leftPristineAuctionData, collect_auction: leftCollectAuctionData, sirius_sports_auctions: leftSiriusSportsAuctionData, pcgs: leftPcgsAuctionData, comicconnect: leftComicConnectData, goldin: leftGoldinSales, hakes: leftHakesSales, one_thirty_point: leftHistoricalTrendData },
+    rightSourceInputs: { ebay_active: rightEbayData, hipstamp: rightHipstampData, sold_comps: rightSoldCompsData, mercari_sold_comps: rightMercariSoldCompsData, the_card_api: rightTheCardApiData, cardsight_ai: rightCardsightAiData, lelands: rightLelandsData, pristine_auction: rightPristineAuctionData, collect_auction: rightCollectAuctionData, sirius_sports_auctions: rightSiriusSportsAuctionData, pcgs: rightPcgsAuctionData, comicconnect: rightComicConnectData, goldin: rightGoldinSales, hakes: rightHakesSales, one_thirty_point: rightHistoricalTrendData },
     leftEvidenceSummary, rightEvidenceSummary, useImageAnalyzer, useVisualFieldCompletion, cashAmount, cashPaidBy,
     marketNews: marketNewsQuery.data ? { itemA: marketNewsQuery.data.itemA, itemB: marketNewsQuery.data.itemB, categorySummaries: marketNewsQuery.data.categorySummaries } : null,
   });
@@ -4048,6 +4057,7 @@ function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysi
       leftHasPcgsAuction ? (leftPcgsAuctionData?.data?.auctions ?? []).map((sale: any) => normalizeComparableSale({ ...sale, title: sale.title ?? leftPcgsAuctionData?.data?.name ?? effectiveLeftItem.title, price: sale.price, currency: sale.currency ?? 'USD', date: sale.date, marketplace: sale.marketplace ?? sale.auctioneer ?? sale.service ?? 'PCGS Auction Prices Realized', originMarketplace: sale.originMarketplace ?? sale.auctioneer ?? sale.service ?? 'PCGS Auction Prices Realized', recency: !sale.date ? 'undated' : (Date.now() >= Date.parse(String(sale.date)) && Date.now() - Date.parse(String(sale.date)) <= 365 * 86_400_000 ? 'recent' : 'historical'), saleStatus: sale.saleStatus ?? 'completed', completedStatusBasis: sale.completedStatusBasis ?? 'PCGS View All completed auction record', priceBasis: sale.priceBasis ?? 'realized', saleId: sale.saleId ?? `${sale.certNo || leftPcgsAuctionData?.data?.certNo || effectiveLeftItem.certId}-${sale.lotNumV2 || sale.lotNo || sale.date}`, url: sale.url ?? sale.auctionLotUrl }, { sourceId: 'pcgs_auction_results', sourceLabel: 'PCGS Auction Prices Realized', priceBasis: 'realized' })) : [],
       leftHasComicConnect ? (leftComicConnectData?.sales ?? []).map((sale: any) => normalizeComparableSale(sale, { sourceId: 'comicconnect', sourceLabel: 'ComicConnect Sold Archive', marketplace: 'ComicConnect', priceBasis: 'sold' })) : [],
       leftGoldinSales.map((sale: any) => normalizeComparableSale(sale, { sourceId: 'goldin', sourceLabel: 'Goldin Auction Results', marketplace: 'Goldin', priceBasis: 'sold' })),
+      leftHakesSales,
       buildSoldCompsAnalysisSales(leftSoldCompsData, leftHasSoldComps),
       buildMercariAnalysisSales(leftMercariSoldCompsData, leftHasMercari),
     ]);
@@ -4062,6 +4072,7 @@ function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysi
       rightHasPcgsAuction ? (rightPcgsAuctionData?.data?.auctions ?? []).map((sale: any) => normalizeComparableSale({ ...sale, title: sale.title ?? rightPcgsAuctionData?.data?.name ?? effectiveRightItem.title, price: sale.price, currency: sale.currency ?? 'USD', date: sale.date, marketplace: sale.marketplace ?? sale.auctioneer ?? sale.service ?? 'PCGS Auction Prices Realized', originMarketplace: sale.originMarketplace ?? sale.auctioneer ?? sale.service ?? 'PCGS Auction Prices Realized', recency: !sale.date ? 'undated' : (Date.now() >= Date.parse(String(sale.date)) && Date.now() - Date.parse(String(sale.date)) <= 365 * 86_400_000 ? 'recent' : 'historical'), saleStatus: sale.saleStatus ?? 'completed', completedStatusBasis: sale.completedStatusBasis ?? 'PCGS View All completed auction record', priceBasis: sale.priceBasis ?? 'realized', saleId: sale.saleId ?? `${sale.certNo || rightPcgsAuctionData?.data?.certNo || effectiveRightItem.certId}-${sale.lotNumV2 || sale.lotNo || sale.date}`, url: sale.url ?? sale.auctionLotUrl }, { sourceId: 'pcgs_auction_results', sourceLabel: 'PCGS Auction Prices Realized', priceBasis: 'realized' })) : [],
       rightHasComicConnect ? (rightComicConnectData?.sales ?? []).map((sale: any) => normalizeComparableSale(sale, { sourceId: 'comicconnect', sourceLabel: 'ComicConnect Sold Archive', marketplace: 'ComicConnect', priceBasis: 'sold' })) : [],
       rightGoldinSales.map((sale: any) => normalizeComparableSale(sale, { sourceId: 'goldin', sourceLabel: 'Goldin Auction Results', marketplace: 'Goldin', priceBasis: 'sold' })),
+      rightHakesSales,
       buildSoldCompsAnalysisSales(rightSoldCompsData, rightHasSoldComps),
       buildMercariAnalysisSales(rightMercariSoldCompsData, rightHasMercari),
     ]);
@@ -4689,12 +4700,16 @@ export default function TestAI() {
   const [rightEbayVisualReview, setRightEbayVisualReview] = useTestAiContentState<any | null>(null, rightEvidenceScope);
   const [leftGoldinSales, setLeftGoldinSales] = useTestAiContentState<any[]>([], leftEvidenceScope);
   const [rightGoldinSales, setRightGoldinSales] = useTestAiContentState<any[]>([], rightEvidenceScope);
+  const [leftHakesSales, setLeftHakesSales] = useTestAiContentState<any[]>([], leftEvidenceScope);
+  const [rightHakesSales, setRightHakesSales] = useTestAiContentState<any[]>([], rightEvidenceScope);
   const onLeftSpecialistSales = useCallback((sourceId: string, sales: any[]) => {
     if (sourceId === 'goldin') setLeftGoldinSales(sales);
-  }, [setLeftGoldinSales]);
+    if (sourceId === 'hakes') setLeftHakesSales(sales);
+  }, [setLeftGoldinSales, setLeftHakesSales]);
   const onRightSpecialistSales = useCallback((sourceId: string, sales: any[]) => {
     if (sourceId === 'goldin') setRightGoldinSales(sales);
-  }, [setRightGoldinSales]);
+    if (sourceId === 'hakes') setRightHakesSales(sales);
+  }, [setRightGoldinSales, setRightHakesSales]);
 
   useEffect(() => {
     if (!leftItem || leftSourcesEnabled.size === 0) setLeftEvidenceSummary(null);
@@ -5135,6 +5150,8 @@ export default function TestAI() {
              rightComicConnectData={rightComicConnectDisplay.data}
              leftGoldinSales={leftGoldinSales}
              rightGoldinSales={rightGoldinSales}
+             leftHakesSales={leftHakesSales}
+             rightHakesSales={rightHakesSales}
              leftHistoricalTrendData={left130PointDisplay.data}
              rightHistoricalTrendData={right130PointDisplay.data}
              leftEvidenceSummary={leftEvidenceSummary}

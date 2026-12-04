@@ -198,7 +198,7 @@ describe('Actual Goldin vintage-toy carded completeness route → wire → verif
     expect(candidate.exclusionReason).toMatch(/hidden|login|context/i);
   });
 
-  it('Hake’s image is visually audited below the normal score threshold but remains context-only', async () => {
+  it('Hake’s verified completed sale is admitted after a completed visual match below the normal score threshold', async () => {
     boundaries.llm.mockResolvedValue({ choices: [{ message: { content: JSON.stringify({ reviews: [{
       candidateIndex: 0, verdict: 'match', confidence: 'high',
       rationale: 'The Shredder figure, card backing, AFA holder, and numeric grade match the target image.',
@@ -219,6 +219,7 @@ describe('Actual Goldin vintage-toy carded completeness route → wire → verif
       lotId: 'hakes-tmnt-shredder-1988', url: 'https://synthetic.invalid/hakes/tmnt-shredder-1988', imageUrl: 'https://example.test/toy-carded/hakes-shredder.jpg',
       price: 750, winningBid: 625, buyerPremiumIncluded: true, buyerPremiumPercentage: 20,
       currency: 'USD', date: '2026-11-20T00:00:00.000Z', saleStatus: 'completed', completed: true,
+      priceBasis: 'closed',
       identityMatched: true, valuationEligible: false,
     };
     boundaries.specialist.mockResolvedValue({
@@ -228,12 +229,12 @@ describe('Actual Goldin vintage-toy carded completeness route → wire → verif
 
     const source = await caller().getSpecialistMarketplaceData({ ...hakesTarget, sourceId: 'hakes' }) as Row;
     expect(boundaries.llm).toHaveBeenCalled();
-    expect(source.sales).toHaveLength(0);
-    expect(source.context).toHaveLength(1);
-    const candidate = source.context[0] as Row;
+    expect(source.sales).toHaveLength(1);
+    expect(source.context).toHaveLength(0);
+    const candidate = source.sales[0] as Row;
     expect(candidate).toMatchObject({
       price: 750, winningBid: 625, buyerPremiumPercentage: 20, buyerPremiumIncluded: true,
-      valuationEligible: false, evidenceDisposition: 'context_only', visualReviewStatus: 'match',
+      valuationEligible: true, evidenceDisposition: 'valuation_eligible', visualReviewStatus: 'match',
       visualExecution: { state: 'completed', identity: { result: 'match' } },
     });
     expect(candidate.visualExecution.attempts.some((attempt: Row) => attempt.outcome === 'usable_review')).toBe(true);

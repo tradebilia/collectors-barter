@@ -1981,6 +1981,20 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   const targetNumber = firstString(details, ['cardNumber', 'issueNumber', 'catalogNumber', 'serialNumber']);
   const normalizedTargetNumber = categoryKey === 'pokemon' ? null : normalizeComparableNumber(targetNumber);
   const identityApproval = getVerifiedIdentityApproval(sale, target, target.approvalTargetImageReference);
+  // Hake’s completed-sale rows use the specialist route’s signed visual receipt
+  // rather than the generic target-image approval object. That receipt is
+  // sufficient to resolve bounded category omissions, but never hard conflicts,
+  // lot conflicts, or an unverified/economically ineligible row.
+  const hakesVisualApproval = (() => {
+    if (sale.sourceId !== 'hakes' || sale.visualReviewStatus !== 'match'
+      || (sale.visualExecution as { state?: string } | undefined)?.state !== 'completed') return false;
+    const receipt = readServerNormalizationReport(sale);
+    return receipt?.sourceAdmission.verification === 'verified'
+      && receipt.sourceAdmission.verifiedSourceId === 'hakes'
+      && receipt.sourceAdmission.verifiedSourceDisposition === 'valuation_eligible'
+      && receipt.sourceAdmission.normalizationEligible === true;
+  })();
+  const requiredApprovalMissing = sale.visualRequirement === 'required' && !identityApproval;
   // Inbound/browser metadata has no positive authority here. Even a signed
   // projection is used only to preserve declared contradictions to title/target.
   const pokemonNumber = categoryKey === 'pokemon' ? pokemonComparableNumberStatus(target, details, title, [
@@ -2023,7 +2037,6 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
     }
     return assessed;
   })();
-  const requiredApprovalMissing = sale.visualRequirement === 'required' && !identityApproval;
   const transportedApprovalUnverified = Boolean(sale.identityApproval) && !identityApproval;
   const numberMatches = pokemonNumber ? pokemonNumber.comparison === 'match'
     : Boolean(normalizedTargetNumber && observedNumber === normalizedTargetNumber);
@@ -2184,7 +2197,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   // Do not reopen it with title metadata after visual review. Keep only the
   // security/economic guards that still make the record incomparable: missing
   // approval, unusable price, explicit lot/bundle, or visual mismatch.
-  const approvedIdentity = Boolean(identityApproval) && !transactionLotConflict && !visualMismatch;
+  const approvedIdentity = Boolean(identityApproval || hakesVisualApproval) && !transactionLotConflict && !visualMismatch;
   const highScoreAdmission = highScoreVisualAdmission({
     metadataMatchScore: sale.metadataMatchScore,
     visualReviewStatus: sale.visualReviewStatus,
@@ -2339,7 +2352,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
       unconfirmedFields: [...finalCategoryIdentity.unconfirmedFields], conflicts: [...finalCategoryIdentity.conflicts] },
     titleCategoryIdentity: { ...titleCategoryIdentity, confirmedFields: [...titleCategoryIdentity.confirmedFields],
       unconfirmedFields: [...titleCategoryIdentity.unconfirmedFields], conflicts: [...titleCategoryIdentity.conflicts] },
-    serverFinalApprovalVerified: Boolean(identityApproval),
+    serverFinalApprovalVerified: Boolean(identityApproval || hakesVisualApproval),
     basis: accepted ? approvedIdentity ? 'server_final_visual' : highScoreAdmission.eligible ? 'high_score_visual_uncertainty' : autographMarketPolicy?.eligible ? 'server_autograph_market_relevance' : 'title_evidence' : 'not_admitted',
     reasonDetails: [...blockingUniversalConflicts, ...(highScoreAdmission.eligible ? [highScoreAdmission.reason] : []), ...(autographMarketPolicy?.eligible === false ? autographMarketPolicy.reasons : [])].slice(0, 20),
     visualReviewStatus: sale.visualReviewStatus ?? 'not_reviewed', blockerCodes: identityBlockerCodes,

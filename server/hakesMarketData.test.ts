@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildHakesSearchQueryForTest, HAKES_TEST_URLS, lookupHakes } from './hakesMarketData';
+import { buildHakesSearchQueryForTest, lookupHakes } from './hakesMarketData';
 import { getSandboxSpecialistSource, isSandboxSpecialistSourceApplicable } from '../shared/sandboxSpecialistSources';
 
 const target = {
@@ -36,7 +36,7 @@ describe('Hake’s full public catalog adapter', () => {
     expect(buildHakesSearchQueryForTest(boardGame)).not.toContain('1985');
   });
 
-  it('maps every applicable pop-culture Tradebilia category and remains context-only', () => {
+  it('maps every applicable pop-culture Tradebilia category and exposes the completed-sale valuation gate', () => {
     const source = getSandboxSpecialistSource('hakes');
     expect(source?.searchContract).toBe('automatic_title_search');
     for (const category of ['comics', 'sports cards', 'vintage toys', 'movies', 'music', 'autographs', 'disney pins', 'pokemon']) {
@@ -44,7 +44,7 @@ describe('Hake’s full public catalog adapter', () => {
     }
     expect(isSandboxSpecialistSourceApplicable('hakes', 'video games')).toBe(false);
     expect(isSandboxSpecialistSourceApplicable('hakes', 'coins')).toBe(false);
-    expect(source?.evidenceMode).toBe('context_only_until_adapter');
+    expect(source?.evidenceMode).toBe('valuation_candidate');
   });
 
   it('parses bounded closed-catalog candidates and never marks them valuation-eligible', async () => {
@@ -63,7 +63,8 @@ describe('Hake’s full public catalog adapter', () => {
 
     const result = await lookupHakes(target);
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[0]?.[0]).toBe(HAKES_TEST_URLS.pastAuctions);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/search/search?');
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('filters=7');
     expect(String(fetchMock.mock.calls[1]?.[0])).toContain('/catalog?search=Star+Wars+1+1977');
     expect(result.status).toBe('success');
     expect(result.query).toBe('Star Wars 1 1977');

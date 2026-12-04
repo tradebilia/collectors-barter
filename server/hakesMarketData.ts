@@ -9,10 +9,14 @@ import { buildMarketplaceSearchDefinition } from '../shared/marketplaceSearchDef
 
 const HAKES_BASE = 'https://www.hakes.com';
 const HAKES_PAST_AUCTIONS = `${HAKES_BASE}/auctions/past`;
+const HAKES_SEARCH_AJAX = `${HAKES_BASE}/search/search`;
 const MAX_CATALOGS = 12;
 const MAX_RECORDS = 24;
 const MAX_DETAIL_PAGES = 12;
-const REQUEST_TIMEOUT_MS = 10_000;
+// Hake’s public past-auctions index is intermittently 12–35 seconds from the
+// sandbox. Keep this bounded and source-specific; do not relax shared source
+// timeouts or admission rules for the slow upstream.
+const REQUEST_TIMEOUT_MS = 45_000;
 const HAKES_BUYER_PREMIUM_PERCENTAGE = 20;
 
 function text(value: unknown): string {
@@ -95,6 +99,14 @@ function catalogSearchUrl(catalogUrl: string, query: string): string {
   url.searchParams.set('search', query);
   return url.toString();
 }
+function hakesAjaxSearchUrl(query: string): string {
+  const url = new URL(HAKES_SEARCH_AJAX);
+  url.searchParams.set('is_ajax', '1');
+  url.searchParams.set('search', query);
+  // Hake’s own search UI uses filter 7 for Past, excluding upcoming lots.
+  url.searchParams.set('filters', '7');
+  return url.toString();
+}
 function hiddenPrice(value: string): boolean {
   return /\b(?:login|log in)\s+for\s+price\b/i.test(value);
 }
@@ -143,6 +155,33 @@ async function getHtml(url: string): Promise<{ html: string; finalUrl: string } 
     return { error: error instanceof Error && error.name === 'TimeoutError' ? 'Hake’s timed out; no retry was attempted.' : 'Hake’s could not be reached; no access workaround was attempted.' };
   }
 }
+async function getHakesAjaxSearch(query: string): Promise<{ html: string; finalUrl: string; legacyPastHtml?: boolean } | { error: string }> {
+  try {
+    const response = await fetch(hakesAjaxSearchUrl(query), {
+      headers: {
+        Accept: 'application/json,text/plain;q=0.9,*/*;q=0.8',
+        'X-Requested-With': 'XMLHttpRequest',
+        'User-Agent': 'Tradebilia Sandbox Read-Only Hakes Adapter/1.0',
+      },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (!response.ok) return { error: `Hake’s search returned HTTP ${response.status}; catalog fallback will be attempted.` };
+    const finalUrl = canonicalUrl(response.url);
+    if (!finalUrl) return { error: 'Hake’s search redirected outside the allowlisted public domain; catalog fallback will be attempted.' };
+    const body = await response.text();
+    try {
+      const payload = JSON.parse(body) as { items?: unknown };
+      return { html: typeof payload.items === 'string' ? payload.items : '', finalUrl };
+    } catch {
+      // Kept for deterministic tests and any Hake’s edge response that serves
+      // the legacy past-auctions HTML instead of the documented JSON payload.
+      return { html: body, finalUrl, legacyPastHtml: true };
+    }
+  } catch {
+    return { error: 'Hake’s AJAX search was unavailable; catalog fallback will be attempted.' };
+  }
+}
 function canonicalImageUrl(value: string, base = HAKES_BASE): string | null {
   try {
     const url = new URL(value, base);
@@ -160,18 +199,31 @@ function base(input: SpecialistMarketplaceLookupInput, requestUrl: string | null
   return { source: 'hakes', label: "Hake's Auction Results", status: 'success', searchContract: 'automatic_title_search', query: buildHakesQuery(input), sales: [], context: [], messages: [], requestUrl, recordCap: MAX_RECORDS };
 }
 export async function lookupHakes(input: SpecialistMarketplaceLookupInput): Promise<SpecialistMarketplaceLookupResult> {
-  const empty = base(input, HAKES_PAST_AUCTIONS);
-  const past = await getHtml(HAKES_PAST_AUCTIONS);
-  if ('error' in past) return { ...empty, status: 'error', messages: [past.error] };
-  const pastDocument = new JSDOM(past.html, { url: past.finalUrl }).window.document;
-  const catalogUrls = [...new Set(Array.from(pastDocument.querySelectorAll('a[href]')).map((anchor) => canonicalUrl(anchor.getAttribute('href') ?? '')).filter((url): url is string => Boolean(url && /\/auctions\/hakes-auctions\/[^/?#]+\/catalog$/i.test(url))))].slice(0, MAX_CATALOGS);
-  if (!catalogUrls.length) return { ...empty, status: 'success', messages: ['Hake’s public past-auction page exposed no catalog links; no records were created.'] };
+  const empty = base(input, HAKES_SEARCH_AJAX);
+  const ajaxSearch = await getHakesAjaxSearch(empty.query);
+  let catalogUrls: string[] = [];
+  let catalogPages: Array<{ catalogUrl: string; html: string; finalUrl: string }> = [];
+  if (!('error' in ajaxSearch) && ajaxSearch.html && !ajaxSearch.legacyPastHtml) {
+    catalogUrls = [ajaxSearch.finalUrl];
+    catalogPages = [{ catalogUrl: ajaxSearch.finalUrl, ...ajaxSearch }];
+  } else {
+    const past = !('error' in ajaxSearch) && ajaxSearch.legacyPastHtml
+      ? ajaxSearch
+      : await getHtml(HAKES_PAST_AUCTIONS);
+    if ('error' in past) return { ...empty, status: 'error', messages: [('error' in ajaxSearch ? ajaxSearch.error : 'Hake’s AJAX search returned no result cards.'), past.error] };
+    const pastDocument = new JSDOM(past.html, { url: past.finalUrl }).window.document;
+    catalogUrls = [...new Set(Array.from(pastDocument.querySelectorAll('a[href]')).map((anchor) => canonicalUrl(anchor.getAttribute('href') ?? '')).filter((url): url is string => Boolean(url && /\/auctions\/hakes-auctions\/[^/?#]+\/catalog$/i.test(url))))].slice(0, MAX_CATALOGS);
+    if (!catalogUrls.length) return { ...empty, status: 'success', messages: ['Hake’s public past-auction page exposed no catalog links; no records were created.'] };
+    catalogPages = (await Promise.all(catalogUrls.map(async (catalogUrl) => {
+      const searchUrl = catalogSearchUrl(catalogUrl, empty.query);
+      const catalog = await getHtml(searchUrl);
+      return 'error' in catalog ? null : { catalogUrl, ...catalog };
+    }))).filter((catalog): catalog is { catalogUrl: string; html: string; finalUrl: string } => Boolean(catalog));
+  }
   const records: SpecialistMarketplaceRecord[] = [];
   let detailPages = 0;
-  for (const catalogUrl of catalogUrls) {
-    const searchUrl = catalogSearchUrl(catalogUrl, empty.query);
-    const catalog = await getHtml(searchUrl);
-    if ('error' in catalog) continue;
+  for (const catalog of catalogPages) {
+    if (!catalog || records.length >= MAX_RECORDS) continue;
     const document = new JSDOM(catalog.html, { url: catalog.finalUrl }).window.document;
     const eventText = text(document.body?.textContent);
     const eventDate = extractDate(eventText);
@@ -193,7 +245,8 @@ export async function lookupHakes(input: SpecialistMarketplaceLookupInput): Prom
       let detailWinningBid: number | null = price;
       let detailCurrency: 'USD' | null = detailPrice ? 'USD' : null;
       let imageUrl = canonicalImageUrl(card.querySelector('img[src]')?.getAttribute('src') ?? '', catalog.finalUrl);
-      if (lotUrl && detailPages < MAX_DETAIL_PAGES && (!detailCompleted || detailPrice === null || !imageUrl)) {
+      const activeCurrentBid = /\b(?:current bid|starting bid|register to bid|upcoming)\b/i.test(body);
+      if (lotUrl && detailPages < MAX_DETAIL_PAGES && !activeCurrentBid && (!detailCompleted || detailPrice === null || !imageUrl)) {
         detailPages += 1;
         const lot = await getHtml(lotUrl);
         if (!('error' in lot)) {
@@ -227,7 +280,7 @@ export async function lookupHakes(input: SpecialistMarketplaceLookupInput): Prom
     if (records.length >= MAX_RECORDS) break;
   }
   const sales = records.filter((record) => record.completed && record.identityMatched);
-  return { ...empty, status: 'success', sales, context: records.filter((record) => !record.completed || !record.identityMatched), messages: [`Hake’s searched ${catalogUrls.length} public past-auction catalog${catalogUrls.length === 1 ? '' : 's'} using structured fields (“${empty.query}”) and found ${records.length} bounded lot candidates; ${sales.length} passed completed-sale and identity checks. All Hake’s records remain context-only and cannot affect valuation or the final AI conclusion.`] };
+  return { ...empty, status: 'success', sales, context: records.filter((record) => !record.completed || !record.identityMatched), messages: [`Hake’s searched ${catalogUrls.length} public past-auction catalog${catalogUrls.length === 1 ? '' : 's'} using structured fields (“${empty.query}”) and found ${records.length} bounded lot candidates; ${sales.length} passed completed-sale and identity checks. Completed records require the route-level visual gate before valuation; active/current-bid, hidden-price, incomplete, missing-image, and visual-mismatch records remain context-only.`] };
 }
 export const HAKES_TEST_URLS = { pastAuctions: HAKES_PAST_AUCTIONS } as const;
 export const buildHakesSearchQueryForTest = buildHakesQuery;

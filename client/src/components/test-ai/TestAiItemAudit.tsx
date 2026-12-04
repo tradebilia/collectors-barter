@@ -24,8 +24,19 @@ export type ItemAuditTarget = { id?: number; title: string; category: string; it
 export function buildItemAuditSubmission(sources: ItemAuditSource[], runId?: string) {
   const groups = sources.filter(source => !isRetiredTestAiSource(source.id) && !isRetiredTestAiSource(source.label)).map(source => {
     const marketplace = source.kind !== 'reference' && source.kind !== 'certification' && source.role !== 'valuation_guide';
-    const contextOnly = isCurrentMarketContextSource({ sourceId: source.id, role: source.role, kind: source.kind });
-    const displayRows = marketplace ? evidenceReviewCandidates(source) : [];
+    // Hake’s completed rows are named-source, server-sealed sales. They are
+    // not asking-price/current-market context; the route has already applied
+    // the completed-sale, USD, premium, identity, and visual gates. Any rows
+    // the route retained outside that sealed sales population remain visible
+    // as context through the source packet, but must not be promoted here.
+    const contextOnly = source.id === 'hakes'
+      ? false
+      : isCurrentMarketContextSource({ sourceId: source.id, role: source.role, kind: source.kind });
+    const displayRows = marketplace
+      ? source.id === 'hakes' && Array.isArray(source.packet?.sales)
+        ? source.packet.sales
+        : evidenceReviewCandidates(source)
+      : [];
     const valuationRows = contextOnly ? [] : displayRows;
     // A server-final Mercari ledger is already signed and approval-bound. Do
     // not pass it through buildMercariAnalysisSales: that helper is the safe
@@ -47,10 +58,19 @@ export function buildItemAuditSubmission(sources: ItemAuditSource[], runId?: str
   for (let index = 0; groups.some(group => index < group.auditRows.length); index += 1) {
     for (const group of groups) if (group.auditRows[index]) ordered.push(group.auditRows[index]);
   }
-  const stamped = runId === undefined ? ordered : stampCandidateDisplayIntake(ordered, 'item_a', runId);
-  const byInput = new Map(ordered.map((row, index) => [row, { ...stamped[index], auditOmittedByCap: index >= 120 }]));
-  return { sources: groups.map(group => ({ ...group, packet: undefined, auditRows: undefined, rows: group.rows.map(row => byInput.get(row) ?? row) })),
-    submitted: stamped.slice(0, 120), omitted: Math.max(0, ordered.length - 120) };
+  const hakesSeen = new Set<string>();
+  const dedupedOrdered = ordered.filter(row => {
+    if (row.sourceId !== 'hakes') return true;
+    const rawPrice = row?.price && typeof row.price === 'object' ? row.price.value ?? row.price.amount ?? row.price.price : row?.price;
+    const key = `${String(row?.title ?? '').trim().toLowerCase().replace(/\s+/g, ' ')}|${Number.isFinite(Number(rawPrice)) ? Number(rawPrice) : String(rawPrice ?? '').trim().toLowerCase()}`;
+    if (hakesSeen.has(key)) return false;
+    hakesSeen.add(key);
+    return true;
+  });
+  const stamped = runId === undefined ? dedupedOrdered : stampCandidateDisplayIntake(dedupedOrdered, 'item_a', runId);
+  const byInput = new Map(dedupedOrdered.map((row, index) => [row, { ...stamped[index], auditOmittedByCap: index >= 120 }]));
+  return { sources: groups.map(group => ({ ...group, packet: undefined, auditRows: undefined, rows: group.rows.map((row: any) => byInput.get(row) ?? row) })),
+    submitted: stamped.slice(0, 120), omitted: Math.max(0, dedupedOrdered.length - 120) };
 }
 const PENDING_SOURCE_STATUSES = new Set(['loading', 'pending', 'running', 'fetching']);
 

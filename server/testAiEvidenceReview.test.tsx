@@ -6,7 +6,7 @@ import { TestAiEvidenceReview, evidenceReviewCandidates, summarizeCurrentMarketP
 import { TestAiCandidateDisplayProvider } from '../client/src/components/TestAiCandidateStatus';
 import { MetadataComparisonTable, TestAiVisualComparison } from '../client/src/components/TestAiMetadataComparisonTable';
 import { normalizeTestAiEvidence } from '../shared/testAiEvidenceNormalization';
-import { stampCandidateDisplayIntake } from '../shared/testAiCandidateLedger';
+import { reconcileCandidateFinalUse, stampCandidateDisplayIntake } from '../shared/testAiCandidateLedger';
 const item = { id: 1, title: 'Target LaserDisc', category: 'movies', itemType: 'individual_movie' };
 const summary = normalizeTestAiEvidence(item, []);
 const review = (sources: any[]) => renderToStaticMarkup(createElement(TestAiEvidenceReview, { item, side: 'left', summary, sources }));
@@ -42,6 +42,37 @@ describe('Evidence Review is the complete candidate decision view', () => {
   it('retains specialist sales, context and nested auction records', () => {
     const rows = evidenceReviewCandidates({ id: 'goldin', label: 'Goldin', packet: { sales: [{ title: 'Sale' }], context: [{ title: 'Context' }], data: { auctions: [{ title: 'Auction' }] } } });
     expect(rows.map(row => row.title)).toEqual(expect.arrayContaining(['Sale', 'Context', 'Auction']));
+  });
+  it('preserves Hake’s completed visual receipt on the context-only final card path', () => {
+    const reviewed = {
+      sourceId: 'hakes', sourceLabel: 'Hake’s Auctions',
+      title: 'TEENAGE MUTANT NINJA TURTLES (1988) - SHREDDER SERIES 1/10 BACK AFA 85 NM+',
+      lotId: 'hakes-tmnt-shredder-1988', imageUrl: 'https://example.test/hakes-shredder.jpg',
+      price: 750, currency: 'USD', evidenceDisposition: 'context_only', valuationEligible: false,
+      visualReviewStatus: 'match', visualReviewRationale: 'The Shredder figure and AFA 85 holder match.',
+      visualExecution: { version: 1, state: 'completed', reasonCode: 'review_returned', hardExclusion: false,
+        selectedForReview: true, identity: { origin: 'visual', result: 'match', reviewVerdict: 'match' },
+        attempts: [{ ordinal: 1, stage: 'initial', format: 'json_schema', outcome: 'usable_review' }] },
+    };
+    const packet = { sales: [], context: [reviewed], visualReviewListings: [reviewed],
+      visualFilter: { contextListings: [reviewed], status: 'completed', reviewedCount: 1 } };
+    const candidates = evidenceReviewCandidates({ id: 'hakes', label: 'Hake’s Auctions', packet });
+    expect(candidates).toHaveLength(1);
+    const reconciled = reconcileCandidateFinalUse(candidates, null, { side: 'item_a', sourceId: 'hakes' });
+    expect(reconciled[0]).toMatchObject({ price: 750, currency: 'USD', evidenceDisposition: 'context_only', valuationEligible: false,
+      visualReviewStatus: 'match', visualExecution: { state: 'completed', identity: { result: 'match' } } });
+    const html = review([{ id: 'hakes', label: 'Hake’s Auctions', packet }]);
+    expect(html).toContain('USD 750');
+    expect(html).not.toContain('No completed visual comparison');
+    expect(html).toContain('Image match');
+  });
+  it('collapses equivalent Hake’s sale projections when provider IDs disagree', () => {
+    const base = { title: 'TEENAGE MUTANT NINJA TURTLES (1988) - SHREDDER SERIES 1/10 BACK AFA 85 NM+', price: 750, currency: 'USD', imageUrl: 'https://example.test/hakes-shredder.jpg' };
+    const rows = evidenceReviewCandidates({ id: 'hakes', label: 'Hake’s Auctions', packet: { sales: [
+      { ...base, lotId: 'lot-a', sourceRecordId: 'record-a' },
+      { ...base, title: `  ${base.title}  `, lotId: 'lot-b', sourceRecordId: 'record-b' },
+    ] } });
+    expect(rows).toHaveLength(1);
   });
   it('does not collapse same-title independent rows into one', () => {
     expect(evidenceReviewCandidates({ id: 'mercari_sold_comps', label: 'Mercari', packet: { listings: [{ title: 'Same', price: 11 }, { title: 'Same', price: 11 }] } })).toHaveLength(2);

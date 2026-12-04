@@ -120,8 +120,11 @@ export function sourceRequestDisplayData<T>(data: T | undefined, requestFailed: 
 }
 
 export function sourceRetainedDisplayGroups(data: any): any[][] {
+  const mappedRows = [...(Array.isArray(data?.sales) ? data.sales : []), ...(Array.isArray(data?.context) ? data.context : [])];
+  const hasNamedMapping = mappedRows.some((row) => row?.sourceEconomics?.policy === 'stage6-named-source-mapping-v1');
   return [data?.audit?.ledger, data?.listings, data?.retainedListings, data?.preVisionExcludedListings,
-    data?.visualFilter?.contextListings, data?.context].map((group) => Array.isArray(group) ? group : []);
+    ...(hasNamedMapping ? [] : [data?.visualFilter?.contextListings]), data?.context]
+    .map((group) => Array.isArray(group) ? group : []);
 }
 
 /** A reporting status only; partial retrieval does not discard valid observations
