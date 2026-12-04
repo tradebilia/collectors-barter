@@ -176,7 +176,7 @@ describe('Actual Goldin vintage-toy carded completeness route → wire → verif
       status: 'success', source: 'hakes', label: 'Hake’s Auctions', query: 'synthetic TMNT query',
       sales: [], context: [{
         sourceId: 'hakes', provider: 'Hake’s Auctions', title: 'TEENAGE MUTANT NINJA TURTLES (1988) - SHREDDER SERIES 1/10 BACK AFA 85 NM+',
-        lotId: 'hakes-tmnt-shredder-1988', url: 'https://synthetic.invalid/hakes/tmnt-shredder-1988', imageUrl: IMAGE,
+        lotId: 'hakes-tmnt-shredder-1988', url: 'https://synthetic.invalid/hakes/tmnt-shredder-1988', imageUrl: null,
         price: null, currency: 'USD', date: null, saleStatus: 'completed', completed: true,
         identityMatched: true, valuationEligible: false,
         exclusionReason: 'Price hidden until Hake’s login; retained as context only',
@@ -196,6 +196,50 @@ describe('Actual Goldin vintage-toy carded completeness route → wire → verif
     expect(candidate.metadataFieldComparisons.find((row: Row) => row.fieldKey === 'franchise')?.rankingContribution).toMatchObject({ potentialPoints: 15, awardedPoints: 15 });
     expect(candidate.metadataFieldComparisons.find((row: Row) => row.fieldKey === 'year')?.rankingContribution).toMatchObject({ potentialPoints: 5, awardedPoints: 5 });
     expect(candidate.exclusionReason).toMatch(/hidden|login|context/i);
+  });
+
+  it('Hake’s image is visually audited below the normal score threshold but remains context-only', async () => {
+    boundaries.llm.mockResolvedValue({ choices: [{ message: { content: JSON.stringify({ reviews: [{
+      candidateIndex: 0, verdict: 'match', confidence: 'high',
+      rationale: 'The Shredder figure, card backing, AFA holder, and numeric grade match the target image.',
+      visualEvidence: {
+        slabVisible: true, gradingLabelVisible: true, graderVisible: true,
+        numericGradeVisible: true, gradeMatches: true, rawOrLooseVisible: false,
+        characterMatches: true, backingCardMatches: true, identityMatches: true,
+      },
+    }] }) } }] });
+    const hakesTarget = {
+      title: 'Teenage Mutant Ninja Turtles Shredder Series 1/10', category: 'vintage_toys', itemType: 'action_figure',
+      grade: '85', certificationCompany: 'AFA', imageUrl: IMAGE, visualProvider: 'manus_forge' as const,
+      itemDetails: JSON.stringify({ toyName: 'Shredder', franchise: 'Teenage Mutant Ninja Turtles', year: '1988',
+        isGraded: 'Yes', grade: '85', certificationCompany: 'AFA' }),
+    };
+    const original = {
+      sourceId: 'hakes', provider: 'Hake’s Auctions', title: 'TEENAGE MUTANT NINJA TURTLES (1988) - SHREDDER SERIES 1/10 BACK AFA 85 NM+',
+      lotId: 'hakes-tmnt-shredder-1988', url: 'https://synthetic.invalid/hakes/tmnt-shredder-1988', imageUrl: 'https://example.test/toy-carded/hakes-shredder.jpg',
+      price: 750, winningBid: 625, buyerPremiumIncluded: true, buyerPremiumPercentage: 20,
+      currency: 'USD', date: '2026-11-20T00:00:00.000Z', saleStatus: 'completed', completed: true,
+      identityMatched: true, valuationEligible: false,
+    };
+    boundaries.specialist.mockResolvedValue({
+      status: 'success', source: 'hakes', label: 'Hake’s Auctions', query: 'synthetic TMNT query',
+      sales: [original], context: [], messages: ['Synthetic Hake’s structured-price record'], recordCap: 50,
+    });
+
+    const source = await caller().getSpecialistMarketplaceData({ ...hakesTarget, sourceId: 'hakes' }) as Row;
+    expect(boundaries.llm).toHaveBeenCalled();
+    expect(source.sales).toHaveLength(0);
+    expect(source.context).toHaveLength(1);
+    const candidate = source.context[0] as Row;
+    expect(candidate).toMatchObject({
+      price: 750, winningBid: 625, buyerPremiumPercentage: 20, buyerPremiumIncluded: true,
+      valuationEligible: false, evidenceDisposition: 'context_only', visualReviewStatus: 'match',
+      visualExecution: { state: 'completed', identity: { result: 'match' } },
+    });
+    expect(candidate.visualExecution.attempts.some((attempt: Row) => attempt.outcome === 'usable_review')).toBe(true);
+    expect(candidate.visualDifferences ?? []).toEqual([]);
+    expect(source.visualFilter.reviews[0]).toMatchObject({ verdict: 'match', confidence: 'high' });
+    boundaries.llm.mockClear();
   });
 
   it.each([true, false])('exact screenshot title earns real complete 10/title and rank 90, then CURRENT_SALES_PRIMARY (image=%s)', async (imagePresent) => {

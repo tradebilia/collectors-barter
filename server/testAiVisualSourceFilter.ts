@@ -11217,8 +11217,10 @@ type VisualSourceFilterArguments<T extends VisualSourceCandidate> = {
 		  /** Marketplace/eBay candidates only. Grading and reference sources use separate evidence contracts. */
 			  sourceRole: 'marketplace' | 'ebay';
 		  sourceLabel: string;
-  /** Owned route literal only; do not accept from browser DTOs or infer from labels. */
-  reviewBudgetRole?: 'sold_source' | 'context';
+	  /** Owned route literal only; do not accept from browser DTOs or infer from labels. */
+	  reviewBudgetRole?: 'sold_source' | 'context';
+	  /** Explicit audit mode; widens visual review only, never valuation admission. */
+	  reviewAllImageBearingCandidates?: boolean;
 		  targetImageUrl?: string | null;
 		  targetMetadata: string;
 		  visualProvider?: LlmProvider;
@@ -11249,7 +11251,24 @@ export async function filterVisualSourceCandidates<T extends VisualSourceCandida
   }
   const prepared = overlayMetadataRankingPopulation(args.rankingPopulation ? args.listings : population.listings as T[], population);
   const result = await filterPreparedVisualSourceCandidates({ ...args, targetMetadata, listings: prepared, rankingPopulation: population });
-  const project = (listings: T[]) => overlayMetadataRankingPopulation(listings, population!).map((listing) => withMetadataFieldComparisons(targetMetadata, listing));
+  const project = (listings: T[]) => overlayMetadataRankingPopulation(listings, population!).map((listing) => {
+    const projected = withMetadataFieldComparisons(targetMetadata, listing);
+    // Metadata display snapshots intentionally exclude invocation-owned visual
+    // receipts. Preserve the review result while reprojecting score fields.
+    return {
+      ...projected,
+      ...(listing.visualExecution ? { visualExecution: listing.visualExecution } : {}),
+      ...(listing.visualAudit ? { visualAudit: listing.visualAudit } : {}),
+      ...(listing.visualReviewStatus ? { visualReviewStatus: listing.visualReviewStatus } : {}),
+      ...(listing.visualRequirement ? { visualRequirement: listing.visualRequirement } : {}),
+      ...(listing.visualReviewRationale ? { visualReviewRationale: listing.visualReviewRationale } : {}),
+      ...(listing.visualDifferences ? { visualDifferences: listing.visualDifferences } : {}),
+      ...(listing.visualEvidence ? { visualEvidence: listing.visualEvidence } : {}),
+      ...(listing.evidenceDisposition ? { evidenceDisposition: listing.evidenceDisposition } : {}),
+      ...(listing.evidenceReasons ? { evidenceReasons: listing.evidenceReasons } : {}),
+      ...(typeof listing.valuationEligible === 'boolean' ? { valuationEligible: listing.valuationEligible } : {}),
+    } as T;
+  });
   return { ...result, listings: project(result.listings),
     ...(result.contextListings ? { contextListings: project(result.contextListings) } : {}) };
 }
@@ -11285,8 +11304,12 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
       const rank = listing.metadataRanking;
       const index = rank ? indexByOccurrence.get(JSON.stringify([rank.populationId, rank.sourceId, rank.occurrenceKey])) : undefined;
       const receipt = index === undefined ? undefined : executionReceipts.get(index);
-      return { ...listing, visualExecution: receipt ? terminalVisualExecution(receipt)
-        : { ...undispatchedVisualExecution("legacy_unknown"), state: "unknown" as const } } as T;
+      const existingExecution = listing.visualExecution;
+      const execution = receipt && receipt.attempts.length > 0 ? terminalVisualExecution(receipt)
+        : existingExecution && existingExecution.attempts.length > 0 ? terminalVisualExecution(existingExecution)
+        : receipt ? terminalVisualExecution(receipt)
+        : ({ ...undispatchedVisualExecution("legacy_unknown"), state: "unknown" as const } as VisualExecution);
+      return { ...listing, visualExecution: execution } as T;
     });
     const listings = project(result.listings);
     const contextListings = result.contextListings ? project(result.contextListings) : undefined;
@@ -11380,6 +11403,14 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
   let itemTypeRankedItems = new Map<number, T>();
   const allCandidates = selectionPreparation.allCandidates;
   let rankedSelection = selectionPreparation.rankedSelection;
+  if (args.reviewAllImageBearingCandidates && rankedSelection) {
+    const selected = rankedSelection.ranked.filter((candidate) =>
+      !preVisualExcludedIndexes.has(candidate.candidateIndex) && candidate.imageUrls.length > 0);
+    const selectedIndexes = new Set(selected.map((candidate) => candidate.candidateIndex));
+    rankedSelection = { ...rankedSelection, selected,
+      excluded: rankedSelection.ranked.filter((candidate) => !selectedIndexes.has(candidate.candidateIndex)).map((candidate) => candidate.item),
+      cap: selected.length } as typeof rankedSelection;
+  }
   if (args.reviewBudgetRole === 'sold_source' && rankedSelection) {
     const minimum = selectionPreparation.minimumMetadataScore!;
     const eligible = rankedSelection.ranked.filter(candidate => !preVisualExcludedIndexes.has(candidate.candidateIndex)

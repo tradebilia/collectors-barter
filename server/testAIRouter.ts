@@ -3434,6 +3434,42 @@ export const testAIRouter = router({
           context: attachCanonicalProvenance('weiss', resultWithComparisons.context.map((record) => mapNamedSourceEconomics('weiss', record, { partition: 'context', role })), { query: result.query }),
         };
       }
+      if (input.sourceId === 'hakes' && resultWithComparisons.status === 'success') {
+        const candidateRecords = [...resultWithComparisons.sales, ...resultWithComparisons.context].map((record) => ({
+          ...record,
+          imageUrl: visualSourceCandidateImage(record),
+        }));
+        // Hake’s is reviewed for image evidence even when its metadata score
+        // is below the normal Vintage Toys visual minimum. This is audit-only:
+        // source activation remains separate and Hake’s cannot enter valuation.
+        const visualFilter = await filterVisualSourceCandidates({
+          sourceRole: 'marketplace',
+          sourceLabel: 'Hake’s specialist auction records',
+          targetImageUrl: input.imageUrl,
+          visualProvider: input.visualProvider,
+          targetMetadata,
+          listings: candidateRecords,
+          rankingPopulation: sourceMetadataRankingPopulation(candidateRecords, input.sourceId, targetMetadata),
+          reviewAllImageBearingCandidates: true,
+        });
+        const forceContextOnly = (record: any) => ({
+          ...record,
+          evidenceDisposition: 'context_only',
+          valuationEligible: false,
+          evidenceReasons: [
+            ...(Array.isArray(record.evidenceReasons) ? record.evidenceReasons : []),
+            'Hake’s remains context-only until source activation is separately approved.',
+          ],
+        });
+        const reviewed = [...visualFilter.listings, ...(visualFilter.contextListings ?? [])].map(forceContextOnly);
+        return {
+          ...resultWithComparisons,
+          sales: [],
+          context: reviewed,
+          visualReviewListings: reviewed,
+          visualFilter,
+        };
+      }
       if (input.sourceId !== 'goldin' || resultWithComparisons.status !== 'success') return resultWithComparisons;
 
       const candidateRecords = [...resultWithComparisons.sales, ...resultWithComparisons.context].map((record) => ({
