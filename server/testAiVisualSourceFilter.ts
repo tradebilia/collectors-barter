@@ -1993,9 +1993,16 @@ function hasExplicitGraderConflict(rationale: string, targetMetadata: string): b
 function hasHardVisualIdentityConflict(review: VisualSourceReview, targetMetadata: string): boolean {
   const evidence = decidingVisualEvidence(review);
   if (evidence?.identityMatches === false || evidence?.artworkMatches === false) return true;
+  const targetIsGraded = !hasExplicitlyUngradedTarget(targetMetadata)
+    && ((metadataValue(targetMetadata, "grade") && !/^(?:unknown|none|n\/a)$/i.test(metadataValue(targetMetadata, "grade")))
+      || (metadataValue(targetMetadata, "certificationCompany") && !/^(?:unknown|other|none|n\/a)$/i.test(metadataValue(targetMetadata, "certificationCompany"))));
+  // A visible raw/loose candidate cannot match a graded target. This is an
+  // objective state conflict, not an unreadable review, even when the model's
+  // overall verdict is conservative.
+  if (targetIsGraded && evidence?.rawOrLooseVisible === true) return true;
   const isVideoGame = normalizedChoice(metadataValue(targetMetadata, "category")) === "video_games";
   return (review.visualDifferences ?? []).some((difference) => {
-    if (!/material|hard|mandatory|conflict|mismatch/i.test(difference.impact)) return false;
+    if (!/major|material|hard|mandatory|conflict|mismatch/i.test(difference.impact)) return false;
     const field = normalizedChoice(difference.field);
     if (/serial|barcode|qr_code|tracking|(?:certification|certificate|cert)[_-](?:id|number)|holder[_-]id/.test(field)) return false;
     if (!/identity|artwork|cover|game|platform|grade|grading|label|grader|certification|holder|slab|form|edition|variant|qualifier/.test(field)) return false;
@@ -2252,12 +2259,13 @@ export function applyVisualSourceReviews<T extends VisualSourceCandidate>(
       const mintAssessment = options?.targetMetadata ? coinMintMarkVisualAssessment(options.targetMetadata, listing, decidingVisualEvidence(review), review.visualDifferences) : undefined;
       const hardCoinMintMarkConflict = mintAssessment?.state === "conflict";
       const unresolvedCoinMintMark = mintAssessment?.state === "unresolved";
-      const warningReview = review.verdict === "mismatch" || hardCoinMintMarkConflict || (options?.requireExactMatch && review.verdict !== "match") || (!options?.visualAcceptanceIsFinal && options?.requireCoinExactMatch && options.targetMetadata && !hasCompletedCoinAdjudication(review, options.targetMetadata, String(listing.title ?? "")));
+      const hardVisualConflict = options?.targetMetadata ? hasHardVisualIdentityConflict(review, options.targetMetadata) : false;
+      const warningReview = review.verdict === "mismatch" || hardVisualConflict || hardCoinMintMarkConflict || (options?.requireExactMatch && review.verdict !== "match") || (!options?.visualAcceptanceIsFinal && options?.requireCoinExactMatch && options.targetMetadata && !hasCompletedCoinAdjudication(review, options.targetMetadata, String(listing.title ?? "")));
       const executorReceipt = options?.executionReceipts?.get(index);
       const actualResponse = executorReceipt?.attempts.some((attempt) => attempt.outcome === "usable_review") === true;
       const visualExecution: VisualExecution = {
         ...(executorReceipt ?? { ...undispatchedVisualExecution("legacy_unknown"), state: "unknown" as const }),
-        ...(hardCoinMintMarkConflict ? { hardExclusion: true } : {}),
+        ...(hardVisualConflict || hardCoinMintMarkConflict ? { hardExclusion: true } : {}),
         identity: {
           result: !actualResponse && executorReceipt ? "manual_unknown"
             : review.verdict === "mismatch" ? "mismatch"
@@ -2268,7 +2276,7 @@ export function applyVisualSourceReviews<T extends VisualSourceCandidate>(
       };
       if (executorReceipt) {
         executorReceipt.identity = visualExecution.identity;
-        if (hardCoinMintMarkConflict) executorReceipt.hardExclusion = true;
+        if (hardVisualConflict || hardCoinMintMarkConflict) executorReceipt.hardExclusion = true;
       }
       return {
         ...cleanConfirmedDisneyListing,
@@ -2280,11 +2288,13 @@ export function applyVisualSourceReviews<T extends VisualSourceCandidate>(
         ...(decidingVisualEvidence(review) ? { visualEvidence: decidingVisualEvidence(review) } : {}),
         ...(warningReview || unresolvedCoinMintMark
           ? {
-              evidenceDisposition: hardCoinMintMarkConflict ? "rejected_objective_conflict" : "warning_review",
-              ...(hardCoinMintMarkConflict ? {
+              evidenceDisposition: hardVisualConflict || hardCoinMintMarkConflict ? "rejected_objective_conflict" : "warning_review",
+              ...(hardVisualConflict || hardCoinMintMarkConflict ? {
                 hardException: true,
                 valuationEligible: false,
-                visualAdmissionReason: mintAssessment.reason,
+                visualAdmissionReason: hardVisualConflict
+                  ? "Visual review found a material identity conflict, including a graded/raw or packaging-state difference."
+                  : mintAssessment?.reason ?? "Visual review found an objective identity conflict.",
               } : {}),
               ...(unresolvedCoinMintMark ? { valuationEligible: false, visualAdmissionReason: mintAssessment.reason } : {}),
               ...(!hardCoinMintMarkConflict && !unresolvedCoinMintMark && options?.requireCoinExactMatch && options.targetMetadata
@@ -2613,7 +2623,9 @@ export function normalizeVisualSourceCandidate(listing: VisualSourceCandidate): 
     imageUrls,
     providerReference: providerReference || null,
     quantity: quantityValue ?? null,
-    grade: candidateMetadataValue(listing, details, ["grade", "numericGrade", "professionalGrade"]),
+    // Invalid structured values such as 198 are discarded here. The shared
+    // title-evidence path can then supply a valid title grade instead.
+    grade: candidateValidGradeValue(listing, details),
     grader: candidateMetadataValue(listing, details, ["certificationCompany", "gradingCompany", "grader"]),
     isGraded: candidateMetadataValue(listing, details, ["isGraded", "graded"]),
     condition: candidateMetadataValue(listing, details, ["condition", "mediaCondition"]),
@@ -2639,6 +2651,17 @@ function candidateStructuredDetails(listing: VisualSourceCandidate): Record<stri
 /** A placeholder direct field must not hide the same fact in provider details. */
 function candidateMetadataValue(listing: VisualSourceCandidate, details: Record<string, unknown>, aliases: string[]): string {
   return readMetadataValue(listing, aliases) || readMetadataValue(details, aliases);
+}
+
+function candidateValidGradeValue(listing: VisualSourceCandidate, details: Record<string, unknown>): string {
+  const category = String(readMetadataValue(listing, ['category']) || readMetadataValue(details, ['category']) || '');
+  for (const record of [listing, details]) {
+    for (const alias of ['grade', 'numericGrade', 'professionalGrade', 'finalGrade']) {
+      const value = readMetadataValue(record, [alias]);
+      if (value && parseComparableGrade(value, { allowBareNumeric: true, category })) return value;
+    }
+  }
+  return '';
 }
 
 function comparisonFieldLabel(key: string): string {
@@ -4369,6 +4392,15 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
             const titleYear = canonicalCandidateTitle(listing).match(/\b(?:18|19|20)\d{2}\b/)?.[0];
             if (titleYear) titleDerivedValue = titleYear;
           }
+          if (toyAssessment && toyEvidenceField === 'packagingType'
+            && toyAssessment.status === 'match'
+            && compareVintageToyFieldValues('packagingType', targetValue, titleDerivedValue) === 'match'
+            && vintageToyIdentityIsUnknown(candidateValue)) {
+            // MOC (Mint on Card) is the marketplace spelling of Carded.
+            // Show the canonical field value in the row so the visible result
+            // cannot say Unknown while awarding the title-derived match.
+            candidateValue = targetValue;
+          }
           const fieldLabel = movieContext && /^(?:title|movieTitle|boxSetName|seriesName)$/i.test(key)
             ? 'Movie title' : toyComponent?.scorerField === 'toyNameCharacter' ? 'Toy Name / Character' : singleCoinComponent?.label ?? comparisonFieldLabel(key);
 					const normalizedFieldLabel = fieldLabel.trim().toLowerCase();
@@ -4904,14 +4936,18 @@ function candidateExplicitGradingState(listing: VisualSourceCandidate): Explicit
   if (structured) return structured;
   const candidateGrade = readMetadataValue(details, ["grade", "numericGrade", "finalGrade", "professionalGrade"]);
   const candidateGrader = readMetadataValue(details, ["certificationCompany", "gradingCompany", "grader"]);
-  if (candidateGrade && candidateGrader && !/^(?:raw|ungraded|unknown|none|n\/?a)$/i.test(candidateGrade) && !/^(?:raw|ungraded|unknown|none|n\/?a)$/i.test(candidateGrader)) return "graded";
+  if (candidateGrade && candidateGrader && !/^(?:raw|ungraded|unknown|none|n\/a)$/i.test(candidateGrade) && !/^(?:raw|ungraded|unknown|none|n\/a)$/i.test(candidateGrader)) return "graded";
   const title = canonicalCandidateTitle(listing);
-  if (/\b(?:PSA|AFA|CGC|CBCS|BGS|SGC|PCGS|NGC|WATA|VGA)\s*(?:graded\s*)?(?:[A-Z]{1,3}\s*)?\d{1,3}(?:\.\d+)?\b|\b(?:graded|slabbed|encapsulated)\b/i.test(title)) return "graded";
+  // CAS and UKG are established Vintage Toys graders and use the same
+  // grader-plus-numeric syntax as AFA (for example, "CAS 80+"). Keep this
+  // bounded to an actual grader/grade claim so unrelated numbers in a title
+  // do not become grading evidence.
+  if (/\b(?:PSA|AFA|CGC|CBCS|BGS|SGC|PCGS|NGC|WATA|VGA|CAS|UKG)\s*(?:graded\s*)?(?:[A-Z]{1,3}\s*)?\d{1,3}(?:\.\d+)?\+?\b|\b(?:graded|slabbed|encapsulated)\b/i.test(title)) return "graded";
   if (/\b(?:raw|ungraded|un[- ]slabbed|no\s+(?:slab|holder))\b/i.test(title)) return "raw";
   return null;
 }
 
-function explicitGradingStateConflict(targetMetadata: string, listing: VisualSourceCandidate): string | null {
+export function explicitGradingStateConflict(targetMetadata: string, listing: VisualSourceCandidate): string | null {
   if (isDisneyPinsMetadata(targetMetadata)) return null;
   const targetState = targetExplicitGradingState(targetMetadata);
   const candidateState = candidateExplicitGradingState(listing);
@@ -5859,7 +5895,12 @@ function vintageToyCandidateValue(listing: VisualSourceCandidate, aliases: strin
       if (structuredValue && candidateText(structuredValue).toLowerCase().replace(/[^a-z0-9]+/g, "") !== compactDirect) return candidateText(structuredValue);
       continue;
     }
-    if (value != null && candidateText(value)) return candidateText(value);
+    // Transported forms often include the literal placeholder "Unknown".
+    // It is missing evidence, not an explicit marketplace declaration. Skip
+    // it so a real structured alias or the bounded title parser can speak for
+    // the field; a genuinely contrary value (for example Skeletor) remains
+    // authoritative and continues to produce a conflict.
+    if (value != null && candidateText(value) && !vintageToyIdentityIsUnknown(value)) return candidateText(value);
   }
   return "";
 }
@@ -5903,7 +5944,7 @@ function vintageToyIdentityConflict(targetMetadata: string, listing: VisualSourc
   const addState = (label: string, target: unknown, aliases: string[]) => checks.push([label, target, aliases, "state"]);
   const addYear = (label: string, target: unknown, aliases: string[]) => checks.push([label, target, aliases, "year"]);
   if (targetType === "action figure/doll") {
-    addText("toy name or character", targetDetails.toyNameCharacter ?? extractTargetTitle(targetMetadata), ["toyNameCharacter", "toyName", "character", "name", "title"]);
+    addText("toy name or character", targetDetails.toyNameCharacter ?? targetDetails.toyName ?? targetDetails.character ?? extractTargetTitle(targetMetadata), ["toyNameCharacter", "toyName", "character", "name", "title"]);
     addText("brand", targetDetails.brand, ["brand", "manufacturer"]);
     addText("franchise", targetDetails.franchise, ["franchise", "series"]);
     addYear("year", targetDetails.year, ["year", "releaseYear"]);
@@ -5966,6 +6007,33 @@ function vintageToyIdentityConflict(targetMetadata: string, listing: VisualSourc
     const title = canonicalCandidateTitle(listing);
     for (const [label, targetValue, aliases, kind] of checks) {
       if (targetValue == null || !candidateText(targetValue)) continue;
+      if (label === "toy name or character" && vintageToyTitleIdentityConfirms(targetValue, title)) {
+        // The legacy alias list also contains marketplace fields such as
+        // `name` and `title`, which can turn an otherwise matching listing
+        // into a false aggregate mismatch. A bounded title match is final
+        // evidence when the candidate has no explicit structured character;
+        // an explicit contrary structured character must still proceed to the
+        // normal conflict comparison below.
+        const candidateDetails = candidateStructuredDetails(listing);
+        const explicitCharacter = ["toyNameCharacter", "toyName", "character"]
+          .map(alias => readMetadataValue(candidateDetails, [alias]))
+          .find(value => !vintageToyIdentityIsUnknown(value));
+        if (!explicitCharacter) continue;
+      }
+      const evidenceField = label === "toy name or character" ? "toyNameCharacter"
+        : label === "brand" ? "brand"
+          : label === "franchise" ? "franchise"
+            : label === "year" ? "year"
+              : label === "packaging type" ? "packagingType" : null;
+      // The score/table path and the pre-vision gate must use one
+      // determination. A title-confirmed Darth Vader or MOC/Carded value
+      // therefore cannot be reinterpreted as a conflict by this older token
+      // path. An explicit contrary structured observation still produces
+      // assessment.status === "different" and remains a real conflict.
+      if (evidenceField && isVintageToyEvidenceField(evidenceField)) {
+        const assessment = vintageToyFieldAssessment(targetMetadata, listing, evidenceField);
+        if (assessment.status === "match") continue;
+      }
       const candidateValue = vintageToyCandidateValue(listing, aliases);
       if (targetType === "board game/puzzle" && label === "publisher or brand") {
         // Publisher/brand is useful comparison and scoring evidence for Board
@@ -6047,8 +6115,13 @@ function vintageToyIdentityConflict(targetMetadata: string, listing: VisualSourc
       ? vintageToyIdentityValuesConflict(targetValue, comparisonValue)
       : vintageToyValuesConflict(targetValue, candidateValue || (label === "brand" ? "" : title));
     if (comparisonValue && identityConflict) {
-      if (label === "toy name or character" && (vintageToyScratchCatTitleConfirms(targetValue, title)
-        || (vintageToyIdentityIsUnknown(candidateValue) && vintageToyTitleIdentityConfirms(targetValue, title)))) continue;
+      if (label === "toy name or character") {
+        const explicitCharacter = ["toyNameCharacter", "toyName", "character"]
+          .map(alias => readMetadataValue(candidateStructuredDetails(listing), [alias]))
+          .find(value => !vintageToyIdentityIsUnknown(value));
+        if (vintageToyScratchCatTitleConfirms(targetValue, title)
+          || (!explicitCharacter && vintageToyTitleIdentityConfirms(targetValue, title))) continue;
+      }
       // Some marketplace feeds put the entire character assortment in a
       // single Toy Name / Character aspect (for example, every figure in a
       // Masters of the Universe wave). That broad aspect is not a claim that
@@ -7048,7 +7121,11 @@ export function buildDeclaredIdentityReviews<T extends VisualSourceCandidate>(
         if (vintageToy && vintageToyTargetItemType(targetMetadata) === "board game/puzzle"
           && ["publisher", "publisherbrand", "brand"].includes(normalizedFieldKey(materialConflict.field))) return false;
         if (vintageToy && normalizedFieldKey(materialConflict.field) === "toynamecharacter") {
-          const targetIdentity = targetDetails.toyNameCharacter ?? targetDetails.toyName ?? targetDetails.character;
+          // The score/table path falls back to the target title when the
+          // structured target identity is absent. The final material-conflict
+          // path must use that same identity, otherwise a matching title can
+          // score 25 points but still be blocked as a false character diff.
+          const targetIdentity = targetDetails.toyNameCharacter ?? targetDetails.toyName ?? targetDetails.character ?? extractTargetTitle(targetMetadata);
           const structuredIdentity = vintageToyCandidateValue(listing, ["toyNameCharacter", "toyName", "character", "name"]);
           // If the structured identity is absent/Unknown, the title-derived
           // identity is the canonical evidence used by the comparison row.

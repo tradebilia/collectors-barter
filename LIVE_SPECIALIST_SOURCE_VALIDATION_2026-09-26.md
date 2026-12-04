@@ -29,7 +29,6 @@
 | **Raritan Past Auctions** | Stamps | Auction 105 Lot 2; Auction 104 Lot 598 | **Verified** | Auction 104 Lot 598 publicly joined title, stable auction/lot key, *Sold for US$3,750*, date, and 15% premium exclusion. This confirmed the earlier missing title/currency was a route-specific problem, not a source-wide blocker. |
 | **Omega Auctions** | Music | Beatles Autograph Book Lot 302; Sex Pistols *Never Mind the Bollocks* Lot 793 | **Verified** | A direct public completed-lot page exposed stable lot ID/URL, title, *Sold*, auction date, £1,100, and **Hammer Price** wording. |
 | **Bertoia Auctions** | Vintage Toys | Spring Signature 2025 Lot 43; Holiday Exclusive 2024 Lot 24 | **Partial** | Official PDFs expose lot, date, dollar amount, and 20% premium-included wording; public catalog routes render unhydrated template placeholders rather than a reliable title-to-lot join or canonical completed-lot page. |
-| **Morphy Auctions** | Vintage Toys | Hansel & Gretel Cast Iron Bank Lot 1001; Japanese Smoking Robot Lot 2414 | **Verified** | Both public closed-lot pages exposed title, stable ID, completed date, USD final price, **Final prices include buyers premium**, and condition. |
 | **Theriault’s Archive** | Vintage Toys | Schoenhut Arabian Camel listing 87064; Iki-ningyo Peddler listing 706 | **Verified** | Both public archived records exposed title, stable listing/lot ID, sold state, event date, dollar amount, and available condition context. |
 | **Propstore** | Movies | *Cast Away* Wilson Stock 139035; *Jurassic Park* Mosquito in Amber Lot 208869 | **Partial** | A public top-seller/results route exposes title, stable ID, *SOLD FOR*, date, and $403,200; ordinary completed lot pages gate the winning price behind login. The public price field is therefore inconsistent. |
 | **Poster Auctions International** | Movies | *Die Rache im Goldtal* Lot 239; *Godzilla: King of the Monsters* Lot 129 | **Verified** | The official `posterauctions.com` archive—not the older client-rendered host—returned two public film-poster results with title, stable lot route, date, dollar result, and buyer-premium context. |
@@ -52,7 +51,6 @@ The following **16 technically validated sources** can move to source-specific, 
 4. Cherrystone Realizations
 5. Raritan Past Auctions
 6. Omega Auctions
-7. Morphy Auctions
 8. Theriault’s Archive
 9. Poster Auctions International
 11. ComicConnect

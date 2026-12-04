@@ -44,7 +44,7 @@ import { fetchMarketNewsForItems, getMarketNewsFeedRegistry } from './marketNews
 import { applyHighConfidenceVisualFields, buildFieldCompletionPrompt, extractFieldCompletionText, FIELD_COMPLETION_RESPONSE_FORMAT, FIELD_COMPLETION_SYSTEM, getFieldTableForItem, normalizeFieldCompletion, parseFieldCompletionJson, type FieldCompletionResult } from './testAiFieldCompletion';
 import { evaluateVisionImpact, type VisionReview, VISUAL_IDENTITY_RESPONSE_FORMAT } from './testAiVisionImpact';
 import { buildVisualComparableContext, buildVisualComparableQuery, VISUAL_COMPARABLE_QUERY_NOTE, type VisualComparableQuery } from './testAiVisualComparable';
-import { annotatePreVisualComparableScores, applyDeclaredIdentityFilter, autographMarketExclusionReason, autographMarketRelevanceScore, autographValuationEligibility, buildMetadataFieldComparisons, buildVisualTargetMetadata, decidingVisualEvidence, filterVisualSourceCandidates, prepareVisualSourceReviewOpportunity, gradedVisualEvidenceIsConfirmed, hasExplicitlyUngradedTarget, isAutographSignedItemTarget, originalArtMarketRelevanceScore, promoteEbayImageUrl, visualSourceCandidateImage, VISUAL_REVIEW_MAX_CANDIDATES, withMetadataFieldComparisons, type VisualSourceReview, videoGameTargetTypeLabel } from './testAiVisualSourceFilter';
+import { annotatePreVisualComparableScores, applyDeclaredIdentityFilter, autographMarketExclusionReason, autographMarketRelevanceScore, autographValuationEligibility, buildMetadataFieldComparisons, buildVisualTargetMetadata, decidingVisualEvidence, explicitGradingStateConflict, filterVisualSourceCandidates, prepareVisualSourceReviewOpportunity, gradedVisualEvidenceIsConfirmed, hasExplicitlyUngradedTarget, isAutographSignedItemTarget, originalArtMarketRelevanceScore, promoteEbayImageUrl, visualSourceCandidateImage, VISUAL_REVIEW_MAX_CANDIDATES, withMetadataFieldComparisons, type VisualSourceReview, videoGameTargetTypeLabel } from './testAiVisualSourceFilter';
 import { autographReplicaReasonFromText } from '../shared/testAiAutographEvidence';
 import { metadataConflictReviewReason } from '../shared/testAiMetadataConflict';
 import { coinSetMaterialMetadataConflicts } from './testAiVisualSourceFilter';
@@ -425,7 +425,19 @@ export function extractGradeFromTitle(title: string, sourceCategory?: string): E
   if (hasExcludedSourceTitleGradeClaim(title)) return null;
   const pattern = new RegExp(`\\b(${gradeProviderPattern})(?=\\b|\\d)\\s*[:=-]?\\s*(?:graded?\\s*)?\\(?\\s*((?:[QC]\\s*)?${TITLE_GRADE_OBSERVATION_PATTERN})(?![\\d.+])`, 'gi');
   const claims: Array<{ grade: ExtractedGrade; comparable: ComparableGrade }> = [];
+  const normalizedSourceCategory = sourceCategory?.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const slashConditionAllowed = normalizedSourceCategory === 'vintagetoys'
+    || (!sourceCategory && /\bAFA(?=\b|\d)/i.test(title));
+  const slashConditionPattern = new RegExp(`\\b(${gradeProviderPattern})(?=\\b|\\d)\\s*[:=-]?\\s*(?:graded?\\s*)?(?:grade\\s*[:=-]?\\s*)?(?:(?:EX|EF|XF|NM|MT|FN|VG|G)(?:\\+{0,3})\\s*/\\s*)+(?:EX|EF|XF|NM|MT|FN|VG|G)(?:\\+{0,3})\\s*((?:[QC]\\s*)?\\d{1,3}(?:\\.\\d+)?\\+?)(?![\\d.+])`, 'gi');
+  const hasSlashCondition = slashConditionAllowed && slashConditionPattern.test(title);
+  slashConditionPattern.lastIndex = 0;
+  for (const match of slashConditionAllowed ? title.matchAll(slashConditionPattern) : []) {
+    const comparable = parseComparableGrade(match[2].trim(), { allowBareNumeric: true });
+    if (!comparable || comparable.qualifierUncertain) continue;
+    claims.push({ comparable, grade: normalizeExtractedGrade(undefined, match[2].match(/\d{1,3}(?:\.\d+)?/)?.[0] ?? '', comparable.plus ? '+' : '') });
+  }
   for (const match of title.matchAll(pattern)) {
+    if (hasSlashCondition) continue;
     const before = title.slice(Math.max(0, (match.index ?? 0) - 48), match.index);
     if (/\b(?:not|no|non|without|fake|faux|replica|reproduction)(?:[-\s]+(?:a|an|by|for|grade|graded))?[-\s]*$/i.test(before)) continue;
     const following = title.slice((match.index ?? 0) + match[0].length);
@@ -3400,7 +3412,7 @@ export const testAIRouter = router({
   // context-only until source-specific price-basis and signed-admission work is complete.
   getSpecialistMarketplaceData: protectedProcedure
     .input(z.object({
-      sourceId: z.enum(['ngc', 'rumsey', 'cherrystone', 'raritan', 'morphy', 'theriaults', 'poster_auctions', 'university_archives', 'swann', 'rr_auction', 'alexander_historical', 'goldin', 'weiss', 'heritage', 'hakes', 'lcg', 'nate_sanders', 'tcgplayer_reef', 'comic_book_realm']),
+      sourceId: z.enum(['ngc', 'rumsey', 'cherrystone', 'raritan', 'theriaults', 'poster_auctions', 'university_archives', 'swann', 'rr_auction', 'alexander_historical', 'goldin', 'weiss', 'heritage', 'hakes', 'lcg', 'nate_sanders', 'tcgplayer_reef', 'comic_book_realm']),
       title: z.string(), category: z.string(), grade: z.string().nullish(), condition: z.string().nullish(),
       certificationCompany: z.string().nullish(), itemDetails: z.string().nullish(), itemType: z.string().nullish(), imageUrl: z.string().url().nullish(), sourceUrl: z.string().url().nullish(),
       historyWindow: z.enum(['recent_12_months', 'historical', 'all']).optional(),
@@ -3540,24 +3552,31 @@ export const testAIRouter = router({
       // truth instead of retaining zero-point pre-scoring rows.
       const scoredGoldinRecords = annotatePreVisualComparableScores(candidateRecords, targetMetadata)
         .map((record) => withMetadataFieldComparisons(targetMetadata, record));
-      const metadataOnlyGoldin = scoredGoldinRecords.map((record: any) => ({
+      const metadataOnlyGoldin = scoredGoldinRecords.map((record: any) => {
+        const gradingConflict = explicitGradingStateConflict(targetMetadata, record);
+        const hardGradingExclusion = Boolean(gradingConflict);
+        return {
           ...record,
           visualRequirement: autographTarget ? 'not_required_autograph_market_context' : 'not_required_goldin_metadata',
           visualReviewStatus: 'not_reviewed',
-          visualReviewRationale: autographTarget
+          visualReviewRationale: gradingConflict ?? (autographTarget
             ? 'Goldin signed-item records are market context only and are not sent to visual review.'
-            : 'Goldin non-autograph records bypass visual review; completed-sale and metadata identity checks are used instead.',
-          visualExecution: createNotDispatchedVisualExecution('workflow_context_only'),
-          evidenceDisposition: !autographTarget && record.completed && record.identityMatched && record.valuationEligible
+            : 'Goldin non-autograph records bypass visual review; completed-sale and metadata identity checks are used instead.'),
+          visualExecution: createNotDispatchedVisualExecution(hardGradingExclusion ? 'universal_pre_visual_hold' : 'workflow_context_only', { hardExclusion: hardGradingExclusion }),
+          evidenceDisposition: hardGradingExclusion ? 'rejected_objective_conflict' : !autographTarget && record.completed && record.identityMatched && record.valuationEligible
             ? 'valuation_eligible' : 'context_only',
-          valuationEligible: Boolean(!autographTarget && record.completed && record.identityMatched && record.valuationEligible),
-          evidenceReasons: !autographTarget && record.completed && record.identityMatched && record.valuationEligible
+          valuationEligible: Boolean(!hardGradingExclusion && !autographTarget && record.completed && record.identityMatched && record.valuationEligible),
+          evidenceReasons: hardGradingExclusion
+            ? [`Hard exclusion: ${gradingConflict}`]
+            : !autographTarget && record.completed && record.identityMatched && record.valuationEligible
             ? ['Goldin record passed completed-sale, USD price, date, and metadata identity checks; no listing image was available for review.']
             : [record.exclusionReason ?? (autographTarget
               ? 'Goldin signed-item records are context-only.'
               : 'Goldin record did not pass the completed-sale or metadata identity checks.')],
-        })).map((record) => {
+        };
+      }).map((record) => {
           if (input.category.trim().toLowerCase().replace(/[\s-]+/g, '_') !== 'vintage_toys') return record;
+          if (record.visualExecution?.hardExclusion === true || record.evidenceDisposition === 'rejected_objective_conflict') return record;
           // Generic non-visual source proof does not sign provider metadata.
           // Preserve actual contrary Carded facts as a restrictive disposition
           // before sealing; never restore unsigned metadata at normalization.

@@ -38,6 +38,14 @@ const compactCases = [
 
 // These exercise real production helpers, not copies of their regexes.
 describe('compact grade title repair: shared and router consumers', () => {
+  it('uses the final numeric grade when a Vintage Toys title includes an AFA condition range', () => {
+    const title = '1989 Hasbro AFA NM+/MT 90';
+    expect(parseSourceGradeFromTitle(title, { category: 'vintage_toys' })).toMatchObject({ grade: '90', grader: 'AFA', comparable: { numeric: '90', designation: null } });
+    expect(extractGradeFromTitle(title, 'vintage_toys')).toBe(90);
+    expect(extractGradeFromTitle('1989 Hasbro AFA 90', 'vintage_toys')).toBe(90);
+    expect(extractGradeFromTitle('1989 Hasbro AFA NM 80', 'vintage_toys')).toBe('NM80');
+  });
+
   it.each(compactCases)('reads $title identically to its spaced form', ({ title, spaced, provider, grade, numeric, category }) => {
     const source = parseSourceGradeFromTitle(title, { category });
     expect(source).toMatchObject({ grader: provider, comparable: { numeric: grade, qualifierUncertain: false } });

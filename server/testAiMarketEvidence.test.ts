@@ -81,6 +81,13 @@ describe('server-owned analysis market evidence normalization', () => {
     });
   });
 
+  it('preserves visual grading evidence when no server identity approval exists', () => {
+    const result = normalizeSale(sale({ visualEvidence: {
+      rawOrLooseVisible: true, slabVisible: false, gradingLabelVisible: false, graderVisible: false,
+    } }));
+    expect(result.sale.visualEvidence).toMatchObject({ rawOrLooseVisible: true, slabVisible: false, gradingLabelVisible: false, graderVisible: false });
+  });
+
   it.each([undefined, null, '', ' \t ', NaN, Infinity, -Infinity, 'not a price', 'Infinity'])
   ('preserves unavailable unverified raw prices as null (%s) with invalid-price blockers', (price) => {
     const input = { ...sale(), provenanceToken: null, price };

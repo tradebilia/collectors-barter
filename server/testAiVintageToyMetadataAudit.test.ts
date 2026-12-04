@@ -62,6 +62,19 @@ describe('Vintage Toy smart metadata evidence audit', () => {
     const { output } = run({ franchise: a }, { title: 'Batmobile', itemDetails: { franchise: b } });
     expect(points(output, 'franchise')).toBe(0); expect(row(output, 'franchise').status).not.toBe('match');
   });
+  it('treats GI Joe punctuation and official subtitle variants as the same franchise across scoring and admission', () => {
+    const metadata = target({ toyNameCharacter: 'Snake Eyes', brand: 'Hasbro', franchise: 'GI Joe', year: '1982' }, 'action_figure', 'Snake Eyes');
+    const candidate = {
+      title: 'Vintage 1982 Snake Eyes Straight Arm G.I. Joe 100% Complete Action Figure',
+      itemDetails: { franchise: 'G.I. Joe A Real American Hero' },
+      localizedAspects: [{ name: 'Franchise', value: 'G.I. Joe' }, { name: 'Series', value: 'G.I. Joe A Real American Hero' }],
+    };
+    const { output } = run({ toyNameCharacter: 'Snake Eyes', brand: 'Hasbro', franchise: 'GI Joe', year: '1982' }, candidate, 'action_figure', 'Snake Eyes');
+    expect(row(output, 'franchise')).toMatchObject({ status: 'match', titleDerivedValue: expect.stringContaining('G.I. Joe'), rankingContribution: { awardedPoints: 15 } });
+    expect(row(output, 'franchise').candidateValue).not.toMatch(/^Conflicted/);
+    expect(findMaterialMetadataConflicts(metadata, candidate).filter(conflict => /franchise/i.test(conflict.field))).toEqual([]);
+    expect(buildDeclaredIdentityReviews([candidate], metadata)).toEqual([]);
+  });
   it('matches Playmates Toys with Playmates and TMNT with Teenage Mutant Ninja Turtles across all admission layers', () => {
     const metadata = target({
       toyNameCharacter: 'Scratch the Cat',

@@ -661,7 +661,7 @@ function marketplaceKey(sale: MarketSale): string {
 const KNOWN_SERVER_ADAPTERS = new Set([
   '130point', 'sold_comps', 'mercari_sold_comps', 'the_card_api', 'cardsight_ai', 'lelands', 'pristine_auction', 'collect_auction', 'sirius_sports_auctions', 'sirius_sports_auctions',
   'pcgs_auction_results', 'comicconnect', 'goldin', 'weiss', 'nate_sanders',
-  'ngc', 'hakes', 'morphy', 'theriaults', 'rumsey',
+  'ngc', 'hakes', 'theriaults', 'rumsey',
   'cherrystone', 'raritan', 'poster_auctions', 'hipstamp', 'pricecharting', 'lcg',
 ]);
 
@@ -2395,7 +2395,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
     provenance: sale.provenance ?? null,
     visualReviewStatus: sale.visualReviewStatus ?? 'not_reviewed',
     visualReviewRationale: sale.visualReviewRationale ?? null,
-    visualEvidence: identityApproval?.decidingEvidence,
+    visualEvidence: identityApproval?.decidingEvidence ?? sale.visualEvidence,
     visualAudit: sale.visualAudit,
     visualDifferences: sale.visualDifferences,
     normalizedStructuredMetadata: identityApproval?.candidateIdentityFields,

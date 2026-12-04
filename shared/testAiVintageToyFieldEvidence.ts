@@ -136,6 +136,12 @@ function mastersUniverseFamily(value: string): string | null {
 function teenageMutantNinjaTurtlesFamily(value: string): string | null {
   return /^(?:teenage mutant ninja turtles|tmnt)$/.test(value) ? 'teenage mutant ninja turtles' : null;
 }
+function giJoeFamily(value: string): string | null {
+  // Provider feeds vary between "GI Joe", "G.I. Joe", and the official
+  // subtitle "G.I. Joe: A Real American Hero". These are one franchise;
+  // unrelated franchise names remain strict contradictions.
+  return /^g\s*i\s*joe(?:\s+a\s+real\s+american\s+hero)?$/.test(value.replace(/\s*:\s*/g, ' ').trim()) ? 'gi joe' : null;
+}
 export function compareVintageToyFieldValues(field: VintageToyEvidenceField, left: unknown, right: unknown): VintageToyFieldStatus {
   if (field === 'grade') return compareComparableGrades(left, right, { allowBareNumeric: true, category: 'vintage_toys' });
   if (!bare(left) || !bare(right)) return 'unknown';
@@ -157,6 +163,7 @@ export function compareVintageToyFieldValues(field: VintageToyEvidenceField, lef
   // strict contradictions.
   if (field === 'franchise' && mastersUniverseFamily(a) && mastersUniverseFamily(a) === mastersUniverseFamily(b)) return 'match';
   if (field === 'franchise' && teenageMutantNinjaTurtlesFamily(a) && teenageMutantNinjaTurtlesFamily(a) === teenageMutantNinjaTurtlesFamily(b)) return 'match';
+  if (field === 'franchise' && giJoeFamily(a) && giJoeFamily(a) === giJoeFamily(b)) return 'match';
   // eBay sometimes exposes the franchise as `Batman` and the related
   // localized Series aspect as `The Animated Series`. That qualifier is a
   // presentation of the Batman franchise, not a second competing franchise.
@@ -185,7 +192,7 @@ function actualTitlePhrase(title: string, value: string): string | null {
 }
 const COMPANIES = 'PSA|AFA|CAS|UKG|CGC|CBCS|BGS|BVG|BCCG|SGC|PCGS|NGC|WATA|VGA|HGA|CSG|ISA|GMA|PSE|ASG|PMG|ICG|ANACS|AMG';
 const KNOWN_BRANDS = ['Hot Wheels', 'Matchbox', 'Nintendo', 'Hasbro', 'Mattel', 'Playmates', 'Playmates Toys', 'Corgi', 'Tyco', 'Ty', 'Kenner', 'Steiff', 'Monogram', 'Texas Instruments', 'Parker Brothers'];
-const KNOWN_FRANCHISES = ['Hot Wheels', 'Matchbox', 'Nintendo', 'Batman', 'Batmania', 'Transformers', 'Star Wars', 'Disney', 'Masters of the Universe', 'MOTU', 'He-Man', 'Teenage Mutant Ninja Turtles', 'TMNT'];
+const KNOWN_FRANCHISES = ['Hot Wheels', 'Matchbox', 'Nintendo', 'Batman', 'Batmania', 'Transformers', 'Star Wars', 'Disney', 'GI Joe', 'G.I. Joe', 'Masters of the Universe', 'MOTU', 'He-Man', 'Teenage Mutant Ninja Turtles', 'TMNT'];
 function titleObservations(field: VintageToyEvidenceField, title: string, expected: string): VintageToyFieldObservation[] {
   const result: VintageToyFieldObservation[] = [];
   function push(value: string) { if (value && !result.some(o => o.value === value)) result.push({ field, value, source: 'title', path: 'title' }); }
@@ -234,11 +241,13 @@ function titleObservations(field: VintageToyEvidenceField, title: string, expect
   } else if (field === 'workingFeatures') {
     scan(/\b(?:working\s+features?|operational\s+features?)\s*[:=\-]\s*(yes|no|true|false|1|0)\b/gi, 1);
     // In vintage-toy listings, NIB means New in Box. For this operational
-    // field it is affirmative evidence that the toy is working/usable, but
-    // do not infer Yes when the same title explicitly says it does not work.
+    // field it is affirmative evidence that the toy is working/usable. The
+    // same bounded rule applies to an unqualified "Unused" listing: it is
+    // affirmative evidence that the feature has not been used, unless the
+    // title explicitly says the item is non-working or for parts.
     const explicitNonWorking = /\b(?:not\s+working|does\s+not\s+work|non[-\s]?working|dead|for\s+parts|parts\s+only)\b/i.test(title);
     if (!explicitNonWorking) {
-      for (const match of title.matchAll(/\b(?:NIB|new\s+in\s+box)\b/gi)) {
+      for (const match of title.matchAll(/\b(?:NIB|new\s+in\s+box|unused)\b/gi)) {
         const start = match.index ?? 0;
         if (!negated(title, start, start + match[0].length)) push('Yes');
       }
@@ -253,6 +262,9 @@ function titleObservations(field: VintageToyEvidenceField, title: string, expect
     }
   } else if (field === 'packagingType') {
     scan(/\b(?:mint\s+on\s+card|on\s+card|blister\s+(?:card|pack)|carded|moc|loose|unboxed|no\s+(?:original\s+)?box|boxless|boxed|factory\s+sealed(?:\s+box)?|sealed(?:\s+box)?|unopened\s+box|opened|unsealed)\b/gi);
+    for (const match of title.matchAll(/\bwith\s+box\b/gi)) {
+      if (!negated(title, match.index ?? 0, (match.index ?? 0) + match[0].length)) push('Boxed');
+    }
     // A contrary negative is a real observation, not evidence for its opposite.
     for (const match of title.matchAll(/\b(?:not|no longer)\s+(?:carded|moc|mint\s+on\s+card|loose|boxed|sealed)\b/gi)) push(match[0]);
   } else if (field === 'year' || field === 'releaseYear') {
@@ -332,6 +344,10 @@ function known(field: VintageToyEvidenceField, value: string | ComparableGrade):
   if (field === 'workingFeatures' || field === 'tagsAttached') return Boolean(metadataBooleanState(value));
   return Boolean(text(value));
 }
+function isUnknownPlaceholder(value: unknown): boolean {
+  const normalized = bare(value);
+  return !normalized || /^(?:unknown|n\/?a|not\s+provided|not\s+specified|none)$/i.test(normalized);
+}
 function observationFact(field: VintageToyEvidenceField, observation: VintageToyFieldObservation, normalize: (observation: VintageToyFieldObservation) => string): string | ComparableGrade {
   return field === 'grade' && observation.gradeComparable ? observation.gradeComparable : observation.comparableValue ?? normalize(observation);
 }
@@ -343,6 +359,14 @@ function conflict(field: VintageToyEvidenceField, observations: VintageToyFieldO
     // Directional franchise specialization is compatible internally; two children aren't.
     if (ab === 'different' && ba === 'different') return 'different';
     if (ab === 'unknown' && ba === 'unknown') {
+      // Packaging carries two independent dimensions: form (Carded/Loose/
+      // Boxed) and seal state (Sealed/Opened). A title may provide both, such
+      // as "MOC ... Sealed". Those observations are complementary, not an
+      // unresolved contradiction; only contrary forms or seals are conflicts.
+      if (field === 'packagingType') {
+        const leftPackaging = packaging(aFact), rightPackaging = packaging(bFact);
+        if ((leftPackaging.form && rightPackaging.seal) || (leftPackaging.seal && rightPackaging.form)) continue;
+      }
       // The numeric field can be explicitly known even when a title's NM
       // condition descriptor is absent from that scalar. Keep its independent
       // title comparison unresolved, but do not discard a genuine structured
@@ -371,6 +395,15 @@ export function assessVintageToyFieldEvidence(options: VintageToyFieldEvidenceIn
   const echoGuard = field === 'brand' || field === 'publisherBrand' || field === 'franchise';
   const targetOriginal = targetRead.observations;
   const candidateOriginal = candidateRead.observations.filter(o => {
+    // A structured grade above 100 is invalid provider metadata, not a real
+    // conflict. Remove it before combining structured and title evidence so a
+    // valid title grade becomes the final determination.
+    if (field === 'grade' && o.source === 'structured'
+      && !parseComparableGrade(o.value, { allowBareNumeric: true, category: 'vintage_toys' })) return false;
+    // A literal Unknown/NA from a transport or provider projection is not a
+    // candidate declaration. Keeping it would make the structured branch say
+    // "different" even when the title contains the matching identity.
+    if (isUnknownPlaceholder(o.value)) return false;
     if (echoGuard && text(o.value) === text(candidateTitle)) return false;
     // A prior projection may transport its display-only conflict summary back
     // onto the candidate (for example, franchise: "Conflicted (...)"). It is
@@ -421,10 +454,24 @@ export function assessVintageToyFieldEvidence(options: VintageToyFieldEvidenceIn
   function status(observations: VintageToyFieldObservation[]): VintageToyFieldStatus {
     if (!expected || !known(field, expected) || !observations.length) return 'unknown';
     const comparisons = observations.map(compareCandidate);
-    return comparisons.includes('different') ? 'different' : comparisons.every(s => s === 'match') ? 'match' : 'unknown';
+    // A matching witness controls the field when the remaining observations
+    // are unresolved. This is important for titles such as "MOC ... Sealed":
+    // MOC is the explicit carded-form evidence, while Sealed only supplies a
+    // compatible seal detail and cannot erase the carded match. A genuine
+    // contrary observation still wins and remains a conflict.
+    return comparisons.includes('different') ? 'different' : comparisons.includes('match') ? 'match' : 'unknown';
   }
   const structuredStatus = status(candidate), titleStatus = status(title);
-  let result: VintageToyFieldStatus = targetConflicted || candidateConflicted ? 'different'
+  // Vintage Toys marketplace records can carry a mistyped release year in
+  // structured metadata while the seller's title clearly names the actual
+  // item year. Keep the raw structured/title disagreement visible through
+  // candidateConflicted and candidateValue, but let an explicit title year
+  // that matches the target control the effective field result. A title year
+  // that differs from the target does not receive this exception.
+  const titleResolvesCandidateYearConflict = (field === 'year' || field === 'releaseYear')
+    && candidateConflicted && titleStatus === 'match';
+  let result: VintageToyFieldStatus = titleResolvesCandidateYearConflict ? 'match'
+    : targetConflicted || candidateConflicted ? 'different'
     : truncated || targetConflict === 'unknown' || candidateConflict === 'unknown' ? 'unknown'
     : structuredStatus === 'different' || titleStatus === 'different' ? 'different'
     : candidate.length ? structuredStatus : titleStatus;

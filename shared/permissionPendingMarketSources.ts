@@ -4,7 +4,6 @@ export type PermissionPendingMarketSourceId =
   | 'cherrystone'
   | 'raritan'
   | 'omega_auctions'
-  | 'morphy'
   | 'theriaults'
   | 'propstore'
   | 'poster_auctions'
@@ -97,18 +96,6 @@ export const PERMISSION_PENDING_MARKET_SOURCES: readonly PermissionPendingMarket
     liveTestStatus: 'deferred',
     liveTestSummary: 'A bounded public test previously verified a stable lot, Sold state, auction date, GBP hammer price, and item ID. Owner removed Omega Auctions from the current sandbox source set on 2026-09-29; the test result is retained for audit only.',
     permissionNote: 'Deferred by owner. Do not query, display as an available sandbox source, or activate Omega Auctions unless the owner explicitly reactivates it.',
-  },
-  {
-    id: 'morphy',
-    label: 'Morphy Auctions',
-    categories: ['vintage_toys'],
-    sourceUrl: 'https://morphyauctions.com/auctions/past-auctions/',
-    purpose: 'Toy and general-collectibles catalog/PDF realized-price records.',
-    priceBasis: 'including_buyers_premium',
-    status: 'pending_permission',
-    liveTestStatus: 'verified',
-    liveTestSummary: 'Two distinct public closed lots returned title, stable IDs, dates, USD final price, buyer-premium basis, and condition.',
-    permissionNote: 'Awaiting written permission before automated catalog/PDF collection.',
   },
   {
     id: 'theriaults',

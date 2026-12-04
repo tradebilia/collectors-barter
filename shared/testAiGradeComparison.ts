@@ -25,6 +25,12 @@ const GRADE_OBSERVATION = `${GRADE_TOKEN}(?:${SUFFIX_SEPARATOR}${SUFFIX_TOKEN}(?
 /** Shared bounded syntax for title readers; not a bare-number/query parser. */
 export const TITLE_GRADE_OBSERVATION_PATTERN = GRADE_OBSERVATION;
 
+// Vintage-toy titles sometimes place a condition range before the actual
+// numeric grade, for example `AFA NM+/MT 90`. The slash distinguishes this
+// form from the established designation-plus-grade form such as `AFA NM 80`.
+const SLASH_CONDITION_PREFIX = '(?:EX|EF|XF|NM|MT|FN|VG|G)(?:\\+{0,3})';
+const SLASH_CONDITION_GRADE = `(?:${SLASH_CONDITION_PREFIX}\\s*/\\s*)+${SLASH_CONDITION_PREFIX}\\s*((?:[QC]\\s*)?\\d{1,3}(?:\\.\\d+)?\\+?)`;
+
 export function hasExcludedSourceTitleGradeClaim(title: string): boolean {
   return /\b(?:raw|ungraded|not\s+(?:professionally\s+)?graded|not\s+certified|no\s+grade|grade\s+(?:unknown|unreadable)|(?:PSA|CGC|BGS|PCGS|NGC|WATA|VGA)\s+(?:style|like|candidate|ready))\b/i.test(title)
     || new RegExp(`\\b(?:not|no|non|without)\\s+(?:an?\\s+)?(?:${GRADERS})(?=\\b|\\d)`, 'i').test(title);
@@ -59,6 +65,10 @@ function parseObservedGrade(value: string, options: ComparableGradeOptions): Com
   if (!match) return null;
   const numeric = canonicalDecimal(match[2]);
   if (!numeric) return null;
+  // All supported grading systems use a 0–100 scale in this application.
+  // Values such as 198 are provider/transport noise, never valid grades.
+  const numericValue = Number(numeric);
+  if (!Number.isFinite(numericValue) || numericValue <= 0 || numericValue > 100) return null;
   const designation = match[1]?.toUpperCase().replace(/[\s-]+/g, '') ?? null;
   let tail = match[4].trim();
   // Vintage-toy AFA listings may append `Y-EX+` after the numeric grade.
@@ -89,6 +99,19 @@ export function readSourceGradeClaimsFromTitle(value: unknown, options: Pick<Com
   const title = stampCertificateMetadataText(stripPresentationNote(meaningfulMetadataText(value)), options.category ?? '');
   if (!title || hasExcludedSourceTitleGradeClaim(title)) return [];
   const claims: SourceTitleGrade[] = [];
+  if (isVintageToys(options.category)) {
+    const conditionPattern = new RegExp(`\\b(${GRADERS})(?=\\b|\\d)\\s*[:=-]?\\s*(?:graded\\s*)?(?:grade\\s*[:=-]?\\s*)?${SLASH_CONDITION_GRADE}(?![\\d.+])`, 'gi');
+    for (const match of title.matchAll(conditionPattern)) {
+      const before = title.slice(Math.max(0, (match.index ?? 0) - 32), match.index).trim();
+      if (/\b(?:not|non|no|without|fake|faux|replica|reproduction|raw|ungraded)(?:[-\s]+(?:a|an|by|for|grade|graded))?[-\s]*$/i.test(before)) continue;
+      const grade = match[2].trim();
+      const comparable = parseObservedGrade(grade, options);
+      if (!comparable) continue;
+      const after = title[(match.index ?? 0) + match[0].length] ?? '';
+      if (/[A-Za-z0-9_+]/.test(after) && !/\s$/.test(match[0])) continue;
+      claims.push({ grade, grader: match[1].toUpperCase(), comparable });
+    }
+  }
   const patterns = [
     new RegExp(`\\b(${GRADERS})(?=\\b|\\d)\\s*[:=-]?\\s*(?:graded\\s*)?(?:grade\\s*[:=-]?\\s*)?\\(?\\s*((?:[QC]\\s*)?${GRADE_OBSERVATION})(?![\\d.+])`, 'gi'),
     new RegExp(`\\b(?:grade|graded|score|rating)\\b\\s*(?:(?:is|of)\\s*)?[:=-]?\\s*\\(?\\s*(${GRADE_OBSERVATION})(?![\\d.+])`, 'gi'),
@@ -98,6 +121,7 @@ export function readSourceGradeClaimsFromTitle(value: unknown, options: Pick<Com
     for (const match of title.matchAll(pattern)) {
       const before = title.slice(Math.max(0, (match.index ?? 0) - 32), match.index).trim();
       if (/\b(?:not|non|no|without|fake|faux|replica|reproduction|raw|ungraded)(?:[-\s]+(?:a|an|by|for|grade|graded))?[-\s]*$/i.test(before)) continue;
+      if (index === 2 && new RegExp(`\\b(?:${GRADERS})\\s+(?:${SLASH_CONDITION_PREFIX})\\s*/\\s*$`, 'i').test(before)) continue;
       // `CGC Graded 9.6 A+` can match twice: once as the grader-owned
       // `CGC 9.6` claim and again as an unlabeled `Graded 9.6 A+` claim.
       // The second match is presentation noise from the same grader, not a

@@ -3442,6 +3442,52 @@ describe("visual source filter", () => {
     });
   });
 
+  it("infers vehicle working features from Unused and packaging from With Box", () => {
+    const target = buildVisualTargetMetadata({
+      title: "1979 Kenner Star Wars X-Wing Fighter",
+      category: "vintage_toys",
+      itemType: "vehicle",
+      fullItemDetails: {
+        vehicleName: "X-Wing Fighter",
+        brand: "Kenner",
+        franchise: "Star Wars",
+        year: "1979",
+        packagingType: "boxed",
+        workingFeatures: "Yes",
+      },
+    });
+    const candidate = { title: "1979 Kenner Star Wars X-Wing Fighter With Box Unused" };
+    const rows = buildMetadataFieldComparisons(target, candidate);
+    expect(rows.find((entry) => /packaging type/i.test(entry.targetField))).toMatchObject({
+      candidateValue: expect.stringMatching(/^(?:Unknown|boxed)$/i),
+      titleDerivedValue: expect.stringMatching(/boxed/i),
+      titleDerivedStatus: "match",
+      status: "match",
+    });
+    expect(rows.find((entry) => /working features/i.test(entry.targetField))).toMatchObject({
+      candidateValue: "Unknown",
+      titleDerivedValue: expect.stringMatching(/^Yes \((?:inferred|detected) in title\)$/),
+      titleDerivedStatus: "match",
+      status: "match",
+    });
+    expect(vintageToyVisualScore(candidate, target)).toMatchObject({
+      matched: expect.arrayContaining(["packagingType", "workingFeatures"]),
+    });
+  });
+
+  it("does not infer working features Yes when Unused is paired with an explicit non-working statement", () => {
+    const target = buildVisualTargetMetadata({
+      title: "1979 X-Wing Fighter",
+      category: "vintage_toys",
+      itemType: "vehicle",
+      fullItemDetails: { vehicleName: "X-Wing Fighter", workingFeatures: "Yes" },
+    });
+    const candidate = { title: "1979 X-Wing Fighter Unused Not Working" };
+    const row = buildMetadataFieldComparisons(target, candidate).find((entry) => /working features/i.test(entry.targetField));
+    expect(row?.titleDerivedValue).toBe("Unknown");
+    expect(vintageToyVisualScore(candidate, target).matched).not.toContain("workingFeatures");
+  });
+
   it("preserves explicit Doll Accessories Included No over New and does not infer from Renewed", () => {
     const target = buildVisualTargetMetadata({
       title: "Barbie Doll", category: "vintage_toys", itemType: "doll",
@@ -3508,6 +3554,31 @@ describe("visual source filter", () => {
     expect(exactConflict[0]?.rationale).toContain("year differs");
   });
 
+  it("uses a matching title year when structured Vintage Toys year metadata is mistyped", () => {
+    const target = buildVisualTargetMetadata({
+      title: "1979 Kenner Star Wars X-Wing Fighter",
+      category: "vintage_toys",
+      itemType: "vehicle",
+      fullItemDetails: { vehicleName: "X-Wing Fighter", brand: "Kenner", franchise: "Star Wars", year: "1979" },
+    });
+    const candidate = {
+      title: "1979 Kenner Star Wars X-Wing Fighter With Box Unused",
+      itemDetails: JSON.stringify({ vehicleName: "X-Wing Fighter", brand: "Kenner", franchise: "Star Wars", year: "1978" }),
+    };
+    const rows = buildMetadataFieldComparisons(target, candidate);
+    const year = rows.find((entry) => /^Year$/i.test(entry.targetField));
+    expect(year).toMatchObject({
+      candidateValue: expect.stringMatching(/conflicted/i),
+      titleDerivedValue: "1979",
+      titleDerivedStatus: "match",
+      status: "match",
+    });
+    expect(vintageToyVisualScore(candidate, target)).toMatchObject({
+      matched: expect.arrayContaining(["year"]),
+    });
+    expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
+  });
+
   it("matches 75.00 with 75 Y-EX+ numerically while retaining numeric conflicts", () => {
     expect(parseComparableGrade("75 Y-EX+", { allowBareNumeric: true, category: "vintage_toys" })).toMatchObject({ numeric: "75" });
     expect(compareComparableGrades("75.00", "75 Y-EX+", { allowBareNumeric: true, category: "vintage_toys" })).toBe("match");
@@ -3561,6 +3632,62 @@ describe("visual source filter", () => {
     expect(result.preVisualExcludedCount).toBe(0);
   });
 
+  it("routes a title-confirmed Darth Vader MOC candidate past Unknown identity metadata", async () => {
+    const target = buildVisualTargetMetadata({
+      title: "Vintage 1977 Kenner Star Wars Darth Vader",
+      category: "vintage_toys",
+      itemType: "action_figure",
+      fullItemDetails: {
+        toyNameCharacter: "Darth Vader",
+        brand: "Kenner",
+        franchise: "Star Wars",
+        year: "1977",
+        packagingType: "Carded",
+        complete: "Yes",
+      },
+    });
+    const candidate = {
+      title: "Vintage 1977 Kenner STAR WARS 12 Back-B DARTH VADER - MOC New Sealed w/Case 🔥",
+      imageUrl: "https://example.com/darth-vader-moc.jpg",
+      itemDetails: JSON.stringify({
+        toyNameCharacter: "Unknown",
+        brand: "Unknown",
+        franchise: "Unknown",
+        year: "Unknown",
+        packagingType: "Unknown",
+        complete: "Unknown",
+      }),
+    };
+
+    expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
+    expect(vintageToyVisualScore(candidate, target)).toMatchObject({
+      score: 80,
+      matched: expect.arrayContaining(["toyNameCharacter", "brand", "franchise", "year", "complete"]),
+    });
+    const projected = withMetadataFieldComparisons(target, candidate);
+    expect(projected.metadataFieldComparisons).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        fieldKey: "packagingType",
+        candidateValue: "Carded",
+        titleDerivedValue: "MOC (detected in title)",
+        status: "match",
+        titleDerivedStatus: "match",
+        rankingContribution: expect.objectContaining({ titleDerived: true, awardedPoints: 10 }),
+      }),
+    ]));
+    const result = await filterVisualSourceCandidates({
+      sourceRole: "ebay",
+      sourceLabel: "Sold comps",
+      targetMetadata: target,
+      targetImageUrl: "https://example.com/target-darth-vader.jpg",
+      listings: [candidate],
+    });
+    expect(result.listings).toHaveLength(1);
+    expect(result.listings[0]).not.toMatchObject({ rejectedObjectiveConflict: true });
+    expect(result.contextListings?.[0]?.hardException).not.toBe(true);
+    expect(result.preVisualExcludedCount).toBe(0);
+  });
+
   it("keeps a genuine single-character contradiction as a Vintage Toys hard exclusion", async () => {
     const target = buildVisualTargetMetadata({
       title: "Man-At-Arms Mattel Masters of the Universe",
@@ -3586,6 +3713,42 @@ describe("visual source filter", () => {
     });
     expect(result.listings).toHaveLength(0);
     expect(result.contextListings?.[0]?.visualExecution).toMatchObject({ hardExclusion: true });
+    expect(result.preVisualExcludedCount).toBe(1);
+  });
+
+  it("hard-excludes a title-inferred CAS-graded Vintage Toy when the target is explicitly ungraded", async () => {
+    const target = buildVisualTargetMetadata({
+      title: "1977 Kenner Star Wars Darth Vader Action Figure",
+      category: "vintage_toys",
+      itemType: "action_figure",
+      fullItemDetails: {
+        toyNameCharacter: "Darth Vader",
+        brand: "Kenner",
+        franchise: "Star Wars",
+        year: "1977",
+        packagingType: "Carded",
+        isGraded: "No",
+      },
+    });
+    const candidate = {
+      title: "1977 Kenner Star Wars Darth Vader 12 Back-C Carded Action Figure CAS 80+",
+      imageUrl: "https://example.com/darth-vader-cas-80.jpg",
+    };
+
+    const reviews = buildDeclaredIdentityReviews([candidate], target);
+    expect(reviews[0]?.verdict).toBe("mismatch");
+    expect(reviews[0]?.rationale).toContain("Grading state differs");
+
+    const result = await filterVisualSourceCandidates({
+      sourceRole: "ebay",
+      sourceLabel: "Vintage toy grading conflict",
+      targetMetadata: target,
+      targetImageUrl: "https://example.com/target-darth-vader.jpg",
+      listings: [candidate],
+    });
+    expect(result.listings).toHaveLength(0);
+    expect(result.contextListings?.[0]?.visualExecution).toMatchObject({ hardExclusion: true });
+    expect(result.contextListings?.[0]?.visualReviewRationale).toContain("Grading state differs");
     expect(result.preVisualExcludedCount).toBe(1);
   });
 
@@ -4587,6 +4750,48 @@ describe("visual source filter", () => {
     }], targetMetadata);
     expect(review).toMatchObject({ verdict: "match", confidence: "medium" });
     expect(review.visualAudit?.normalizations?.at(-1)?.rule).toBe("explicit_ungraded_nonmaterial_presentation_match");
+  });
+  it("hard-excludes an unreadable review when it explicitly records graded-versus-loose and carded-versus-loose major differences", () => {
+    const targetMetadata = buildVisualTargetMetadata({
+      title: "1982 Hasbro GI Joe Snake Eyes",
+      category: "vintage_toys",
+      itemType: "action_figure",
+      isGraded: "Yes",
+      grade: "80",
+      certificationCompany: "AFA",
+      fullItemDetails: { toyName: "Snake Eyes", brand: "Hasbro", franchise: "GI Joe", year: "1982", packagingType: "Carded" },
+    });
+    const [review] = normalizeVisualSourceReviews({ reviews: [{
+      candidateIndex: 0,
+      verdict: "unreadable",
+      confidence: "low",
+      rationale: "Target is graded and carded. Candidate is a loose figure with no holder or grading label.",
+      visualDifferences: [
+        { field: "holder_and_grade", targetObservation: "clear grading holder", candidateObservation: "loose figure with no holder or grade", impact: "Major" },
+        { field: "packaging_and_artwork", targetObservation: "carded front with blister packaging", candidateObservation: "loose figure photographed on fabric", impact: "Major" },
+      ],
+      visualEvidence: { identityMatches: true, artworkMatches: true, rawOrLooseVisible: true, slabVisible: false },
+    }] }, 1);
+    const executionReceipt = {
+      version: 1 as const,
+      state: "completed" as const,
+      reasonCode: "completed" as const,
+      hardExclusion: false,
+      selectedForReview: true,
+      attempts: [{ ordinal: 1, stage: "initial" as const, format: "json_schema" as const, outcome: "usable_review" as const }],
+    };
+    const result = applyVisualSourceReviews([{
+      title: "1982 Hasbro GI Joe Snake Eyes loose figure",
+      sourceId: "ebay_sold_comps",
+      imageUrl: "https://example.com/loose-snake-eyes.jpg",
+    }], [review], 1, { targetMetadata, visualAcceptanceIsFinal: true, executionReceipts: new Map([[0, executionReceipt]]) });
+    expect(result.listings[0]).toMatchObject({
+      evidenceDisposition: "rejected_objective_conflict",
+      hardException: true,
+      valuationEligible: false,
+      visualExecution: { hardExclusion: true, identity: { reviewVerdict: "unreadable" } },
+    });
+    expect(result.listings[0].visualAdmissionReason).toMatch(/material identity conflict/i);
   });
 	  it("automatically admits an ungraded confirmed match when the model records no visual differences", () => {
     const targetMetadata = buildVisualTargetMetadata({
@@ -5804,9 +6009,9 @@ describe("Stage 1 safe visual confirmation", () => {
       .mockRejectedValueOnce(new Error('isolated retry unavailable')).mockRejectedValueOnce(new Error('isolated retry fallback unavailable'));
     const result = await filterVisualSourceCandidates({ sourceRole: 'marketplace', sourceLabel: 'Stage 1 mocked eBay Sold', targetImageUrl: 'https://example.com/target.jpg', targetMetadata: metadata, listings: [{ title, imageUrl: 'https://example.com/candidate.jpg' }] });
     expect(mockedInvokeLLM).toHaveBeenCalledTimes(2);
-    expect(result.listings[0].visualReviewStatus).not.toBe('match');
-    expect(result.listings[0].evidenceDisposition).not.toBe('valuation_eligible');
-    expect(result.listings[0].visualAudit).toMatchObject({ initialVerdict: 'mismatch', retryStatus: 'failed', finalPass: 'initial' });
+    const retained = result.contextListings?.[0] ?? result.listings[0];
+    expect(retained).toMatchObject({ visualReviewStatus: 'mismatch', evidenceDisposition: 'rejected_objective_conflict', hardException: true, valuationEligible: false });
+    expect(retained.visualAudit).toMatchObject({ initialVerdict: 'mismatch', retryStatus: 'failed', finalPass: 'initial' });
   });
 
   it('does not run an optional metadata/gallery retry after a confirmed graded match', async () => {

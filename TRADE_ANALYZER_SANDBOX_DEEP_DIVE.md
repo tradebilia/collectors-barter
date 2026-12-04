@@ -308,7 +308,6 @@ The following should not be implemented as assumed public feeds:
 
 - eBay Product Research or any completed-sales product beyond the currently permitted sandbox path. eBay documents that Product Research provides up to three years of sales data, actual accepted Best Offer prices, sell-through, shipping metrics, and seller counts, but it is accessed through Seller Hub rather than being equivalent to the public Browse API.[1]
 - Commercial catalog or price data such as GPA, TCGplayer partner data, Pin & Pop, WorthPoint, Scott, and commercial MusicBrainz arrangements.
-- Automated or bulk use of auction archives from Heritage, Goldin, Stack's Bowers, GreatCollections, Hake's, Morphy, Propstore, ComicLink, Siegel, and similar sources.
 - Bulk certification, population, or hologram lookups from PSA, CGC, CBCS, SGC, BGS, PCGS, NGC, CAC/CACG, JSA, BAS, MLB, Fanatics, Upper Deck, AFA, and related providers.
 - Long-term storage or public display of source images and catalog-derived content where the source imposes attribution, share-alike, or non-redistribution restrictions.
 

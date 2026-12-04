@@ -22,7 +22,6 @@ The strongest immediate approach is a **rights-conscious sandbox layer**:
 | Coins | High | NGC Auction Central; CoinArchives | Certified U.S. auction records; ancient/world hammer results | Manual or permissioned query pilot; request reuse permission before retention or automation |
 | Stamps / philately | High | Rumsey; Cherrystone | Lot-level Scott/catalog identity, condition, certificates, realized prices | Best next specialist-source candidates, but permission before systematic collection |
 | Music collectibles / vinyl | High | Discogs identity data; Omega Auctions | Strong release identity; specialist vinyl auction results | Use Discogs CC0 catalog data for matching; keep sales-history use permissioned/manual |
-| Vintage toys | High | Bertoia; Morphy; Theriault’s | Public price-realized PDFs and antique-toy lot pages | Small provenance-rich seed set; retain premium basis and source links |
 | Movies / film memorabilia | Medium | Propstore; PAI | Screen-used props, costumes, posters, provenance, realized prices | Manual proof of concept or licensed integration |
 | Comics | Medium | ComicConnect; Heritage | Sold issue/variant/grade/service/date/price records | Manual lookup only unless written automation/data permission is obtained |
 | Autographs / signed memorabilia | Medium | University Archives; Swann; RR Auction | Sold lots with inscriptions, provenance, authentication and premium fields | Hand-curated sandbox fixtures; license for recurring use |
@@ -71,13 +70,9 @@ Discogs public release pages expose calculated marketplace sales history from re
 
 ### Vintage toys — high priority
 
-**Bertoia Auctions** publishes public price-realized PDFs for specialist toy auctions. **Morphy Auctions** publishes public toy and general-collectibles price-realized PDFs and catalogs. **Theriault’s** provides public antique-doll and plaything lot pages. These are genuine completed-sale records, not asking prices or guides.
 
-The PDFs and lot pages are suitable for a small, provenance-rich sandbox seed set. They are not a verified free bulk license. Preserve sale, lot, catalog, currency, buyer-premium basis, and grouped-lot status. Morphy’s checked price list explicitly documents a 23% premium/no-tax treatment.
 
 - Bertoia past auctions: https://www.bertoiaauctions.com/toy-auctions/past-auctions/
-- Morphy past auctions: https://morphyauctions.com/auctions/past-auctions/
-- Morphy example price-realized PDF: https://morphyauctions.com/wp-content/uploads/2026/01/2026-June-2-3-Toys-PR.pdf
 - Theriault’s archive: https://www.theriaults.com/events/archive
 
 ### Movies and film memorabilia — medium priority
@@ -152,7 +147,6 @@ The research specifically ruled out several tempting but unsuitable paths:
 1. **Add Rumsey and Cherrystone as permission-gated stamp research adapters** if written-use permission is available. Their identity fields are strong enough to support the existing stamp format and P0 identity gates.
 2. **Add NGC Auction Central as a manual/user-directed coin lookup** and pair it with the existing PCGS/coin identity logic. Keep NGC summary averages and current listings out of completed-sale evidence.
 3. **Use Discogs CC0 dumps as a local music identity resolver**, not as an unrestricted pricing feed. This is the clearest legally reusable foundation found.
-4. **Seed a small, manually curated toy dataset from Bertoia and Morphy PDFs** with explicit source URLs, lot IDs, premium basis, and grouped-lot flags.
 5. **Do not add autonomous scraping** for ComicConnect, Heritage, Goldin, Hake’s, Propstore, PAI, Swann, RR, LiveAuctioneers, PinPics, Pin & Pop, or GreatCollections without written permission or a documented license/API.
 6. **Keep all research-only or permission-pending sources in Context until the source is authorized and the record passes exact identity, completed-sale, date, currency, duplicate, and visual checks.**
 
@@ -165,7 +159,6 @@ The research specifically ruled out several tempting but unsuitable paths:
 [5]: https://data.discogs.com/ "Discogs Data Dumps"
 [6]: https://support.discogs.com/hc/en-us/articles/360009334593-API-Terms-of-Use "Discogs API Terms of Use"
 [7]: https://www.bertoiaauctions.com/toy-auctions/past-auctions/ "Bertoia Past Auctions"
-[8]: https://morphyauctions.com/auctions/past-auctions/ "Morphy Past Auctions"
 [9]: https://propstore.com/general-faqs-2/ "Propstore Auction Archive and FAQs"
 [10]: https://auctions.posterauctions.com/poster-price-guide-usage "Poster Auctions International Price Guide Usage"
 [11]: https://www.comicconnect.com/browse?filtertype=Sold&title=action%20comics&issue=&comments=&publisher_id=&genre=&creator=&pedigree=&min_grade=&max_grade=&listing_type=2&button=&advanced_search_on=1 "ComicConnect Sold Search"

@@ -220,7 +220,6 @@ export const MARKET_NEWS_FEEDS: FeedDefinition[] = [
   { source: 'Go GTS', sourceType: 'specialist', category: 'Sports Cards', url: 'https://gogts.net/feed/' },
   { source: 'National Baseball Hall of Fame and Museum', sourceType: 'official', category: 'Sports Cards', url: 'https://baseballhall.org/rss.xml' },
   { source: 'Old Sports Cards', sourceType: 'specialist', category: 'Sports Cards', url: 'https://www.oldsportscards.com/feed/' },
-  { source: 'Morphy Auctions Toys & Pop Culture', sourceType: 'specialist', category: 'Vintage Toys', url: 'https://morphyauctions.com/auctions/divisions/toys-pop-culture/feed/' },
   { source: 'Antique Trader Toys Archives', sourceType: 'specialist', category: 'Vintage Toys', url: 'https://www.antiquetrader.com/collectibles/toys-collectibles/feed' },
   { source: 'Toy World Magazine', sourceType: 'specialist', category: 'Vintage Toys', url: 'https://toyworldmag.co.uk/feed/' },
   { source: 'Brickset', sourceType: 'specialist', category: 'Vintage Toys', url: 'https://brickset.com/feed/' },

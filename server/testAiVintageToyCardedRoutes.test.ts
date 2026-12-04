@@ -326,8 +326,8 @@ describe('Actual Goldin vintage-toy carded completeness route → wire → verif
     expect(sale.itemDetails.accessoriesIncluded).toBe('No');
   });
 
-  // Existing adapter identityReview rejects raw/graded, numeric-grade and year
-  // conflicts. Retain those real flags; do not make the toy patch a new grader.
+  // Raw/graded and numeric-grade conflicts are deterministic hard exclusions,
+  // including when Goldin is otherwise metadata-only and bypasses visual review.
   it.each([
     ['explicit ungraded', { title: TITLE.replace('AFA NM 80', 'Raw Ungraded'), grade: null,
       certificationCompany: null, itemDetails: { isGraded: 'No' }, identityMatched: false,
@@ -335,8 +335,42 @@ describe('Actual Goldin vintage-toy carded completeness route → wire → verif
     ['grade mismatch', { title: TITLE.replace('AFA NM 80', 'AFA NM 85'), grade: '85',
       identityMatched: false, valuationEligible: false, exclusionReason: 'Actual adapter numeric grade conflict: 85 vs 80.' }],
   ] as const)('Carded completeness does not erase %s restrictions', async (_label, patch) => {
-    const { sale } = await held(goldinRow('grading-control', patch));
+    if (_label === 'grade mismatch') {
+      const { sale } = await held(goldinRow('grading-control', patch));
+      expect(scoreComparable(TARGET, normalize(sale).sale).accepted).toBe(false);
+      return;
+    }
+    const { sale } = await route(goldinRow('grading-control', patch));
+    expect(sale).toMatchObject({ evidenceDisposition: 'rejected_objective_conflict', valuationEligible: false,
+      visualExecution: { state: 'not_dispatched', hardExclusion: true, reasonCode: 'universal_pre_visual_hold' } });
+    expect(sale.visualReviewRationale).toMatch(/Grading state differs/i);
     expect(scoreComparable(TARGET, normalize(sale).sale).accepted).toBe(false);
+  });
+
+  it('Goldin CAS 80+ title is a hard exclusion against an explicitly raw target', async () => {
+    const rawTarget = {
+      ...TARGET,
+      title: 'Darth Vader',
+      grade: null,
+      certificationCompany: null,
+      itemDetails: JSON.stringify({ toyName: 'Darth Vader', brand: 'Kenner', franchise: 'Star Wars',
+        year: '1977', packagingType: 'Carded', complete: 'Yes', isGraded: 'No' }),
+    } satisfies ComparableTarget & { imageUrl: string };
+    const { source, sale } = await route(goldinRow('cas-80-plus', {
+      title: '1977 Kenner Star Wars Darth Vader 12 Back-C Carded Action Figure CAS 80+',
+      grade: null,
+      certificationCompany: null,
+      itemDetails: { isGraded: 'Unknown' },
+    }), rawTarget);
+    expect(source.sales).toHaveLength(0);
+    expect(source.context).toHaveLength(1);
+    expect(sale).toMatchObject({ evidenceDisposition: 'rejected_objective_conflict', valuationEligible: false,
+      visualExecution: { state: 'not_dispatched', selectedForReview: false, hardExclusion: true,
+        reasonCode: 'universal_pre_visual_hold' } });
+    expect(sale.visualReviewRationale).toBe('Grading state differs: target is explicitly raw, but the candidate explicitly declares graded.');
+    expect(sale.evidenceReasons).toEqual(expect.arrayContaining([
+      'Hard exclusion: Grading state differs: target is explicitly raw, but the candidate explicitly declares graded.',
+    ]));
   });
 
   it('Carded does not repair the actual adapter wrong-year exclusion', async () => {

@@ -262,6 +262,29 @@ describe('candidate image genuinely unavailable is the narrow nonvisual exceptio
     expectHeld(row);
   });
 
+  it('does not let a high metadata score override a required graded-target hold', () => {
+    const metadata = buildVisualTargetMetadata({ title: 'Vintage toy', category: 'vintage_toys', itemType: 'action_figure', isGraded: 'Yes', grade: '85', certificationCompany: 'AFA', fullItemDetails: { isGraded: 'Yes' } });
+    const row = active('Vintage toy — visibly raw candidate', {
+      category: 'vintage_toys', itemType: 'action_figure', metadataMatchScore: 80,
+      visualReviewStatus: 'unreadable', isGraded: 'Unknown',
+      visualEvidence: { rawOrLooseVisible: true, slabVisible: false, gradingLabelVisible: false, graderVisible: false },
+    });
+    row.metadataFieldComparisons = buildMetadataFieldComparisons(metadata, row);
+    expectHeld(row);
+  });
+
+  it('hard-excludes the screenshot-shaped grading difference even when booleans are incomplete', () => {
+    const metadata = buildVisualTargetMetadata({ title: 'Vintage toy', category: 'vintage_toys', itemType: 'action_figure', isGraded: 'Yes', grade: '80', certificationCompany: 'AFA', fullItemDetails: { isGraded: 'Yes' } });
+    const row = active('1984 Transformers G1 Megatron PRE-RUB Complete Box Foam Accessories Instructions', {
+      category: 'vintage_toys', itemType: 'action_figure', metadataMatchScore: 80,
+      visualReviewStatus: 'unreadable', visualEvidence: undefined,
+      visualReviewRationale: 'Target: clear protective holder surrounds the boxed item. Candidate: no grading slab or grading label is visible; the box and toy are shown outside any graded holder. Major condition and grading-presentation difference.',
+      visualDifferences: [{ field: 'holder_and_grade', targetObservation: 'Clear protective holder', candidateObservation: 'No grading slab or grading label; outside any graded holder', impact: 'Major condition and grading-presentation difference.' }],
+    });
+    row.metadataFieldComparisons = buildMetadataFieldComparisons(metadata, row);
+    expectHeld(row);
+  });
+
   it('produces genuine candidate-missing and target-missing receipts with the actual executor without any model call', async () => {
     const run = (listings: Row[], targetImageUrl: string | null) => filterVisualSourceCandidates({
       sourceRole: 'marketplace', sourceLabel: 'Offline missing-image receipt', targetMetadata: 'title=Example collectible; category=other',
@@ -332,6 +355,20 @@ describe('rendered price cohorts and final receipt controls', () => {
     expect(summarizeCurrentMarketPrices([sold, historic])).toEqual(EMPTY);
     expect(summarizeUsedValuationPrices([sold, historic])).toEqual(EMPTY);
     expect(summarizeHistoricMarketContext([historic]).count).toBe(0);
+  });
+
+  it('shows hard exclusion before historic context when both signals are present', () => {
+    const gradingConflict = active('Darth Vader CAS 80+', {
+      sourceId: 'sold_comps', sourceRole: 'completed_sale', saleStatus: 'completed', priceBasis: 'sold',
+      valuationUse: { use: { code: 'HISTORIC_MARKET_CONTEXT', historicPrice: 120, historicCurrency: 'USD', historicSaleDate: '2024-02-03' } },
+      visualReviewStatus: 'mismatch',
+      visualReviewRationale: 'Grading state differs: target is explicitly raw, but the candidate explicitly declares graded.',
+      visualExecution: { ...receipt('mismatch'), state: 'not_dispatched', hardExclusion: true, reasonCode: 'universal_pre_visual_hold' },
+    });
+    const decision = candidateFinalDecision(gradingConflict);
+    expect(decision.code).toBe('HARD_EXCLUDED');
+    expect(decision.label).toBe('NOT USED — HARD EXCLUSION');
+    expect(decision.reason).toContain('Grading state differs');
   });
 });
 

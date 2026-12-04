@@ -25,6 +25,11 @@ describe('Stage 4 exact comparable grade parsing', () => {
   it.each(['0', '0.0', '-1', 'Unknown', 'Other', 'Raw', 'Ungraded', 'null', 'Infinity', 'false'])('does not parse absent/nonpositive grade %s', value => {
     expect(parseComparableGrade(value, structured)).toBeNull();
   });
+  it('rejects impossible grades above 100 without changing the valid upper bound', () => {
+    expect(parseComparableGrade('100', structured)?.numeric).toBe('100');
+    expect(parseComparableGrade('198', structured)).toBeNull();
+    expect(compareComparableGrades('198', '90', { ...structured, category: 'vintage_toys' })).toBe('unknown');
+  });
   it('requires permission for bare numeric structured facts and rejects unlabeled title years/issues', () => {
     expect(parseComparableGrade('7.5')).toBeNull();
     expect(parseComparableGrade('7.5', structured)).toEqual({ numeric: '7.5', designation: null, plus: false, qualifiers: [], qualifierUncertain: false });
@@ -215,6 +220,19 @@ describe('Stage 4 actual material grade conflict and specialist functions', () =
 
 
 describe('existing AFA Vintage Toys title-prefix compatibility', () => {
+  it('treats AFA slash-separated condition text as descriptive text before the numeric grade', () => {
+    const source = parseSourceGradeFromTitle('1989 Hasbro AFA NM+/MT 90', { category: 'vintage_toys' });
+    expect(source).toMatchObject({ grade: '90', grader: 'AFA', comparable: { numeric: '90', designation: null } });
+    expect(compareComparableGrades('90', source?.comparable, { allowBareNumeric: true, category: 'vintage_toys' })).toBe('match');
+    expect(compareComparableGrades('80', source?.comparable, { allowBareNumeric: true, category: 'vintage_toys' })).toBe('different');
+  });
+
+  it('preserves ordinary AFA numeric and designation-plus-grade formats', () => {
+    expect(parseSourceGradeFromTitle('Snake Eyes AFA 90', { category: 'vintage_toys' })).toMatchObject({ grade: '90', grader: 'AFA' });
+    expect(parseSourceGradeFromTitle('Snake Eyes AFA NM 80', { category: 'vintage_toys' })).toMatchObject({ grade: 'NM 80', grader: 'AFA', comparable: { numeric: '80', designation: 'NM' } });
+    expect(parseSourceGradeFromTitle('Snake Eyes AFA NM+/MT 90', { category: 'comics' })).toBeNull();
+  });
+
   it('normalizes Q60 and C60 titles to the same exact numeric grade only for AFA Vintage Toys', () => {
     for (const prefix of ['Q', 'C']) {
       const title = parseSourceGradeFromTitle(`Transformers AFA Graded ${prefix}60`, { category: 'vintage_toys' });

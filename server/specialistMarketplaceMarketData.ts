@@ -6,6 +6,7 @@ import {
   type SpecialistSourceSearchContract,
 } from '../shared/sandboxSpecialistSources';
 import { numericGradesEquivalent } from '../shared/publicGradeValues';
+import { parseComparableGrade, parseSourceGradeFromTitle } from '../shared/testAiGradeComparison';
 import { extractIdentityState, extractSignatureNames, identityStateConflicts } from './testAiIdentityState';
 import { ENV } from './_core/env';
 import { resolveTestAiGradingCompany } from '../shared/testAiCriteria';
@@ -111,7 +112,6 @@ const SOURCE_RULES: Partial<Record<SandboxSpecialistSourceId, SourceRule>> = {
   ngc: { hosts: ['ngccoin.com', 'www.ngccoin.com'], linkPattern: /\/auction-central\/us\/.+\/auctions\//i, recordCap: 6 },
   rumsey: { hosts: ['rumseyauctions.com', 'www.rumseyauctions.com'], linkPattern: /\/(?:auctions\/lot|pr\/sale|search)\//i, recordCap: 8 },
   cherrystone: { hosts: ['cherrystoneauctions.com', 'www.cherrystoneauctions.com'], linkPattern: /\/_auction\/(?:pr|results)\.asp/i, recordCap: 8 },
-  morphy: { hosts: ['auctions.morphyauctions.com', 'morphyauctions.com', 'www.morphyauctions.com'], linkPattern: /(?:LOT\d+\.aspx|past-auctions)/i, recordCap: 8 },
   theriaults: { hosts: ['theriaults.com', 'www.theriaults.com'], linkPattern: /\/events\/(?:event|listing|archive)/i, recordCap: 8 },
   university_archives: { hosts: ['universityarchives.com', 'www.universityarchives.com'], linkPattern: /\/(?:auction-catalog|auction-lot)\//i, recordCap: 8 },
   alexander_historical: { hosts: ['alexautographs.com', 'www.alexautographs.com'], linkPattern: /\/(?:auction-catalog|auction-lot)\//i, recordCap: 8 },
@@ -445,6 +445,21 @@ function extractGrade(value: string): string | null {
   const labeledMatches = [...value.matchAll(/\b(?:NGC|PCGS|CGC|PSA|BGS|SGC|WATA|VGA|AFA)\b[^\d]{1,48}(\d{1,3}(?:\.\d+)?)(?:\+|\s*(?:CAMEO|DCAM|UCAM))?/gi)];
   const labeledMatch = labeledMatches.at(-1);
   return labeledMatch?.[1] ? labeledMatch[1].trim().toUpperCase() : null;
+}
+
+/** Keep every specialist adapter on the same bounded grade determination as Test AI metadata. */
+export function resolveSpecialistCandidateGrade(input: SpecialistMarketplaceLookupInput, title: string, description = '', structuredGrade?: string | null): string | null {
+  const category = normalize(input.category).replace(/_/g, ' ');
+  const titleText = `${title} ${description}`.trim();
+  const titleClaim = category === 'vintage toys'
+    ? parseSourceGradeFromTitle(titleText, { category: 'vintage_toys' })?.grade ?? null
+    : extractGrade(titleText);
+  // A valid structured value remains authoritative, so a genuine 80-versus-90
+  // conflict is preserved. Only invalid/missing structured values fall back to
+  // a valid title-derived grade.
+  if (structuredGrade && parseComparableGrade(structuredGrade, { allowBareNumeric: true, category: input.category })) return structuredGrade;
+  if (titleClaim && parseComparableGrade(titleClaim, { allowBareNumeric: true, category: input.category })) return titleClaim;
+  return null;
 }
 
 function extractCertificationCompany(value: string): string | null {
@@ -827,7 +842,8 @@ export function parseSpecialistMarketplaceHtml(sourceId: SandboxSpecialistSource
     const title = pickTitle(anchorText, body, pageTitle);
     const amount = extractRealizedAmount(body);
     const completed = Boolean(amount && hasExplicitCompletedStatus(body));
-    const identity = identityReview(input, title, body, extractGrade(body), extractCertificationCompany(body));
+    const grade = resolveSpecialistCandidateGrade(input, title, body, null);
+    const identity = identityReview(input, title, body, grade, extractCertificationCompany(body));
     const record: SpecialistMarketplaceRecord = {
       sourceId,
       provider: source.label,
@@ -845,7 +861,7 @@ export function parseSpecialistMarketplaceHtml(sourceId: SandboxSpecialistSource
       price: completed ? amount : null,
       currency: completed && /\$/i.test(body) ? 'USD' : null,
       date: extractDate(body) ?? pageDate,
-      grade: extractGrade(body),
+      grade,
       certificationCompany: extractCertificationCompany(body),
       priceBasis: pricePolicy.priceBasis,
       buyerPremiumIncluded: pricePolicy.buyerPremiumIncluded,
@@ -1006,7 +1022,7 @@ function parseWeissPublicSearchResponse(input: SpecialistMarketplaceLookupInput,
       && currency === 'USD'
       && winningBid != null
       && winningBid > 0;
-    const grade = extractGrade(`${title} ${description}`);
+    const grade = resolveSpecialistCandidateGrade(input, title, description, null);
     const certificationCompany = extractCertificationCompany(`${title} ${description}`);
     const identity = identityReview(input, title, description, grade, certificationCompany);
     const sharedAutographExclusion = normalize(input.category).replace(/_/g, ' ') === 'autographs'
@@ -1145,7 +1161,9 @@ async function enrichGoldinSearchRecords(input: SpecialistMarketplaceLookupInput
     const coinGrade = input.category === 'coins' && (company === 'PCGS' || company === 'NGC')
       ? gradeSource.match(/\b(?:grade(?:d)?\s*)?(MS|PR|PF|AU|XF|EF|VF|F|G|PO|AG|FR|BU|SP)\s*(\d{1,3}(?:\.\d+)?\+?)/i)
       : null;
-    const grade = verifiedGrade || (coinGrade ? `${coinGrade[1].toUpperCase()}${coinGrade[2]}` : null) || extractGrade(gradeSource) || record.grade;
+    const grade = verifiedGrade
+      || (coinGrade ? `${coinGrade[1].toUpperCase()}${coinGrade[2]}` : null)
+      || resolveSpecialistCandidateGrade(input, title, description ?? '', record.grade ?? undefined);
     const certificationCompany = company || record.certificationCompany;
     const identity = identityReview(input, title, `${description || ''} ${verifiedName || ''}`, grade, certificationCompany);
     const normalizedInputGrade = normalize(input.grade ?? '').replace(/\s+/g, '');
@@ -1197,7 +1215,7 @@ async function parseGoldinPublicSearchResponse(input: SpecialistMarketplaceLooku
     const allInPrice = completed ? Math.round(winningBid * (1 + buyerPremiumPercentage / 100) * 100) / 100 : null;
     const dateText = text(lot.end_timestamp);
     const date = dateText && Number.isFinite(Date.parse(dateText)) ? new Date(dateText).toISOString() : null;
-    const grade = extractGrade(title);
+    const grade = resolveSpecialistCandidateGrade(input, title, '', null);
     const certificationCompany = extractCertificationCompany(title);
     const identity = identityReview(input, title, '', grade, certificationCompany);
     const lotId = text(lot.lot_id) || (lot.lot_number != null ? String(lot.lot_number) : null);
@@ -1272,7 +1290,7 @@ function parseGoldinPublicLotResponse(input: SpecialistMarketplaceLookupInput, s
   const allInPrice = completed ? Math.round(winningBid * (1 + buyerPremiumPercentage / 100) * 100) / 100 : null;
   const dateText = text(lot.end_timestamp);
   const date = dateText && Number.isFinite(Date.parse(dateText)) ? new Date(dateText).toISOString() : null;
-  const grade = extractGrade(`${title} ${description}`);
+  const grade = resolveSpecialistCandidateGrade(input, title, description, null);
   const certificationCompany = extractCertificationCompany(`${title} ${description}`);
   const identity = identityReview(input, title, description, grade, certificationCompany);
   const lotId = text(lot.lot_id) || (lot.lot_number != null ? String(lot.lot_number) : null);
@@ -1511,7 +1529,8 @@ function reefRecord(
   input: SpecialistMarketplaceLookupInput,
   fields: { title: string; description?: string; lotId?: string | null; url?: string | null; imageUrl?: string | null; date?: string | null; price?: number | null; currency?: string | null; completed: boolean; grade?: string | null; certificationCompany?: string | null; detail: string },
 ): SpecialistMarketplaceRecord {
-  const identity = identityReview(input, fields.title, `${fields.title} ${fields.description ?? ''}`, fields.grade ?? null, fields.certificationCompany ?? null);
+  const grade = resolveSpecialistCandidateGrade(input, fields.title, fields.description ?? '', fields.grade ?? undefined);
+  const identity = identityReview(input, fields.title, `${fields.title} ${fields.description ?? ''}`, grade, fields.certificationCompany ?? null);
   const usdCompleted = fields.completed && fields.currency?.toUpperCase() === 'USD' && Boolean(fields.price);
   return {
     sourceId,
@@ -1527,7 +1546,7 @@ function reefRecord(
     price: usdCompleted ? fields.price! : null,
     currency: usdCompleted ? 'USD' : null,
     date: fields.date ?? null,
-    grade: fields.grade ?? null,
+    grade,
     certificationCompany: fields.certificationCompany ?? null,
     priceBasis: usdCompleted ? 'closed' : 'unknown',
     buyerPremiumIncluded: null,

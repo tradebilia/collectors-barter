@@ -47,7 +47,6 @@ Topps Ripped and Go GTS were verified by the feed-opening workflow but may chall
 
 ## Vintage Toys — 6 candidates
 
-- [Morphy Auctions Toys & Pop Culture](https://morphyauctions.com/auctions/divisions/toys-pop-culture/feed/) — toy/pop-culture auction events and supply context.
 - [Antique Trader Toys Archives](https://www.antiquetrader.com/collectibles/toys-collectibles/feed) — classic toys, LEGO, history and collecting trends.
 - [Toy World Magazine](https://toyworldmag.co.uk/feed/) — manufacturer, licensing, retail and distribution intelligence.
 - [Brickset](https://brickset.com/feed/) — LEGO reveals, reissues and collector-reference data.

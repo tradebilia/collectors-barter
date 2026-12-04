@@ -48,7 +48,6 @@ type AdapterId =
   | 'rumsey'
   | 'cherrystone'
   | 'raritan'
-  | 'morphy'
   | 'theriaults'
   | 'poster_auctions'
   | 'comicconnect'
@@ -146,7 +145,6 @@ export const CANONICAL_ADAPTER_REGISTRY: Record<AdapterId, CanonicalAdapterDefin
   rumsey: { id: 'rumsey', label: 'Rumsey Auction Results', version: '1.0.0', defaultOriginMarketplace: 'rumsey', defaultPriceBasis: 'closed', completedStatusBasis: 'Rumsey Prices Realized lot join' },
   cherrystone: { id: 'cherrystone', label: 'Cherrystone Realizations', version: '1.0.0', defaultOriginMarketplace: 'cherrystone', defaultPriceBasis: 'unknown', completedStatusBasis: 'Cherrystone Price Realized result' },
   raritan: { id: 'raritan', label: 'Raritan Past Auctions', version: '1.0.0', defaultOriginMarketplace: 'raritan', defaultPriceBasis: 'closed', completedStatusBasis: 'Raritan Prices Realized auction table' },
-  morphy: { id: 'morphy', label: 'Morphy Auctions', version: '1.0.0', defaultOriginMarketplace: 'morphy', defaultPriceBasis: 'closed', completedStatusBasis: 'Morphy closed lot final price' },
   theriaults: { id: 'theriaults', label: "Theriault's Archive", version: '1.0.0', defaultOriginMarketplace: 'theriaults', defaultPriceBasis: 'unknown', completedStatusBasis: "Theriault's archived Sold listing" },
   poster_auctions: { id: 'poster_auctions', label: 'Poster Auctions International', version: '1.0.0', defaultOriginMarketplace: 'poster_auctions', defaultPriceBasis: 'closed', completedStatusBasis: 'Poster Auctions completed lot result' },
   comicconnect: { id: 'comicconnect', label: 'ComicConnect Sold Archive', version: '1.1.0', defaultOriginMarketplace: 'comicconnect', defaultPriceBasis: 'sold', completedStatusBasis: 'ComicConnect sold archive record with explicit sold amount and date' },

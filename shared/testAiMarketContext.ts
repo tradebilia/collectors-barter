@@ -99,6 +99,22 @@ export function currentMarketContextGradingHold(row: CandidateDisplayRow): Gradi
     : audit?.finalEvidence ?? row.visualEvidence ?? audit?.initialEvidence;
   const visibleProof = targetState === 'raw' ? evidence?.rawOrLooseVisible === true && evidence?.slabVisible === false
     : evidence?.graderVisible === true && (!targetGrade || evidence?.numericGradeVisible === true && evidence?.gradeMatches === true);
+  const visualDifferenceText = list(row.visualDifferences).flatMap(difference => {
+    if (!difference || typeof difference !== 'object') return [];
+    const value = difference as Record<string, unknown>;
+    return [value.field, value.targetObservation, value.candidateObservation, value.impact];
+  }).filter(value => typeof value === 'string').join(' ');
+  const visualRawPresentationConflict = targetState === 'graded'
+    && /\bcandidate\b[^.]{0,220}\b(?:raw|ungraded|loose|opened|no\s+(?:visible\s+)?(?:grading\s+)?(?:slab|holder|label|grade)|outside\s+(?:a\s+)?(?:grading\s+)?holder)\b/i.test(
+      `${String(row.visualReviewRationale ?? '')} ${visualDifferenceText}`);
+  const visiblyRawAgainstGradedTarget = fieldKey(category) === 'vintagetoys'
+    && targetState === 'graded'
+    && evidence?.rawOrLooseVisible === true
+    && evidence?.slabVisible === false
+    && evidence?.gradingLabelVisible !== true
+    && evidence?.graderVisible !== true;
+  if (visiblyRawAgainstGradedTarget || visualRawPresentationConflict) return { kind: 'conflict',
+    reason: 'Grading status differs: the target is graded, but visual evidence shows the candidate as raw or outside a grading holder.' };
   // PSE numeric certificates can document the grade without a slab. Require
   // the real declared grade and PSE, never a date, serial, price or bare match.
   const certificateCategory = fieldKey(category) === 'stamps' || !category && /^PSE$/i.test(targetCompany);

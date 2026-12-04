@@ -70,6 +70,26 @@ describe('Vintage Toy scoring component row alignment', () => {
     expect(buildDeclaredIdentityReviews([candidate], metadata).some(review => /toy name or character differs/i.test(review.rationale))).toBe(false);
   });
 
+  it('routes a matching title-derived Darth Vader MOC listing as Carded evidence rather than a character conflict', () => {
+    const metadata = target('action_figure', {
+      toyNameCharacter: 'Darth Vader', brand: 'Kenner', franchise: 'Star Wars', year: '1977',
+      packagingType: 'Carded', complete: 'Yes', accessoriesIncluded: 'Yes',
+    }, 'Darth Vader');
+    const candidate = {
+      title: 'Vintage 1977 Kenner STAR WARS 12 Back-B DARTH VADER - MOC New Scaled w/Case',
+      itemDetails: { toyNameCharacter: 'Unknown', brand: 'Unknown', franchise: 'Unknown', packagingType: 'Unknown' },
+    };
+    const input = scored(metadata, candidate);
+    const output = withMetadataFieldComparisons(metadata, input.listing);
+    const name = row(output.metadataFieldComparisons, 'toyName');
+    const packaging = row(output.metadataFieldComparisons, 'packagingType');
+
+    expect(input.score.score).toBeGreaterThanOrEqual(80);
+    expect(name).toMatchObject({ candidateValue: 'Unknown', titleDerivedValue: 'Darth Vader (detected in title)', status: 'match' });
+    expect(packaging).toMatchObject({ targetValue: 'Carded', titleDerivedValue: 'MOC (detected in title)', status: 'match', rankingContribution: { awardedPoints: 10 } });
+    expect(buildDeclaredIdentityReviews([candidate], metadata).some(review => /toy name or character differs/i.test(review.rationale))).toBe(false);
+  });
+
   it('keeps an explicit contrary structured character as a real conflict', () => {
     const metadata = target('action_figure', { toyNameCharacter: 'Shredder' }, '1988 TMNT Shredder');
     const candidate = { title: '1988 TMNT Shredder Carded', itemDetails: { toyNameCharacter: 'Skeletor' } };
@@ -311,6 +331,33 @@ describe('Vintage Toy scoring component row alignment', () => {
     expect(row(output.metadataFieldComparisons, 'certificationCompany')).toMatchObject({ targetValue: expect.stringContaining('CAS'), status: 'different' });
     expect(output.metadataScoreAwards).toEqual(input.score.awards);
     accounting(output.metadataFieldComparisons, input.score.score);
+  });
+
+  it('uses the Goldin title grade when structured grade 198 is invalid transport metadata', () => {
+    const metadata = target('action_figure', { toyNameCharacter: 'Snake Eyes', brand: 'Hasbro', franchise: 'GI Joe', isGraded: 'Yes', grade: '90', certificationCompany: 'AFA' }, 'Snake Eyes');
+    const candidate = { title: '1989 Hasbro G.I. Joe Snake Eyes Carded Action Figure (34-Back) - AFA NM+/MT 90', itemDetails: { toyNameCharacter: 'Snake Eyes', brand: 'Hasbro', franchise: 'GI Joe', isGraded: 'Yes', grade: '198', certificationCompany: 'AFA' } };
+    const input = scored(metadata, candidate);
+    const output = withMetadataFieldComparisons(metadata, input.listing);
+    const grade = row(output.metadataFieldComparisons, 'grade');
+    expect(input.score.awards.find(award => award.field === 'grade')?.awardedPoints).toBeGreaterThan(0);
+    expect(grade).toMatchObject({ candidateValue: 'Unknown', titleDerivedValue: '90 (detected in title)', status: 'match' });
+    expect(grade?.candidateValue).not.toContain('198');
+    expect(output.metadataMatchReasons).toContain('grade');
+  });
+
+  it('keeps a valid structured 80 versus title 90 as a real conflict', () => {
+    const metadata = target('action_figure', { toyNameCharacter: 'Snake Eyes', isGraded: 'Yes', grade: '90', certificationCompany: 'AFA' }, 'Snake Eyes');
+    const candidate = { title: 'Snake Eyes AFA NM+/MT 90', itemDetails: { toyNameCharacter: 'Snake Eyes', isGraded: 'Yes', grade: '80', certificationCompany: 'AFA' } };
+    const output = withMetadataFieldComparisons(metadata, scored(metadata, candidate).listing);
+    expect(row(output.metadataFieldComparisons, 'grade')).toMatchObject({ candidateValue: expect.stringContaining('grade=80'), titleDerivedValue: '90 (detected in title)', status: 'different' });
+  });
+
+  it('does not confirm an invalid structured grade when the title has no valid grade', () => {
+    const metadata = target('action_figure', { toyNameCharacter: 'Snake Eyes', isGraded: 'Yes', grade: '90', certificationCompany: 'AFA' }, 'Snake Eyes');
+    const candidate = { title: '1989 Hasbro G.I. Joe Snake Eyes Carded Action Figure', itemDetails: { toyNameCharacter: 'Snake Eyes', isGraded: 'Yes', grade: '198' } };
+    const output = withMetadataFieldComparisons(metadata, scored(metadata, candidate).listing);
+    expect(row(output.metadataFieldComparisons, 'grade')).toMatchObject({ candidateValue: 'Unknown', titleDerivedValue: 'Unknown', status: 'unknown' });
+    expect(output.metadataScoreAwards?.some(award => award.field === 'grade')).toBe(false);
   });
 
   it('consolidates equivalent grading aliases and retains real selected structured highlights', () => {

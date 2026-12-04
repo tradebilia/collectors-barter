@@ -357,6 +357,16 @@ function isActiveMarketContext(row: CandidateDisplayRow): boolean {
 /** Presentation only. Call after the existing current-request ledger reconciliation. */
 export function candidateFinalDecision(row: CandidateDisplayRow): CandidateFinalDecision {
   const pricing = candidatePricingFact(row);
+  // A reconciled historic-market code must not hide a recorded hard exclusion.
+  // This is especially important for title-inferred grading conflicts: they are
+  // excluded before visual review and must never be presented as usable historic
+  // context merely because an older-sale projection also exists on the row.
+  const earlyReceipt = candidateExecutionReceipt(row);
+  const earlyHardHold = isHardCandidateDisplayException(row) || earlyReceipt?.hardExclusion === true
+    || row.evidenceDisposition === 'rejected_objective_conflict' || pricing.code === 'FINAL_HARD_EXCLUDED';
+  if (earlyHardHold) return { label: 'NOT USED — HARD EXCLUSION',
+    reason: hardExclusionReason(row) || 'A recorded hard exclusion prevents this listing from entering valuation or market context.',
+    code: pricing.code === 'FINAL_HARD_EXCLUDED' ? pricing.code : 'HARD_EXCLUDED', className: red };
   // Only the reconciled final code authorizes this display group. Date, source
   // eligibility, and stale asking-price fields cannot promote or demote a row.
   if (row.valuationUse?.use?.code === 'HISTORIC_MARKET_CONTEXT') {

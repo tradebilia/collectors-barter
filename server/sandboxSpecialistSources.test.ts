@@ -4,7 +4,7 @@ import { CANONICAL_ADAPTER_REGISTRY, sealCanonicalObservation, verifyCanonicalOb
 
 describe('sandbox specialist source activation', () => {
   it('activates the registered test sources and excludes HTTP 403-blocked or unapproved sources', () => {
-    expect(SANDBOX_SPECIALIST_SOURCES).toHaveLength(15);
+    expect(SANDBOX_SPECIALIST_SOURCES).toHaveLength(14);
     expect(SANDBOX_SPECIALIST_SOURCES.map((source) => source.id)).not.toContain('cng');
     expect(getSandboxSpecialistSource('cng')).toBeNull();
     expect(SANDBOX_SPECIALIST_SOURCES.map((source) => source.id)).not.toContain('coin_archives');
@@ -34,7 +34,6 @@ describe('sandbox specialist source activation', () => {
 
   it('records the owner-approved USD assumption without hiding unresolved currency cases', () => {
     expect(getSandboxSpecialistSource('ngc')?.currencyPolicy).toBe('usd_inferred_us_route');
-    expect(getSandboxSpecialistSource('morphy')?.currencyPolicy).toBe('usd_symbol_context');
     expect(getSandboxSpecialistSource('raritan')?.currencyPolicy).toBe('currency_unresolved');
   });
 
@@ -48,7 +47,6 @@ describe('sandbox specialist source activation', () => {
     expect(getSandboxSpecialistSource('goldin')?.searchInstruction).not.toContain('maximum 30 candidates');
     expect(getSandboxSpecialistSource('goldin')?.searchInstruction).not.toContain('maximum 12 candidates');
     expect(getSandboxSpecialistSource('weiss')?.searchContract).toBe('automatic_title_search');
-    expect(getSandboxSpecialistSource('morphy')?.searchContract).toBe('public_locator_required');
   });
 
   it('has a matching signed canonical adapter for every activated source', () => {

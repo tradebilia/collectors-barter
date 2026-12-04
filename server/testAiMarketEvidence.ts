@@ -388,7 +388,8 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
     evidenceDisposition,
     evidenceReasons: uniqueReasons(reasons),
     ...(identityApproval ? { identityApproval } : {}),
-    ...(identityApproval ? { visualEvidence: identityApproval.decidingEvidence } : {}),
+    ...(identityApproval ? { visualEvidence: identityApproval.decidingEvidence }
+      : input.visualEvidence ? { visualEvidence: input.visualEvidence } : {}),
     ...(identityApproval?.candidateIdentityFields !== undefined ? { normalizedStructuredMetadata: trustedInput.normalizedStructuredMetadata } : {}),
     // These remain display diagnostics from the transported source row. They
     // never mint authority, change economic facts, or supply scoring points.
