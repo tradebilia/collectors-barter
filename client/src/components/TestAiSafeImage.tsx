@@ -7,7 +7,12 @@ type SafeImageProps = Omit<ImgHTMLAttributes<HTMLImageElement>, 'src' | 'onError
 
 /** Expired marketplace links get an explicit display-only placeholder. */
 export function TestAiSafeImage({ src, ...props }: SafeImageProps) {
-  if (!src) return null;
+  if (!src) {
+    const { alt = '', className = '', unavailableLabel = 'No image' } = props;
+    return <span role="img" aria-label={alt ? `${alt} (${unavailableLabel.toLowerCase()})` : unavailableLabel}
+      data-image-unavailable="true"
+      className={`${className} flex items-center justify-center border border-gray-700 bg-gray-950 text-center text-[7px] leading-tight text-gray-500`}>{unavailableLabel}</span>;
+  }
   // A new URL gets a different component and DOM image node. An error queued
   // for the old request cannot update the replacement instance's state.
   return <SourceKeyedImage key={src} src={src} {...props} />;
