@@ -13,6 +13,7 @@ const MAX_CATALOGS = 12;
 const MAX_RECORDS = 24;
 const MAX_DETAIL_PAGES = 12;
 const REQUEST_TIMEOUT_MS = 10_000;
+const HAKES_BUYER_PREMIUM_PERCENTAGE = 20;
 
 function text(value: unknown): string {
   return String(value ?? '').replace(/\s+/g, ' ').trim();
@@ -46,6 +47,43 @@ function extractPrice(value: string): number | null {
   if (!match) return null;
   const amount = Number(match[1].replace(/,/g, ''));
   return Number.isFinite(amount) && amount > 0 ? amount : null;
+}
+function extractStructuredOffer(document: Document): { hammerPrice: number; currency: 'USD'; completed: boolean } | null {
+  const visit = (value: unknown): { hammerPrice: number; currency: 'USD'; completed: boolean } | null => {
+    if (!value || typeof value !== 'object') return null;
+    if (Array.isArray(value)) {
+      for (const entry of value) {
+        const found = visit(entry);
+        if (found) return found;
+      }
+      return null;
+    }
+    const record = value as Record<string, unknown>;
+    const offers = record.offers;
+    if (offers && typeof offers === 'object' && !Array.isArray(offers)) {
+      const offer = offers as Record<string, unknown>;
+      const price = typeof offer.price === 'number' ? offer.price : Number(offer.price);
+      const currency = text(offer.priceCurrency).toUpperCase();
+      if (currency !== 'USD') return null;
+      if (Number.isFinite(price) && price > 0) {
+        return { hammerPrice: price, currency: 'USD', completed: /soldout|sold out|closed/i.test(text(offer.availability)) };
+      }
+    }
+    for (const child of Object.values(record)) {
+      const found = visit(child);
+      if (found) return found;
+    }
+    return null;
+  };
+  for (const script of Array.from(document.querySelectorAll('script[type="application/ld+json"]'))) {
+    try {
+      const found = visit(JSON.parse(script.textContent ?? ''));
+      if (found) return found;
+    } catch {
+      // Ignore malformed third-party JSON-LD and continue with visible text parsing.
+    }
+  }
+  return null;
 }
 function explicitCompleted(value: string): boolean {
   return /\b(?:sold\s+for|price\s+realized|realized\s+price|final\s+price|winning\s+bid|sold)\b/i.test(value)
@@ -152,6 +190,8 @@ export async function lookupHakes(input: SpecialistMarketplaceLookupInput): Prom
       let detailCompleted = completed;
       let detailPrice = price;
       let detailPremium: number | null = null;
+      let detailWinningBid: number | null = price;
+      let detailCurrency: 'USD' | null = detailPrice ? 'USD' : null;
       let imageUrl = canonicalImageUrl(card.querySelector('img[src]')?.getAttribute('src') ?? '', catalog.finalUrl);
       if (lotUrl && detailPages < MAX_DETAIL_PAGES && (!detailCompleted || detailPrice === null || !imageUrl)) {
         detailPages += 1;
@@ -161,12 +201,28 @@ export async function lookupHakes(input: SpecialistMarketplaceLookupInput): Prom
           detailBody = text(lotDocument.body?.textContent) || body;
           detailCompleted = explicitCompleted(detailBody);
           detailPrice = detailCompleted ? extractPrice(detailBody) : null;
-          detailPremium = buyerPremiumPercentage(detailBody);
+          detailWinningBid = detailPrice;
+          detailCurrency = detailPrice ? 'USD' : null;
+          const structuredOffer = extractStructuredOffer(lotDocument);
+          if (structuredOffer?.completed && structuredOffer.hammerPrice > 0) {
+            detailCompleted = true;
+            detailWinningBid = structuredOffer.hammerPrice;
+            detailCurrency = structuredOffer.currency;
+            detailPremium = HAKES_BUYER_PREMIUM_PERCENTAGE;
+            detailPrice = Math.round(structuredOffer.hammerPrice * (1 + detailPremium / 100) * 100) / 100;
+          }
+          const visiblePremium = buyerPremiumPercentage(detailBody);
+          if (visiblePremium !== null) {
+            detailPremium = visiblePremium;
+            if (detailWinningBid !== null) {
+              detailPrice = Math.round(detailWinningBid * (1 + detailPremium / 100) * 100) / 100;
+            }
+          }
           imageUrl = extractImageUrl(lotDocument, imageUrl);
         }
       }
       const priceHidden = hiddenPrice(detailBody) && detailPrice === null;
-      records.push({ sourceId: 'hakes', provider: "Hake's Auction Results", title, description: detailBody.slice(0, 2_000) || null, lotId: extractLotId(card, lotUrl, detailBody), auctionName: text(document.querySelector('h1')?.textContent || document.title) || null, url: lotUrl ?? catalog.finalUrl, imageUrl, saleStatus: detailCompleted && detailPrice ? 'completed' : 'unknown', completed: Boolean(detailCompleted && detailPrice), price: detailPrice, currency: detailPrice ? 'USD' : null, date: extractDate(detailBody) ?? extractDate(body) ?? eventDate, grade: null, certificationCompany: review.certificationCompany, priceBasis: detailPrice ? 'closed' : 'unknown', buyerPremiumIncluded: detailPremium !== null ? detailBody.match(/includes?\s+\d+(?:\.\d+)?%\s+buyer.?s?\s+premium/i) !== null : null, winningBid: detailPrice, buyerPremiumPercentage: detailPremium, identityMatched: true, matchedTokens: review.tokens, exclusionReason: !detailCompleted || !detailPrice ? (priceHidden ? 'The matching Hake’s lot is closed, but its realized price is hidden behind Login for Price.' : 'The matching Hake’s lot did not expose an explicit completed-sale status and realized price.') : 'Context-only pending source activation and category-specific admission review.', valuationEligible: false });
+      records.push({ sourceId: 'hakes', provider: "Hake's Auction Results", title, description: detailBody.slice(0, 2_000) || null, lotId: extractLotId(card, lotUrl, detailBody), auctionName: text(document.querySelector('h1')?.textContent || document.title) || null, url: lotUrl ?? catalog.finalUrl, imageUrl, saleStatus: detailCompleted && detailPrice ? 'completed' : 'unknown', completed: Boolean(detailCompleted && detailPrice), price: detailPrice, currency: detailCurrency, date: extractDate(detailBody) ?? extractDate(body) ?? eventDate, grade: null, certificationCompany: review.certificationCompany, priceBasis: detailPrice ? 'closed' : 'unknown', buyerPremiumIncluded: detailPremium !== null ? true : null, winningBid: detailWinningBid, buyerPremiumPercentage: detailPremium, identityMatched: true, matchedTokens: review.tokens, exclusionReason: !detailCompleted || !detailPrice ? (priceHidden ? 'The matching Hake’s lot is closed, but its realized price is hidden behind Login for Price.' : 'The matching Hake’s lot did not expose an explicit completed-sale status and realized price.') : 'Context-only pending source activation and category-specific admission review.', valuationEligible: false });
     }
     if (records.length >= MAX_RECORDS) break;
   }

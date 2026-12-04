@@ -114,6 +114,20 @@ describe('Hake’s full public catalog adapter', () => {
     expect(result.context[0]?.exclusionReason).toMatch(/hidden behind Login for Price/i);
   });
 
+  it('parses Hake’s structured hammer price and reports the 20% premium-inclusive amount', async () => {
+    const pastHtml = `<a href="/auctions/hakes-auctions/september-2026-pop-culture-auction-24709/catalog">View Catalog</a>`;
+    const catalogHtml = `<div class="gtm-visible_item" id="stl-1234567"><a href="/online-auctions/hakes-auctions/star-wars-1-1234567">STAR WARS #1 CGC 9.8</a> Lot 1 Login for Price September 30, 2026</div>`;
+    const detailHtml = `<html><head><script type="application/ld+json">{"@type":"Product","offers":{"price":625,"priceCurrency":"USD","availability":"SoldOut"}}</script></head><body><h1>STAR WARS #1 CGC 9.8</h1><p>Login for Price</p></body></html>`;
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(pastHtml, { status: 200, headers: { 'content-type': 'text/html' } }))
+      .mockResolvedValueOnce(new Response(catalogHtml, { status: 200, headers: { 'content-type': 'text/html' } }))
+      .mockResolvedValueOnce(new Response(detailHtml, { status: 200, headers: { 'content-type': 'text/html' } }));
+
+    const result = await lookupHakes(target);
+    expect(result.sales[0]).toMatchObject({ completed: true, price: 750, currency: 'USD', winningBid: 625, buyerPremiumPercentage: 20, buyerPremiumIncluded: true, valuationEligible: false });
+    expect(result.sales[0]?.exclusionReason).toMatch(/context-only/i);
+  });
+
   it('accepts a WATA lot for a PSA video-game target', async () => {
     const pastHtml = `<a href="/auctions/hakes-auctions/september-2026-pop-culture-auction-24709/catalog">View Catalog</a>`;
     const catalogHtml = `<div class="gtm-visible_item" id="stl-7654321"><a href="/online-auctions/hakes-auctions/super-mario-bros-3-wata-9-7654321">1990 NES Super Mario Bros. 3 Sealed Video Game WATA 9</a> Lot 2 Sold for $900 September 30, 2026</div>`;
