@@ -1964,6 +1964,11 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
     !(autographMarketPolicy?.eligible && reason === 'autograph status is not stated')
     && !(isCoinSetTarget(target.category, target.itemType)
       && ['single item versus lot/bundle differs', 'negative listing signal: lot/bundle'].includes(reason)));
+  // Comic signatures are part of the collectible identity, not a cosmetic
+  // detail. A visual approval cannot turn a target with two named signers into
+  // a comparable sale that proves only one signer (or no signer set).
+  const comicSignatureConflict = categoryKey === 'comics' && blockingUniversalConflicts.some((reason) =>
+    /^signature name(?: set)? differs|^signature name is not stated/.test(reason));
   const identity = buildTestAiP0Identity(target);
   const targetTokens = new Set(textTokens(target.title));
   const saleTokens = new Set(textTokens(title));
@@ -2196,7 +2201,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
     reasons.push(...blockingUniversalConflicts.map((reason) => `identity state conflict: ${reason}`));
   }
   const universalHardConflict = blockingUniversalConflicts.some((reason) =>
-    /raw\/graded state differs|single item versus lot\/bundle differs|negative listing signal|parallel\/variant differs|sale declares an autograph|signature name(?: set)? differs/.test(reason),
+    /raw\/graded state differs|single item versus lot\/bundle differs|negative listing signal|parallel\/variant differs|sale declares an autograph|signature name(?: set)? differs|signature name is not stated/.test(reason),
   );
   const universalNeedsReview = blockingUniversalConflicts.some((reason) => reason.includes('not stated'));
   const categoryNeedsReview = categoryIdentity.status === 'needs_review';
@@ -2213,7 +2218,8 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   // Do not reopen it with title metadata after visual review. Keep only the
   // security/economic guards that still make the record incomparable: missing
   // approval, unusable price, explicit lot/bundle, or visual mismatch.
-  const approvedIdentity = Boolean(identityApproval || specialistVisualApproval) && !transactionLotConflict && !visualMismatch;
+  const approvedIdentity = Boolean(identityApproval || specialistVisualApproval)
+    && !transactionLotConflict && !visualMismatch && !comicSignatureConflict;
   const highScoreAdmission = highScoreVisualAdmission({
     metadataMatchScore: sale.metadataMatchScore,
     visualReviewStatus: sale.visualReviewStatus,
@@ -2233,7 +2239,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
     confirmedFields: [...categoryIdentity.confirmedFields, 'Server-final visual identity'],
     unconfirmedFields: [], conflicts: [],
   } : categoryIdentity;
-  if (transactionLotConflict || visualMismatch || unsignedMetadataConflict) {
+  if (transactionLotConflict || visualMismatch || unsignedMetadataConflict || comicSignatureConflict) {
     identityRelationship = 'conflict';
     valuationRelationship = 'not_usable';
   } else if (approvedIdentity) {
@@ -2265,7 +2271,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
     valuationRelationship = 'reference_only';
   }
   const adjacentState = materialGradeConflict || materialCompanyConflict;
-  const classification: ComparableClassification = !priceIsUsable || transactionLotConflict || visualMismatch || unsignedMetadataConflict
+  const classification: ComparableClassification = !priceIsUsable || transactionLotConflict || visualMismatch || unsignedMetadataConflict || comicSignatureConflict
     ? 'rejected'
     : approvedIdentity
       ? 'exact'
@@ -2297,6 +2303,8 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   const accepted = classification === 'exact' || classification === 'near';
   const exclusionReason = accepted
     ? undefined
+    : comicSignatureConflict
+      ? `comic signer set is incomplete or differs from target: ${blockingUniversalConflicts.filter((reason) => /^signature name(?: set)? differs|^signature name is not stated/.test(reason)).join('; ')}`
     : transactionLotConflict
       ? 'explicit transaction lot/bundle is not a single-product comparable; no guessed unit price'
     : (requiredApprovalMissing && !highScoreAdmission.eligible) || transportedApprovalUnverified

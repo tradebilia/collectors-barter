@@ -4,7 +4,7 @@ vi.mock('./_core/env', () => ({ ENV: { jwtSecret: '' } }));
 vi.mock('./_core/llm', () => ({ invokeLLM: vi.fn(() => { throw new Error('Synthetic core tests must not invoke a provider'); }) }));
 import { attachCanonicalProvenance, createServerFinalIdentityApproval, getVerifiedIdentityApproval, transferVerifiedIdentityApproval, sealCanonicalObservation, verifyCanonicalObservation, type ServerFinalIdentityApproval } from './testAiCanonicalObservation';
 import { buildVisualTargetMetadata, type VisualSourceReview } from './testAiVisualSourceFilter';
-import type { MarketSale } from './testAiComparableEngine';
+import { scoreComparable, type MarketSale } from './testAiComparableEngine';
 
 const signingKey = 'canonical-observation-test-key';
 const acquiredAt = new Date('2026-09-28T12:00:00.000Z');
@@ -492,6 +492,29 @@ describe('identity-approval-v1 server authority', () => {
       expect(getVerifiedIdentityApproval(verified.sale, { ...comicTarget,
         itemDetails: JSON.stringify({ ...JSON.parse(comicTarget.itemDetails), ...changed }) }, imageReference)).toBeNull();
     }
+  });
+
+  it('does not let visual approval admit a comic with an incomplete signer set', () => {
+    const comicTarget = {
+      title: 'Amazing Spider-Man #300 CGC 9.6 Signed', category: 'comics', itemType: 'single_comic',
+      grade: '9.6', certificationCompany: 'CGC', approvalTargetImageReference: imageReference,
+      itemDetails: JSON.stringify({ issueNumber: '300', publisher: 'Marvel', signed: 'Yes', signatures: ['Stan Lee', 'Todd McFarlane'] }),
+    };
+    const sale = approvalSale({
+      title: 'Amazing Spider-Man #300 Marvel CGC 9.6 Signed by Stan Lee',
+      normalizedStructuredMetadata: { itemSpecifics: { signatures: 'Stan Lee' } },
+    });
+    const handle = createServerFinalIdentityApproval({ sale, review: finalReview(), target: comicTarget, reviewedTarget: comicTarget,
+      targetImageReference: imageReference, expectedImageReference: imageReference, targetMetadata: buildVisualTargetMetadata(comicTarget), acquiredAt });
+    expect(handle).not.toBeNull();
+    const sealed = sealCanonicalObservation('sold_comps', sale, { signingKey, acquiredAt, identityApproval: handle });
+    const verified = verifyCanonicalObservation({ provenanceToken: sealed.provenanceToken }, { signingKey, now: acquiredAt });
+    expect(verified.verified).toBe(true);
+    if (!verified.verified) return;
+    const comparable = scoreComparable(comicTarget, verified.sale);
+    expect(comparable.accepted).toBe(false);
+    expect(comparable.identityAdmission?.blockerCodes).toContain('UNIVERSAL_IDENTITY_CONFLICT');
+    expect(comparable.exclusionReason).toMatch(/comic signer set|signature name set differs/i);
   });
 
   it('signs actual partial provider identity facts, rejects known contradictions, and retains facts through verifier/transfer', () => {
