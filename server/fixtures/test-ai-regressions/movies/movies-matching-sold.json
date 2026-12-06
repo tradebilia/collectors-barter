@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "id": "movies-matching-sold",
+  "category": "movies",
+  "itemType": "individual",
+  "kind": "known_good",
+  "reference": {
+    "summary": "Known-good baseline for movies",
+    "sourceType": "synthetic_policy_case",
+    "sourceNote": "Baseline fixture uses production category identity fields; no private marketplace data."
+  },
+  "target": {
+    "title": "Star Wars 1977 VHS",
+    "itemDetails": {
+      "movieTitle": "Star Wars",
+      "releaseYear": "1977",
+      "format": "VHS"
+    }
+  },
+  "candidate": {
+    "title": "Star Wars 1977 VHS",
+    "itemDetails": {
+      "movieTitle": "Star Wars",
+      "releaseYear": "1977",
+      "format": "VHS"
+    },
+    "sourceMode": "sold",
+    "marketSource": "ebay_sold_comps",
+    "metadataMatchScore": 90
+  },
+  "expected": {
+    "identity": "match",
+    "destination": "valuation",
+    "reasonCode": "CATEGORY_BASELINE_MATCH",
+    "ui": {
+      "code": "CURRENT_SALES_PRIMARY",
+      "label": "USED IN VALUATION",
+      "reasonIncludes": [
+        "valuation"
+      ]
+    }
+  }
+}

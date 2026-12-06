@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "autographs-different-identity",
+  "category": "autographs",
+  "itemType": "signed_item",
+  "kind": "known_bad",
+  "reference": {
+    "summary": "Known-bad baseline for autographs",
+    "sourceType": "synthetic_policy_case",
+    "sourceNote": "Baseline fixture uses production category identity fields; no private marketplace data."
+  },
+  "target": {
+    "title": "Michael Jordan signed basketball JSA",
+    "itemDetails": {
+      "subject": "Michael Jordan",
+      "signed": "Yes",
+      "authentication": "JSA"
+    }
+  },
+  "candidate": {
+    "title": "Michael Jordan unsigned basketball",
+    "itemDetails": {
+      "subject": "Michael Jordan",
+      "signed": "No"
+    },
+    "sourceMode": "sold",
+    "marketSource": "ebay_sold_comps",
+    "metadataMatchScore": 90
+  },
+  "expected": {
+    "identity": "exclude",
+    "destination": "hard_exclusion",
+    "reasonCode": "CATEGORY_IDENTITY_CONFLICT",
+    "ui": {
+      "code": "FINAL_HARD_EXCLUDED",
+      "label": "NOT USED \u2014 HARD EXCLUSION",
+      "reasonIncludes": [
+        "hard exclusion"
+      ]
+    }
+  }
+}

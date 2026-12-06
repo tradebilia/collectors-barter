@@ -31,6 +31,7 @@
           "type": "object",
           "properties": {
             "sourceMode": { "enum": ["sold", "active", "historic"] },
+            "marketSource": { "type": "string", "minLength": 1 },
             "metadataMatchScore": { "type": "number", "minimum": 0, "maximum": 100 },
             "visualReview": { "$ref": "#/$defs/visualReview" }
           }

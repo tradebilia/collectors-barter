@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "sports-cards-matching-sold",
+  "category": "sports_cards",
+  "itemType": "single_card",
+  "kind": "known_good",
+  "reference": {
+    "summary": "Known-good baseline for sports_cards",
+    "sourceType": "synthetic_policy_case",
+    "sourceNote": "Baseline fixture uses production category identity fields; no private marketplace data."
+  },
+  "target": {
+    "title": "1986 Fleer Michael Jordan #57 PSA 10",
+    "itemDetails": {
+      "player": "Michael Jordan",
+      "year": "1986",
+      "manufacturer": "Fleer",
+      "cardNumber": "57",
+      "sport": "Basketball"
+    }
+  },
+  "candidate": {
+    "title": "1986 Fleer Michael Jordan #57 PSA 10",
+    "itemDetails": {
+      "player": "Michael Jordan",
+      "year": "1986",
+      "manufacturer": "Fleer",
+      "cardNumber": "57",
+      "sport": "Basketball"
+    },
+    "sourceMode": "sold",
+    "marketSource": "ebay_sold_comps",
+    "metadataMatchScore": 90
+  },
+  "expected": {
+    "identity": "match",
+    "destination": "valuation",
+    "reasonCode": "CATEGORY_BASELINE_MATCH",
+    "ui": {
+      "code": "CURRENT_SALES_PRIMARY",
+      "label": "USED IN VALUATION",
+      "reasonIncludes": [
+        "valuation"
+      ]
+    }
+  }
+}

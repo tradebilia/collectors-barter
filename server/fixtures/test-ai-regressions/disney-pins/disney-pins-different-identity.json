@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "disney-pins-different-identity",
+  "category": "disney_pins",
+  "itemType": "individual",
+  "kind": "known_bad",
+  "reference": {
+    "summary": "Known-bad baseline for disney_pins",
+    "sourceType": "synthetic_policy_case",
+    "sourceNote": "Baseline fixture uses production category identity fields; no private marketplace data."
+  },
+  "target": {
+    "title": "Mickey Mouse Limited Edition 500 Disney Pin",
+    "itemDetails": {
+      "character": "Mickey Mouse",
+      "edition": "Limited Edition",
+      "editionSize": "500"
+    }
+  },
+  "candidate": {
+    "title": "Donald Duck Open Edition Disney Pin",
+    "itemDetails": {
+      "character": "Donald Duck",
+      "edition": "Open Edition"
+    },
+    "sourceMode": "sold",
+    "marketSource": "ebay_sold_comps",
+    "metadataMatchScore": 90
+  },
+  "expected": {
+    "identity": "exclude",
+    "destination": "hard_exclusion",
+    "reasonCode": "CATEGORY_IDENTITY_CONFLICT",
+    "ui": {
+      "code": "FINAL_HARD_EXCLUDED",
+      "label": "NOT USED \u2014 HARD EXCLUSION",
+      "reasonIncludes": [
+        "hard exclusion"
+      ]
+    }
+  }
+}

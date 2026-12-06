@@ -52,7 +52,8 @@
       "visualEvidence": {
         "identityUnchanged": false
       }
-    }
+    },
+    "marketSource": "ebay_sold_comps"
   },
   "expected": {
     "identity": "exclude",

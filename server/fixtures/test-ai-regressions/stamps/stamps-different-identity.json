@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "stamps-different-identity",
+  "category": "stamps",
+  "itemType": "single",
+  "kind": "known_bad",
+  "reference": {
+    "summary": "Known-bad baseline for stamps",
+    "sourceType": "synthetic_policy_case",
+    "sourceNote": "Baseline fixture uses production category identity fields; no private marketplace data."
+  },
+  "target": {
+    "title": "United States 1909 1c Lincoln Scott 300",
+    "itemDetails": {
+      "country": "United States",
+      "denomination": "1c",
+      "year": "1909",
+      "catalogNumber": "300",
+      "mintOrUsed": "Mint"
+    }
+  },
+  "candidate": {
+    "title": "United States 1910 2c Washington Scott 301 Mint",
+    "itemDetails": {
+      "country": "United States",
+      "denomination": "2c",
+      "year": "1910",
+      "catalogNumber": "301",
+      "mintOrUsed": "Mint"
+    },
+    "sourceMode": "sold",
+    "marketSource": "ebay_sold_comps",
+    "metadataMatchScore": 90
+  },
+  "expected": {
+    "identity": "exclude",
+    "destination": "hard_exclusion",
+    "reasonCode": "CATEGORY_IDENTITY_CONFLICT",
+    "ui": {
+      "code": "FINAL_HARD_EXCLUDED",
+      "label": "NOT USED \u2014 HARD EXCLUSION",
+      "reasonIncludes": [
+        "hard exclusion"
+      ]
+    }
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "pokemon-different-identity",
+  "category": "pokemon",
+  "itemType": "single_card",
+  "kind": "known_bad",
+  "reference": {
+    "summary": "Known-bad baseline for pokemon",
+    "sourceType": "synthetic_policy_case",
+    "sourceNote": "Baseline fixture uses production category identity fields; no private marketplace data."
+  },
+  "target": {
+    "title": "1999 Pokemon Base Set Pikachu #58",
+    "itemDetails": {
+      "pokemonName": "Pikachu",
+      "cardNumber": "58",
+      "setName": "Base Set",
+      "year": "1999"
+    }
+  },
+  "candidate": {
+    "title": "1999 Pokemon Base Set Charizard #4",
+    "itemDetails": {
+      "pokemonName": "Charizard",
+      "cardNumber": "4",
+      "setName": "Base Set",
+      "year": "1999"
+    },
+    "sourceMode": "sold",
+    "marketSource": "ebay_sold_comps",
+    "metadataMatchScore": 90
+  },
+  "expected": {
+    "identity": "exclude",
+    "destination": "hard_exclusion",
+    "reasonCode": "CATEGORY_IDENTITY_CONFLICT",
+    "ui": {
+      "code": "FINAL_HARD_EXCLUDED",
+      "label": "NOT USED \u2014 HARD EXCLUSION",
+      "reasonIncludes": [
+        "hard exclusion"
+      ]
+    }
+  }
+}

@@ -14,6 +14,7 @@ export type RegressionFixture = {
   target: { title: string; itemDetails: Record<string, unknown>; grade?: string | number | null; certificationCompany?: string | null };
   candidate: RegressionFixture['target'] & {
     sourceMode: 'sold' | 'active' | 'historic';
+    marketSource: string;
     metadataMatchScore: number;
     visualReview?: {
       verdict: 'match' | 'rough_match' | 'mismatch' | 'unreadable';
@@ -44,6 +45,7 @@ export function validateRegressionFixture(value: unknown, file = '<inline>'): Re
   if (!fixture.target?.title || typeof fixture.target.itemDetails !== 'object') fail(file, 'target requires title and object itemDetails');
   if (!fixture.candidate?.title || typeof fixture.candidate.itemDetails !== 'object') fail(file, 'candidate requires title and object itemDetails');
   if (!['sold', 'active', 'historic'].includes(fixture.candidate.sourceMode ?? '')) fail(file, 'candidate.sourceMode is invalid');
+  if (!fixture.candidate.marketSource || typeof fixture.candidate.marketSource !== 'string') fail(file, 'candidate.marketSource is required');
   if (!Number.isFinite(fixture.candidate.metadataMatchScore)) fail(file, 'candidate.metadataMatchScore must be numeric');
   if (!fixture.expected || !['match', 'exclude'].includes(fixture.expected.identity ?? '')) fail(file, 'expected.identity is invalid');
   if (!['valuation', 'current_market_context', 'historic_market_context', 'hard_exclusion'].includes(fixture.expected.destination ?? '')) fail(file, 'expected.destination is invalid');
@@ -53,10 +55,17 @@ export function validateRegressionFixture(value: unknown, file = '<inline>'): Re
   return fixture as RegressionFixture;
 }
 
-export function loadComicRegressionFixtures(): RegressionFixture[] {
-  const directory = path.join(fixtureRoot, 'comics');
-  return fs.readdirSync(directory).filter((name) => name.endsWith('.json')).sort().map((name) => {
-    const file = path.join(directory, name);
-    return validateRegressionFixture(JSON.parse(fs.readFileSync(file, 'utf8')), file);
+export function loadRegressionFixtures(): RegressionFixture[] {
+  return fs.readdirSync(fixtureRoot, { withFileTypes: true }).filter((entry) => entry.isDirectory()).flatMap((categoryDirectory) => {
+    const directory = path.join(fixtureRoot, categoryDirectory.name);
+    return fs.readdirSync(directory).filter((name) => name.endsWith('.json')).sort().map((name) => {
+      const file = path.join(directory, name);
+      return validateRegressionFixture(JSON.parse(fs.readFileSync(file, 'utf8')), file);
+    });
   });
+}
+
+/** Backward-compatible category-specific view for focused tooling. */
+export function loadComicRegressionFixtures(): RegressionFixture[] {
+  return loadRegressionFixtures().filter((fixture) => fixture.category === 'comics');
 }

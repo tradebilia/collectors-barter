@@ -28,7 +28,7 @@ Each fixture must contain:
 - `kind`: `known_good` or `known_bad`.
 - `reference`: why the case is trusted and where it came from, without private URLs or credentials.
 - `target`: the target title and the structured metadata needed for identity checks.
-- `candidate`: the candidate title, structured metadata, score, source mode, and optional visual review evidence.
+- `candidate`: the candidate title, structured metadata, score, market source, source mode, and optional visual review evidence.
 - `expected`: the behavior that must remain true. `identity` is `match` or `exclude`; `destination` is `valuation`, `current_market_context`, `historic_market_context`, or `hard_exclusion`.
 
 `target.itemDetails` and `candidate.itemDetails` are JSON objects in the fixture file. The test harness serializes them for the application functions. Marketplace field mapping remains explicit in the data: master-list `Signatures` and eBay `Signed By` are represented by the shared `signatures` key.

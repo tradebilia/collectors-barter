@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "id": "video-games-different-identity",
+  "category": "video_games",
+  "itemType": "game",
+  "kind": "known_bad",
+  "reference": {
+    "summary": "Known-bad baseline for video_games",
+    "sourceType": "synthetic_policy_case",
+    "sourceNote": "Baseline fixture uses production category identity fields; no private marketplace data."
+  },
+  "target": {
+    "title": "The Legend of Zelda NES 1987",
+    "itemDetails": {
+      "gameTitle": "The Legend of Zelda",
+      "platform": "NES",
+      "releaseYear": "1987"
+    }
+  },
+  "candidate": {
+    "title": "Super Mario Bros NES 1985",
+    "itemDetails": {
+      "gameTitle": "Super Mario Bros",
+      "platform": "NES",
+      "releaseYear": "1985"
+    },
+    "sourceMode": "sold",
+    "marketSource": "ebay_sold_comps",
+    "metadataMatchScore": 90
+  },
+  "expected": {
+    "identity": "exclude",
+    "destination": "hard_exclusion",
+    "reasonCode": "CATEGORY_IDENTITY_CONFLICT",
+    "ui": {
+      "code": "FINAL_HARD_EXCLUDED",
+      "label": "NOT USED \u2014 HARD EXCLUSION",
+      "reasonIncludes": [
+        "hard exclusion"
+      ]
+    }
+  }
+}

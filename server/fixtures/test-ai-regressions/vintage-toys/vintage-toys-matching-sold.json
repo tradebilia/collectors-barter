@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "vintage-toys-matching-sold",
+  "category": "vintage_toys",
+  "itemType": "action_figure",
+  "kind": "known_good",
+  "reference": {
+    "summary": "Known-good baseline for vintage_toys",
+    "sourceType": "synthetic_policy_case",
+    "sourceNote": "Baseline fixture uses production category identity fields; no private marketplace data."
+  },
+  "target": {
+    "title": "Transformers Optimus Prime G1 Hasbro 1984 AFA 90",
+    "itemDetails": {
+      "brand": "Hasbro",
+      "toyName": "Optimus Prime",
+      "franchise": "Transformers",
+      "year": "1984",
+      "toyForm": "action figure"
+    }
+  },
+  "candidate": {
+    "title": "Transformers Optimus Prime G1 Hasbro 1984 AFA 90",
+    "itemDetails": {
+      "brand": "Hasbro",
+      "toyName": "Optimus Prime",
+      "franchise": "Transformers",
+      "year": "1984",
+      "toyForm": "action figure"
+    },
+    "sourceMode": "sold",
+    "marketSource": "ebay_sold_comps",
+    "metadataMatchScore": 90
+  },
+  "expected": {
+    "identity": "match",
+    "destination": "valuation",
+    "reasonCode": "CATEGORY_BASELINE_MATCH",
+    "ui": {
+      "code": "CURRENT_SALES_PRIMARY",
+      "label": "USED IN VALUATION",
+      "reasonIncludes": [
+        "valuation"
+      ]
+    }
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "music-matching-sold",
+  "category": "music",
+  "itemType": "album",
+  "kind": "known_good",
+  "reference": {
+    "summary": "Known-good baseline for music",
+    "sourceType": "synthetic_policy_case",
+    "sourceNote": "Baseline fixture uses production category identity fields; no private marketplace data."
+  },
+  "target": {
+    "title": "The Beatles Abbey Road 1969 LP",
+    "itemDetails": {
+      "artist": "The Beatles",
+      "album": "Abbey Road",
+      "releaseYear": "1969",
+      "format": "LP"
+    }
+  },
+  "candidate": {
+    "title": "The Beatles - Abbey Road 1969 LP",
+    "itemDetails": {
+      "artist": "The Beatles",
+      "album": "Abbey Road",
+      "releaseYear": "1969",
+      "format": "LP"
+    },
+    "sourceMode": "sold",
+    "marketSource": "ebay_sold_comps",
+    "metadataMatchScore": 90
+  },
+  "expected": {
+    "identity": "match",
+    "destination": "valuation",
+    "reasonCode": "CATEGORY_BASELINE_MATCH",
+    "ui": {
+      "code": "CURRENT_SALES_PRIMARY",
+      "label": "USED IN VALUATION",
+      "reasonIncludes": [
+        "valuation"
+      ]
+    }
+  }
+}

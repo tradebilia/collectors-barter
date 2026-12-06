@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "vintage-toys-different-identity",
+  "category": "vintage_toys",
+  "itemType": "action_figure",
+  "kind": "known_bad",
+  "reference": {
+    "summary": "Known-bad baseline for vintage_toys",
+    "sourceType": "synthetic_policy_case",
+    "sourceNote": "Baseline fixture uses production category identity fields; no private marketplace data."
+  },
+  "target": {
+    "title": "Transformers Optimus Prime G1 Hasbro 1984 AFA 90",
+    "itemDetails": {
+      "brand": "Hasbro",
+      "toyName": "Optimus Prime",
+      "franchise": "Transformers",
+      "year": "1984",
+      "toyForm": "action figure"
+    }
+  },
+  "candidate": {
+    "title": "Transformers Megatron G1 Hasbro 1984 AFA 90",
+    "itemDetails": {
+      "brand": "Hasbro",
+      "toyName": "Megatron",
+      "franchise": "Transformers",
+      "year": "1984"
+    },
+    "sourceMode": "sold",
+    "marketSource": "ebay_sold_comps",
+    "metadataMatchScore": 90
+  },
+  "expected": {
+    "identity": "exclude",
+    "destination": "hard_exclusion",
+    "reasonCode": "CATEGORY_IDENTITY_CONFLICT",
+    "ui": {
+      "code": "FINAL_HARD_EXCLUDED",
+      "label": "NOT USED \u2014 HARD EXCLUSION",
+      "reasonIncludes": [
+        "hard exclusion"
+      ]
+    }
+  }
+}

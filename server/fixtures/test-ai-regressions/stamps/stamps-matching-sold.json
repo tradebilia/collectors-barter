@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "id": "stamps-matching-sold",
+  "category": "stamps",
+  "itemType": "single_stamp",
+  "kind": "known_good",
+  "reference": {
+    "summary": "Known-good baseline for stamps",
+    "sourceType": "synthetic_policy_case",
+    "sourceNote": "Baseline fixture uses production category identity fields; no private marketplace data."
+  },
+  "target": {
+    "title": "United States 1909 1c Lincoln Scott 300",
+    "itemDetails": {
+      "country": "United States",
+      "denomination": "1c",
+      "year": "1909",
+      "catalogNumber": "300",
+      "mintOrUsed": "Mint",
+      "format": "single_stamp"
+    }
+  },
+  "candidate": {
+    "title": "United States 1909 1c Lincoln Scott #300 Mint Single Stamp",
+    "itemDetails": {
+      "country": "United States",
+      "denomination": "1c",
+      "year": "1909",
+      "catalogNumber": "300",
+      "mintOrUsed": "Mint",
+      "format": "single_stamp"
+    },
+    "sourceMode": "sold",
+    "marketSource": "ebay_sold_comps",
+    "metadataMatchScore": 90
+  },
+  "expected": {
+    "identity": "match",
+    "destination": "valuation",
+    "reasonCode": "CATEGORY_BASELINE_MATCH",
+    "ui": {
+      "code": "CURRENT_SALES_PRIMARY",
+      "label": "USED IN VALUATION",
+      "reasonIncludes": [
+        "valuation"
+      ]
+    }
+  }
+}

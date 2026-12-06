@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "id": "movies-different-identity",
+  "category": "movies",
+  "itemType": "individual",
+  "kind": "known_bad",
+  "reference": {
+    "summary": "Known-bad baseline for movies",
+    "sourceType": "synthetic_policy_case",
+    "sourceNote": "Baseline fixture uses production category identity fields; no private marketplace data."
+  },
+  "target": {
+    "title": "Star Wars 1977 VHS",
+    "itemDetails": {
+      "movieTitle": "Star Wars",
+      "releaseYear": "1977",
+      "format": "VHS"
+    }
+  },
+  "candidate": {
+    "title": "The Empire Strikes Back 1980 VHS",
+    "itemDetails": {
+      "movieTitle": "The Empire Strikes Back",
+      "releaseYear": "1980",
+      "format": "VHS"
+    },
+    "sourceMode": "sold",
+    "marketSource": "ebay_sold_comps",
+    "metadataMatchScore": 90
+  },
+  "expected": {
+    "identity": "exclude",
+    "destination": "hard_exclusion",
+    "reasonCode": "CATEGORY_IDENTITY_CONFLICT",
+    "ui": {
+      "code": "FINAL_HARD_EXCLUDED",
+      "label": "NOT USED \u2014 HARD EXCLUSION",
+      "reasonIncludes": [
+        "hard exclusion"
+      ]
+    }
+  }
+}

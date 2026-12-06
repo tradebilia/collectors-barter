@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "disney-pins-matching-sold",
+  "category": "disney_pins",
+  "itemType": "individual",
+  "kind": "known_good",
+  "reference": {
+    "summary": "Known-good baseline for disney_pins",
+    "sourceType": "synthetic_policy_case",
+    "sourceNote": "Baseline fixture uses production category identity fields; no private marketplace data."
+  },
+  "target": {
+    "title": "Mickey Mouse Limited Edition 500 Disney Pin",
+    "itemDetails": {
+      "character": "Mickey Mouse",
+      "edition": "Limited Edition",
+      "editionSize": "500",
+      "pinName": "Mickey Mouse"
+    }
+  },
+  "candidate": {
+    "title": "Mickey Mouse Limited Edition 500 Disney Pin",
+    "itemDetails": {
+      "character": "Mickey Mouse",
+      "edition": "Limited Edition",
+      "editionSize": "500",
+      "pinName": "Mickey Mouse"
+    },
+    "sourceMode": "sold",
+    "marketSource": "ebay_sold_comps",
+    "metadataMatchScore": 90
+  },
+  "expected": {
+    "identity": "match",
+    "destination": "valuation",
+    "reasonCode": "CATEGORY_BASELINE_MATCH",
+    "ui": {
+      "code": "CURRENT_SALES_PRIMARY",
+      "label": "USED IN VALUATION",
+      "reasonIncludes": [
+        "valuation"
+      ]
+    }
+  }
+}

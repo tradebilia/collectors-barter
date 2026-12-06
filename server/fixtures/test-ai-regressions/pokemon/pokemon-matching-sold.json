@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "pokemon-matching-sold",
+  "category": "pokemon",
+  "itemType": "single_card",
+  "kind": "known_good",
+  "reference": {
+    "summary": "Known-good baseline for pokemon",
+    "sourceType": "synthetic_policy_case",
+    "sourceNote": "Baseline fixture uses production category identity fields; no private marketplace data."
+  },
+  "target": {
+    "title": "1999 Pokemon Base Set Pikachu #58",
+    "itemDetails": {
+      "pokemonName": "Pikachu",
+      "cardNumber": "58",
+      "setName": "Base Set",
+      "year": "1999"
+    }
+  },
+  "candidate": {
+    "title": "1999 Pokemon Base Set Pikachu #58",
+    "itemDetails": {
+      "pokemonName": "Pikachu",
+      "cardNumber": "58",
+      "setName": "Base Set",
+      "year": "1999"
+    },
+    "sourceMode": "sold",
+    "marketSource": "ebay_sold_comps",
+    "metadataMatchScore": 90
+  },
+  "expected": {
+    "identity": "match",
+    "destination": "valuation",
+    "reasonCode": "CATEGORY_BASELINE_MATCH",
+    "ui": {
+      "code": "CURRENT_SALES_PRIMARY",
+      "label": "USED IN VALUATION",
+      "reasonIncludes": [
+        "valuation"
+      ]
+    }
+  }
+}

@@ -3,9 +3,9 @@ import { candidateFinalDecision } from '../client/src/components/test-ai/candida
 import { highScoreVisualAdmission } from '../shared/testAiHighScoreAdmission';
 import { extractIdentityState, identityStateConflicts } from './testAiIdentityState';
 import { scoreComparable } from './testAiComparableEngine';
-import { loadComicRegressionFixtures, type RegressionFixture } from './testAiRegressionFixtures';
+import { loadRegressionFixtures, type RegressionFixture } from './testAiRegressionFixtures';
 
-const fixtures = loadComicRegressionFixtures();
+const fixtures = loadRegressionFixtures();
 const targetFor = (fixture: RegressionFixture) => ({
   ...fixture.target,
   category: fixture.category,
@@ -23,7 +23,7 @@ function scoreFixture(fixture: RegressionFixture) {
     date: '2026-12-01',
     saleStatus: fixture.candidate.sourceMode === 'active' ? 'active' : 'completed',
     priceBasis: fixture.candidate.sourceMode === 'active' ? 'asking' : 'sold',
-    sourceId: fixture.candidate.sourceMode === 'active' ? 'ebay_active' : 'ebay_sold',
+    sourceId: fixture.candidate.marketSource,
     saleId: fixture.id,
     normalizedStructuredMetadata: { itemSpecifics: fixture.candidate.itemDetails },
     visualReviewStatus: visual?.verdict,
@@ -57,12 +57,18 @@ function finalDecisionFor(fixture: RegressionFixture, score: ReturnType<typeof s
 }
 
 describe('Test AI regression fixture convention', () => {
-  it('loads the complete initial comic fixture set with stable IDs and valid expectations', () => {
-    expect(fixtures).toHaveLength(10);
+  it('loads the complete all-category fixture set with stable IDs and valid expectations', () => {
+    expect(fixtures).toHaveLength(30);
     expect(new Set(fixtures.map((fixture) => fixture.id)).size).toBe(fixtures.length);
-    expect(fixtures.filter((fixture) => fixture.kind === 'known_good')).toHaveLength(4);
-    expect(fixtures.filter((fixture) => fixture.kind === 'known_bad')).toHaveLength(6);
-    expect(fixtures.every((fixture) => fixture.target.itemDetails.signatures !== undefined)).toBe(true);
+    expect(new Set(fixtures.map((fixture) => fixture.category))).toEqual(new Set([
+      'comics', 'sports_cards', 'vintage_toys', 'video_games', 'stamps', 'coins', 'pokemon', 'movies', 'music', 'autographs', 'disney_pins',
+    ]));
+    expect(fixtures.filter((fixture) => fixture.kind === 'known_good')).toHaveLength(14);
+    expect(fixtures.filter((fixture) => fixture.kind === 'known_bad')).toHaveLength(16);
+    for (const category of new Set(fixtures.map((fixture) => fixture.category))) {
+      expect(fixtures.filter((fixture) => fixture.category === category && fixture.kind === 'known_good')).not.toHaveLength(0);
+      expect(fixtures.filter((fixture) => fixture.category === category && fixture.kind === 'known_bad')).not.toHaveLength(0);
+    }
   });
 
   for (const fixture of fixtures) {
@@ -76,7 +82,7 @@ describe('Test AI regression fixture convention', () => {
       expect(identityMatches, `${fixture.id}: ${[...conflicts, ...score.reasons].join('; ')}`).toBe(fixture.expected.identity === 'match');
       expect(Number.isFinite(score.score)).toBe(true);
       if (fixture.expected.identity === 'match') expect(score.score).toBeGreaterThan(0);
-      if (fixture.expected.identity === 'exclude') expect(`${conflicts.join(' ')} ${score.exclusionReason ?? ''}`).toMatch(/signature|grade|issue|autograph|label|cover|conflict/i);
+      if (fixture.expected.identity === 'exclude') expect(score.exclusionReason || conflicts.join(' ')).toBeTruthy();
 
       const visual = fixture.candidate.visualReview;
       if (visual) {

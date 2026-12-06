@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "video-games-matching-sold",
+  "category": "video_games",
+  "itemType": "game",
+  "kind": "known_good",
+  "reference": {
+    "summary": "Known-good baseline for video_games",
+    "sourceType": "synthetic_policy_case",
+    "sourceNote": "Baseline fixture uses production category identity fields; no private marketplace data."
+  },
+  "target": {
+    "title": "The Legend of Zelda NES game 1987",
+    "itemDetails": {
+      "gameTitle": "The Legend of Zelda",
+      "platform": "NES",
+      "releaseYear": "1987",
+      "objectType": "game"
+    }
+  },
+  "candidate": {
+    "title": "The Legend of Zelda NES game 1987",
+    "itemDetails": {
+      "gameTitle": "The Legend of Zelda",
+      "platform": "NES",
+      "releaseYear": "1987",
+      "objectType": "game"
+    },
+    "sourceMode": "sold",
+    "marketSource": "ebay_sold_comps",
+    "metadataMatchScore": 90
+  },
+  "expected": {
+    "identity": "match",
+    "destination": "valuation",
+    "reasonCode": "CATEGORY_BASELINE_MATCH",
+    "ui": {
+      "code": "CURRENT_SALES_PRIMARY",
+      "label": "USED IN VALUATION",
+      "reasonIncludes": [
+        "valuation"
+      ]
+    }
+  }
+}

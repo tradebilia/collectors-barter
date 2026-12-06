@@ -36,7 +36,8 @@
     "grade": "9.6",
     "certificationCompany": "CGC",
     "sourceMode": "sold",
-    "metadataMatchScore": 92
+    "metadataMatchScore": 92,
+    "marketSource": "ebay_sold_comps"
   },
   "expected": {
     "identity": "exclude",

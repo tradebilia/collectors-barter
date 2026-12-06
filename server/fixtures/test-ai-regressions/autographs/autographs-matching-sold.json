@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "id": "autographs-matching-sold",
+  "category": "autographs",
+  "itemType": "signed_item",
+  "kind": "known_good",
+  "reference": {
+    "summary": "Known-good baseline for autographs",
+    "sourceType": "synthetic_policy_case",
+    "sourceNote": "Baseline fixture uses production category identity fields; no private marketplace data."
+  },
+  "target": {
+    "title": "Michael Jordan signed basketball JSA",
+    "itemDetails": {
+      "signer": "Michael Jordan",
+      "signedItemType": "basketball",
+      "authenticationCompany": "JSA"
+    }
+  },
+  "candidate": {
+    "title": "Michael Jordan signed basketball JSA",
+    "itemDetails": {
+      "signer": "Michael Jordan",
+      "signedItemType": "basketball",
+      "authenticationCompany": "JSA"
+    },
+    "sourceMode": "sold",
+    "marketSource": "ebay_sold_comps",
+    "metadataMatchScore": 90
+  },
+  "expected": {
+    "identity": "match",
+    "destination": "valuation",
+    "reasonCode": "CATEGORY_BASELINE_MATCH",
+    "ui": {
+      "code": "CURRENT_SALES_PRIMARY",
+      "label": "USED IN VALUATION",
+      "reasonIncludes": [
+        "valuation"
+      ]
+    }
+  }
+}
