@@ -374,12 +374,13 @@ describe('rendered price cohorts and final receipt controls', () => {
   it('places an older completed auction in Historic Market Context when age is the only blocker', () => {
     const oldGoldinSale = active('1983 Marvel Amazing Spider-Man #238 — Goldin', {
       sourceId: 'goldin', sourceRole: 'completed_sale', saleStatus: 'completed', priceBasis: 'closed',
-      completed: true, soldAt: '2024-01-15T00:00:00.000Z', price: 872.40,
+      completed: true, price: 872.40,
       evidenceDisposition: 'context_only',
       evidenceReasons: ['sale date is older than one year'],
       valuationUse: {
         sourceAdmission: {
-          verification: 'verified', blockerCodes: ['HISTORICAL_DATE'], sourceBlockers: [],
+          verification: 'verified', historicMarketContextEligible: true,
+          blockerCodes: ['HISTORICAL_DATE'], sourceBlockers: [],
         },
         use: { code: 'FINAL_HARD_EXCLUDED', reasonCodes: ['HISTORICAL_DATE'] },
       },

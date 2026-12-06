@@ -203,10 +203,13 @@ function isInformationalAgeReason(detail: string): boolean {
 function isDateOnlyHistoricHold(row: CandidateDisplayRow): boolean {
   const completed = row.completed === true || row.saleStatus === 'completed' || row.sourceRole === 'completed_sale';
   if (!completed) return false;
+  const sourceAdmission = row.valuationUse?.sourceAdmission;
+  const serverConfirmedHistoric = sourceAdmission?.historicMarketContextEligible === true;
   const dateValue = row.saleDate ?? row.soldAt ?? row.soldDate ?? row.date ?? row.endedAt
     ?? row.completedAt ?? row.auctionDate ?? row.auctionEndDate ?? row.endDate;
   const saleTimestamp = typeof dateValue === 'string' || dateValue instanceof Date ? Date.parse(String(dateValue)) : Number(dateValue);
-  if (!Number.isFinite(saleTimestamp) || Date.now() - saleTimestamp < 365 * 24 * 60 * 60 * 1000) return false;
+  const displayDateIsHistoric = Number.isFinite(saleTimestamp) && Date.now() - saleTimestamp >= 365 * 24 * 60 * 60 * 1000;
+  if (!serverConfirmedHistoric && !displayDateIsHistoric) return false;
   const sourceCodes = row.valuationUse?.sourceAdmission?.blockerCodes ?? [];
   const useCodes = row.valuationUse?.use?.reasonCodes ?? [];
   const allCodes = [...sourceCodes, ...useCodes];
@@ -216,7 +219,7 @@ function isDateOnlyHistoricHold(row: CandidateDisplayRow): boolean {
   if (!hasHistoricalDate) return false;
   const nonHistoricalCodes = allCodes.filter((code) => code !== 'HISTORICAL_DATE' && code !== 'HISTORICAL_EXTENSION_NOT_CURRENT_PRIMARY');
   if (nonHistoricalCodes.length > 0) return false;
-  const sourceBlockers = row.valuationUse?.sourceAdmission?.sourceBlockers ?? [];
+  const sourceBlockers = sourceAdmission?.sourceBlockers ?? [];
   if (sourceBlockers.some((blocker: any) => (typeof blocker === 'string' ? blocker : blocker?.code) !== 'HISTORICAL_DATE')) return false;
   const identity = row.valuationUse?.identityAdmission;
   if (identity?.accepted === false || identity?.categoryIdentity?.conflicts?.length || identity?.reasonDetails?.some((reason: unknown) =>
