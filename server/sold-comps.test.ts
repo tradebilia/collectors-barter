@@ -362,6 +362,33 @@ describe('Sold-Comps API key validation', () => {
     expect(filterListingsByNumber([listing], '2')).toEqual([listing]);
   });
 
+  it('accepts a comic issue before parenthesized publisher/year details', () => {
+    const listing = { title: 'Amazing Spider-Man 300 (Marvel, 1988) CGC 9.6 WP' };
+
+    expect(filterListingsByNumber([listing], '300', { allowMissingNumber: true })).toEqual([listing]);
+  });
+
+  it('prefers structured comic issue metadata and does not hard-exclude a title-format variation', () => {
+    const listing = {
+      title: 'Amazing Spider-Man 300 (Marvel, 1988) CGC 9.6 WP',
+      localizedAspects: [{ name: 'Issue Number', value: '300' }],
+    };
+
+    expect(filterListingsByNumber([listing], '300')).toEqual([listing]);
+  });
+
+  it('keeps a comic with no explicit title number for later metadata or visual review', () => {
+    const listing = { title: 'Amazing Spider-Man CGC 9.6 WP' };
+
+    expect(filterListingsByNumber([listing], '300', { allowMissingNumber: true })).toEqual([listing]);
+  });
+
+  it('still rejects an explicitly different comic issue number', () => {
+    const listing = { title: 'Amazing Spider-Man #299 CGC 9.6 WP' };
+
+    expect(filterListingsByNumber([listing], '300', { allowMissingNumber: true })).toEqual([]);
+  });
+
   it('retains missing structured evidence but removes an explicit card-number contradiction', () => {
     const listings = [
       { title: '1989 Upper Deck Ken Griffey Jr Rookie PSA 10' },

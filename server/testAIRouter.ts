@@ -1556,14 +1556,67 @@ function extractIssueFromTitle(title: string): string | null {
   const labeled = title.match(/\b(?:issue|no\.?|number)\s*#?\s*(\d+)\b/i);
   if (labeled) return labeled[1];
   const beforeGrader = title.match(/\b(\d{1,4})\b\s+(?=(?:CGC|CBCS|PSA|BGS|PCGS|SGC)\b)/i);
-  return beforeGrader ? beforeGrader[1] : null;
+  if (beforeGrader) return beforeGrader[1];
+  // Some eBay comic titles put publisher/year in parentheses between the
+  // issue number and the grader, e.g. "Amazing Spider-Man 300 (Marvel,
+  // 1988) CGC 9.6". The bounded parenthesized segment prevents the year
+  // inside the parentheses from being mistaken for the issue number.
+  const beforeParenthesizedDetails = title.match(/\b(\d{1,4})\b\s*\([^)]{1,80}\)\s*(?=(?:CGC|CBCS|PSA|BGS|PCGS|SGC)\b)/i);
+  return beforeParenthesizedDetails ? beforeParenthesizedDetails[1] : null;
+}
+
+function normalizedListingNumber(value: unknown): string | null {
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const result = normalizedListingNumber(entry);
+      if (result) return result;
+    }
+    return null;
+  }
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    return normalizedListingNumber(record.value ?? record.values ?? record.propertyValue ?? record.name);
+  }
+  const match = String(value ?? '').trim().match(/^#?\s*(\d{1,4})(?:[A-Za-z])?$/);
+  return match?.[1] ?? null;
+}
+
+function structuredListingNumber(value: unknown, depth = 0): string | null {
+  if (depth > 3 || !value || typeof value !== 'object') return null;
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const result = structuredListingNumber(entry, depth + 1);
+      if (result) return result;
+    }
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  for (const [key, entry] of Object.entries(record)) {
+    const normalizedKey = key.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (['issuenumber', 'issueno', 'comicissuenumber', 'comicissueno'].includes(normalizedKey)) {
+      const result = normalizedListingNumber(entry);
+      if (result) return result;
+    }
+    if (['itemspecifics', 'itemdetails', 'fullitemdetails', 'details', 'specifics', 'aspects', 'localizedaspects', 'structuredmetadata', 'metadata'].includes(normalizedKey)) {
+      const result = structuredListingNumber(entry, depth + 1);
+      if (result) return result;
+    }
+    if (normalizedKey === 'name' && /issue|catalog/i.test(String(entry))) {
+      const result = normalizedListingNumber(record.value ?? record.values ?? record.propertyValue);
+      if (result) return result;
+    }
+  }
+  return null;
 }
 
 // Filter listings to match the expected issue number (comics) or card number (sports cards)
 export function filterListingsByNumber(summaries: any[], targetNumber: string | null, options?: { allowMissingNumber?: boolean }): any[] {
   if (!targetNumber) return summaries;
   return summaries.filter((item: any) => {
-    const itemNumber = extractIssueFromTitle(item.title);
+    // Prefer an explicit provider field over title parsing. This keeps a
+    // structured Issue Number=300 from being rejected because the title uses
+    // a marketplace format the title parser does not recognize.
+    const itemNumber = structuredListingNumber(item) ?? extractIssueFromTitle(String(item.title ?? ''));
     // Sports-card listings often omit the card number even when the title,
     // player, certification, and grade identify the correct card. Do not
     // discard those listings; only reject an explicit conflicting number.
@@ -2608,7 +2661,7 @@ export const testAIRouter = router({
         const filterEbayCandidates = (summaries: any[]) => {
           const byYear = filterTestAiListingsByYear(summaries, targetYear);
           const byNumber = filterListingsByNumber(byYear, targetNumber, {
-            allowMissingNumber: input.category === 'sports_cards',
+            allowMissingNumber: input.category === 'sports_cards' || input.category === 'comics',
           });
           const byPlayer = filterListingsByPlayer(byNumber, playerName);
           const bySport = filterTestAiListingsBySport(byPlayer, targetSport);
@@ -4038,7 +4091,7 @@ export const testAIRouter = router({
         const cardNumber = input.category === 'sports_cards' ? (resolveTestAiDetailValue(details, 'cardNumber') || null) : null;
         const targetNumber = issueNumber || cardNumber;
         const byNumber = filterListingsByNumber(byYear, targetNumber, {
-          allowMissingNumber: input.category === 'sports_cards',
+          allowMissingNumber: input.category === 'sports_cards' || input.category === 'comics',
         });
         // For sports cards: also filter by player name
         const playerName = input.category === 'sports_cards' ? (resolveTestAiDetailValue(details, 'player') || null) : null;
