@@ -200,6 +200,35 @@ function isInformationalAgeReason(detail: string): boolean {
   // codes and specific restrictive explanations authoritative for other decisions.
   return /^sale date is older than one year(?: and is admitted only under the labeled illiquid-market extension policy)?\.?$/i.test(detail.trim());
 }
+function isDateOnlyHistoricHold(row: CandidateDisplayRow): boolean {
+  const completed = row.completed === true || row.saleStatus === 'completed' || row.sourceRole === 'completed_sale';
+  if (!completed) return false;
+  const dateValue = row.saleDate ?? row.date ?? row.completedAt ?? row.auctionDate ?? row.endDate;
+  const saleTimestamp = typeof dateValue === 'string' || dateValue instanceof Date ? Date.parse(String(dateValue)) : Number(dateValue);
+  if (!Number.isFinite(saleTimestamp) || Date.now() - saleTimestamp < 365 * 24 * 60 * 60 * 1000) return false;
+  const sourceCodes = row.valuationUse?.sourceAdmission?.blockerCodes ?? [];
+  const useCodes = row.valuationUse?.use?.reasonCodes ?? [];
+  const allCodes = [...sourceCodes, ...useCodes];
+  const hasHistoricalDate = allCodes.includes('HISTORICAL_DATE')
+    || (Array.isArray(row.evidenceReasons) && row.evidenceReasons.some((reason: unknown) =>
+      typeof reason === 'string' && isInformationalAgeReason(reason)));
+  if (!hasHistoricalDate) return false;
+  const nonHistoricalCodes = allCodes.filter((code) => code !== 'HISTORICAL_DATE' && code !== 'HISTORICAL_EXTENSION_NOT_CURRENT_PRIMARY');
+  if (nonHistoricalCodes.length > 0) return false;
+  const sourceBlockers = row.valuationUse?.sourceAdmission?.sourceBlockers ?? [];
+  if (sourceBlockers.some((blocker: any) => (typeof blocker === 'string' ? blocker : blocker?.code) !== 'HISTORICAL_DATE')) return false;
+  const nonAgeReasons = [
+    ...(Array.isArray(row.evidenceReasons) ? row.evidenceReasons : []),
+    ...(Array.isArray(row.preVisionExclusionReasons) ? row.preVisionExclusionReasons : []),
+  ].filter((reason: unknown) => typeof reason === 'string' && reason.trim() && !isInformationalAgeReason(reason));
+  if (nonAgeReasons.length > 0) return false;
+  const identity = row.valuationUse?.identityAdmission;
+  if (identity?.accepted === false || identity?.categoryIdentity?.conflicts?.length || identity?.reasonDetails?.some((reason: unknown) =>
+    typeof reason === 'string' && /conflict|differs|mismatch|not stated/i.test(reason))) return false;
+  return row.evidenceDisposition !== 'rejected_objective_conflict'
+    && row.visualExecution?.hardExclusion !== true
+    && candidateExecutionReceipt(row)?.hardExclusion !== true;
+}
 function finalAnalysisReasons(row: CandidateDisplayRow): string[] {
   const codes = [...(row.valuationUse?.sourceAdmission?.blockerCodes ?? []), ...(row.valuationUse?.use?.reasonCodes ?? [])];
   const details = (row.valuationUse?.sourceAdmission?.reasonDetails ?? []).filter((reason: unknown) =>
@@ -357,6 +386,16 @@ function isActiveMarketContext(row: CandidateDisplayRow): boolean {
 /** Presentation only. Call after the existing current-request ledger reconciliation. */
 export function candidateFinalDecision(row: CandidateDisplayRow): CandidateFinalDecision {
   const pricing = candidatePricingFact(row);
+  // Sale age changes the destination, not the identity. Some older display
+  // projections arrive with FINAL_HARD_EXCLUDED because the date blocker was
+  // copied before final historic classification. If age is the only blocker,
+  // correct the presentation here without weakening any identity hold.
+  if (isDateOnlyHistoricHold(row)) return {
+    label: finalLabels.HISTORIC_MARKET_CONTEXT,
+    reason: 'This completed auction sale is older than 365 days. It is retained in Historic Market Context and excluded from the current valuation.',
+    code: 'HISTORIC_MARKET_CONTEXT',
+    className: historic,
+  };
   // A reconciled historic-market code must not hide a recorded hard exclusion.
   // This is especially important for title-inferred grading conflicts: they are
   // excluded before visual review and must never be presented as usable historic
