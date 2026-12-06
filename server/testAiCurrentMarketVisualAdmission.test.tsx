@@ -379,7 +379,7 @@ describe('rendered price cohorts and final receipt controls', () => {
       evidenceReasons: ['sale date is older than one year'],
       valuationUse: {
         sourceAdmission: {
-          verification: 'verified', historicMarketContextEligible: true,
+          verification: 'verified',
           blockerCodes: ['HISTORICAL_DATE'], sourceBlockers: [],
         },
         use: { code: 'FINAL_HARD_EXCLUDED', reasonCodes: ['HISTORICAL_DATE'] },

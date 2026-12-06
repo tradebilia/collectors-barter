@@ -202,7 +202,18 @@ function isInformationalAgeReason(detail: string): boolean {
 }
 function isDateOnlyHistoricHold(row: CandidateDisplayRow): boolean {
   const sourceAdmission = row.valuationUse?.sourceAdmission;
-  const serverConfirmedHistoric = sourceAdmission?.historicMarketContextEligible === true;
+  const sourceCodes = sourceAdmission?.blockerCodes ?? [];
+  const useCodes = row.valuationUse?.use?.reasonCodes ?? [];
+  const identityCodes = row.valuationUse?.identityAdmission?.blockerCodes ?? [];
+  const allCodes = [...sourceCodes, ...useCodes, ...identityCodes];
+  const hasHistoricalDate = allCodes.includes('HISTORICAL_DATE')
+    || (Array.isArray(row.evidenceReasons) && row.evidenceReasons.some((reason: unknown) =>
+      typeof reason === 'string' && isInformationalAgeReason(reason)));
+  const nonHistoricalCodes = allCodes.filter((code) => code !== 'HISTORICAL_DATE' && code !== 'HISTORICAL_EXTENSION_NOT_CURRENT_PRIMARY');
+  const legacyVerifiedAgeOnlyHold = sourceAdmission?.verification === 'verified'
+    && row.valuationUse?.use?.code === 'FINAL_HARD_EXCLUDED'
+    && hasHistoricalDate && nonHistoricalCodes.length === 0;
+  const serverConfirmedHistoric = sourceAdmission?.historicMarketContextEligible === true || legacyVerifiedAgeOnlyHold;
   const completed = row.completed === true || row.saleStatus === 'completed' || row.sourceRole === 'completed_sale'
     || serverConfirmedHistoric && !(sourceAdmission?.blockerCodes ?? []).includes('NOT_COMPLETED');
   if (!completed) return false;
@@ -211,15 +222,8 @@ function isDateOnlyHistoricHold(row: CandidateDisplayRow): boolean {
   const saleTimestamp = typeof dateValue === 'string' || dateValue instanceof Date ? Date.parse(String(dateValue)) : Number(dateValue);
   const displayDateIsHistoric = Number.isFinite(saleTimestamp) && Date.now() - saleTimestamp >= 365 * 24 * 60 * 60 * 1000;
   if (!serverConfirmedHistoric && !displayDateIsHistoric) return false;
-  const sourceCodes = row.valuationUse?.sourceAdmission?.blockerCodes ?? [];
-  const useCodes = row.valuationUse?.use?.reasonCodes ?? [];
-  const identityCodes = row.valuationUse?.identityAdmission?.blockerCodes ?? [];
-  const allCodes = [...sourceCodes, ...useCodes, ...identityCodes];
-  const hasHistoricalDate = allCodes.includes('HISTORICAL_DATE')
-    || (Array.isArray(row.evidenceReasons) && row.evidenceReasons.some((reason: unknown) =>
-      typeof reason === 'string' && isInformationalAgeReason(reason)));
+
   if (!hasHistoricalDate) return false;
-  const nonHistoricalCodes = allCodes.filter((code) => code !== 'HISTORICAL_DATE' && code !== 'HISTORICAL_EXTENSION_NOT_CURRENT_PRIMARY');
   if (nonHistoricalCodes.length > 0) return false;
   const sourceBlockers = sourceAdmission?.sourceBlockers ?? [];
   if (sourceBlockers.some((blocker: any) => (typeof blocker === 'string' ? blocker : blocker?.code) !== 'HISTORICAL_DATE')) return false;
