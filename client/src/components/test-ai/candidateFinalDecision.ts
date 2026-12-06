@@ -203,7 +203,8 @@ function isInformationalAgeReason(detail: string): boolean {
 function isDateOnlyHistoricHold(row: CandidateDisplayRow): boolean {
   const completed = row.completed === true || row.saleStatus === 'completed' || row.sourceRole === 'completed_sale';
   if (!completed) return false;
-  const dateValue = row.saleDate ?? row.date ?? row.completedAt ?? row.auctionDate ?? row.endDate;
+  const dateValue = row.saleDate ?? row.soldAt ?? row.soldDate ?? row.date ?? row.endedAt
+    ?? row.completedAt ?? row.auctionDate ?? row.auctionEndDate ?? row.endDate;
   const saleTimestamp = typeof dateValue === 'string' || dateValue instanceof Date ? Date.parse(String(dateValue)) : Number(dateValue);
   if (!Number.isFinite(saleTimestamp) || Date.now() - saleTimestamp < 365 * 24 * 60 * 60 * 1000) return false;
   const sourceCodes = row.valuationUse?.sourceAdmission?.blockerCodes ?? [];
@@ -217,11 +218,6 @@ function isDateOnlyHistoricHold(row: CandidateDisplayRow): boolean {
   if (nonHistoricalCodes.length > 0) return false;
   const sourceBlockers = row.valuationUse?.sourceAdmission?.sourceBlockers ?? [];
   if (sourceBlockers.some((blocker: any) => (typeof blocker === 'string' ? blocker : blocker?.code) !== 'HISTORICAL_DATE')) return false;
-  const nonAgeReasons = [
-    ...(Array.isArray(row.evidenceReasons) ? row.evidenceReasons : []),
-    ...(Array.isArray(row.preVisionExclusionReasons) ? row.preVisionExclusionReasons : []),
-  ].filter((reason: unknown) => typeof reason === 'string' && reason.trim() && !isInformationalAgeReason(reason));
-  if (nonAgeReasons.length > 0) return false;
   const identity = row.valuationUse?.identityAdmission;
   if (identity?.accepted === false || identity?.categoryIdentity?.conflicts?.length || identity?.reasonDetails?.some((reason: unknown) =>
     typeof reason === 'string' && /conflict|differs|mismatch|not stated/i.test(reason))) return false;
