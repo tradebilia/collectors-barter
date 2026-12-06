@@ -40,6 +40,9 @@ export type SandboxSpecialistSource = {
   activationNote: string;
 };
 
+/** Master item-type values accepted by the Theriault’s Action Figure / Doll adapter. */
+export const THERIAULTS_ALLOWED_ITEM_TYPES = ['action figure', 'action figure doll', 'doll'] as const;
+
 /**
  * Sources approved for bounded sandbox testing on 2026-09-29.
  *
@@ -52,7 +55,7 @@ export const SANDBOX_SPECIALIST_SOURCES: readonly SandboxSpecialistSource[] = [
   { id: 'rumsey', label: 'Rumsey Auction Results', categories: ['stamps'], sourceUrl: 'https://www.rumseyauctions.com/auctions', currencyPolicy: 'usd_symbol_context', priceBasis: 'hammer', evidenceMode: 'context_only_until_adapter', searchContract: 'public_locator_required', searchInstruction: 'Paste a public Rumsey completed lot or allowlisted sale-results URL.', activationNote: 'Completed lot pages expose description, estimates, and realized price.' },
   { id: 'cherrystone', label: 'Cherrystone Realizations', categories: ['stamps'], sourceUrl: 'https://www.cherrystoneauctions.com/_auction/pr.asp', currencyPolicy: 'usd_symbol_context', priceBasis: 'unknown', evidenceMode: 'context_only_until_adapter', searchContract: 'public_locator_required', searchInstruction: 'Paste a public Cherrystone realization or lot URL with a known auction ID.', activationNote: 'Public realization and lot pages are bounded; price basis remains source-attributed.' },
   { id: 'raritan', label: 'Raritan Past Auctions', categories: ['stamps'], sourceUrl: 'https://www.raritanstamps.com/PastAuc/', currencyPolicy: 'currency_unresolved', priceBasis: 'hammer', evidenceMode: 'context_only_until_adapter', searchContract: 'price_table_locator_required', searchInstruction: 'A public PR{auction}.php result table can be read only with an exact lot locator; it does not contain enough title data for a general title search.', activationNote: 'No canonical per-lot route was verified, so title-only search remains unavailable.' },
-  { id: 'theriaults', label: "Theriault's Archive", categories: ['vintage_toys'], sourceUrl: 'https://www.theriaults.com/events/archive', currencyPolicy: 'usd_symbol_context', priceBasis: 'unknown', evidenceMode: 'context_only_until_adapter', searchContract: 'public_locator_required', searchInstruction: 'Paste a public archived event or individual listing URL.', activationNote: 'Only visible Sold records with a price are retained; Passed records remain context.' },
+  { id: 'theriaults', label: "Theriault's Archive", categories: ['vintage_toys'], sourceUrl: 'https://www.theriaults.com/events/archive', currencyPolicy: 'usd_symbol_context', priceBasis: 'sold', evidenceMode: 'valuation_candidate', searchContract: 'automatic_title_search', searchInstruction: 'Tradebilia searches a bounded set of public Theriault’s year archives and matching event pages.', activationNote: 'The adapter reads the public event data payload. Completed, identity-matched lots with explicit positive USD realized amounts may enter valuation after visual review and final source-admission checks; passed or unsold lots remain context.' },
   { id: 'poster_auctions', label: 'Poster Auctions International', categories: ['movies'], sourceUrl: 'https://auctions.posterauctions.com/poster-price-guide-usage', currencyPolicy: 'usd_symbol_context', priceBasis: 'including_buyers_premium', evidenceMode: 'context_only_until_adapter', searchContract: 'public_contract_unverified', searchInstruction: 'The public guide describes search fields, but no stable server-search result transport was verified.', activationNote: 'Remote lookup stays off until a public result contract is verified without browser workarounds.' },
   { id: 'comicconnect', label: 'ComicConnect Sold Archive', categories: ['comics'], sourceUrl: 'https://www.comicconnect.com/browse?filtertype=Sold', currencyPolicy: 'usd_symbol_context', priceBasis: 'sold', evidenceMode: 'valuation_candidate', searchContract: 'automatic_title_search', searchInstruction: 'ComicConnect uses its dedicated bounded query ladder.', activationNote: 'Identity-matched, dated sold records can enter the deterministic analyzer; records older than 36 months remain historical trend context, and buyer-premium treatment remains explicitly unknown.' },
   { id: 'goldin', label: 'Goldin Auction Results', categories: ['comics', 'sports_cards', 'vintage_toys', 'video_games', 'coins', 'pokemon', 'movies', 'autographs'], sourceUrl: 'https://goldin.co/buy/?show_only=Sold%20Items', currencyPolicy: 'usd_symbol_context', priceBasis: 'including_buyers_premium', evidenceMode: 'valuation_candidate', searchContract: 'automatic_title_search', searchInstruction: 'Tradebilia sends one bounded public title search to Goldin’s sold-lot results service (maximum 50 candidates; no pagination or account access).', activationNote: 'Completed_Sold lots are admitted only with a valid date, positive bid plus buyer premium, USD semantics, and deterministic identity/grading compatibility. Non-qualifying records remain context-only.' },
@@ -68,8 +71,11 @@ export function getSandboxSpecialistSource(id: string): SandboxSpecialistSource 
   return SANDBOX_SPECIALIST_SOURCES.find((source) => source.id === id) ?? null;
 }
 
-export function isSandboxSpecialistSourceApplicable(id: string, category: string): boolean {
+export function isSandboxSpecialistSourceApplicable(id: string, category: string, itemType?: string | null): boolean {
   const source = getSandboxSpecialistSource(id);
   const normalizedCategory = category.trim().toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
-  return Boolean(source?.categories.some((candidate) => candidate.trim().toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ') === normalizedCategory));
+  if (!source?.categories.some((candidate) => candidate.trim().toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ') === normalizedCategory)) return false;
+  if (id !== 'theriaults') return true;
+  const normalizedItemType = String(itemType ?? '').trim().toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+  return THERIAULTS_ALLOWED_ITEM_TYPES.includes(normalizedItemType as typeof THERIAULTS_ALLOWED_ITEM_TYPES[number]);
 }

@@ -3,7 +3,7 @@ import type { MarketSale } from './testAiComparableEngine';
 /** Mapping policy only. This version is diagnostic, not a new signing domain. */
 export const NAMED_SOURCE_MAPPING_POLICY = 'stage6-named-source-mapping-v1' as const;
 export type NamedSourceAdapter = 'sold_comps' | 'the_card_api' | 'cardsight_ai' | 'lelands'
-  | 'pristine_auction' | 'comicconnect' | 'weiss' | 'goldin' | 'hakes';
+  | 'pristine_auction' | 'comicconnect' | 'weiss' | 'goldin' | 'hakes' | 'theriaults';
 export type NamedSourceRole = 'signed_item_relevance' | 'original_art_relevance' | 'source_observation';
 export type NamedSourceMappingOptions = {
   partition?: 'sales' | 'context';
@@ -110,8 +110,10 @@ export function mapNamedSourceEconomics<T extends SourceRow>(
   // shortcut. Preserve the raw decision in sourceRelevance above; the actual
   // sale facts still face all Goldin checks below and final normalization.
   const goldinAutographGateApproved = adapterId === 'goldin' && eligibleAutographSale;
+  const goldinVisualValuationApproved = adapterId === 'goldin' && row.evidenceDisposition === 'valuation_eligible';
   let hold = options?.partition === 'context' || restrictive.has(row.evidenceDisposition)
-    || !goldinAutographGateApproved && (row.valuationEligible === false || Boolean(text(row.exclusionReason)));
+    || !goldinAutographGateApproved && !goldinVisualValuationApproved
+      && (row.valuationEligible === false || Boolean(text(row.exclusionReason)));
   switch (adapterId) {
     case 'sold_comps':
       // Scope is ONLY the existing special completed-endpoint early returns.
@@ -278,6 +280,33 @@ export function mapNamedSourceEconomics<T extends SourceRow>(
         && String(row.currency ?? '').toUpperCase() === 'USD' && mapped.buyerPremium === 'included'
         && row.identityMatched === true) hold = false;
       break;
+    case 'theriaults':
+      mapped.originMarketplace = 'theriaults';
+      mapped.saleStatus = observedCompleted ? 'completed' : row.saleStatus ?? 'unknown';
+      mapped.completedStatusBasis = observedCompleted ? "Theriault's archived sold listing" : null;
+      mapped.priceBasis = row.priceBasis ?? 'unknown';
+      mapped.buyerPremium = inclusion(row.buyerPremiumIncluded);
+      convention = 'premium_unresolved';
+      if (!observedCompleted) {
+        hold = true;
+        caveats.push("Theriault's did not confirm that this lot was completed.");
+      }
+      if (mapped.priceBasis !== 'realized') {
+        hold = true;
+        caveats.push("Theriault's did not identify the amount as a realized auction price.");
+      }
+      if (positiveScalar(row.price) === null) {
+        hold = true;
+        caveats.push("Theriault's did not provide a positive realized amount.");
+      }
+      if (String(row.currency ?? '').toUpperCase() !== 'USD') {
+        hold = true;
+        caveats.push("Theriault's did not report the realized amount in USD.");
+      }
+      if (options?.partition !== 'context' && row.evidenceDisposition === 'valuation_eligible'
+        && observedCompleted && mapped.priceBasis === 'realized' && positiveScalar(row.price) !== null
+        && String(row.currency ?? '').toUpperCase() === 'USD' && row.identityMatched === true) hold = false;
+      break;
   }
   if (role !== 'source_observation' && !eligibleAutographSale) hold = true;
   if (adapterId !== 'sold_comps' && adapterId !== 'the_card_api' && row.completed === false) {
@@ -288,11 +317,15 @@ export function mapNamedSourceEconomics<T extends SourceRow>(
   const hakesVisualApproval = adapterId === 'hakes'
     && row.visualReviewStatus === 'match'
     && row.visualExecution?.state === 'completed';
-  if (row.visualRequirement === 'required' && !hakesVisualApproval) {
+  const goldinVisualApproval = adapterId === 'goldin'
+    && row.evidenceDisposition === 'valuation_eligible'
+    && row.visualReviewStatus === 'match'
+    && row.visualExecution?.state === 'completed';
+  if (row.visualRequirement === 'required' && !hakesVisualApproval && !goldinVisualApproval) {
     hold = true;
     caveats.push('Required final image approval is not issued by this source mapping.');
   }
-  if (!hold && (goldinAutographGateApproved || adapterId === 'hakes')) {
+  if (!hold && (goldinAutographGateApproved || adapterId === 'hakes' || goldinVisualApproval)) {
     mapped.valuationEligible = true;
     mapped.exclusionReason = null;
   }

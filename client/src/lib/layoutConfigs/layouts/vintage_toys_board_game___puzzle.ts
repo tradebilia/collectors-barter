@@ -31,10 +31,11 @@ export const vintage_toysBoardgamepuzzleLayout: ItemTypeLayoutConfig = {
       columns: 2,
       fieldLayout: {
         quantity: { colSpan: 'half', position: 1 },
-        year: { colSpan: 'half', position: 2 },
-        numberOfPieces: { colSpan: 'half', position: 3 },
-        instructionsIncluded: { colSpan: 'half', position: 4 },
-        boxIncluded: { colSpan: 'half', position: 5 },
+        modelNumber: { colSpan: 'half', position: 2 },
+        year: { colSpan: 'half', position: 3 },
+        numberOfPieces: { colSpan: 'half', position: 4 },
+        instructionsIncluded: { colSpan: 'half', position: 5 },
+        boxIncluded: { colSpan: 'half', position: 6 },
       },
     },
     optional: {

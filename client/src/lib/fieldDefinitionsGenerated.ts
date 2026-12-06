@@ -2948,6 +2948,14 @@ export const VINTAGE_TOYS_ACTION_FIGURE_DOLL_FIELDS: FieldDefinition[] = [
   },
 
   {
+    name: 'modelNumber',
+    label: 'Model / Item Number',
+    inputType: 'text',
+    requirement: 'recommended',
+  },
+
+
+  {
     name: 'toyName',
     label: 'Toy Name / Character',
     inputType: 'text',
@@ -3071,6 +3079,14 @@ export const VINTAGE_TOYS_BOARD_GAME_PUZZLE_FIELDS: FieldDefinition[] = [
     maxLength: 4,
     requirement: 'recommended',
   },
+
+  {
+    name: 'modelNumber',
+    label: 'Model / Item Number',
+    inputType: 'text',
+    requirement: 'recommended',
+  },
+
 
   {
     name: 'gamePuzzleName',
@@ -3203,6 +3219,14 @@ export const VINTAGE_TOYS_COLLECTION_LOT_FIELDS: FieldDefinition[] = [
   },
 
   {
+    name: 'modelNumber',
+    label: 'Model / Item Number',
+    inputType: 'text',
+    requirement: 'recommended',
+  },
+
+
+  {
     name: 'approximateItemCount',
     label: 'Approximate Item Count',
     inputType: 'number',
@@ -3299,6 +3323,14 @@ export const VINTAGE_TOYS_ELECTRONIC_TOY_FIELDS: FieldDefinition[] = [
     maxLength: 4,
     requirement: 'recommended',
   },
+
+  {
+    name: 'modelNumber',
+    label: 'Model / Item Number',
+    inputType: 'text',
+    requirement: 'recommended',
+  },
+
 
   {
     name: 'toyName',
@@ -3433,6 +3465,14 @@ export const VINTAGE_TOYS_MODEL_KIT_FIELDS: FieldDefinition[] = [
   },
 
   {
+    name: 'modelNumber',
+    label: 'Model / Item Number',
+    inputType: 'text',
+    requirement: 'recommended',
+  },
+
+
+  {
     name: 'modelKitName',
     label: 'Model / Kit Name',
     inputType: 'text',
@@ -3549,6 +3589,14 @@ export const VINTAGE_TOYS_PLAYSET_FIELDS: FieldDefinition[] = [
     maxLength: 4,
     requirement: 'recommended',
   },
+
+  {
+    name: 'modelNumber',
+    label: 'Model / Item Number',
+    inputType: 'text',
+    requirement: 'recommended',
+  },
+
 
   {
     name: 'playsetName',
@@ -3678,6 +3726,14 @@ export const VINTAGE_TOYS_PLUSH_STUFFED_TOY_FIELDS: FieldDefinition[] = [
     maxLength: 4,
     requirement: 'recommended',
   },
+
+  {
+    name: 'modelNumber',
+    label: 'Model / Item Number',
+    inputType: 'text',
+    requirement: 'recommended',
+  },
+
 
   {
     name: 'toyNameCharacter',
@@ -3820,6 +3876,14 @@ export const VINTAGE_TOYS_VEHICLE_FIELDS: FieldDefinition[] = [
     maxLength: 4,
     requirement: 'recommended',
   },
+
+  {
+    name: 'modelNumber',
+    label: 'Model / Item Number',
+    inputType: 'text',
+    requirement: 'recommended',
+  },
+
 
   {
     name: 'vehicleName',

@@ -26,11 +26,12 @@ export const vintage_toysLegoLayout: ItemTypeLayoutConfig = {
       columns: 2,
       fieldLayout: {
         setNumber: { colSpan: 'half', position: 1 },
-        theme: { colSpan: 'half', position: 2 },
-        complete: { colSpan: 'half', position: 3 },
-        quantity: { colSpan: 'half', position: 4 },
-        packagingType: { colSpan: 'half', position: 5 },
-        missingDetails: { colSpan: 'full', position: 6 },
+        modelNumber: { colSpan: 'half', position: 2 },
+        theme: { colSpan: 'half', position: 3 },
+        complete: { colSpan: 'half', position: 4 },
+        quantity: { colSpan: 'half', position: 5 },
+        packagingType: { colSpan: 'half', position: 6 },
+        missingDetails: { colSpan: 'full', position: 7 },
       },
     },
     optional: {

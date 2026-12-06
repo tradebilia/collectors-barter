@@ -257,7 +257,7 @@ describe('Actual Goldin vintage-toy carded completeness route → wire → verif
     expect(comparison(sale, 'complete').titleDerivedValue).toMatch(/Yes.*title/i);
     const accessories = comparison(sale, 'accessoriesIncluded');
     expect(accessories).toMatchObject({ candidateValue: 'Unknown', titleDerivedValue: 'Unknown',
-      rankingContribution: { potentialPoints: 10, awardedPoints: 0 } });
+      rankingContribution: { potentialPoints: 5, awardedPoints: 0 } });
     expect(sale.metadataScoreAwards.some((award: Row) => award.field === 'accessoriesIncluded')).toBe(false);
     expect(sale.metadataFieldComparisons.reduce((sum: number, entry: Row) => sum + Number(entry.rankingContribution?.awardedPoints ?? 0), 0)).toBe(90);
     expect(sale.metadataUnknownFields).not.toContain('complete');

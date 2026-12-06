@@ -13,6 +13,7 @@ type RankingContribution = {
   matched?: boolean;
   structured?: boolean;
   titleDerived?: boolean;
+  descriptionDerived?: boolean;
   potentialPoints?: number;
   points?: number;
   awardedPoints?: number;
@@ -25,7 +26,7 @@ type RankingContribution = {
 /** Presentation only: an award explains points, never identity or price authority. */
 export function metadataContributionTooltip(contribution?: RankingContribution): string | undefined {
   if (!contribution?.matched) return undefined;
-  const source = contribution.sources?.join(', ') || (contribution.structured && contribution.titleDerived
+  const source = contribution.descriptionDerived ? 'item-description evidence' : contribution.sources?.join(', ') || (contribution.structured && contribution.titleDerived
     ? 'mixed evidence' : contribution.structured ? 'structured evidence' : contribution.titleDerived ? 'title-derived evidence' : 'combined or rule evidence');
   return source;
 }
@@ -33,6 +34,7 @@ export function metadataContributionTooltip(contribution?: RankingContribution):
 function scoringSourceLabel(source: string): string {
   if (source === 'title') return 'Title evidence';
   if (source === 'structured') return 'Structured evidence';
+  if (source === 'description') return 'Item-description evidence';
   if (source === 'mixed') return 'Mixed scoring evidence';
   return `Rule/combined scoring evidence (${source})`;
 }
@@ -82,6 +84,8 @@ export function MetadataComparisonTable({ listing }: { listing: any }) {
     ? 'rounded bg-cyan-900/60 px-1 text-cyan-100 ring-1 ring-cyan-400/60' : 'text-gray-300';
   const titleClass = (contribution?: RankingContribution) => contribution?.matched && contribution.titleDerived
     ? 'rounded bg-violet-900/60 px-1 text-violet-100 ring-1 ring-violet-400/60' : 'text-gray-200';
+  const descriptionClass = (contribution?: RankingContribution) => contribution?.matched && contribution.descriptionDerived
+    ? 'rounded bg-amber-900/60 px-1 text-amber-100 ring-1 ring-amber-400/60' : 'text-gray-200';
   const rowScores = metadataRowScores(comparisons);
   const rankingTotal = Number.isFinite(Number(listing?.metadataMatchScore)) ? Number(listing.metadataMatchScore) : rowScores.total;
   const potentialTotal = comparisons.reduce((sum: number, comparison: any) => sum + Number(comparison.rankingContribution?.potentialPoints ?? 0), 0);
@@ -95,6 +99,7 @@ export function MetadataComparisonTable({ listing }: { listing: any }) {
     <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px] text-gray-400" aria-label="Ranking highlight legend">
       <span className="rounded bg-cyan-900/60 px-1 text-cyan-100 ring-1 ring-cyan-400/60">Scored field</span>
       <span className="rounded bg-violet-900/60 px-1 text-violet-100 ring-1 ring-violet-400/60">Title-derived scored field</span>
+      <span className="rounded bg-amber-900/60 px-1 text-amber-100 ring-1 ring-amber-400/60">Item-description-derived scored field</span>
       <span>Highlighted field names contributed to the ranking score. Selected scoring evidence is separate from structured values and independent title parsing; it does not confirm identity or valuation.</span>
     </div>
     <div className="mt-1 overflow-x-auto"><table className="w-full min-w-[620px] border-collapse text-[11px] leading-snug">
@@ -109,8 +114,8 @@ export function MetadataComparisonTable({ listing }: { listing: any }) {
         return <tr key={`${comparison.targetField}-${comparisonIndex}`} className="border-b border-gray-800/60 align-top">
           <td className="p-1 font-semibold"><span className={termClass(contribution)} title={label}>{comparison.targetField || 'Unknown field'}</span>{label && <div className="mt-1 font-normal text-sky-200" data-ranking-contribution>{label}</div>}</td>
           <td className="max-w-[150px] break-words p-1 text-gray-200">{comparison.targetValue || 'Unknown'}</td>
-          <td className="p-1 font-semibold"><span className={structuredClass(contribution)} title={contribution?.structured ? label : undefined}>{comparison.candidateField || 'Unknown field'}</span></td>
-          <td className="max-w-[150px] break-words p-1 text-gray-200">{comparison.candidateValue || 'Unknown'}</td>
+          <td className="p-1 font-semibold"><span className={`${structuredClass(contribution)} ${contribution?.descriptionDerived ? 'rounded bg-amber-900/60 px-1 text-amber-100 ring-1 ring-amber-400/60' : ''}`} title={contribution?.descriptionDerived ? 'Item-description evidence' : contribution?.structured ? label : undefined}>{comparison.candidateField || 'Unknown field'}</span></td>
+          <td className="max-w-[150px] break-words p-1 text-gray-200"><span className={contribution?.matched && contribution.descriptionDerived ? 'rounded bg-amber-900/40 px-1 text-amber-100 ring-1 ring-amber-400/40' : ''}>{comparison.candidateValue || 'Unknown'}</span></td>
           <td className="max-w-[250px] break-words p-1 text-gray-200">
             <span className={titleClass(contribution)} title={contribution?.titleDerived ? label : undefined}>{comparison.titleDerivedValue || 'Unknown'}</span>
             {metadataSelectedScoringEvidence(contribution).filter(selected => !selected.evidence.length || selected.evidence.some(evidence => String(evidence.value ?? '').trim().toLowerCase() !== String(comparison.titleDerivedValue ?? '').replace(/\s*\((?:detected|inferred)\s+(?:in|from)\s+title\)\s*$/i,'').trim().toLowerCase())).map((selected,index) => <div key={index} className="mt-1 text-[10px] text-slate-400" data-ranking-selected-evidence>

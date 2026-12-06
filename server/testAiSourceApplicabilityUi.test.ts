@@ -96,6 +96,14 @@ describe('manual Test AI selector boundary', () => {
     expect(source).toContain('403 error');
   });
 
+  it('places Vintage Toys eBay Active and Sold-Comps in matching without broadly promoting pending sources', () => {
+    const runtime = extractCoverageRuntime(source);
+    expect(runtime.SOURCE_COVERAGE_CONFIRMED_MATCHES.has('vintage toys:ebay_active')).toBe(true);
+    expect(runtime.SOURCE_COVERAGE_CONFIRMED_MATCHES.has('vintage toys:sold_comps')).toBe(true);
+    expect(runtime.SOURCE_COVERAGE_CONFIRMED_MATCHES.has('vintage toys:mercari_sold_comps')).toBe(false);
+    expect(runtime.SOURCE_COVERAGE_CONFIRMED_MATCHES.has('vintage toys:lcg')).toBe(false);
+  });
+
   it('groups all eBay marketplace variants under Marketplace', () => {
     expect(source).toContain("label: 'eBay Active Listings',\n    group: 'Marketplace'");
     expect(source).toContain("label: 'eBay Sold History',\n    group: 'Marketplace'");
@@ -152,6 +160,7 @@ describe('manual Test AI selector boundary', () => {
     expect(Object.keys(runtime.SOURCE_TEST_RESULTS).length).toBeGreaterThan(0);
     expect(runtime.SOURCE_COVERAGE_CONFIRMED_MATCHES).toEqual(new Set([
       'coins:ebay_active', 'coins:sold_comps', 'coins:numista', 'coins:pcgs',
+      'vintage toys:ebay_active', 'vintage toys:sold_comps',
       'stamps:ebay_active', 'stamps:sold_comps',
       'video games:ebay_active', 'video games:sold_comps', 'video games:mercari_sold_comps',
       'movies:ebay_active', 'movies:sold_comps', 'movies:mercari_sold_comps',

@@ -609,7 +609,7 @@ describe('bounded specialist marketplace adapters', () => {
             current_price: 14170,
             buyer_premium: 20,
             end_timestamp: '2022-05-22T02:30:00Z',
-            primary_image_name: 'goldin-mario-2.jpg',
+            primary_image_name: 'e6b1232d-8b3f-46a3-830d-3ae82823036f',
           },
         ],
       },
@@ -631,7 +631,7 @@ describe('bounded specialist marketplace adapters', () => {
       imageUrl: 'https://images.example.test/goldin-mario.jpg',
     });
     expect(result.context).toHaveLength(1);
-    expect(result.context[0]?.imageUrl).toBe('https://d2tt46f3mh26nl.cloudfront.net/public/Lots/goldin-mario-2/goldin-mario-2.jpg');
+    expect(result.context[0]?.imageUrl).toBe('https://d2tt46f3mh26nl.cloudfront.net/public/Lots/goldin-mario-2/e6b1232d-8b3f-46a3-830d-3ae82823036f@1x');
     expect(result.context[0]?.exclusionReason).toMatch(/identity-token threshold|grade conflicts/i);
     expect(fetchMock).toHaveBeenCalledWith('https://d1wu47wucybvr3.cloudfront.net/api/lots_v2', expect.objectContaining({
       method: 'POST',
@@ -886,6 +886,117 @@ describe('bounded specialist marketplace adapters', () => {
     });
     expect(request.url).toBeNull();
     expect(request.error).toMatch(/source is not registered/i);
+  });
+
+  it('parses Theriault’s structured sold lot payload instead of requiring rendered lot anchors', () => {
+    const input = {
+      sourceId: 'theriaults' as const,
+      title: '1960 Blonde #4 Ponytail Barbie Doll',
+      category: 'vintage_toys',
+      itemType: 'action_figure___doll',
+      itemDetails: JSON.stringify({ year: '1960', toyName: 'Barbie' }),
+    };
+    const requestUrl = 'https://www.theriaults.com/events/event/298/marquis-barbie-returns-again-sunday-december-7-2025';
+    const html = `<div data-page='${JSON.stringify({
+      component: '@clientUi::Event/Event',
+      props: {
+        event: { title: 'Marquis: Barbie Returns Again' },
+        listings: { data: [
+          {
+            id: 79951,
+            lot_number: '1',
+            title: '1960 Blonde #4 Ponytail Barbie Doll in Plantation Belle Costume',
+            description: 'Manufactured by Mattel in 1960. Condition: excellent. Includes original stand and shoes.',
+            status: 'sold',
+            is_sold: true,
+            sold_price: 400,
+            highest_bid_amount: '400.00',
+            end_time: '2025-12-07T16:03:38.000000Z',
+            url: '/events/listing/79951/1960-blonde-4-ponytail-barbie-doll-in-plantation-belle-costume',
+            hero: 'https://vapor-theriaults-production.s3.amazonaws.com/95656/conversions/001-xl.jpg',
+          },
+          { id: 79952, lot_number: '2', title: 'Passed Barbie accessory lot', status: 'passed', is_sold: false, end_time: '2025-12-07T16:04:00.000000Z' },
+        ] },
+      },
+    }).replace(/'/g, '&apos;')}'></div>`;
+    const result = parseSpecialistMarketplaceHtml('theriaults', html, input, requestUrl);
+    expect(result.status).toBe('success');
+    expect(result.sales).toHaveLength(1);
+    expect(result.sales[0]).toMatchObject({
+      lotId: '1', price: 400, winningBid: 400, currency: 'USD', completed: true,
+      date: '2025-12-07T16:03:38.000Z',
+      url: 'https://www.theriaults.com/events/listing/79951/1960-blonde-4-ponytail-barbie-doll-in-plantation-belle-costume',
+      imageUrl: 'https://vapor-theriaults-production.s3.amazonaws.com/95656/conversions/001-xl.jpg',
+      valuationEligible: true,
+    });
+    expect(result.sales[0]?.auctionName).toBe('Marquis: Barbie Returns Again');
+    expect(result.sales[0]?.itemDetails).toMatchObject({
+      brand: 'Mattel', year: '1960', condition: 'excellent', accessoriesIncluded: 'original stand and shoes',
+    });
+    expect(result.context).toHaveLength(1);
+  });
+
+  it('keeps explicit Theriault’s structured metadata over conflicting title or description evidence', () => {
+    const input = {
+      sourceId: 'theriaults' as const,
+      title: '1960 Blonde #4 Ponytail Barbie Doll',
+      category: 'vintage_toys',
+      itemType: 'action_figure___doll',
+    };
+    const requestUrl = 'https://www.theriaults.com/events/event/298/barbie';
+    const html = `<div data-page='${JSON.stringify({ props: { event: { title: 'Barbie' }, listings: { data: [{
+      id: 1, lot_number: '1', title: '1960 Barbie Doll', brand: 'Hasbro', year: '1979',
+      description: 'Manufactured by Mattel in 1960. Condition: good. Includes original stand.',
+      status: 'sold', is_sold: true, sold_price: 100,
+    }] } } }).replace(/'/g, '&apos;')}'></div>`;
+    const result = parseSpecialistMarketplaceHtml('theriaults', html, input, requestUrl);
+    const record = result.sales[0] ?? result.context[0];
+    expect(record?.itemDetails).toMatchObject({ brand: 'Hasbro', year: '1979' });
+    expect(record?.itemDetails?.condition).toBe('good');
+  });
+
+  it('automatically searches bounded Theriault’s archives and matching event pages', async () => {
+    const input = {
+      sourceId: 'theriaults' as const,
+      title: '1960 Blonde #4 Ponytail Barbie Doll',
+      category: 'vintage_toys',
+      itemType: 'action_figure___doll',
+      itemDetails: JSON.stringify({ year: '1960', toyName: 'Barbie' }),
+    };
+    expect(buildSpecialistMarketplaceRequest(input).url).toMatch(/https:\/\/www\.theriaults\.com\/events\/archive\/20\d{2}/);
+    const archiveHtml = `<div data-page='${JSON.stringify({ props: { events: [{ id: 297, title: 'Marquis: The Art Doll Collection of Richard Simmons', description: 'Contemporary art dolls and figural art.', slug: 'marquis-the-art-doll-collection-of-richard-simmons-cataloged-auction' }, { id: 298, title: 'Marquis: Barbie Returns Again', description: 'Fine examples from the Barbie golden years.', slug: 'marquis-barbie-returns-again-sunday-december-7-2025' }] } }).replace(/'/g, '&apos;')}'></div>`;
+    const eventHtml = `<div data-page='${JSON.stringify({ props: { event: { title: 'Marquis: Barbie Returns Again' }, listings: { data: [{ id: 79951, lot_number: '1', title: '1960 Blonde #4 Ponytail Barbie Doll in Plantation Belle Costume', description: 'Mattel, 1960.', status: 'sold', is_sold: true, sold_price: 400, end_time: '2025-12-07T16:03:38.000000Z', url: '/events/listing/79951/barbie', hero: 'https://vapor-theriaults-production.s3.amazonaws.com/95656/conversions/001-xl.jpg' }] } } }).replace(/'/g, '&apos;')}'></div>`;
+    const fetchMock = vi.fn(async (url: string) => {
+      const response = new Response(/\/events\/archive\//.test(url) ? archiveHtml : eventHtml, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+      Object.defineProperty(response, 'url', { value: url });
+      return response;
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await lookupSpecialistMarketplace(input);
+    expect(result.status).toBe('success');
+    expect(result.sales).toHaveLength(1);
+    expect(result.sales[0]?.price).toBe(400);
+    expect(result.sales[0]?.valuationEligible).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(fetchMock.mock.calls.filter(([url]) => /\/events\/archive\//.test(url as string))).toHaveLength(5);
+    expect(fetchMock.mock.calls.some(([url]) => /marquis-barbie-returns-again/i.test(url as string))).toBe(true);
+    expect(fetchMock.mock.calls.some(([url]) => /richard-simmons/i.test(url as string))).toBe(false);
+  });
+
+  it('does not query Theriault’s for non-Action Figure/Doll Vintage Toys item types', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await lookupSpecialistMarketplace({
+      sourceId: 'theriaults',
+      title: '1985 LEGO Castle Set',
+      category: 'vintage_toys',
+      itemType: 'lego',
+      itemDetails: JSON.stringify({ setNumber: '6080' }),
+    });
+    expect(result.status).toBe('not_applicable');
+    expect(result.sales).toEqual([]);
+    expect(result.messages.join(' ')).toMatch(/Action Figure \/ Doll item type/i);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
 });

@@ -76,6 +76,17 @@ function key(value: unknown): string {
 function compact(value: unknown): string {
   return key(value).replace(/[^a-z0-9]+/g, '');
 }
+function comicPublisherComparable(value: unknown): string {
+  const normalized = key(value);
+  const aliases: Array<[RegExp, string]> = [
+    [/^marvel(?: comics)?$/, 'marvel'],
+    [/^dc(?: comics)?$/, 'dc'],
+    [/^image(?: comics)?$/, 'image'],
+    [/^idw(?: publishing)?$/, 'idw'],
+    [/^dark horse(?: comics)?$/, 'dark horse'],
+  ];
+  return aliases.find(([pattern]) => pattern.test(normalized))?.[1] ?? normalized;
+}
 function identityTokens(value: unknown): Set<string> {
   return key(value).replace(/\bscratch\s+(?:the\s+)?cat\b/g, 'scratch cat').replace(/[^a-z0-9]+/g, ' ').split(/\s+/)
     .filter(token => token && !/^(?:the|of|a|an|and|at)$/i.test(token))
@@ -485,6 +496,10 @@ function isTitleEchoForIdentityField(field: string, candidateValue: string, cand
   return Boolean(candidateValue && candidateTitle && compact(candidateValue) === compact(candidateTitle));
 }
 
+function isAmbiguousYearDeclaration(value: string): boolean {
+  return new Set(value.match(/\b(?:17|18|19|20)\d{2}\b/g) ?? []).size > 1;
+}
+
 function isGradingCompanyField(field: string): boolean {
   return ['gradingcompany', 'certificationcompany', 'grader'].includes(field.toLowerCase().replace(/[_-]+/g, ''));
 }
@@ -771,7 +786,14 @@ export function findMaterialMetadataConflicts(
     if (category === 'video_games' && field === 'platform'
       && videoGamePlatformComparable(targetValue)
       && videoGamePlatformComparable(targetValue) === videoGamePlatformComparable(directCandidateValue)) continue;
+    if (category === 'comics' && field === 'publisher'
+      && comicPublisherComparable(targetValue) === comicPublisherComparable(directCandidateValue)) continue;
     if (directCandidateValue && fieldComparable(field, directCandidateValue) !== fieldComparable(field, targetValue)) {
+      // A candidate title such as "1976/1977" explicitly gives multiple
+      // possible years. It is unknown for scoring, not proof of a different
+      // year, even when a transport layer summarizes it as Conflicted(...).
+      if (category === 'vintage_toys' && (field === 'year' || field === 'releaseYear')
+        && isAmbiguousYearDeclaration(directCandidateValue)) continue;
       const videoGameSpecializedStateField = category === 'video_games'
         && ['workingCondition', 'originalPackaging', 'originalBoxIncluded'].includes(field);
       // Video Game identity logic understands equivalent provider wording such

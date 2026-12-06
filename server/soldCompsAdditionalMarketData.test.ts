@@ -55,7 +55,6 @@ describe('SoldComps additional marketplace adapters', () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({ items: [] }), { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ items: [] }), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ items: [] }), { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ items: [{ itemId: 'm-toy', title: 'Hot Wheels Plymouth AAR Cuda', price: '12', soldAt: '2026-09-01' }] }), { status: 200 }));
     const result = await lookupMercariSoldComps({
       title: '70 Plymouth AAR Cuda Hot Wheels Treasure Hunt',
@@ -67,13 +66,11 @@ describe('SoldComps additional marketplace adapters', () => {
       '1970 Plymouth AAR Cuda Hot Wheels Treasure Hunt',
       'Plymouth AAR Cuda Hot Wheels',
       'Plymouth AAR Cuda',
-      '70 Plymouth AAR Cuda Hot Wheels Treasure Hunt',
     ]);
     expect(result.listings).toHaveLength(1);
     expect(result.metrics?.fallbackQueriesUsed).toEqual([
       'Plymouth AAR Cuda Hot Wheels',
       'Plymouth AAR Cuda',
-      '70 Plymouth AAR Cuda Hot Wheels Treasure Hunt',
     ]);
   });
 

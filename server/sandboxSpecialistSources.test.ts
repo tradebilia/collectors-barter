@@ -32,6 +32,16 @@ describe('sandbox specialist source activation', () => {
     expect(isSandboxSpecialistSourceApplicable('rr_auction', 'coins')).toBe(false);
   });
 
+  it('limits Theriault’s to the Vintage Toys Action Figure / Doll item type', () => {
+    expect(isSandboxSpecialistSourceApplicable('theriaults', 'vintage_toys', 'action_figure')).toBe(true);
+    expect(isSandboxSpecialistSourceApplicable('theriaults', 'vintage_toys', 'action_figure___doll')).toBe(true);
+    expect(isSandboxSpecialistSourceApplicable('theriaults', 'vintage_toys', 'doll')).toBe(true);
+    for (const itemType of ['board_game___puzzle', 'lego', 'vehicle', 'playset', 'plush___stuffed_toy', 'model___kit', 'collection_lot']) {
+      expect(isSandboxSpecialistSourceApplicable('theriaults', 'vintage_toys', itemType), itemType).toBe(false);
+    }
+    expect(isSandboxSpecialistSourceApplicable('theriaults', 'vintage_toys')).toBe(false);
+  });
+
   it('records the owner-approved USD assumption without hiding unresolved currency cases', () => {
     expect(getSandboxSpecialistSource('ngc')?.currencyPolicy).toBe('usd_inferred_us_route');
     expect(getSandboxSpecialistSource('raritan')?.currencyPolicy).toBe('currency_unresolved');

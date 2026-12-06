@@ -30,11 +30,12 @@ export const vintage_toysPlaysetLayout: ItemTypeLayoutConfig = {
       columns: 2,
       fieldLayout: {
         quantity: { colSpan: 'half', position: 1 },
-        brand: { colSpan: 'half', position: 2 },
-        franchise: { colSpan: 'half', position: 3 },
-        year: { colSpan: 'half', position: 4 },
-        instructionsIncluded: { colSpan: 'half', position: 5 },
-        originalBoxIncluded: { colSpan: 'half', position: 6 },
+        modelNumber: { colSpan: 'half', position: 2 },
+        brand: { colSpan: 'half', position: 3 },
+        franchise: { colSpan: 'half', position: 4 },
+        year: { colSpan: 'half', position: 5 },
+        instructionsIncluded: { colSpan: 'half', position: 6 },
+        originalBoxIncluded: { colSpan: 'half', position: 7 },
       },
     },
     optional: {

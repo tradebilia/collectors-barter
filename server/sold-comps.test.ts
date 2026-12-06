@@ -89,12 +89,10 @@ describe('Sold-Comps API key validation', () => {
 
   it('creates bounded targeted and broader fallback queries', () => {
     expect(buildSoldCompsQueryCandidates('Edge of the Spider-Verse #2 CGC 9.8')).toEqual([
+      'Edge of the Spider-Verse #2 CGC 9.8',
       'Edge of the Spider-Verse #2 CGC',
       'Edge of the Spider-Verse #2',
-      'Edge of the Spider-Verse #2 CGC 9.8',
-      'Edge of Spider-Verse #2 CGC',
       'Edge of Spider-Verse #2',
-      'Edge of Spider-Verse #2 CGC 9.8',
     ]);
   });
 
@@ -130,11 +128,11 @@ describe('Sold-Comps API key validation', () => {
     ]);
   });
 
-  it('adds an article-omission alias for marketplace titles that omit words such as the', () => {
+  it('keeps only article-omission aliases that continue relaxing the query', () => {
     const queries = buildSoldCompsQueryCandidates('Edge of the Spider-Verse #2 CGC 9.8');
 
-    expect(queries).toContain('Edge of Spider-Verse #2 CGC');
     expect(queries).toContain('Edge of Spider-Verse #2');
+    expect(queries).not.toContain('Edge of Spider-Verse #2 CGC');
     expect(new Set(queries).size).toBe(queries.length);
     expect(queries.length).toBeLessThanOrEqual(6);
   });

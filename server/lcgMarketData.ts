@@ -2,6 +2,7 @@ import { JSDOM } from 'jsdom';
 import { numericGradesEquivalent } from '../shared/publicGradeValues';
 import { getSandboxSpecialistSource } from '../shared/sandboxSpecialistSources';
 import type { SpecialistMarketplaceLookupInput, SpecialistMarketplaceLookupResult, SpecialistMarketplaceRecord } from './specialistMarketplaceMarketData';
+import { extractDescriptionMetadataWithSources } from './specialistDescriptionMetadata';
 
 export const LCG_GALLERY_URL = 'https://auction.lcgauctions.com/Lots/Gallery';
 export const LCG_MAX_RECORDS = 100;
@@ -74,8 +75,10 @@ function recordFromAnchor(anchor: Element, input: SpecialistMarketplaceLookupInp
   const imageElement = node?.querySelector('img');
   const imageUrl = imageElement?.getAttribute('src') ? new URL(imageElement.getAttribute('src')!, requestUrl).toString() : null;
   const detailUrl = new URL(href, requestUrl).toString();
+  const descriptionMetadata = extractDescriptionMetadataWithSources({ title, description: rowText });
+  const itemDetails = descriptionMetadata.metadata;
   return {
-    sourceId: 'lcg', provider: 'LCG Auctions', title, description: rowText.slice(0, 1200), lotId,
+    sourceId: 'lcg', provider: 'LCG Auctions', title, description: rowText.slice(0, 1200), ...(Object.keys(itemDetails).length ? { itemDetails } : {}), descriptionMetadataFields: descriptionMetadata.descriptionMetadataFields, lotId,
     auctionName: 'LCG Auctions public gallery', url: detailUrl, imageUrl,
     saleStatus: completed ? 'completed' : 'unknown', completed, price, currency: price != null ? 'USD' : null, date,
     grade: candidateGrade, certificationCompany: title.match(/\b(AFA|MGA|CAS|CGA|WATA|VGA)\b/i)?.[1]?.toUpperCase() ?? null,
@@ -98,9 +101,14 @@ function applyDetailPage(record: SpecialistMarketplaceRecord, detailHtml: string
   const detailImageSrc = imageElement?.getAttribute('src');
   const imageUrl = detailImageSrc && record.url ? new URL(detailImageSrc, record.url).toString() : record.imageUrl;
   const grade = extractGrade(record.title);
+  const description = detailText.slice(0, 2400) || record.description || '';
+  const descriptionMetadata = extractDescriptionMetadataWithSources({ title: record.title, description, existing: record.itemDetails });
+  const itemDetails = descriptionMetadata.metadata;
   return {
     ...record,
-    description: detailText.slice(0, 2400) || record.description,
+    description: description || null,
+    ...(Object.keys(itemDetails).length ? { itemDetails } : {}),
+    descriptionMetadataFields: [...new Set([...(record.descriptionMetadataFields ?? []), ...descriptionMetadata.descriptionMetadataFields])],
     imageUrl,
     saleStatus: completed ? 'completed' : record.saleStatus,
     completed,

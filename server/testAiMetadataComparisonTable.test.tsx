@@ -56,6 +56,12 @@ describe('Stage 4 actual metadata comparison table renders honest awarded source
     expect(rendered[2]).toContain('bg-cyan');
     expect(rendered[4]).not.toMatch(/bg-violet|bg-sky|title=/);
   });
+  it('description-derived awards use a distinct amber provenance color', () => {
+    const rendered = cells({ matched: true, structured: true, titleDerived: false, descriptionDerived: true, awardedPoints: 15, sources: ['structured'] });
+    expect(rendered[2]).toContain('bg-amber');
+    expect(rendered[3]).toContain('bg-amber');
+    expect(rendered[4]).not.toMatch(/bg-violet/);
+  });
   it('rule/combined awards highlight the score term without inventing either source', () => {
     for (const source of ['rule', 'combined']) {
       const rendered = cells({ matched: true, structured: false, titleDerived: false, awardedPoints: 5, sources: [source] });
@@ -80,6 +86,7 @@ describe('Stage 4 actual metadata comparison table renders honest awarded source
     expect(html).toContain('Full metadata comparison');
     expect(html).toContain('Ranking highlight legend');
     expect(html).toContain('Title-derived scored field');
+    expect(html).toContain('Item-description-derived scored field');
     expect(html).not.toContain('excluded before');
   });
   it('keeps the metadata dropdown with an honest missing-field notice', () => {

@@ -30,6 +30,7 @@ export const vintage_toysCollectionlotLayout: ItemTypeLayoutConfig = {
         brandsIncluded: { colSpan: 'half', position: 1 },
         franchisesIncluded: { colSpan: 'half', position: 2 },
         notableItems: { colSpan: 'half', position: 3 },
+        modelNumber: { colSpan: 'half', position: 4 },
       },
     },
     optional: {

@@ -28,9 +28,10 @@ export const vintage_toysPlushstuffedtoyLayout: ItemTypeLayoutConfig = {
       columns: 2,
       fieldLayout: {
         quantity: { colSpan: 'half', position: 1 },
-        brand: { colSpan: 'half', position: 2 },
-        year: { colSpan: 'half', position: 3 },
-        tagsAttached: { colSpan: 'half', position: 4 },
+        modelNumber: { colSpan: 'half', position: 2 },
+        brand: { colSpan: 'half', position: 3 },
+        year: { colSpan: 'half', position: 4 },
+        tagsAttached: { colSpan: 'half', position: 5 },
       },
     },
     optional: {

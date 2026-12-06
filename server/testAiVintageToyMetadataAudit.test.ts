@@ -52,7 +52,7 @@ describe('Vintage Toy smart metadata evidence audit', () => {
     expect(points(output, 'grade')).toBe(0); expect(row(output, 'grade').status).toBe('unknown');
     expect(points(output, 'tagsAttached')).toBe(0); expect(row(output, 'tagsAttached').status).toBe('unknown');
     expect(buildDeclaredIdentityReviews([output], metadata).some(r => /tags.*differs/i.test(r.rationale ?? ''))).toBe(false);
-    expect(output.metadataMatchScore).toBe(60);
+    expect(output.metadataMatchScore).toBe(55);
   });
   it.each(['Hot Wheels Treasure Hunt', 'Hot Wheels Super Treasure Hunt'])('allows broad Hot Wheels family versus documented child %s', child => {
     const { output } = run({ franchise: 'Hot Wheels' }, { title: 'Batmobile', itemDetails: { franchise: child } });
@@ -142,7 +142,7 @@ describe('Vintage Toy smart metadata evidence audit', () => {
   });
   it.each([['Yes', true], ['Yes', 1], ['No', false], ['No', 0]])('normalizes operational Boolean %s/%s', (a, b) => {
     const { output } = run({ workingFeatures: a }, { title: 'Batmobile', itemDetails: { workingFeatures: b, features: FEATURES } });
-    expect(points(output, 'workingFeatures')).toBe(10); expect(row(output, 'workingFeatures').status).toBe('match');
+    expect(points(output, 'workingFeatures')).toBe(5); expect(row(output, 'workingFeatures').status).toBe('match');
   });
   it.each(['No international shipping Batmobile', 'Batmobile Unopened Box', 'Batmobile no returns'])('does not search arbitrary title %s for working No', title => {
     const { output } = run({ workingFeatures: 'No' }, { title }); expect(points(output, 'workingFeatures')).toBe(0);
@@ -153,9 +153,9 @@ describe('Vintage Toy smart metadata evidence audit', () => {
       titleDerivedValue: expect.stringContaining('Yes'),
       titleDerivedStatus: 'match',
       status: 'match',
-      rankingContribution: { awardedPoints: 10, titleDerived: true },
+      rankingContribution: { awardedPoints: 5, titleDerived: true },
     });
-    expect(points(output, 'workingFeatures')).toBe(10);
+    expect(points(output, 'workingFeatures')).toBe(5);
   });
   it('does not infer Working Features Yes from NIB when the title explicitly says not working', () => {
     const { output } = run({ workingFeatures: 'Yes' }, { title: '1992 Vintage Kenner Batman The Animated Series Batmobile NIB not working' });

@@ -6,6 +6,7 @@ import type {
 } from './specialistMarketplaceMarketData';
 import { videoGameGradersEquivalent } from '../shared/videoGameGraderEquivalence';
 import { buildMarketplaceSearchDefinition } from '../shared/marketplaceSearchDefinition';
+import { extractDescriptionMetadataWithSources } from './specialistDescriptionMetadata';
 
 const HAKES_BASE = 'https://www.hakes.com';
 const HAKES_PAST_AUCTIONS = `${HAKES_BASE}/auctions/past`;
@@ -275,7 +276,10 @@ export async function lookupHakes(input: SpecialistMarketplaceLookupInput): Prom
         }
       }
       const priceHidden = hiddenPrice(detailBody) && detailPrice === null;
-      records.push({ sourceId: 'hakes', provider: "Hake's Auction Results", title, description: detailBody.slice(0, 2_000) || null, lotId: extractLotId(card, lotUrl, detailBody), auctionName: text(document.querySelector('h1')?.textContent || document.title) || null, url: lotUrl ?? catalog.finalUrl, imageUrl, saleStatus: detailCompleted && detailPrice ? 'completed' : 'unknown', completed: Boolean(detailCompleted && detailPrice), price: detailPrice, currency: detailCurrency, date: extractDate(detailBody) ?? extractDate(body) ?? eventDate, grade: null, certificationCompany: review.certificationCompany, priceBasis: detailPrice ? 'closed' : 'unknown', buyerPremiumIncluded: detailPremium !== null ? true : null, winningBid: detailWinningBid, buyerPremiumPercentage: detailPremium, identityMatched: true, matchedTokens: review.tokens, exclusionReason: !detailCompleted || !detailPrice ? (priceHidden ? 'The matching Hake’s lot is closed, but its realized price is hidden behind Login for Price.' : 'The matching Hake’s lot did not expose an explicit completed-sale status and realized price.') : 'Context-only pending source activation and category-specific admission review.', valuationEligible: false });
+      const description = detailBody.slice(0, 2_000) || '';
+      const descriptionMetadata = extractDescriptionMetadataWithSources({ title, description });
+      const itemDetails = descriptionMetadata.metadata;
+      records.push({ sourceId: 'hakes', provider: "Hake's Auction Results", title, description: description || null, ...(Object.keys(itemDetails).length ? { itemDetails } : {}), descriptionMetadataFields: descriptionMetadata.descriptionMetadataFields, lotId: extractLotId(card, lotUrl, detailBody), auctionName: text(document.querySelector('h1')?.textContent || document.title) || null, url: lotUrl ?? catalog.finalUrl, imageUrl, saleStatus: detailCompleted && detailPrice ? 'completed' : 'unknown', completed: Boolean(detailCompleted && detailPrice), price: detailPrice, currency: detailCurrency, date: extractDate(detailBody) ?? extractDate(body) ?? eventDate, grade: null, certificationCompany: review.certificationCompany, priceBasis: detailPrice ? 'closed' : 'unknown', buyerPremiumIncluded: detailPremium !== null ? true : null, winningBid: detailWinningBid, buyerPremiumPercentage: detailPremium, identityMatched: true, matchedTokens: review.tokens, exclusionReason: !detailCompleted || !detailPrice ? (priceHidden ? 'The matching Hake’s lot is closed, but its realized price is hidden behind Login for Price.' : 'The matching Hake’s lot did not expose an explicit completed-sale status and realized price.') : 'Context-only pending source activation and category-specific admission review.', valuationEligible: false });
     }
     if (records.length >= MAX_RECORDS) break;
   }

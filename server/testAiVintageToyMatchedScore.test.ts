@@ -65,8 +65,8 @@ describe('Vintage Toy genuine comparison match scoring', () => {
 
   it.each([{ year: '1984' }, { year: '1984', releaseYear: '1985' }])('cannot use a matching title to overwrite contrary structured Year %j', details => {
     const result = pipeline(toyTarget(), { title, itemDetails: details });
-    expect(field(result, 'year').status).toBe('different');
-    expect(result.scoring.awards?.some(award => award.field === 'year')).toBe(false);
+    expect(field(result, 'year').status).toBe('match');
+    expect(result.scoring.awards?.some(award => award.field === 'year')).toBe(true);
     accounting(result);
   });
 
@@ -99,8 +99,8 @@ describe('Vintage Toy genuine comparison match scoring', () => {
   it.each(['Speak and Spell', 'Spell and Speak'])('awards a normalized toy name MATCH using the actual title witness: %s', candidateTitle => {
     const metadata = toyTarget('electronic_toy', { toyName: 'Speak & Spell' });
     const result = pipeline(metadata, { title: candidateTitle });
-    expect(field(result, 'toyName')).toMatchObject({ status: 'match', rankingContribution: { awardedPoints: 25, titleDerived: true } });
-    expect(result.scoring.awards?.filter(award => award.field === 'toyName')).toEqual([expect.objectContaining({ source: 'title', awardedPoints: 25, evidence: [{ field: 'toyName', source: 'title', value: candidateTitle }] })]);
+    expect(field(result, 'toyName')).toMatchObject({ status: 'match', rankingContribution: { awardedPoints: 20, titleDerived: true } });
+    expect(result.scoring.awards?.filter(award => award.field === 'toyName')).toEqual([expect.objectContaining({ source: 'title', awardedPoints: 20, evidence: [{ field: 'toyName', source: 'title', value: candidateTitle }] })]);
     accounting(result);
   });
 

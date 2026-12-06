@@ -82,6 +82,26 @@ function rendered(result: Row, marketplace: string) {
     createElement(TestAiProcessCompleteNotice, { data: result })));
 }
 
+describe('Monotonic active-listings search fallbacks', () => {
+  it('broadens the Superstar Barbie query without adding new criteria', () => {
+    const target = {
+      title: '1976 Superstar Barbie Mattel 9720', category: 'vintage_toys', itemType: 'doll',
+      itemDetails: JSON.stringify({ year: '1976', toyName: 'Superstar Barbie', brand: 'Mattel', modelNumber: '9720' }),
+    };
+    const queries = ebayQueries(target as typeof TARGET);
+
+    expect(queries[0]).toBe('1976 Superstar Barbie Mattel 9720');
+    expect(queries[1]).toBe('1976 Superstar Barbie Mattel');
+    expect(queries.slice(2).every((query) => !/\b(?:vintage|original|doll|nib|no\s+9720)\b/i.test(query))).toBe(true);
+    for (let index = 1; index < queries.length; index += 1) {
+      const previous = new Set(queries[index - 1].toLowerCase().match(/[a-z0-9]+/g) ?? []);
+      const current = new Set(queries[index].toLowerCase().match(/[a-z0-9]+/g) ?? []);
+      expect(current.size).toBeLessThan(previous.size);
+      expect([...current].every((token) => previous.has(token))).toBe(true);
+    }
+  });
+});
+
 describe('Stage 6 actual ordinary eBay route retrieval union', () => {
   it.each([TARGET, COMIC])('rejects numeric title after earlier success without losing prior union, valid siblings or grade/issue receipts: $category', async (target) => {
     const expected = ebayQueries(target); expect(expected.length).toBeGreaterThan(1);

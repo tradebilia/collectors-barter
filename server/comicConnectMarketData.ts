@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildMarketplaceSearchDefinition } from '../shared/marketplaceSearchDefinition';
+import { extractDescriptionMetadataWithSources } from './specialistDescriptionMetadata';
 
 export type ComicConnectLookupInput = {
   title: string;
@@ -337,6 +338,7 @@ export type ComicConnectSale = {
   url: string | null;
   imageUrl: string | null;
   description: string | null;
+  itemDetails?: Record<string, string>;
   saleStatus: 'completed' | 'unknown';
   completed: boolean;
   price: number | null;
@@ -390,11 +392,15 @@ export function parseComicConnectSoldHtml(html: string, input: ComicConnectLooku
     const targetPublicationYear = comicIdentity(input).year;
     const publicationYears = candidateComicIdentity(title).years;
     const date = ended?.match(/Sold on\s+(.+)/i)?.[1] ?? null;
+    const descriptionMetadata = extractDescriptionMetadataWithSources({ title, description: description ?? '', allowedFields: ['year', 'publisher', 'issueNumber', 'condition'] });
+    const itemDetails = descriptionMetadata.metadata;
     return {
       sourceId: 'comicconnect', provider: 'ComicConnect Sold Archive', title,
       grade: grade ?? null, lotId, url: href ? new URL(href, COMICCONNECT_BASE_URL).toString() : null,
       imageUrl: imagePath ? new URL(imagePath, COMICCONNECT_BASE_URL).toString() : null,
       description: description ?? null, saleStatus: completed ? 'completed' : 'unknown', completed,
+      ...(Object.keys(itemDetails).length ? { itemDetails } : {}),
+      descriptionMetadataFields: descriptionMetadata.descriptionMetadataFields,
       price: completed ? parsePrice(priceText) : null, currency: completed ? 'USD' : null,
       date, timeWindow: classifyComicConnectTimeWindow(date), publicationYears, targetPublicationYear, priceBasis: 'sold',
       buyerPremiumIncluded: null, identityMatched: identity.matched, matchedTokens: identity.matchedTokens,

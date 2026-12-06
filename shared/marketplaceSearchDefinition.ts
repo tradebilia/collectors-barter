@@ -61,6 +61,36 @@ function removeStandaloneYears(value: string): string {
 function unique(values: string[]): string[] {
   return [...new Set(values.map(text).filter(Boolean))];
 }
+function searchTokens(value: string): Set<string> {
+  return new Set(value.toLowerCase().match(/[a-z0-9]+/g) ?? []);
+}
+/** Keep fallback tiers monotonic: every later query must remove criteria. */
+export function filterMonotonicSearchFallbacks(primary: string, candidates: string[]): string[] {
+  const result: string[] = [];
+  let previous = text(primary);
+  for (const rawCandidate of candidates) {
+    const candidate = text(rawCandidate);
+    if (!candidate || candidate === previous || result.includes(candidate)) continue;
+    const previousTokens = searchTokens(previous), candidateTokens = searchTokens(candidate);
+    const isStrictSubset = candidateTokens.size < previousTokens.size
+      && [...candidateTokens].every((token) => previousTokens.has(token));
+    if (!isStrictSubset) continue;
+    result.push(candidate);
+    previous = candidate;
+  }
+  return result;
+}
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+function removeSearchTerm(query: string, term: string): string {
+  if (!term) return query;
+  return query.replace(new RegExp(`\\s*${escapeRegExp(term)}\\s*`, 'gi'), ' ').replace(/\s+/g, ' ').trim();
+}
+function moveSearchTermToEnd(query: string, term: string): string {
+  const withoutTerm = removeSearchTerm(query, term);
+  return unique([withoutTerm, term]).join(' ').slice(0, 240).trim();
+}
 const NON_IDENTITY_TITLE_TOKENS = new Set([
   'new', 'used', 'mint', 'near', 'excellent', 'good', 'fair', 'poor', 'sealed', 'open', 'opened',
   'unopened', 'like', 'condition', 'blu', 'ray', 'dvd', 'vhs', 'cd', 'box', 'set', 'raw', 'graded',
@@ -113,6 +143,7 @@ export function buildMarketplaceSearchDefinition(input: MarketplaceSearchDefinit
   let marketContextOnly = false;
   let baseTerms: string[] = [];
   let fallbackQueries: string[] = [];
+  let vintageToyModelNumber = '';
 
   if (category === 'cert_direct') {
     baseTerms = [input.title];
@@ -148,8 +179,9 @@ export function buildMarketplaceSearchDefinition(input: MarketplaceSearchDefinit
     fieldsUsed.push('year', 'edition/era', 'card name', 'card number', 'finish', 'card type/mechanic', 'language');
   } else if (category === 'vintage_toys') {
     const boardGame = isVintageToyBoardGame(itemType);
-    baseTerms = [boardGame ? '' : normalizeVintageToyYear(value('year')), value('toyName', 'toyNameCharacter', 'vehicleName', 'playsetName', 'gamePuzzleName', 'modelKitName') || input.title, value('brand', 'franchise'), value('line'), value('setNumber'), value('version', 'variant')];
-    fieldsUsed.push(...(boardGame ? [] : ['year']), 'toy identity', 'brand/franchise', 'line', 'set number', 'version/variant');
+    vintageToyModelNumber = value('setNumber', 'modelNumber', 'catalogNumber');
+    baseTerms = [boardGame ? '' : normalizeVintageToyYear(value('year')), value('toyName', 'toyNameCharacter', 'vehicleName', 'playsetName', 'gamePuzzleName', 'modelKitName') || input.title, value('brand', 'franchise'), value('line'), value('version', 'variant'), vintageToyModelNumber];
+    fieldsUsed.push(...(boardGame ? [] : ['year']), 'toy identity', 'brand/franchise', 'line', 'version/variant', 'model/item number');
   } else if (category === 'disney_pins') {
     baseTerms = ['Disney Pins', value('character'), value('pinName', 'name'), value('edition', 'variant')];
     fieldsUsed.push('character', 'pin name', 'edition/variant');
@@ -172,9 +204,12 @@ export function buildMarketplaceSearchDefinition(input: MarketplaceSearchDefinit
     : input.title.trim();
   const structuredBaseQuery = unique(baseTerms).join(' ').trim() || searchTitle;
   const baseQuery = ensureIdentityAnchor(structuredBaseQuery, searchTitle);
-  const query = category === 'cert_direct'
+  const builtQuery = category === 'cert_direct'
     ? input.title.trim()
     : appendSearchContext(baseQuery, input, details);
+  const query = category === 'vintage_toys' && vintageToyModelNumber
+    ? moveSearchTermToEnd(builtQuery, vintageToyModelNumber)
+    : builtQuery;
   const autographFallbacks = category === 'autographs'
     ? [
       unique([
@@ -190,13 +225,15 @@ export function buildMarketplaceSearchDefinition(input: MarketplaceSearchDefinit
       ]).join(' '),
     ]
     : [];
-  const standardFallbacks = category === 'autographs' ? [] : unique([query, searchTitle, baseQuery]);
+  const vintageToyModelFallback = category === 'vintage_toys' && vintageToyModelNumber
+    ? removeSearchTerm(query, vintageToyModelNumber)
+    : '';
+  const noiseFreeTitle = searchTitle.replace(/\bnew\b/gi, ' ').replace(/\s+/g, ' ').trim();
+  const standardFallbacks = category === 'autographs' ? [] : unique([vintageToyModelFallback, query, noiseFreeTitle, searchTitle, baseQuery]);
   // The primary query is returned separately as `query`. Keep this list to
   // distinct fallback forms only so adapters and the UI never label the
   // primary query as “Fallback 1”.
-  const mergedFallbacks = unique([...fallbackQueries, ...autographFallbacks, ...standardFallbacks])
-    .filter((candidate) => candidate !== query)
-    .slice(0, 10);
+  const mergedFallbacks = filterMonotonicSearchFallbacks(query, unique([...fallbackQueries, ...autographFallbacks, ...standardFallbacks])).slice(0, 10);
 
   return {
     category,

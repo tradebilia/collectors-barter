@@ -10,6 +10,7 @@ import { parseComparableGrade, parseSourceGradeFromTitle } from '../shared/testA
 import { extractIdentityState, extractSignatureNames, identityStateConflicts } from './testAiIdentityState';
 import { ENV } from './_core/env';
 import { resolveTestAiGradingCompany } from '../shared/testAiCriteria';
+import { meaningfulMetadataText } from '../shared/testAiMetadataValues';
 import { equivalentVideoGameGrader, videoGameGradersEquivalent } from '../shared/videoGameGraderEquivalence';
 import { buildMarketplaceSearchDefinition } from '../shared/marketplaceSearchDefinition';
 import { lookupHakes } from './hakesMarketData';
@@ -17,6 +18,7 @@ import { lookupLcg, LCG_GALLERY_URL, LCG_MAX_RECORDS } from './lcgMarketData';
 import { lookupPcgsCertification } from './pcgsMarketData';
 import { autographReplicaReasonFromText } from '../shared/testAiAutographEvidence';
 import { autographMarketExclusionReason, buildVisualTargetMetadata } from './testAiVisualSourceFilter';
+import { extractDescriptionMetadata, extractDescriptionMetadataWithSources } from './specialistDescriptionMetadata';
 
 export type SpecialistMarketplaceLookupInput = {
   sourceId: SandboxSpecialistSourceId;
@@ -24,6 +26,7 @@ export type SpecialistMarketplaceLookupInput = {
   category: string;
   grade?: string | null;
   condition?: string | null;
+  itemType?: string | null;
   certificationCompany?: string | null;
   itemDetails?: string | null;
   historyWindow?: 'recent_12_months' | 'historical' | 'all';
@@ -36,6 +39,10 @@ export type SpecialistMarketplaceRecord = {
   provider: string;
   title: string;
   description: string | null;
+  /** Source candidate metadata, including conservative Theriault's description fallbacks. */
+  itemDetails?: Record<string, string>;
+  /** Fields populated from free-form marketplace item descriptions. Presentation provenance only. */
+  descriptionMetadataFields?: string[];
   lotId: string | null;
   auctionName: string | null;
   url: string | null;
@@ -133,6 +140,10 @@ const TCGPLAYER_SALES_ENDPOINT = `${REEF_API_BASE}/tcgplayer/v1/product/sales`;
 const COMIC_BOOK_REALM_CGC_ANALYZER_BASE = 'https://comicbookrealm.com/cgc-analyzer/';
 const COMIC_BOOK_REALM_CGC_SEARCH_BASE = 'https://comicbookrealm.com/cgc-analyzer/search-results/';
 const HAKES_PAST_AUCTIONS_URL = 'https://www.hakes.com/auctions/past';
+const THERIAULTS_ARCHIVE_BASE = 'https://www.theriaults.com/events/archive';
+const THERIAULTS_MAX_ARCHIVE_YEARS = 5;
+const THERIAULTS_MAX_EVENTS = 4;
+const THERIAULTS_EVENT_LISTING_SCAN_CAP = 120;
 
 function comicBookRealmSearchQuery(input: SpecialistMarketplaceLookupInput): string {
   const details = parseDetails(input.itemDetails);
@@ -529,6 +540,192 @@ function collectCandidateBlocks(sourceId: SandboxSpecialistSourceId, document: D
   return candidates;
 }
 
+type TheriaultsListing = {
+  id?: unknown;
+  lot_number?: unknown;
+  title?: unknown;
+  description?: unknown;
+  description_html?: unknown;
+  status?: unknown;
+  is_sold?: unknown;
+  sold_price?: unknown;
+  highest_bid_amount?: unknown;
+  end_time?: unknown;
+  url?: unknown;
+  hero?: unknown;
+  hero_md?: unknown;
+  thumbnail?: unknown;
+  [key: string]: unknown;
+};
+
+type TheriaultsEvent = {
+  id?: unknown;
+  title?: unknown;
+  description?: unknown;
+  slug?: unknown;
+  status?: unknown;
+};
+
+function parseTheriaultsDataPage(html: string, requestUrl: string): Record<string, unknown> | null {
+  const document = new JSDOM(html, { url: requestUrl }).window.document;
+  const raw = document.querySelector('[data-page]')?.getAttribute('data-page');
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function theriaultsPayloadProps(payload: Record<string, unknown>): Record<string, unknown> {
+  const props = payload.props;
+  return props && typeof props === 'object' && !Array.isArray(props)
+    ? props as Record<string, unknown>
+    : {};
+}
+
+function theriaultsEventUrl(event: TheriaultsEvent): string | null {
+  const id = numberValue(event.id);
+  const slug = text(event.slug).replace(/^\/+|\/+$/g, '');
+  if (id == null || !slug || !/^[a-z0-9][a-z0-9-]{2,240}$/i.test(slug)) return null;
+  return canonicalUrl(`https://www.theriaults.com/events/event/${Math.trunc(id)}/${slug}`);
+}
+
+function theriaultsDescriptionMetadata(
+  listing: TheriaultsListing,
+  title: string,
+  description: string,
+): Record<string, string> {
+  return extractDescriptionMetadata({ title, description, provider: listing });
+}
+
+function theriaultsSearchTokens(input: SpecialistMarketplaceLookupInput): string[] {
+  const details = parseDetails(input.itemDetails);
+  const genericObjectTokens = new Set(['action', 'figure', 'figures', 'doll', 'dolls', 'toy', 'toys', 'vintage', 'collectible', 'collectibles', 'sealed', 'boxed', 'loose']);
+  return significantTokens([
+    input.title,
+    firstDetail(details, ['brand', 'brandName', 'manufacturer']),
+    firstDetail(details, ['line', 'franchise']),
+    firstDetail(details, ['toyName', 'toyNameCharacter', 'vehicleName', 'playsetName', 'gamePuzzleName', 'modelKitName']),
+  ].filter(Boolean).join(' ')).filter((token) => !genericObjectTokens.has(token));
+}
+
+function theriaultsEventMatches(event: TheriaultsEvent, tokens: string[]): boolean {
+  const haystack = normalize(`${text(event.title)} ${plainHtml(event.description)}`);
+  return tokens.length === 0 || tokens.some((token) => haystack.includes(token));
+}
+
+function parseTheriaultsEventHtml(
+  html: string,
+  input: SpecialistMarketplaceLookupInput,
+  requestUrl: string,
+): SpecialistMarketplaceLookupResult {
+  const source = getSandboxSpecialistSource('theriaults')!;
+  const base = {
+    source: 'theriaults' as const,
+    label: source.label,
+    searchContract: source.searchContract,
+    query: input.title,
+    sales: [] as SpecialistMarketplaceRecord[],
+    context: [] as SpecialistMarketplaceRecord[],
+    messages: [] as string[],
+    requestUrl,
+    recordCap: SOURCE_RULES.theriaults!.recordCap,
+  };
+  const payload = parseTheriaultsDataPage(html, requestUrl);
+  const props = payload ? theriaultsPayloadProps(payload) : {};
+  const event = props.event && typeof props.event === 'object' && !Array.isArray(props.event)
+    ? props.event as Record<string, unknown>
+    : {};
+  const listingContainer = props.listings;
+  const listings = listingContainer && typeof listingContainer === 'object' && !Array.isArray(listingContainer)
+    ? (listingContainer as Record<string, unknown>).data
+    : null;
+  if (!Array.isArray(listings)) {
+    return { ...base, status: 'error', messages: ["Theriault's public event did not expose its structured listing payload; no DOM fallback was used."] };
+  }
+  const records = (listings as TheriaultsListing[]).slice(0, THERIAULTS_EVENT_LISTING_SCAN_CAP).map((listing) => {
+    const title = text(listing.title) || 'Untitled Theriault’s lot';
+    const description = plainHtml(listing.description_html ?? listing.description);
+    const descriptionMetadata = extractDescriptionMetadataWithSources({ title, description, provider: listing });
+    const itemDetails = descriptionMetadata.metadata;
+    const soldPrice = numberValue(listing.sold_price);
+    const highestBid = numberValue(listing.highest_bid_amount);
+    const amount = soldPrice != null && soldPrice > 0 ? soldPrice : highestBid != null && highestBid > 0 ? highestBid : null;
+    const completed = (listing.is_sold === true || /^sold$/i.test(text(listing.status))) && amount != null;
+    const grade = resolveSpecialistCandidateGrade(input, title, description, null);
+    const identity = identityReview(input, title, description, grade, extractCertificationCompany(`${title} ${description}`));
+    const url = text(listing.url) ? canonicalUrl(new URL(text(listing.url), requestUrl).toString()) : null;
+    const imageCandidate = text(listing.hero) || text(listing.hero_md) || text(listing.thumbnail);
+    const date = text(listing.end_time) && Number.isFinite(Date.parse(text(listing.end_time)))
+      ? new Date(text(listing.end_time)).toISOString()
+      : null;
+    return {
+      sourceId: 'theriaults' as const,
+      provider: source.label,
+      title,
+      description: description.slice(0, 2_000) || null,
+      ...(Object.keys(itemDetails).length ? { itemDetails } : {}),
+      descriptionMetadataFields: descriptionMetadata.descriptionMetadataFields,
+      lotId: text(listing.lot_number) || (listing.id != null ? String(listing.id) : null),
+      auctionName: text(event.title) || null,
+      url,
+      imageUrl: imageCandidate ? canonicalUrl(new URL(imageCandidate, requestUrl).toString()) : null,
+      saleStatus: completed ? 'completed' as const : 'unknown' as const,
+      completed,
+      price: completed ? amount : null,
+      currency: completed ? 'USD' as const : null,
+      date,
+      grade,
+      certificationCompany: extractCertificationCompany(`${title} ${description}`),
+      // The archived sold amount is the provider's realized auction amount.
+      // No buyer-premium arithmetic is performed here.
+      priceBasis: completed ? 'realized' as const : 'unknown' as const,
+      buyerPremiumIncluded: null,
+      winningBid: completed ? amount : null,
+      buyerPremiumPercentage: null,
+      identityMatched: identity.matched,
+      matchedTokens: identity.matchedTokens,
+      exclusionReason: !completed
+        ? "Theriault's listing was not explicitly sold with a positive structured realized price; it remains context-only."
+        : !identity.matched
+          ? identity.reason ?? 'Identity could not be confirmed.'
+          : null,
+      valuationEligible: completed && identity.matched,
+    } satisfies SpecialistMarketplaceRecord;
+  });
+  const sales = records.filter((record) => record.completed && record.identityMatched);
+  return {
+    ...base,
+    status: 'success',
+    sales,
+    context: records.filter((record) => !record.completed || !record.identityMatched),
+    messages: [`${source.label} decoded ${records.length} structured public lot${records.length === 1 ? '' : 's'} from the event payload; ${sales.length} passed completed-sale and identity checks. Qualified archived sold lots may enter valuation after the normal visual and final-admission checks.`],
+  };
+}
+
+function limitTheriaultsRecords(results: SpecialistMarketplaceLookupResult[], requestUrl: string): SpecialistMarketplaceLookupResult {
+  const all = results.flatMap((result) => [...result.sales, ...result.context]);
+  const ranked = [...all].sort((a, b) => Number(b.identityMatched) - Number(a.identityMatched) || Number(b.completed) - Number(a.completed));
+  const capped = ranked.slice(0, SOURCE_RULES.theriaults!.recordCap);
+  const sales = capped.filter((record) => record.completed && record.identityMatched);
+  return {
+    source: 'theriaults',
+    label: getSandboxSpecialistSource('theriaults')!.label,
+    searchContract: getSandboxSpecialistSource('theriaults')!.searchContract,
+    query: results[0]?.query ?? '',
+    sales,
+    context: capped.filter((record) => !sales.includes(record)),
+    requestUrl,
+    recordCap: SOURCE_RULES.theriaults!.recordCap,
+    status: results.some((result) => result.status === 'success') ? 'success' : 'error',
+    messages: [`Theriault's searched ${results.length} bounded matching public event${results.length === 1 ? '' : 's'} and retained ${capped.length} lot records. ${sales.length} passed deterministic identity checks and may enter valuation after the normal visual and final-admission checks.`],
+  };
+}
+
 export function identityReview(input: SpecialistMarketplaceLookupInput, title: string, description: string, grade: string | null, certificationCompany: string | null) {
   const details = parseDetails(input.itemDetails);
   const targetTokens = significantTokens([normalizePreservingSpelling(input.title), details.year, details.catalogNumber, details.cardNumber, details.issueNumber, details.model, details.edition].map(text).filter(Boolean).join(' '));
@@ -781,6 +978,15 @@ export function buildSpecialistMarketplaceRequest(input: SpecialistMarketplaceLo
   if (input.sourceId === 'hakes' && source.searchContract === 'automatic_title_search') {
     return { url: HAKES_PAST_AUCTIONS_URL, error: null };
   }
+  if (input.sourceId === 'theriaults' && source.searchContract === 'automatic_title_search') {
+    const sourceUrl = text(input.sourceUrl);
+    if (sourceUrl) {
+      return isAllowedSourceUrl(input.sourceId, sourceUrl)
+        ? { url: sourceUrl, error: null }
+        : { url: null, error: "That URL is not an allowlisted public Theriault's event, listing, or archive route." };
+    }
+    return { url: `${THERIAULTS_ARCHIVE_BASE}/${new Date().getUTCFullYear()}`, error: null };
+  }
   if (input.sourceId === 'lcg' && source.searchContract === 'automatic_title_search') {
     return { url: LCG_GALLERY_URL, error: null };
   }
@@ -827,10 +1033,11 @@ export function parseSpecialistMarketplaceHtml(sourceId: SandboxSpecialistSource
     recordCap: SOURCE_RULES[sourceId]?.recordCap ?? SPECIALIST_MARKETPLACE_MAX_RECORDS,
   };
   if (!source) return { ...base, status: 'error', messages: ['This specialist marketplace source is not registered.'] };
-  if (!isSandboxSpecialistSourceApplicable(sourceId, input.category)) return { ...base, status: 'not_applicable', messages: [`${source.label} is not mapped to this item category.`] };
+  if (!isSandboxSpecialistSourceApplicable(sourceId, input.category, input.itemType)) return { ...base, status: 'not_applicable', messages: [sourceId === 'theriaults' ? `${source.label} is limited to the Vintage Toys Action Figure / Doll item type.` : `${source.label} is not mapped to this item category.`] };
   if (source.searchContract === 'public_contract_unverified' || source.searchContract === 'price_table_locator_required') return { ...base, status: 'unsupported', messages: [source.searchInstruction] };
 
   if (sourceId === 'comic_book_realm') return parseComicBookRealmCgcAnalyzerHtml(html, input, requestUrl);
+  if (sourceId === 'theriaults') return parseTheriaultsEventHtml(html, input, requestUrl);
   const dom = new JSDOM(html, { url: requestUrl });
   const document = dom.window.document;
   const pageText = text(document.body?.textContent);
@@ -1009,6 +1216,7 @@ function parseWeissPublicSearchResponse(input: SpecialistMarketplaceLookupInput,
     const auction = lot.auction;
     const title = text(lot.name);
     const description = plainHtml(lot.description_html);
+    const itemDetails = extractDescriptionMetadata({ title, description, provider: lot });
     const date = epochSecondsToIso(auction?.completes_at);
     const winningBidCents = numberValue(lot.leading_bid_amount_cents);
     const winningBid = winningBidCents != null ? winningBidCents / 100 : null;
@@ -1036,6 +1244,7 @@ function parseWeissPublicSearchResponse(input: SpecialistMarketplaceLookupInput,
       provider: source.label,
       title: title || 'Untitled public Weiss lot',
       description: description || null,
+      ...(Object.keys(itemDetails).length ? { itemDetails } : {}),
       lotId: text(lot.number) || (lot.id != null ? String(lot.id) : null),
       auctionName: text(auction?.name) || null,
       url: publicWeissLotUrl(lot.auction_id, lot.id),
@@ -1108,8 +1317,10 @@ function publicGoldinLotImageUrl(lotId: unknown, imageName: unknown): string | n
   if (direct) return direct;
   const id = text(lotId);
   const name = text(imageName);
+  // Goldin's own public JavaScript builds image URLs from the lot ID and
+  // primary image name, then appends the responsive @1x suffix.
   if (!id || !name || !/^[a-z0-9-]{6,120}$/i.test(id) || !/^[a-z0-9._-]{6,180}$/i.test(name)) return null;
-  return `${GOLDIN_PUBLIC_IMAGE_CDN}/public/Lots/${encodeURIComponent(id)}/${encodeURIComponent(name)}`;
+  return `${GOLDIN_PUBLIC_IMAGE_CDN}/public/Lots/${encodeURIComponent(id)}/${encodeURIComponent(name)}@1x`;
 }
 
 async function fetchGoldinPublicLotDetail(url: string): Promise<{ title: string; description: string; imageUrl: string | null } | null> {
@@ -1158,6 +1369,7 @@ async function enrichGoldinSearchRecords(input: SpecialistMarketplaceLookupInput
     }
     const title = detail.title || record.title;
     const description = detail.description || record.description;
+    const itemDetails = extractDescriptionMetadata({ title, description: description ?? '', existing: record.itemDetails });
     const coinGrade = input.category === 'coins' && (company === 'PCGS' || company === 'NGC')
       ? gradeSource.match(/\b(?:grade(?:d)?\s*)?(MS|PR|PF|AU|XF|EF|VF|F|G|PO|AG|FR|BU|SP)\s*(\d{1,3}(?:\.\d+)?\+?)/i)
       : null;
@@ -1178,6 +1390,7 @@ async function enrichGoldinSearchRecords(input: SpecialistMarketplaceLookupInput
       ...record,
       title,
       description: description || null,
+      ...(Object.keys(itemDetails).length ? { itemDetails } : {}),
       imageUrl: detail.imageUrl ?? record.imageUrl,
       grade,
       certificationCompany,
@@ -1284,6 +1497,7 @@ function parseGoldinPublicLotResponse(input: SpecialistMarketplaceLookupInput, s
 
   const title = text(lot.title);
   const description = text(lot.description);
+  const itemDetails = extractDescriptionMetadata({ title, description, provider: lot });
   const winningBid = numberValue(lot.final_price);
   const buyerPremiumPercentage = numberValue(lot.buyer_premium);
   const completed = normalize(lot.status) === 'completed sold' && winningBid != null && buyerPremiumPercentage != null;
@@ -1300,6 +1514,7 @@ function parseGoldinPublicLotResponse(input: SpecialistMarketplaceLookupInput, s
     provider: source.label,
     title: title || 'Untitled public Goldin lot',
     description: description || null,
+    ...(Object.keys(itemDetails).length ? { itemDetails } : {}),
     lotId,
     auctionName: text(payload.auction_title) || null,
     url: canonicalUrl(sourceUrl),
@@ -1616,13 +1831,62 @@ export async function lookupSpecialistMarketplace(input: SpecialistMarketplaceLo
     recordCap: SOURCE_RULES[input.sourceId]?.recordCap ?? SPECIALIST_MARKETPLACE_MAX_RECORDS,
   };
   if (!source) return { ...empty, status: 'error', messages: ['This specialist marketplace source is not registered.'] };
-  if (!isSandboxSpecialistSourceApplicable(input.sourceId, input.category)) return { ...empty, status: 'not_applicable', messages: [`${source.label} is not mapped to this item category.`] };
+  if (!isSandboxSpecialistSourceApplicable(input.sourceId, input.category, input.itemType)) return { ...empty, status: 'not_applicable', messages: [input.sourceId === 'theriaults' ? `${source.label} is limited to the Vintage Toys Action Figure / Doll item type.` : `${source.label} is not mapped to this item category.`] };
   if (!request.url) return { ...empty, status: source.searchContract === 'public_contract_unverified' ? 'unsupported' : 'setup_required', messages: [request.error ?? source.searchInstruction] };
   if (input.sourceId === 'goldin') return text(input.sourceUrl) ? lookupGoldinPublicLot(input, request.url) : lookupGoldinPublicSearch(input);
   if (input.sourceId === 'weiss') return lookupWeissPublicCompletedLots(input);
   if (input.sourceId === 'hakes') return lookupHakes(input);
   if (input.sourceId === 'lcg') return lookupLcg(input);
   if (input.sourceId === 'tcgplayer_reef') return lookupTcgplayerReef(input);
+  if (input.sourceId === 'theriaults') {
+    const fetchPage = async (url: string) => {
+      const response = await fetch(url, {
+        headers: { Accept: 'text/html,application/xhtml+xml', 'User-Agent': 'Tradebilia Sandbox Read-Only Specialist Adapter/1.0' },
+        redirect: 'follow',
+        signal: AbortSignal.timeout(SPECIALIST_MARKETPLACE_TIMEOUT_MS),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
+      if (!isAllowedSourceUrl('theriaults', response.url)) throw new Error('Theriault\'s redirected outside the allowlisted public contract.');
+      if (!/html|xhtml/i.test(response.headers.get('content-type') ?? '')) throw new Error('Theriault\'s returned an unsupported response type.');
+      return { html: await response.text(), url: response.url };
+    };
+    try {
+      const suppliedUrl = text(input.sourceUrl);
+      if (suppliedUrl && /\/events\/(?:event|listing)\//i.test(suppliedUrl)) {
+        const page = await fetchPage(request.url);
+        return parseTheriaultsEventHtml(page.html, input, page.url);
+      }
+      const currentYear = new Date().getUTCFullYear();
+      const archivePages: Array<{ html: string; url: string }> = [];
+      for (let offset = 0; offset < THERIAULTS_MAX_ARCHIVE_YEARS; offset += 1) {
+        const archiveUrl = offset === 0 && !suppliedUrl ? request.url : `${THERIAULTS_ARCHIVE_BASE}/${currentYear - offset}`;
+        if (suppliedUrl && offset === 0 && !/\/events\/archive(?:\/\d{4})?\/?$/i.test(suppliedUrl)) continue;
+        archivePages.push(await fetchPage(archiveUrl));
+      }
+      const tokens = theriaultsSearchTokens(input);
+      const matchingEvents: TheriaultsEvent[] = [];
+      for (const page of archivePages) {
+        const payload = parseTheriaultsDataPage(page.html, page.url);
+        const props = payload ? theriaultsPayloadProps(payload) : {};
+        const events = Array.isArray(props.events) ? props.events as TheriaultsEvent[] : [];
+        for (const event of events) {
+          if (theriaultsEventMatches(event, tokens) && !matchingEvents.some((existing) => String(existing.id) === String(event.id))) matchingEvents.push(event);
+        }
+      }
+      const eventResults: SpecialistMarketplaceLookupResult[] = [];
+      for (const event of matchingEvents.slice(0, THERIAULTS_MAX_EVENTS)) {
+        const eventUrl = theriaultsEventUrl(event);
+        if (!eventUrl) continue;
+        const page = await fetchPage(eventUrl);
+        eventResults.push(parseTheriaultsEventHtml(page.html, input, page.url));
+      }
+      if (!eventResults.length) return { ...empty, status: 'success', messages: [`${source.label} searched ${archivePages.length} bounded public year archives but found no matching event pages for “${input.title}”.`] };
+      return limitTheriaultsRecords(eventResults, request.url);
+    } catch (error) {
+      const timedOut = error instanceof Error && error.name === 'TimeoutError';
+      return { ...empty, status: 'error', messages: [timedOut ? `${source.label} timed out; no retry was attempted.` : `${source.label} could not be read safely: ${error instanceof Error ? error.message : 'unknown error'}`] };
+    }
+  }
   if (input.sourceId === 'comic_book_realm') {
     try {
       const fetchPage = (url: string) => fetch(url, { headers: { Accept: 'text/html,application/xhtml+xml', 'User-Agent': 'Tradebilia Sandbox Read-Only Specialist Adapter/1.0' }, redirect: 'follow', signal: AbortSignal.timeout(SPECIALIST_MARKETPLACE_TIMEOUT_MS) });

@@ -2,7 +2,7 @@ import { meaningfulMetadataText, metadataBooleanState, readMetadataValue } from 
 import { compareComparableGrades, parseComparableGrade, readSourceGradeClaimsFromTitle, TITLE_GRADE_OBSERVATION_PATTERN, type ComparableGrade } from './testAiGradeComparison';
 
 /** Toy metadata evidence only. No weights, ranking, image or approval authority. */
-export type VintageToyEvidenceField = 'brand' | 'publisherBrand' | 'franchise' | 'vehicleName' | 'year' | 'releaseYear' | 'vehicleType' | 'packagingType' | 'workingFeatures' | 'certificationCompany' | 'grade' | 'tagsAttached';
+export type VintageToyEvidenceField = 'brand' | 'publisherBrand' | 'franchise' | 'vehicleName' | 'modelNumber' | 'year' | 'releaseYear' | 'vehicleType' | 'packagingType' | 'workingFeatures' | 'certificationCompany' | 'grade' | 'tagsAttached';
 export type VintageToyFieldStatus = 'match' | 'different' | 'unknown';
 export type VintageToyFieldObservation = { field: string; value: string; source: 'structured' | 'title'; path: string; gradeComparable?: ComparableGrade; comparableValue?: string };
 export type VintageToyFieldEvidenceInput = { field: VintageToyEvidenceField; target: unknown; candidate: unknown; targetTitle?: string; candidateTitle?: string; itemType?: string };
@@ -17,7 +17,7 @@ export type VintageToyFieldAssessment = {
 export const VINTAGE_TOY_FIELD_ALIASES: Readonly<Record<VintageToyEvidenceField, readonly string[]>> = {
   brand: ['brand', 'manufacturer'], publisherBrand: ['publisherBrand', 'publisher', 'brand'],
   franchise: ['franchise', 'series', 'line', 'toyLine', 'Series/Franchise'],
-  vehicleName: ['vehicleName'], year: ['year', 'releaseYear'], releaseYear: ['releaseYear', 'year'],
+  vehicleName: ['vehicleName'], modelNumber: ['modelNumber', 'itemNumber', 'itemNo', 'model', 'setNumber', 'setNo', 'catalogNumber', 'catalogNo', 'productCode'], year: ['year', 'releaseYear'], releaseYear: ['releaseYear', 'year'],
   vehicleType: ['vehicleType', 'type'], packagingType: ['packagingType', 'packageType', 'packaging'],
   workingFeatures: ['workingFeatures', 'features'], certificationCompany: ['certificationCompany', 'gradingCompany', 'grader'],
   grade: ['grade', 'numericGrade', 'professionalGrade', 'finalGrade'], tagsAttached: ['tagsAttached', 'tags'],
@@ -260,9 +260,26 @@ function titleObservations(field: VintageToyEvidenceField, title: string, expect
     for (const [, aliases] of VEHICLE_FAMILIES) {
       for (const match of masked.matchAll(new RegExp(`\\b(?:${aliases})\\b`, 'gi'))) if (!negated(masked, match.index ?? 0, (match.index ?? 0) + match[0].length)) push(match[0]);
     }
+  } else if (field === 'modelNumber') {
+    // Prefer explicit labels. They distinguish an item/model number from a
+    // year, grade, piece count, or other ordinary number in a marketplace title.
+    scan(/\b(?:model|item|set|catalog|product)\s*(?:no\.?|number|#|code)?\s*[:=-]?\s*([A-Z]{0,8}\s*[-/]?\s*\d{2,12}[A-Z0-9-]*|\d{2,12}[A-Z]?)\b/gi, 1);
+    scan(/\b(?:model|item|set|catalog|product)\s*(?:no\.?|number|#|code)?\s*[:=-]?\s*([A-Z][A-Z0-9-]{1,15})\b/gi, 1);
+    // Numeric model numbers are common in toy titles. Exclude four-digit
+    // years so a release/manufacture year is never treated as the model.
+    for (const match of title.matchAll(/\b([A-Z]{1,8}[-/]?\d{2,12}[A-Z0-9-]*|\d{3,12})\b/gi)) {
+      const value = match[1].trim();
+      if (/^(?:17|18|19|20)\d{2}$/.test(value)) continue;
+      if (!negated(title, match.index ?? 0, (match.index ?? 0) + match[0].length)) push(value);
+    }
   } else if (field === 'packagingType') {
     scan(/\b(?:mint\s+on\s+card|on\s+card|blister\s+(?:card|pack)|carded|moc|loose|unboxed|no\s+(?:original\s+)?box|boxless|boxed|factory\s+sealed(?:\s+box)?|sealed(?:\s+box)?|unopened\s+box|opened|unsealed)\b/gi);
     for (const match of title.matchAll(/\bwith\s+box\b/gi)) {
+      if (!negated(title, match.index ?? 0, (match.index ?? 0) + match[0].length)) push('Boxed');
+    }
+    // NFRB is the common one-letter transposition of NRFB; keep the alias
+    // narrow so unrelated abbreviations do not become boxed evidence.
+    for (const match of title.matchAll(/\b(?:NRFB|NFRB|NIB|new\s+in\s+box)\b/gi)) {
       if (!negated(title, match.index ?? 0, (match.index ?? 0) + match[0].length)) push('Boxed');
     }
     // A contrary negative is a real observation, not evidence for its opposite.
@@ -281,7 +298,16 @@ function titleObservations(field: VintageToyEvidenceField, title: string, expect
       if (!labeled && /^\s+(?:plymouth|ford|chevrolet|chevy|dodge|pontiac|ferrari|mustang|cuda|corvette)\b/i.test(after)) continue;
       if (!negated(title, start, start + 4)) dates.push(match[0]);
     }
-    for (const value of [...new Set(dates)]) {
+    const distinctYears = [...new Set(dates)];
+    // A slash-separated or otherwise multi-year title does not identify one
+    // exact release year. Preserve every observed year for transparency, but
+    // expose the group as one unknown observation so it earns no points and
+    // cannot be treated as a definite mismatch.
+    if (distinctYears.length > 1) {
+      push(distinctYears.join('/'));
+      return result;
+    }
+    for (const value of distinctYears) {
       const index = title.indexOf(value);
       const surrounding = index >= 0 ? title.slice(index, index + value.length + 2) : value;
       push(/^(?:17|18|19|20)\d{2}['’]?s$/i.test(surrounding.trim()) ? `${value}s (approximate decade)` : value);
@@ -418,7 +444,7 @@ export function assessVintageToyFieldEvidence(options: VintageToyFieldEvidenceIn
   const candidate = operational ? candidateOriginal.filter(o => known(field, o.value)) : candidateOriginal;
   const fallbackUsed = field === 'vehicleName' && !target.length && Boolean(bare(targetTitle));
   if (fallbackUsed) target.push({ field, value: targetTitle, source: 'title', path: 'target.title' });
-  const targetTitleClaims = field === 'grade' || field === 'certificationCompany' || field === 'year' || field === 'releaseYear'
+  const targetTitleClaims = field === 'grade' || field === 'certificationCompany' || field === 'year' || field === 'releaseYear' || field === 'modelNumber'
     ? titleObservations(field, targetTitle.slice(0, 4096), target[0]?.value ?? '') : [];
   const title = titleObservations(field, candidateTitle.slice(0, 4096), target[0]?.value ?? '');
   const allTarget = [...target, ...targetTitleClaims], allCandidate = [...candidate, ...title];

@@ -29,10 +29,11 @@ export const vintage_toysModelkitLayout: ItemTypeLayoutConfig = {
       columns: 2,
       fieldLayout: {
         quantity: { colSpan: 'half', position: 1 },
-        brand: { colSpan: 'half', position: 2 },
-        scale: { colSpan: 'half', position: 3 },
-        complete: { colSpan: 'half', position: 4 },
-        instructionsIncluded: { colSpan: 'half', position: 5 },
+        modelNumber: { colSpan: 'half', position: 2 },
+        brand: { colSpan: 'half', position: 3 },
+        scale: { colSpan: 'half', position: 4 },
+        complete: { colSpan: 'half', position: 5 },
+        instructionsIncluded: { colSpan: 'half', position: 6 },
       },
     },
     optional: {

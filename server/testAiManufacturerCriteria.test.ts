@@ -180,7 +180,8 @@ describe('Test AI manufacturer criteria', () => {
     expect(definition.query).toContain('Disney Hercules');
     expect(definition.query).toContain('Blu-ray');
     expect(definition.query.toLowerCase()).not.toContain('mint');
-    expect(definition.fallbackQueries).toContain('Disney Hercules (1997) (Blu-ray) NEW');
+    expect(definition.fallbackQueries).toContain('Disney Hercules (1997) (Blu-ray)');
+    expect(definition.fallbackQueries).not.toContain('Disney Hercules (1997) (Blu-ray) NEW');
     expect(definition.fallbackQueries).not.toContain(definition.query);
   });
 
@@ -214,6 +215,53 @@ describe('Test AI manufacturer criteria', () => {
     expect(definition.query).toContain('HeroQuest');
     expect(definition.query).toContain('Milton Bradley');
     expect(definition.fieldsUsed).not.toContain('year');
+  });
+
+  it('puts the Vintage Toys model number at the end of the primary query and removes it from the first fallback', () => {
+    const definition = buildMarketplaceSearchDefinition({
+      title: '1979 Kenner Star Wars X-Wing Fighter',
+      category: 'vintage_toys',
+      itemType: 'vehicle',
+      grade: '85',
+      certificationCompany: 'AFA',
+      itemDetails: {
+        year: '1979',
+        vehicleName: 'X-Wing Fighter',
+        brand: 'Kenner',
+        franchise: 'Star Wars',
+        modelNumber: '6675-A',
+      },
+    });
+
+    expect(definition.query).toMatch(/6675-A$/);
+    expect(definition.query).toContain('AFA 85');
+    expect(definition.fallbackQueries[0]).toBe('1979 X-Wing Fighter Kenner AFA 85');
+    expect(definition.fallbackQueries[0]).not.toContain('6675-A');
+    expect(definition.fieldsUsed).toContain('model/item number');
+  });
+
+  it('keeps the normal Vintage Toys query when no model number is supplied', () => {
+    const definition = buildMarketplaceSearchDefinition({
+      title: '1979 Kenner X-Wing Fighter',
+      category: 'vintage_toys',
+      itemType: 'vehicle',
+      itemDetails: { year: '1979', vehicleName: 'X-Wing Fighter', brand: 'Kenner' },
+    });
+
+    expect(definition.query).toBe('1979 X-Wing Fighter Kenner');
+    expect(definition.fallbackQueries).not.toContain('model/item number');
+  });
+
+  it('supports the LEGO set-number alias as the Vintage Toys model number', () => {
+    const definition = buildMarketplaceSearchDefinition({
+      title: '1989 LEGO Space Shuttle',
+      category: 'vintage_toys',
+      itemType: 'lego',
+      itemDetails: { year: '1989', toyName: 'Space Shuttle', brand: 'LEGO', setNumber: '6780' },
+    });
+
+    expect(definition.query).toMatch(/6780$/);
+    expect(definition.fallbackQueries[0]).not.toContain('6780');
   });
 
   it.each([
@@ -265,5 +313,28 @@ describe('Test AI manufacturer criteria', () => {
       condition: 'near_mint',
     });
     expect(definition.query).not.toContain('0.00');
+  });
+
+  it('keeps fallback queries monotonic and never adds criteria across categories', () => {
+    const cases = [
+      ['vintage_toys', 'action_figure___doll', { year: '1976', toyName: 'Superstar Barbie', brand: 'Mattel', modelNumber: '9720' }],
+      ['movies', 'individual_movie', { title: 'Superstar Barbie', format: 'DVD' }],
+      ['comics', 'single_issue', { comicTitle: 'Amazing Spider-Man', issueNumber: '1', year: '1963', publisher: 'Marvel' }],
+      ['pokemon', 'individual_card', { cardName: 'Charizard', cardNumber: '4/102', language: 'English' }],
+      ['stamps', 'single_stamp', { year: '1895', country: 'Canada', scottNumber: '14' }],
+      ['music', 'album', { releaseTitle: 'Kind of Blue', artist: 'Miles Davis', releaseYear: '1959', catalogNumber: 'CL 1355' }],
+      ['coins', 'individual_coin', { year: '1903', denomination: 'Dollar', country: 'United States', mintMark: 'S' }],
+    ] as const;
+    const tokens = (query: string) => new Set(query.toLowerCase().match(/[a-z0-9]+/g) ?? []);
+    for (const [category, itemType, itemDetails] of cases) {
+      const definition = buildMarketplaceSearchDefinition({ title: 'Vintage Original collectible NIB', category, itemType, itemDetails });
+      let previous = tokens(definition.query);
+      for (const fallback of definition.fallbackQueries) {
+        const current = tokens(fallback);
+        expect(current.size, `${category}: ${fallback}`).toBeLessThan(previous.size);
+        expect([...current].every(token => previous.has(token)), `${category}: ${fallback}`).toBe(true);
+        previous = current;
+      }
+    }
   });
 });

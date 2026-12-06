@@ -7,12 +7,12 @@ import { buildVisualTargetMetadata, buildMetadataFieldComparisons, vintageToyVis
 
 const subtypeCases = [
   ['action_figure', 'toyName', 'Bumblebee', { toyName: 'Bumblebee', brand: 'Hasbro', franchise: 'Transformers', year: '1985', packagingType: 'Carded', complete: 'Yes', accessoriesIncluded: 'Yes' }, 25],
-  ['board_game', 'gamePuzzleName', 'Monopoly', { gamePuzzleName: 'Monopoly', publisherBrand: 'Parker Brothers', year: '1965', complete: 'Yes', numberOfPieces: '100', instructionsIncluded: 'Yes', boxIncluded: 'Yes' }, 25],
-  ['electronic_toy', 'toyName', 'Speak & Spell', { toyName: 'Speak & Spell', brand: 'Texas Instruments', year: '1978', tested: 'Yes', workingCondition: 'Working', batteryCompartmentCondition: 'Clean', soundWorks: 'Yes', lightsWork: 'Yes' }, 25],
+  ['board_game', 'gamePuzzleName', 'Monopoly', { gamePuzzleName: 'Monopoly', publisherBrand: 'Parker Brothers', year: '1965', complete: 'Yes', numberOfPieces: '100', instructionsIncluded: 'Yes', boxIncluded: 'Yes' }, 20],
+  ['electronic_toy', 'toyName', 'Speak & Spell', { toyName: 'Speak & Spell', brand: 'Texas Instruments', year: '1978', tested: 'Yes', workingCondition: 'Working', batteryCompartmentCondition: 'Clean', soundWorks: 'Yes', lightsWork: 'Yes' }, 20],
   ['lego_set', 'setNumber', '6285', { setNumber: '6285', theme: 'Pirates', complete: 'Yes', packagingType: 'Boxed', releaseYear: '1989', pieceCount: '592', minifiguresIncluded: 'Yes', retiredStatus: 'Retired' }, 25],
-  ['model_kit', 'modelKitName', 'P-51 Mustang', { modelKitName: 'P-51 Mustang', brand: 'Monogram', scale: '1:48', builtOrUnbuilt: 'Unbuilt', complete: 'Yes', instructionsIncluded: 'Yes', year: '1980' }, 25],
-  ['playset', 'playsetName', 'Ewok Village', { playsetName: 'Ewok Village', brand: 'Kenner', franchise: 'Star Wars', year: '1983', complete: 'Yes', missingPieces: 'No', originalBoxIncluded: 'Yes' }, 25],
-  ['plush', 'toyName', 'Mickey Mouse', { toyName: 'Mickey Mouse', brand: 'Steiff', franchise: 'Disney', year: '1932', tagsAttached: 'Yes', condition: 'Mint' }, 30],
+  ['model_kit', 'modelKitName', 'P-51 Mustang', { modelKitName: 'P-51 Mustang', brand: 'Monogram', scale: '1:48', builtOrUnbuilt: 'Unbuilt', complete: 'Yes', instructionsIncluded: 'Yes', year: '1980' }, 20],
+  ['playset', 'playsetName', 'Ewok Village', { playsetName: 'Ewok Village', brand: 'Kenner', franchise: 'Star Wars', year: '1983', complete: 'Yes', missingPieces: 'No', originalBoxIncluded: 'Yes' }, 20],
+  ['plush', 'toyName', 'Mickey Mouse', { toyName: 'Mickey Mouse', brand: 'Steiff', franchise: 'Disney', year: '1932', tagsAttached: 'Yes', condition: 'Mint' }, 25],
   ['vehicle', 'vehicleName', 'Batmobile', { vehicleName: 'Batmobile', brand: 'Corgi', franchise: 'Batman', year: '1966', vehicleType: 'die-cast', packagingType: 'Boxed', workingFeatures: 'Yes' }, 25],
 ] as const;
 function target(itemType: string, details: Record<string, unknown>, title = 'Bumblebee') {
@@ -121,9 +121,9 @@ describe('Vintage Toy scoring component row alignment', () => {
       tagsAttached: 'Yes', condition: 'Mint', cleanlinessOdorNotes: 'Clean',
       isGraded: 'Yes', certificationCompany: 'AFA', grade: '7.5',
     } });
-    expect(input.score.score).toBe(100);
+    expect(input.score.score).toBe(95);
     expect(input.score.awards.map(award => [award.field, award.awardedPoints])).toEqual([
-      ['toyNameCharacter', 30], ['brand', 15], ['franchise', 10], ['year', 5],
+      ['toyNameCharacter', 25], ['brand', 15], ['franchise', 10], ['year', 5],
       ['tagsAttached', 10], ['condition', 10], ['gradingCompany', 10], ['grade', 10],
     ]);
     const rows = withMetadataFieldComparisons(metadata, input.listing).metadataFieldComparisons;
@@ -133,7 +133,7 @@ describe('Vintage Toy scoring component row alignment', () => {
     expect(row(rows, 'grade')).toMatchObject({ rankingContribution: { potentialPoints: 10, awardedPoints: 10 } });
     expect(row(rows, 'cleanlinessOdorNotes')).toMatchObject({ rankingContribution: { potentialPoints: 0, awardedPoints: 0 } });
     expect(row(rows, 'isGraded')).toMatchObject({ rankingContribution: { potentialPoints: 0, awardedPoints: 0 } });
-    accounting(rows, 100);
+    accounting(rows, 95);
   });
 
   it.each(subtypeCases)('retains missing evidence honestly with full potential for %s', (type, _key, name, details) => {
@@ -270,7 +270,7 @@ describe('Vintage Toy scoring component row alignment', () => {
     const metadata = target(type, { [key]: 'Example Name' }, 'Example Name');
     const input = scored(metadata, { title: 'Example Name' });
     const rows = withMetadataFieldComparisons(metadata, input.listing).metadataFieldComparisons;
-    expect(row(rows, key)).toMatchObject({ targetValue: 'Example Name', candidateValue: 'Unknown', titleDerivedValue: 'Example Name (detected in title)', rankingContribution: { awardedPoints: 25, structured: false, titleDerived: false } });
+    expect(row(rows, key)).toMatchObject({ targetValue: 'Example Name', candidateValue: 'Unknown', titleDerivedValue: 'Example Name (detected in title)', rankingContribution: { awardedPoints: 20, structured: false, titleDerived: false } });
     accounting(rows, input.score.score);
   });
 
@@ -390,4 +390,36 @@ describe('Vintage Toy scoring component row alignment', () => {
     expect(output.metadataMatchScore).toBe(0);
     accounting(output.metadataFieldComparisons, 0);
   });
+  it('hard-excludes only when target and candidate model numbers are both present and differ', () => {
+    const metadata = target('action_figure', { toyNameCharacter: 'Bumblebee', modelNumber: 'XK-204' }, 'Bumblebee');
+    const matching = { title: 'Bumblebee Model # XK-204' };
+    const differing = { title: 'Bumblebee Model Number XK-205' };
+    const missingCandidate = { title: 'Bumblebee Carded' };
+    const missingTarget = target('action_figure', { toyNameCharacter: 'Bumblebee' }, 'Bumblebee');
+    expect(buildDeclaredIdentityReviews([matching], metadata).some(review => /model \/ item number differs/i.test(review.rationale))).toBe(false);
+    expect(buildDeclaredIdentityReviews([differing], metadata).some(review => /model \/ item number differs/i.test(review.rationale))).toBe(true);
+    expect(buildDeclaredIdentityReviews([missingCandidate], metadata).some(review => /model \/ item number differs/i.test(review.rationale))).toBe(false);
+    expect(buildDeclaredIdentityReviews([differing], missingTarget).some(review => /model \/ item number differs/i.test(review.rationale))).toBe(false);
+  });
+
+  it('awards exactly 5 points for a matching model number parsed from a labeled title', () => {
+    const metadata = target('action_figure', { toyNameCharacter: 'Bumblebee', modelNumber: 'XK-204' }, 'Bumblebee');
+    const input = scored(metadata, { title: 'Bumblebee Model # XK-204' });
+    expect(input.score.awards.find(award => award.field === 'modelNumber')?.awardedPoints).toBe(5);
+    expect(row(withMetadataFieldComparisons(metadata, input.listing).metadataFieldComparisons, 'modelNumber')).toMatchObject({ status: 'match', rankingContribution: { potentialPoints: 5, awardedPoints: 5 } });
+  });
+
+  it('parses an unlabeled numeric model number without treating the title year as the model', () => {
+    const metadata = target('action_figure', { toyNameCharacter: 'Bumblebee', modelNumber: '4853' }, 'Bumblebee');
+    const input = scored(metadata, { title: 'Vintage 1979 Bumblebee 4853 Carded' });
+    expect(input.score.awards.find(award => award.field === 'modelNumber')?.awardedPoints).toBe(5);
+  });
+
+  it('awards exactly 5 points for Accessories Included', () => {
+    const metadata = target('action_figure', { toyNameCharacter: 'Bumblebee', accessoriesIncluded: 'Yes' }, 'Bumblebee');
+    const input = scored(metadata, { title: 'Bumblebee with accessories' });
+    expect(input.score.awards.find(award => award.field === 'accessoriesIncluded')?.awardedPoints).toBe(5);
+    expect(row(withMetadataFieldComparisons(metadata, input.listing).metadataFieldComparisons, 'accessoriesIncluded')).toMatchObject({ rankingContribution: { potentialPoints: 5, awardedPoints: 5 } });
+  });
+
 });

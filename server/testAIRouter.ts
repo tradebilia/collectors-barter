@@ -27,7 +27,7 @@ import { formatHistoricalTrendContext, selectHistoricalTrendRecords } from './hi
 import { buildSourcePopulationReport, buildEmittedSourcePopulationReport } from './testAiSourcePopulation';
 import { createNotDispatchedVisualExecution } from '../shared/testAiVisualExecution';
 import { AUTOGRAPH_SEARCH_DESIGNATION, buildComicsOriginalArtQueries, buildSportsCardTestAiCriteria, buildSportsCardTestAiQueries, buildVideoGameTestAiCriteria, filterTestAiListingsBySport, filterTestAiListingsByYear, isComicsOriginalArt, normalizeTestAiGrade, parseTestAiDetails, resolveTestAiDetailValue, resolveTestAiGradingCompany, resolveTestAiManufacturer, resolveTestAiYear } from '../shared/testAiCriteria';
-import { buildMarketplaceSearchDefinition } from '../shared/marketplaceSearchDefinition';
+import { buildMarketplaceSearchDefinition, filterMonotonicSearchFallbacks } from '../shared/marketplaceSearchDefinition';
 import { extractMarketplaceLotQuantity, isExplicitMultiItemListing, normalizeMarketplaceCandidate } from '../shared/testAiMarketplaceCandidate';
 import { excludeRetiredTestAiEvidence, formatTestAiEvidenceForAnalysis, TEST_AI_VALUE_UNAVAILABLE_MESSAGE } from '../shared/testAiEvidenceNormalization';
 import { excludeRetiredTestAiIdentityGate } from '../shared/testAiRetiredSources';
@@ -619,13 +619,13 @@ export function buildSoldCompsQueryCandidates(query: string, options?: { preserv
     options?.preserveGrade ? precise : withoutGrade,
     withoutProviderOrGrade,
     withoutCondition,
-    precise,
     ...(options?.fallbackQueries ?? []),
   ].filter(Boolean);
-  const articleAliases = baseCandidates
+  const monotonicCandidates = filterMonotonicSearchFallbacks(precise, baseCandidates);
+  const articleAliases = monotonicCandidates
     .map(removeOptionalArticles)
-    .filter((candidate) => candidate && !baseCandidates.includes(candidate));
-  return [...new Set([...baseCandidates, ...articleAliases])];
+    .filter((candidate) => candidate && !monotonicCandidates.includes(candidate));
+  return [precise, ...filterMonotonicSearchFallbacks(precise, [...monotonicCandidates, ...articleAliases])];
 }
 
 type SoldCompsPreVisionAssessment = {
@@ -3536,6 +3536,71 @@ export const testAIRouter = router({
           visualFilter,
         };
       }
+      if (input.sourceId === 'theriaults' && resultWithComparisons.status === 'success') {
+        const candidateRecords = [...resultWithComparisons.sales, ...resultWithComparisons.context].map((record) => ({
+          ...record,
+          imageUrl: visualSourceCandidateImage(record),
+          imageUrls: visualSourceCandidateImage(record) ? [visualSourceCandidateImage(record)] : [],
+        }));
+        const visualFilter = await filterVisualSourceCandidates({
+          sourceRole: 'marketplace',
+          sourceLabel: "Theriault's specialist auction records",
+          targetImageUrl: input.imageUrl,
+          visualProvider: input.visualProvider,
+          targetMetadata,
+          listings: candidateRecords,
+          reviewAllImageBearingCandidates: true,
+        });
+        const reviewed = [...visualFilter.listings, ...(visualFilter.contextListings ?? [])].map((record: any) => {
+          const verifiedCompletedSale = record.completed === true
+            && record.priceBasis === 'realized'
+            && Number(record.price) > 0
+            && String(record.currency ?? '').toUpperCase() === 'USD'
+            && record.identityMatched === true;
+          const hasVisualRequirement = Boolean(input.imageUrl && visualSourceCandidateImage(record));
+          const visualMatch = String(record.visualReviewStatus ?? '').toLowerCase() === 'match'
+            && record.visualExecution?.state === 'completed';
+          const eligible = verifiedCompletedSale && hasVisualRequirement && visualMatch
+            && record.evidenceDisposition !== 'rejected_objective_conflict';
+          if (eligible) return {
+            ...record,
+            evidenceDisposition: 'valuation_eligible',
+            valuationEligible: true,
+            exclusionReason: null,
+            evidenceReasons: [
+              ...(Array.isArray(record.evidenceReasons) ? record.evidenceReasons : []),
+              "Verified Theriault's completed USD realized auction sale with identity match and completed visual match.",
+            ],
+          };
+          const reason = !verifiedCompletedSale
+            ? "Theriault's record lacks a verified completed USD realized sale with a positive amount and identity match."
+            : !hasVisualRequirement
+              ? "Theriault's valuation requires an image comparison when the target or candidate image is unavailable; retained as context-only."
+              : !visualMatch
+                ? "Theriault's completed sale did not receive a completed visual image match; retained as context-only."
+                : "Theriault's visual review identified an objective identity conflict; retained as context-only.";
+          return {
+            ...record,
+            evidenceDisposition: 'context_only',
+            valuationEligible: false,
+            evidenceReasons: [...(Array.isArray(record.evidenceReasons) ? record.evidenceReasons : []), reason],
+          };
+        });
+        const valuationRecords = reviewed.filter((record: any) => record.evidenceDisposition === 'valuation_eligible')
+          .map((record: any) => mapNamedSourceEconomics('theriaults', record, { partition: 'sales' }));
+        const contextRecords = reviewed.filter((record: any) => record.evidenceDisposition !== 'valuation_eligible')
+          .map((record: any) => mapNamedSourceEconomics('theriaults', record, { partition: 'context' }));
+        const sealedVisualReview = attachCanonicalSourceProvenance('theriaults', [...valuationRecords, ...contextRecords], { query: result.query });
+        const sealedValuationRecords = sealedVisualReview.filter((record: any) => record.evidenceDisposition === 'valuation_eligible');
+        const sealedContextRecords = sealedVisualReview.filter((record: any) => record.evidenceDisposition !== 'valuation_eligible');
+        return {
+          ...resultWithComparisons,
+          sales: sealedValuationRecords,
+          context: sealedContextRecords,
+          visualReviewListings: sealedVisualReview,
+          visualFilter,
+        };
+      }
       if (input.sourceId !== 'goldin' || resultWithComparisons.status !== 'success') return resultWithComparisons;
 
       const candidateRecords = [...resultWithComparisons.sales, ...resultWithComparisons.context].map((record) => ({
@@ -3552,7 +3617,15 @@ export const testAIRouter = router({
       // truth instead of retaining zero-point pre-scoring rows.
       const scoredGoldinRecords = annotatePreVisualComparableScores(candidateRecords, targetMetadata)
         .map((record) => withMetadataFieldComparisons(targetMetadata, record));
-      const metadataOnlyGoldin = scoredGoldinRecords.map((record: any) => {
+      // Goldin is metadata/economic-only only when visual evidence cannot be
+      // used. Once both images exist, use the shared visual identity pipeline
+      // so Goldin receives the same artwork/grade/form safeguards as other
+      // image-bearing marketplace records. Signed-item Goldin policy remains
+      // context-only, and a deterministic grading conflict remains a hold.
+      const visualGoldinRecords = !autographTarget && Boolean(input.imageUrl)
+        ? scoredGoldinRecords.filter((record: any) => Boolean(visualSourceCandidateImage(record)) && !explicitGradingStateConflict(targetMetadata, record))
+        : [];
+      const metadataOnlyGoldin = scoredGoldinRecords.filter((record) => !visualGoldinRecords.includes(record)).map((record: any) => {
         const gradingConflict = explicitGradingStateConflict(targetMetadata, record);
         const hardGradingExclusion = Boolean(gradingConflict);
         return {
@@ -3561,7 +3634,7 @@ export const testAIRouter = router({
           visualReviewStatus: 'not_reviewed',
           visualReviewRationale: gradingConflict ?? (autographTarget
             ? 'Goldin signed-item records are market context only and are not sent to visual review.'
-            : 'Goldin non-autograph records bypass visual review; completed-sale and metadata identity checks are used instead.'),
+            : 'Goldin record has no usable candidate image; completed-sale and metadata identity checks are used instead.'),
           visualExecution: createNotDispatchedVisualExecution(hardGradingExclusion ? 'universal_pre_visual_hold' : 'workflow_context_only', { hardExclusion: hardGradingExclusion }),
           evidenceDisposition: hardGradingExclusion ? 'rejected_objective_conflict' : !autographTarget && record.completed && record.identityMatched && record.valuationEligible
             ? 'valuation_eligible' : 'context_only',
@@ -3569,7 +3642,7 @@ export const testAIRouter = router({
           evidenceReasons: hardGradingExclusion
             ? [`Hard exclusion: ${gradingConflict}`]
             : !autographTarget && record.completed && record.identityMatched && record.valuationEligible
-            ? ['Goldin record passed completed-sale, USD price, date, and metadata identity checks; no listing image was available for review.']
+            ? ['Goldin record passed completed-sale, USD price, date, and metadata identity checks; no candidate image was available for visual review.']
             : [record.exclusionReason ?? (autographTarget
               ? 'Goldin signed-item records are context-only.'
               : 'Goldin record did not pass the completed-sale or metadata identity checks.')],
@@ -3585,10 +3658,7 @@ export const testAIRouter = router({
           return { ...record, evidenceDisposition: 'context_only', valuationEligible: false,
             evidenceReasons: [...record.evidenceReasons, completeness.reason] };
         });
-      // Goldin is a metadata/economic source for non-autographs. Do not let an
-      // image field, a target image, or a visual-provider failure re-enable the
-      // required-approval path. Autographs remain context-only by policy.
-      const visualCandidateRecords: any[] = [];
+      const visualCandidateRecords: any[] = visualGoldinRecords.map((record: any) => ({ ...record, visualRequirement: 'required' }));
       const visualFilter = await filterVisualSourceCandidates({
               sourceRole: 'marketplace',
         sourceLabel: 'Goldin specialist auction records',
@@ -3596,10 +3666,40 @@ export const testAIRouter = router({
         visualProvider: input.visualProvider,
         targetMetadata,
         listings: visualCandidateRecords,
+        reviewAllImageBearingCandidates: true,
       });
       const visible = visualFilter.listings;
       const context = visualFilter.contextListings ?? [];
-      const allReviewed = [...metadataOnlyGoldin, ...visible, ...context];
+      const allReviewed = [...metadataOnlyGoldin, ...visible, ...context].map((record: any) => {
+        if (record.visualRequirement !== 'required') return record;
+        const visualMatch = String(record.visualReviewStatus ?? '').toLowerCase() === 'match'
+          && record.visualExecution?.state === 'completed';
+        const eligible = record.completed === true && record.identityMatched === true
+          && visualMatch
+          && record.evidenceDisposition !== 'rejected_objective_conflict';
+        if (eligible) {
+          return {
+            ...record,
+            evidenceDisposition: 'valuation_eligible',
+            valuationEligible: true,
+            evidenceReasons: [
+              ...(Array.isArray(record.evidenceReasons) ? record.evidenceReasons : []),
+              'Verified Goldin completed USD sale with metadata identity match and completed visual match.',
+            ],
+          };
+        }
+        return {
+          ...record,
+          evidenceDisposition: 'context_only',
+          valuationEligible: false,
+          evidenceReasons: [
+            ...(Array.isArray(record.evidenceReasons) ? record.evidenceReasons : []),
+            !visualMatch
+              ? 'Goldin record did not receive a completed visual match; retained as context-only.'
+              : 'Goldin record did not pass the completed-sale or metadata identity checks; retained as context-only.',
+          ],
+        };
+      });
       // The specialist adapter's identityMatched flag is only a broad
       // retrieval signal. The shared visual filter applies the authoritative
       // autograph checks (signer, signed-object type, signature count,

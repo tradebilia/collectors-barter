@@ -9,6 +9,10 @@ const key = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[^
 const COMPLETE_FIELDS = new Set(['complete', 'iscomplete', 'completeness', 'completeinbox']);
 const PACKAGING_FIELDS = new Set(['packagingtype', 'packagetype', 'packaging', 'sealedstatus', 'sealstatus', 'sealed', 'factorysealed']);
 const ACCESSORY_FIELDS = new Set(['accessoriesincluded', 'accessories']);
+// NFRB is a common one-letter transposition of NRFB (Never Removed From Box).
+// Keep this bounded to the observed abbreviation; do not apply broad fuzzy
+// matching to arbitrary title text.
+const NRFB_OR_NIB = /\b(?:nrfb|nfrb|nib|new\s+in\s+box)\b/;
 
 /** Explicit toy completeness only. Incomplete never matches the word complete. */
 export function vintageToyExplicitCompleteness(value: unknown): TitlePackagingState {
@@ -16,8 +20,16 @@ export function vintageToyExplicitCompleteness(value: unknown): TitlePackagingSt
   if (boolean) return boolean;
   const text = normalizeMarketplaceTitle(meaningfulMetadataText(value));
   if (INCOMPLETE.test(text)) return 'no';
-  if (/\b(?:complete|cib|complete\s+in\s+box|100\s+percent\s+complete)\b/.test(text)) return 'yes';
+  if (/\b(?:complete|cib|complete\s+in\s+box|100\s+percent\s+complete)\b/.test(text) || NRFB_OR_NIB.test(text)) return 'yes';
   return 'unknown';
+}
+
+/** Vintage Toys convention: NRFB/NIB means the box is present and the contents include accessories. */
+export function vintageToyAccessoriesIncludedState(title: unknown, allowStandaloneNew = false): TitlePackagingState {
+  const text = normalizeMarketplaceTitle(title);
+  if (!text) return 'unknown';
+  if (/(?:missing|no|without)\s+(?:any\s+)?accessories?\b/.test(text)) return 'no';
+  return NRFB_OR_NIB.test(text) || allowStandaloneNew && /\bnew\b/.test(text) ? 'yes' : 'unknown';
 }
 
 /** Contradiction-only raw observations: a preferred display alias cannot erase No.
@@ -82,5 +94,8 @@ export function vintageToyCardedCompleteness(title: unknown, candidate?: unknown
 }
 
 export function vintageToyTitleCompletenessState(title: unknown, candidate?: unknown): TitlePackagingState {
-  return vintageToyCardedCompleteness(title, candidate)?.state ?? titleCompletenessState(title);
+  const carded = vintageToyCardedCompleteness(title, candidate);
+  if (carded) return carded.state;
+  const explicit = vintageToyExplicitCompleteness(title);
+  return explicit === 'unknown' ? titleCompletenessState(title) : explicit;
 }

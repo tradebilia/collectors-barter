@@ -1,4 +1,4 @@
-import { buildMarketplaceSearchDefinition } from '../shared/marketplaceSearchDefinition';
+import { buildMarketplaceSearchDefinition, filterMonotonicSearchFallbacks } from '../shared/marketplaceSearchDefinition';
 import { parseTestAiDetails, resolveTestAiDetailValue } from '../shared/testAiCriteria';
 import { normalizeMarketplaceCandidate, type MarketplaceCandidate, type MarketplaceConditionEvidence } from '../shared/testAiMarketplaceCandidate';
 import { retrieveItemsAttempt, retrievalIssue, unavailableRetrievalAttempt, validateRetrievalRow,
@@ -173,8 +173,13 @@ function stampMercariFallbacks(input: AdditionalSoldCompsInput): string[] {
 
 function queryCandidates(input: AdditionalSoldCompsInput): string[] {
   const definition = buildMarketplaceSearchDefinition(input);
-  return [definition.query, ...vintageToyMercariFallbacks(input), ...definition.fallbackQueries, ...stampMercariFallbacks(input)]
-    .filter((candidate, index, candidates) => candidate && candidates.indexOf(candidate) === index)
+  const candidates = filterMonotonicSearchFallbacks(definition.query, [
+    ...vintageToyMercariFallbacks(input),
+    ...definition.fallbackQueries,
+    ...stampMercariFallbacks(input),
+  ]);
+  return [definition.query, ...candidates]
+    .filter((candidate, index, allCandidates) => candidate && allCandidates.indexOf(candidate) === index)
     .slice(0, MAX_FALLBACK_QUERIES + 1);
 }
 

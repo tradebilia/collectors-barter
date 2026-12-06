@@ -23,6 +23,7 @@ export const VINTAGE_TOYS_LEGO_FIELDS: FieldDefinition[] = [
   { name: 'grade', label: 'Grade', inputType: 'text', requirement: 'required', conditionalLogic: 'Is Graded = yes', maxLength: 20 },
   { name: 'certificationNumber', label: 'Certification Number', inputType: 'text', requirement: 'required', conditionalLogic: 'Is Graded = yes', maxLength: 40 },
   { name: 'setNumber', label: 'Set Number', inputType: 'text', requirement: 'recommended', maxLength: 30 },
+  { name: 'modelNumber', label: 'Model / Item Number', inputType: 'text', requirement: 'recommended', maxLength: 80 },
   { name: 'theme', label: 'Theme', inputType: 'text', requirement: 'recommended', maxLength: 80 },
   {
     name: 'complete', label: 'Complete', inputType: 'dropdown', requirement: 'recommended',

@@ -36,7 +36,7 @@ import { normalizeTestAiSelectedItem } from '@shared/testAiSelectedItem';
 import { selectExactPriceChartingCoinGuide } from '@shared/priceChartingCoinGuide';
 import { buildCoinGuideLookupInput, guideTargetInput } from '@shared/testAiGuideTarget';
 import { PERMISSION_PENDING_MARKET_SOURCES } from '@shared/permissionPendingMarketSources';
-import { SANDBOX_SPECIALIST_SOURCES, type SandboxSpecialistSource } from '@shared/sandboxSpecialistSources';
+import { isSandboxSpecialistSourceApplicable, SANDBOX_SPECIALIST_SOURCES, type SandboxSpecialistSource } from '@shared/sandboxSpecialistSources';
 import { isSandboxSiteBlockedSource } from '@shared/sandboxBlockedSources';
 import { HIGH_VALUE_SOLD_COMP_MAX_RATIO, HIGH_VALUE_SOLD_COMP_MIN_RATIO, HIGH_VALUE_SOLD_COMP_TRADE_VALUE_THRESHOLD } from '@shared/testAiSoldCompSafety';
 import { buildApprovalTargetImageInput, buildSoldCompsAnalysisSales, buildSoldCompsApprovalInput } from '@shared/testAiSoldCompsTransport';
@@ -527,6 +527,8 @@ const SOURCE_TEST_RESULTS: Record<string, 'match' | 'mismatch'> = {
 // Historical match results remain above for auditability; only this set moves
 // a category/source pair from Pending into Current matching sources.
 const SOURCE_COVERAGE_CONFIRMED_MATCHES = new Set<string>([
+  'vintage toys:ebay_active',
+  'vintage toys:sold_comps',
   'coins:ebay_active',
   'coins:sold_comps',
   'coins:numista',
@@ -4667,7 +4669,7 @@ export function DataColumn({ item, searchItem, pcgsTargetWaiting = false, pcgsTa
       {enabledSources.has('comic_book_realm') && <ComicBookRealmSection item={queryItem} side={side} />}
       {enabledSources.has('pwcc') && <PwccSection item={searchItem ?? item} side={side} />}
       {enabledSources.has('gocollect') && <PlaceholderSection sourceId="gocollect" side={side} />}
-      {SANDBOX_SPECIALIST_SOURCES.filter((source) => source.id !== 'ngc' && source.id !== 'comicconnect' && source.id !== 'comic_book_realm' && enabledSources.has(source.id)).map((source) => <SandboxSpecialistSection key={source.id} source={source} item={queryItem} side={side} visualProvider={visualProvider} onEvidenceObservation={onSpecialistObservation} onCandidatePacket={onCandidatePacket} onSales={onSpecialistSales} />)}
+      {SANDBOX_SPECIALIST_SOURCES.filter((source) => source.id !== 'ngc' && source.id !== 'comicconnect' && source.id !== 'comic_book_realm' && enabledSources.has(source.id) && isSandboxSpecialistSourceApplicable(source.id, queryItem.category, queryItem.itemType)).map((source) => <SandboxSpecialistSection key={source.id} source={source} item={queryItem} side={side} visualProvider={visualProvider} onEvidenceObservation={onSpecialistObservation} onCandidatePacket={onCandidatePacket} onSales={onSpecialistSales} />)}
         </div>
       </details>
       </EvidenceNormalizationSummary>
