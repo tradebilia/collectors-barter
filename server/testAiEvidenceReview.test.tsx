@@ -74,6 +74,15 @@ describe('Evidence Review is the complete candidate decision view', () => {
     ] } });
     expect(rows).toHaveLength(1);
   });
+  it('shows Hake’s completed rows retained as context after the visual gate', () => {
+    const rows = evidenceReviewCandidates({ id: 'hakes', label: 'Hake’s Auctions', packet: {
+      sales: [],
+      context: [{ title: 'Amazing Spider-Man #300 CGC 9.6 Signed by Stan Lee', price: 2580, currency: 'USD', evidenceDisposition: 'context_only', valuationEligible: false }],
+      messages: ['3 passed completed-sale and identity checks; retained context-only after visual admission.'],
+    } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ title: 'Amazing Spider-Man #300 CGC 9.6 Signed by Stan Lee', price: 2580, evidenceDisposition: 'context_only' });
+  });
   it('does not collapse same-title independent rows into one', () => {
     expect(evidenceReviewCandidates({ id: 'mercari_sold_comps', label: 'Mercari', packet: { listings: [{ title: 'Same', price: 11 }, { title: 'Same', price: 11 }] } })).toHaveLength(2);
   });

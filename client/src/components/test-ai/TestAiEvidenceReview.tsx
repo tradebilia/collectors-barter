@@ -80,10 +80,14 @@ export function evidenceReviewCandidates(source: EvidenceReviewSource): any[] {
   }
   // Hake’s uses the same named-source contract: `sales` is the sealed,
   // completed-sale population and `context` contains active/hidden/incomplete
-  // records. Submit only the sealed sales rows; the source panel still shows
-  // the retained context population separately.
-  if (source.id === 'hakes' && Array.isArray(packet?.sales) && packet.sales.length) {
-    return mergeCandidateDisplayGroups([dedupeHakesSales(array(packet.sales))], { sourceId: source.id });
+  // records plus completed records held by the route-level visual gate. Keep
+  // both populations visible here; TestAiItemAudit deliberately submits only
+  // packet.sales so context-only rows cannot be promoted into valuation.
+  if (source.id === 'hakes' && (Array.isArray(packet?.sales) || Array.isArray(packet?.context))) {
+    return mergeCandidateDisplayGroups([
+      dedupeHakesSales(array(packet?.sales)),
+      array(packet?.context),
+    ], { sourceId: source.id });
   }
   const groups = source.id === 'ebay_active' ? [collectEbayCandidateDisplayOccurrences(packet)] : [
     ...sourceRetainedDisplayGroups(packet), ...sourceVisualDisplayGroups(packet),
