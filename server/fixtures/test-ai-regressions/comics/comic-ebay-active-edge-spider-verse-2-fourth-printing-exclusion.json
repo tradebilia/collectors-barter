@@ -1,0 +1,70 @@
+{
+  "category": "comics",
+  "itemType": "single_comic",
+  "schemaVersion": 1,
+  "id": "comic-ebay-active-edge-spider-verse-2-fourth-printing-exclusion",
+  "kind": "known_bad",
+  "reference": {
+    "summary": "User-confirmed Edge of Spider-Verse #2 eBay Active candidate is a fourth printing while the target is not; it must be excluded from all valuation and market-context destinations.",
+    "sourceType": "user_confirmed",
+    "sourceNote": "Captured from the isolated Test AI UI. Visual comparison identified the candidate as Fourth Printing while the target label showed no later-printing designation."
+  },
+  "target": {
+    "title": "Edge of Spider-Verse #2 CGC 9.8 Marvel Comics November 2014",
+    "itemDetails": {
+      "issueNumber": "2",
+      "publisher": "Marvel",
+      "publicationYear": "2014",
+      "printing": "standard printing"
+    },
+    "grade": "9.8",
+    "certificationCompany": "CGC"
+  },
+  "candidate": {
+    "title": "Edge of Spider-Verse #2 CGC 9.8 4th Print Marvel Comics November 2014",
+    "itemDetails": {
+      "issueNumber": "2",
+      "publisher": "Marvel",
+      "publicationYear": "2014",
+      "printing": "fourth printing"
+    },
+    "grade": "9.8",
+    "certificationCompany": "CGC",
+    "sourceMode": "active",
+    "metadataMatchScore": 90,
+    "marketSource": "ebay_active",
+    "visualReview": {
+      "verdict": "mismatch",
+      "confidence": "high",
+      "rationale": "The target label reads Marvel Comics, 11/14, with no later-printing designation visible. The candidate label reads Marvel Comics, 4/15 and Fourth Printing. Different printing editions are not comparable.",
+      "visualDifferences": [
+        {
+          "field": "printing/edition",
+          "targetObservation": "Marvel Comics label, 11/14; no later-printing designation is visible",
+          "candidateObservation": "Marvel Comics label, 4/15 and Fourth Printing",
+          "impact": "Material identity difference"
+        }
+      ],
+      "visualEvidence": {
+        "identity": "mismatch",
+        "grade": "match",
+        "grader": "match",
+        "coverArtwork": "same issue identity but different printing edition"
+      }
+    }
+  },
+  "expected": {
+    "identity": "exclude",
+    "destination": "hard_exclusion",
+    "reasonCode": "VISUAL_MATERIAL_CONFLICT",
+    "ui": {
+      "code": "VISUAL_MATERIAL_CONFLICT",
+      "label": "NOT USED — HARD EXCLUSION",
+      "reasonIncludes": [
+        "printing/edition",
+        "Fourth Printing",
+        "hard exclusion"
+      ]
+    }
+  }
+}

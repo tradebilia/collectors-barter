@@ -58,7 +58,7 @@ export function hasStrongVisualContradiction(differences: unknown): boolean {
     const impact = String(difference.impact ?? '');
     if (!target || !candidate || target.toLowerCase() === candidate.toLowerCase()) return false;
     if (isNonMaterialComicSignaturePresentationDifference([difference])) return false;
-    const materialField = /(?:label|designation|signature|signatures|signed|autograph|grader|grading)/.test(field);
+    const materialField = /(?:label|designation|signature|signatures|signed|autograph|grader|grading|edition|printing|pressing)/.test(field);
     const reviewText = `${field} ${target} ${candidate} ${impact}`;
     // A reviewer may notice a different label layout or holder presentation
     // while explicitly confirming that the grader and numeric grade match.

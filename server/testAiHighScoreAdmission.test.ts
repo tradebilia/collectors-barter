@@ -52,6 +52,31 @@ describe('high metadata score visual admission policy', () => {
     expect(comparable.accepted).toBe(false);
   });
 
+  it('blocks a visible fourth-printing edition difference from every market destination', () => {
+    const visualDifferences = [{
+      field: 'printing/edition',
+      targetObservation: 'Marvel Comics label, 11/14; no later-printing designation is visible',
+      candidateObservation: 'Marvel Comics label, 4/15 and Fourth Printing',
+      impact: 'Material identity difference',
+    }];
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(true);
+    expect(highScoreVisualAdmission({
+      metadataMatchScore: 90,
+      visualReviewStatus: 'unreadable',
+      strongVisualContradiction: hasStrongVisualContradiction(visualDifferences),
+    })).toMatchObject({ eligible: false, hardBlockers: ['strong visual/material contradiction'] });
+    const row: any = {
+      ...baseSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 90,
+      visualReviewStatus: 'unreadable', imageUrl: 'https://example.test/candidate.jpg', visualDifferences,
+      valuationUse: { use: { code: 'CURRENT_MARKET_CONTEXT', reasonCodes: [] } },
+    };
+    expect(candidateFinalDecision(row)).toMatchObject({
+      code: 'VISUAL_MATERIAL_CONFLICT',
+      label: 'NOT USED — HARD EXCLUSION',
+    });
+    expect(currentMarketContextAdmission(row)).toEqual({ eligible: false, basis: 'held' });
+  });
+
   it('blocks the screenshot-shaped high-impact label and signature differences', () => {
     const visualDifferences = [
       {
