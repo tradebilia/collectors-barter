@@ -4239,6 +4239,7 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
     "certificationCompany",
     "year",
   ]);
+  if (category === 'comics') keys.add('signatures');
   if (isBoardGameTarget) {
     keys.add("gamePuzzleName");
     keys.add("completeness");

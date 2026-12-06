@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildMarketProfile, deterministicTradeComparison, scoreComparable } from './testAiComparableEngine';
 import { extractIdentityState, extractSignatureNames, identityStateConflicts } from './testAiIdentityState';
+import { normalizeEbayMarketplaceCandidate } from './ebayMarketplaceCandidate';
 
 const date = '2026-09-20';
 const sale = (title: string, price: number) => ({ title, price, currency: 'USD', date, saleStatus: 'completed' as const, priceBasis: 'sold' as const, sourceId: 'ebay', saleId: `${title}-${price}` });
@@ -78,6 +79,30 @@ describe('universal analyzer identity state', () => {
     const target = { title: 'Amazing Spider-Man #300 CGC 9.6 Signed by Stan Lee', category: 'comics', grade: '9.6', certificationCompany: 'CGC', itemDetails: JSON.stringify({ issueNumber: '300', publisher: 'Marvel', signed: 'yes', numberOfSignatures: '2', signatures: ['Stan Lee', 'Todd McFarlane'] }) };
     expect(scoreComparable(target, sale('Amazing Spider-Man #300 Marvel CGC 9.6 Signed by Stan Lee and Todd McFarlane', 500)).accepted).toBe(true);
     expect(scoreComparable(target, sale('Amazing Spider-Man #300 Marvel CGC 9.6 Signed by Stan Lee', 500)).accepted).toBe(false);
+  });
+
+  it('aligns eBay Signed By with comic Signatures and requires the complete signer set', () => {
+    const candidate = normalizeEbayMarketplaceCandidate({
+      title: 'Amazing Spider-Man #300 Marvel CGC 9.6 Signed',
+      localizedAspects: [{ name: 'Signed By', value: 'Stan Lee, Todd McFarlane' }],
+    });
+    const target = { title: 'Amazing Spider-Man #300 CGC 9.6 Signed', category: 'comics', grade: '9.6', certificationCompany: 'CGC', itemDetails: JSON.stringify({ issueNumber: '300', publisher: 'Marvel', signatures: ['Stan Lee', 'Todd McFarlane'], certificationNumber: 'TARGET-123' }) };
+    const candidateState = extractIdentityState({ title: candidate.title, itemDetails: JSON.stringify(candidate.structuredMetadata) });
+    expect(candidate.structuredMetadata).toMatchObject({ itemSpecifics: { signatures: 'Stan Lee, Todd McFarlane' } });
+    expect(candidateState.signatureNames).toEqual(['stan lee', 'todd mcfarlane']);
+    expect(identityStateConflicts(extractIdentityState(target), candidateState, true, 'comics')).toEqual([]);
+    expect(scoreComparable(target, {
+      ...sale(candidate.title, 500),
+      normalizedStructuredMetadata: { ...candidate.structuredMetadata, itemSpecifics: { ...candidate.structuredMetadata.itemSpecifics, certificationNumber: 'CANDIDATE-999' } },
+    }).accepted).toBe(true);
+
+    const oneSigner = normalizeEbayMarketplaceCandidate({
+      title: 'Amazing Spider-Man #300 Marvel CGC 9.6 Signed',
+      localizedAspects: [{ name: 'Signed By', value: 'Stan Lee' }],
+    });
+    const oneSignerState = extractIdentityState({ title: oneSigner.title, itemDetails: JSON.stringify(oneSigner.structuredMetadata) });
+    expect(identityStateConflicts(extractIdentityState(target), oneSignerState, true, 'comics').join(' ')).toContain('signature name set differs');
+    expect(scoreComparable(target, { ...sale(oneSigner.title, 500), normalizedStructuredMetadata: oneSigner.structuredMetadata }).accepted).toBe(false);
   });
 
   it('treats common Mc-name spacing as the same signer without relaxing exact signer sets', () => {

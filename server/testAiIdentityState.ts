@@ -60,6 +60,22 @@ function collectSignatureNames(value: unknown): string[] {
   });
 }
 
+function collectStructuredSignatureNames(value: unknown, depth = 0): string[] {
+  if (depth > 3 || !value || typeof value !== 'object') return [];
+  if (Array.isArray(value)) return value.flatMap((entry) => collectStructuredSignatureNames(entry, depth + 1));
+  const record = value as Record<string, unknown>;
+  return Object.entries(record).flatMap(([key, entry]) => {
+    const normalizedKey = key.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (['signatures', 'signedby', 'signers', 'signaturenames', 'signer', 'signedbyname', 'autographby', 'autographnames', 'artistsignature'].includes(normalizedKey)) {
+      return collectSignatureNames(entry);
+    }
+    if (['itemspecifics', 'itemdetails', 'fullitemdetails', 'details', 'specifics', 'aspects', 'localizedaspects', 'structuredmetadata'].includes(normalizedKey)) {
+      return collectStructuredSignatureNames(entry, depth + 1);
+    }
+    return [];
+  });
+}
+
 function trimSignatureDescription(value: string): string {
   return value
     .split(/\s+(?=(?:first|origin|appearance|white pages|off[- ]white|newsstand|direct edition)\b)/i)[0]
@@ -115,6 +131,7 @@ export function extractSignatureNames(input: { title?: string | null; itemDetail
   // `signatures`; retain the broader aliases for older/imported records.
   const explicitKeys = ['signatures', 'signer', 'signers', 'signatureName', 'signatureNames', 'signedBy', 'signedByName', 'autographBy', 'autographNames', 'artistSignature'];
   const names = explicitKeys.flatMap((key) => collectSignatureNames(details[key]));
+  names.push(...collectStructuredSignatureNames(details));
   const titleNames = String(input.title ?? '').match(/\b(?:signed|autograph(?:ed)?)\s+by\s+(.+?)(?=\s+[-–—(]|$)/i)?.[1];
   if (titleNames) names.push(...collectSignatureNames(trimSignatureDescription(titleNames)));
   return [...new Set(names.map((name) => normalizeSignatureName(name)).filter(Boolean))];

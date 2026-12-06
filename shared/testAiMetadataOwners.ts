@@ -159,6 +159,7 @@ const OWNERS: Record<string, Record<string, MetadataOwner[]>> = {
       {"component": "distributionType","fieldKey": "distributionType","targetAliases": ["distributionType"],"candidateAliases": ["distributionType"],"rowAliases": ["distributionType"]},
       {"component": "facsimile","fieldKey": "facsimile","targetAliases": ["facsimile","original"],"candidateAliases": ["facsimile"],"rowAliases": ["facsimile","original"]},
       {"component": "signed","fieldKey": "signed","targetAliases": ["signed"],"candidateAliases": ["signed"],"rowAliases": ["signed"]},
+      {"component": "signatures","fieldKey": "signatures","targetAliases": ["signatures","signers","signatureNames"],"candidateAliases": ["signatures","signedBy","signers","signatureNames","signer"],"rowAliases": ["signatures","signedBy","signers","signatureNames"]},
       {"component": "isGraded","fieldKey": "isGraded","targetAliases": ["isGraded","graded","gradingStatus","gradingState"],"candidateAliases": ["isGraded","graded","gradingStatus","gradingState"],"rowAliases": ["isGraded","graded","gradingStatus","gradingState"]},
     ],
     "original_art": [

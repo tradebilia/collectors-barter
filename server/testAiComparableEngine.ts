@@ -1948,7 +1948,12 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   // Ignore both explicit stale fields and any grade-related itemDetails here;
   // their identity is adjudicated by the category-specific visual gate instead.
   const targetIdentityState = isDisneyPins ? null : extractIdentityState(target);
-  const saleIdentityState = isDisneyPins ? null : extractIdentityState({ title, grade: null, certificationCompany: null, itemDetails: null });
+  const saleIdentityState = isDisneyPins ? null : extractIdentityState({
+    title,
+    grade: null,
+    certificationCompany: null,
+    itemDetails: sale.normalizedStructuredMetadata ? JSON.stringify(sale.normalizedStructuredMetadata) : null,
+  });
   const universalIdentityConflicts = targetIdentityState && saleIdentityState
     ? identityStateConflicts(targetIdentityState, saleIdentityState, categoryKey === 'comics', categoryKey)
     : [];

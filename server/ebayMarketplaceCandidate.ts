@@ -62,6 +62,8 @@ function ebayLocalizedAspectFields(value: unknown): Record<string, unknown> {
     autographauthentication: 'authenticationCompany',
     authenticationcompany: 'authenticationCompany',
     authentication: 'authenticationCompany',
+    signedby: 'signatures',
+    signatures: 'signatures',
     signeditemtype: 'signedItemType',
     autographcategory: 'autographCategory',
     autographincluded: 'authenticationIncluded',
