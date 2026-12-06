@@ -32,6 +32,17 @@ export function hasStrongVisualContradiction(differences: unknown): boolean {
     const impact = String(difference.impact ?? '');
     if (!target || !candidate || target.toLowerCase() === candidate.toLowerCase()) return false;
     const materialField = /(?:label|designation|signature|signatures|signed|autograph|grader|grading)/.test(field);
+    const reviewText = `${field} ${target} ${candidate} ${impact}`;
+    // A reviewer may notice a different label layout or holder presentation
+    // while explicitly confirming that the grader and numeric grade match.
+    // That is the same collectible identity, not a label-designation conflict.
+    // Require both signals so a real yellow-vs-blue designation or signed-vs-
+    // unsigned conflict remains blocking.
+    const explicitMaterialConflict = /(?:signature series|universal grade|designation differs|designation conflict|grading company differs|grade differs|material identity|signed[- ]copy|no signature|unsigned|high:|hard conflict|mismatch)/i.test(reviewText);
+    const sameIdentityPresentation = !explicitMaterialConflict
+      && /(?:soft|presentation|layout|holder[ -]?label|label style|appearance)/i.test(reviewText)
+      && /(?:grader|grading company|numeric grade|grade).{0,60}(?:match|same|consistent|identical|agree)/i.test(reviewText);
+    if (sameIdentityPresentation) return false;
     // The visual reviewer emits structured impacts such as
     // "material identity difference", rendered-review wording such as
     // "High: candidate does not match ...", and concise field explanations

@@ -109,6 +109,32 @@ describe('high metadata score visual admission policy', () => {
     } as any)).toMatchObject({ label: 'NOT USED — HARD EXCLUSION', code: 'VISUAL_MATERIAL_CONFLICT' });
   });
 
+  it('allows a same-identity holder-label presentation difference', () => {
+    const visualDifferences = [{
+      field: 'grading holder label',
+      targetObservation: 'A narrow yellow label spans the top of the holder, with 9.6 at the left and a small hologram at the right.',
+      candidateObservation: 'A broad yellow label spans the top of the holder, with a large 9.6 panel at the left and a CGC hologram at the right.',
+      impact: 'Soft holder-label presentation difference; the visible grader and numeric grade match.',
+    }];
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(false);
+    const row: any = {
+      sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 90,
+      visualReviewStatus: 'unreadable', imageUrl: 'https://example.test/candidate.jpg', visualDifferences,
+    };
+    expect(currentMarketContextAdmission(row)).toEqual({ eligible: true, basis: 'high_score_visual_uncertainty' });
+    expect(candidateFinalDecision(row)).toMatchObject({ label: 'CURRENT MARKET CONTEXT — HIGH METADATA SCORE', code: 'ACTIVE_HIGH_SCORE_VISUAL_UNCERTAINTY' });
+  });
+
+  it('does not let presentation wording override a material designation conflict', () => {
+    const visualDifferences = [{
+      field: 'grading holder label',
+      targetObservation: 'Yellow CGC Signature Series label.',
+      candidateObservation: 'Blue CGC Universal Grade label.',
+      impact: 'Soft label presentation difference; the visible grader and numeric grade match, but the designation differs.',
+    }];
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(true);
+  });
+
   it('keeps the hard exclusion after the final display-ledger projection', () => {
     const visualDifferences = [{
       field: 'grading designation', targetObservation: 'Yellow CGC Signature Series label',
