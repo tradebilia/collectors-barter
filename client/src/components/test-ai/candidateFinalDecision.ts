@@ -201,10 +201,11 @@ function isInformationalAgeReason(detail: string): boolean {
   return /^sale date is older than one year(?: and is admitted only under the labeled illiquid-market extension policy)?\.?$/i.test(detail.trim());
 }
 function isDateOnlyHistoricHold(row: CandidateDisplayRow): boolean {
-  const completed = row.completed === true || row.saleStatus === 'completed' || row.sourceRole === 'completed_sale';
-  if (!completed) return false;
   const sourceAdmission = row.valuationUse?.sourceAdmission;
   const serverConfirmedHistoric = sourceAdmission?.historicMarketContextEligible === true;
+  const completed = row.completed === true || row.saleStatus === 'completed' || row.sourceRole === 'completed_sale'
+    || serverConfirmedHistoric && !(sourceAdmission?.blockerCodes ?? []).includes('NOT_COMPLETED');
+  if (!completed) return false;
   const dateValue = row.saleDate ?? row.soldAt ?? row.soldDate ?? row.date ?? row.endedAt
     ?? row.completedAt ?? row.auctionDate ?? row.auctionEndDate ?? row.endDate;
   const saleTimestamp = typeof dateValue === 'string' || dateValue instanceof Date ? Date.parse(String(dateValue)) : Number(dateValue);
@@ -212,7 +213,8 @@ function isDateOnlyHistoricHold(row: CandidateDisplayRow): boolean {
   if (!serverConfirmedHistoric && !displayDateIsHistoric) return false;
   const sourceCodes = row.valuationUse?.sourceAdmission?.blockerCodes ?? [];
   const useCodes = row.valuationUse?.use?.reasonCodes ?? [];
-  const allCodes = [...sourceCodes, ...useCodes];
+  const identityCodes = row.valuationUse?.identityAdmission?.blockerCodes ?? [];
+  const allCodes = [...sourceCodes, ...useCodes, ...identityCodes];
   const hasHistoricalDate = allCodes.includes('HISTORICAL_DATE')
     || (Array.isArray(row.evidenceReasons) && row.evidenceReasons.some((reason: unknown) =>
       typeof reason === 'string' && isInformationalAgeReason(reason)));
