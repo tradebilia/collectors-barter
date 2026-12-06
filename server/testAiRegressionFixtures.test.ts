@@ -52,18 +52,30 @@ function finalDecisionFor(fixture: RegressionFixture, score: ReturnType<typeof s
   return candidateFinalDecision({
     sourceId: 'ebay_active', saleStatus: 'active', price: 2500, currency: 'USD', priceBasis: 'asking',
     visualReviewStatus: 'match', metadataMatchScore: fixture.candidate.metadataMatchScore,
+    ...(visual?.verdict === 'match' ? {
+      visualReviewRationale: visual.rationale,
+      visualExecution: {
+        version: 1,
+        state: 'completed',
+        reasonCode: 'review_returned',
+        selectedForReview: true,
+        hardExclusion: false,
+        identity: { origin: 'visual', result: 'match', reviewVerdict: 'match' },
+        attempts: [{ ordinal: 1, stage: 'initial', format: 'json_schema', outcome: 'usable_review' }],
+      },
+    } : {}),
     valuationUse: { use: { code: 'CURRENT_MARKET_CONTEXT', reasonCodes: [] } },
   } as any);
 }
 
 describe('Test AI regression fixture convention', () => {
   it('loads the complete all-category fixture set with stable IDs and valid expectations', () => {
-    expect(fixtures).toHaveLength(33);
+    expect(fixtures).toHaveLength(34);
     expect(new Set(fixtures.map((fixture) => fixture.id)).size).toBe(fixtures.length);
     expect(new Set(fixtures.map((fixture) => fixture.category))).toEqual(new Set([
       'comics', 'sports_cards', 'vintage_toys', 'video_games', 'stamps', 'coins', 'pokemon', 'movies', 'music', 'autographs', 'disney_pins',
     ]));
-    expect(fixtures.filter((fixture) => fixture.kind === 'known_good')).toHaveLength(16);
+    expect(fixtures.filter((fixture) => fixture.kind === 'known_good')).toHaveLength(17);
     expect(fixtures.filter((fixture) => fixture.kind === 'known_bad')).toHaveLength(17);
     for (const category of new Set(fixtures.map((fixture) => fixture.category))) {
       expect(fixtures.filter((fixture) => fixture.category === category && fixture.kind === 'known_good')).not.toHaveLength(0);
@@ -79,6 +91,10 @@ describe('Test AI regression fixture convention', () => {
     ]);
     expect(fixtures.find((fixture) => fixture.id === 'comic-goldin-three-signatures-exclusion')?.expected.destination).toBe('hard_exclusion');
     expect(fixtures.find((fixture) => fixture.id === 'comic-goldin-label-readability-historic')?.expected.destination).toBe('historic_market_context');
+    expect(fixtures.filter((fixture) => fixture.candidate.marketSource === 'ebay_active').map((fixture) => fixture.id)).toEqual([
+      'comic-ebay-active-daredevil-168-context',
+    ]);
+    expect(fixtures.find((fixture) => fixture.id === 'comic-ebay-active-daredevil-168-context')?.expected.destination).toBe('current_market_context');
   });
 
   for (const fixture of fixtures) {
@@ -101,7 +117,7 @@ describe('Test AI regression fixture convention', () => {
           visualReviewStatus: fixture.id === 'comic-signature-presentation-variation' ? 'unreadable' : visual.verdict,
           visualDifferences: visual.visualDifferences,
         });
-        expect(admission.eligible).toBe(['comic-signature-presentation-variation', 'comic-goldin-label-readability-historic'].includes(fixture.id));
+        expect(admission.eligible).toBe(['comic-signature-presentation-variation', 'comic-ebay-active-daredevil-168-context', 'comic-goldin-label-readability-historic'].includes(fixture.id));
       }
 
       const decision = finalDecisionFor(fixture, score);

@@ -1,0 +1,64 @@
+{
+  "category": "comics",
+  "itemType": "single_comic",
+  "schemaVersion": 1,
+  "id": "comic-ebay-active-daredevil-168-context",
+  "kind": "known_good",
+  "reference": {
+    "summary": "User-confirmed Daredevil #168 CGC 9.8 eBay Active listing correctly matched and routed to Current Market Context.",
+    "sourceType": "user_confirmed",
+    "sourceNote": "Captured from the isolated Test AI UI. The active USD 4,150 asking price is context only, not completed-sale valuation evidence."
+  },
+  "target": {
+    "title": "Daredevil #168 Direct CGC 9.8 1981 Marvel 1st App. Elektra",
+    "itemDetails": {
+      "issueNumber": "168",
+      "publisher": "Marvel",
+      "publicationYear": "1981",
+      "signed": "No",
+      "labelDesignation": "direct"
+    },
+    "grade": "9.8",
+    "certificationCompany": "CGC"
+  },
+  "candidate": {
+    "title": "Daredevil #168 Direct CGC 9.8 1981 Marvel 1st App. Elektra",
+    "itemDetails": {
+      "issueNumber": "168",
+      "publisher": "Marvel",
+      "publicationYear": "1981",
+      "signed": "No",
+      "labelDesignation": "direct"
+    },
+    "grade": "9.8",
+    "certificationCompany": "CGC",
+    "sourceMode": "active",
+    "metadataMatchScore": 85,
+    "marketSource": "ebay_active",
+    "visualReview": {
+      "verdict": "match",
+      "confidence": "high",
+      "rationale": "Target and candidate show the same Daredevil #168 CGC 9.8 Direct issue and matching cover identity.",
+      "visualDifferences": [],
+      "visualEvidence": {
+        "identity": "match",
+        "grade": "match",
+        "grader": "match",
+        "coverArtwork": "match"
+      }
+    }
+  },
+  "expected": {
+    "identity": "match",
+    "destination": "current_market_context",
+    "reasonCode": "",
+    "ui": {
+      "code": "ACTIVE_MARKET_CONTEXT_MATCH",
+      "label": "MATCH CONFIRMED — CURRENT MARKET CONTEXT",
+      "reasonIncludes": [
+        "current asking-price",
+        "does not set the primary sold-price value"
+      ]
+    }
+  }
+}
