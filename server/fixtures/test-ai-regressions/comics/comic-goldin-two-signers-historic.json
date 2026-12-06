@@ -1,0 +1,57 @@
+{
+  "category": "comics",
+  "itemType": "single_comic",
+  "schemaVersion": 1,
+  "target": {
+    "title": "Amazing Spider-Man #300 CGC 9.6 Signed Todd McFarlane & Stan Lee",
+    "itemDetails": {
+      "issueNumber": "300",
+      "publisher": "Marvel",
+      "signed": "Yes",
+      "signatures": [
+        "Todd McFarlane",
+        "Stan Lee"
+      ],
+      "labelDesignation": "yellow"
+    },
+    "grade": "9.6",
+    "certificationCompany": "CGC"
+  },
+  "id": "comic-goldin-two-signers-historic",
+  "kind": "known_good",
+  "reference": {
+    "summary": "User-confirmed Goldin historic two-signature match",
+    "sourceType": "user_confirmed",
+    "sourceNote": "Exact marketplace-specific reference; no private marketplace URL or credential is stored."
+  },
+  "candidate": {
+    "title": "1988 Marvel Comics Amazing Spider-Man #300 (Signed by Stan Lee & Todd McFarlane First Full Appearance of Venom) \u2014 CGC 9.6 White Pages",
+    "itemDetails": {
+      "issueNumber": "300",
+      "publisher": "Marvel",
+      "signed": "Yes",
+      "signatures": [
+        "Todd McFarlane",
+        "Stan Lee"
+      ],
+      "labelDesignation": "yellow"
+    },
+    "grade": "9.6",
+    "certificationCompany": "CGC",
+    "sourceMode": "historic",
+    "metadataMatchScore": 91,
+    "marketSource": "goldin"
+  },
+  "expected": {
+    "identity": "match",
+    "destination": "historic_market_context",
+    "reasonCode": "",
+    "ui": {
+      "code": "HISTORIC_MARKET_CONTEXT",
+      "label": "HISTORIC MARKET CONTEXT",
+      "reasonIncludes": [
+        "historic"
+      ]
+    }
+  }
+}

@@ -58,17 +58,27 @@ function finalDecisionFor(fixture: RegressionFixture, score: ReturnType<typeof s
 
 describe('Test AI regression fixture convention', () => {
   it('loads the complete all-category fixture set with stable IDs and valid expectations', () => {
-    expect(fixtures).toHaveLength(30);
+    expect(fixtures).toHaveLength(33);
     expect(new Set(fixtures.map((fixture) => fixture.id)).size).toBe(fixtures.length);
     expect(new Set(fixtures.map((fixture) => fixture.category))).toEqual(new Set([
       'comics', 'sports_cards', 'vintage_toys', 'video_games', 'stamps', 'coins', 'pokemon', 'movies', 'music', 'autographs', 'disney_pins',
     ]));
-    expect(fixtures.filter((fixture) => fixture.kind === 'known_good')).toHaveLength(14);
-    expect(fixtures.filter((fixture) => fixture.kind === 'known_bad')).toHaveLength(16);
+    expect(fixtures.filter((fixture) => fixture.kind === 'known_good')).toHaveLength(16);
+    expect(fixtures.filter((fixture) => fixture.kind === 'known_bad')).toHaveLength(17);
     for (const category of new Set(fixtures.map((fixture) => fixture.category))) {
       expect(fixtures.filter((fixture) => fixture.category === category && fixture.kind === 'known_good')).not.toHaveLength(0);
       expect(fixtures.filter((fixture) => fixture.category === category && fixture.kind === 'known_bad')).not.toHaveLength(0);
     }
+  });
+
+  it('retains exact marketplace-specific references instead of collapsing them into category baselines', () => {
+    expect(fixtures.filter((fixture) => fixture.candidate.marketSource === 'goldin').map((fixture) => fixture.id).sort()).toEqual([
+      'comic-goldin-label-readability-historic',
+      'comic-goldin-three-signatures-exclusion',
+      'comic-goldin-two-signers-historic',
+    ]);
+    expect(fixtures.find((fixture) => fixture.id === 'comic-goldin-three-signatures-exclusion')?.expected.destination).toBe('hard_exclusion');
+    expect(fixtures.find((fixture) => fixture.id === 'comic-goldin-label-readability-historic')?.expected.destination).toBe('historic_market_context');
   });
 
   for (const fixture of fixtures) {
@@ -91,7 +101,7 @@ describe('Test AI regression fixture convention', () => {
           visualReviewStatus: fixture.id === 'comic-signature-presentation-variation' ? 'unreadable' : visual.verdict,
           visualDifferences: visual.visualDifferences,
         });
-        expect(admission.eligible).toBe(fixture.id === 'comic-signature-presentation-variation');
+        expect(admission.eligible).toBe(['comic-signature-presentation-variation', 'comic-goldin-label-readability-historic'].includes(fixture.id));
       }
 
       const decision = finalDecisionFor(fixture, score);

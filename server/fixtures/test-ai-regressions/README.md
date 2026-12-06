@@ -16,7 +16,7 @@ server/fixtures/test-ai-regressions/
 server/testAiRegressionFixtures.test.ts
 ```
 
-Use one JSON file per reference case. Keep fixtures grouped by the normalized Test AI category, not by marketplace. A fixture is a contract for behavior, so a title or observation may be synthetic when it is needed to preserve a known rule.
+Use one JSON file per reference case. Keep fixtures grouped by the normalized Test AI category, while recording the exact marketplace in `candidate.marketSource`. Marketplace-specific cases must remain separate from generic category baselines when source policy, visual evidence, sale age, or final disposition matters. A fixture is a contract for behavior, so a title or observation may be synthetic when it is needed to preserve a known rule.
 
 ## File format
 
@@ -35,4 +35,4 @@ Each fixture must contain:
 
 ## Maintenance rules
 
-A known-good item that is confirmed for valuation, Current Market Context, or Historic Market Context must be added here before it is used as a future reference. A known-bad counterexample should be added alongside it whenever possible. Any change to shared admission logic or a category-specific parser must run the complete fixture suite and the category's ordinary focused tests before commit. Update the fixture's `reference` text when the source evidence or intended destination changes; do not silently change `expected` to make a failing test pass.
+A known-good item that is confirmed for valuation, Current Market Context, or Historic Market Context must be added here before it is used as a future reference. Capture it under the correct category **and** exact marketplace; do not collapse Goldin, Heritage, Hake's, Theriault's, eBay, or another source into a generic category case when their evidence or final destination is material. A known-bad counterexample should be added alongside it whenever possible. Any change to shared admission logic or a category-specific parser must run the complete fixture suite and the category's ordinary focused tests before commit. Update the fixture's `reference` text when the source evidence or intended destination changes; do not silently change `expected` to make a failing test pass.

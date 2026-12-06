@@ -1,0 +1,59 @@
+{
+  "category": "comics",
+  "itemType": "single_comic",
+  "schemaVersion": 1,
+  "target": {
+    "title": "Amazing Spider-Man #300 CGC 9.6 Signed Todd McFarlane & Stan Lee",
+    "itemDetails": {
+      "issueNumber": "300",
+      "publisher": "Marvel",
+      "signed": "Yes",
+      "signatures": [
+        "Todd McFarlane",
+        "Stan Lee"
+      ],
+      "labelDesignation": "yellow"
+    },
+    "grade": "9.6",
+    "certificationCompany": "CGC"
+  },
+  "id": "comic-goldin-three-signatures-exclusion",
+  "kind": "known_bad",
+  "reference": {
+    "summary": "User-confirmed Goldin candidate has an incompatible three-signature set",
+    "sourceType": "user_confirmed",
+    "sourceNote": "Exact marketplace-specific hard-exclusion reference; no private marketplace URL or credential is stored."
+  },
+  "candidate": {
+    "title": "Amazing Spider-Man #300 (1988 Marvel) \u2014 CGC Signature Series 9.6 \u2014 Signed by John Romita Jr., David Michelinie, Stan Lee and Todd McFarlane",
+    "itemDetails": {
+      "issueNumber": "300",
+      "publisher": "Marvel",
+      "signed": "Yes",
+      "signatures": [
+        "John Romita Jr.",
+        "David Michelinie",
+        "Stan Lee",
+        "Todd McFarlane"
+      ],
+      "labelDesignation": "yellow"
+    },
+    "grade": "9.6",
+    "certificationCompany": "CGC",
+    "sourceMode": "sold",
+    "metadataMatchScore": 92,
+    "marketSource": "goldin"
+  },
+  "expected": {
+    "identity": "exclude",
+    "destination": "hard_exclusion",
+    "reasonCode": "SIGNER_SET_MISMATCH",
+    "ui": {
+      "code": "FINAL_HARD_EXCLUDED",
+      "label": "NOT USED \u2014 HARD EXCLUSION",
+      "reasonIncludes": [
+        "hard exclusion"
+      ]
+    }
+  }
+}

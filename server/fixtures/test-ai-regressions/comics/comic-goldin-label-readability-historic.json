@@ -1,0 +1,78 @@
+{
+  "category": "comics",
+  "itemType": "single_comic",
+  "schemaVersion": 1,
+  "target": {
+    "title": "Amazing Spider-Man #300 CGC 9.6 Signed Todd McFarlane & Stan Lee",
+    "itemDetails": {
+      "issueNumber": "300",
+      "publisher": "Marvel",
+      "signed": "Yes",
+      "signatures": [
+        "Todd McFarlane",
+        "Stan Lee"
+      ],
+      "labelDesignation": "yellow"
+    },
+    "grade": "9.6",
+    "certificationCompany": "CGC"
+  },
+  "id": "comic-goldin-label-readability-historic",
+  "kind": "known_good",
+  "reference": {
+    "summary": "User-confirmed Goldin match with non-material label readability difference",
+    "sourceType": "user_confirmed",
+    "sourceNote": "Exact marketplace-specific reference; readability difference is retained as visual evidence and is not a designation conflict."
+  },
+  "candidate": {
+    "title": "1988 Marvel Comics Amazing Spider-Man #300 (Signed by Stan Lee & Todd McFarlane First Full Appearance of Venom) \u2014 CGC 9.6 White Pages",
+    "itemDetails": {
+      "issueNumber": "300",
+      "publisher": "Marvel",
+      "signed": "Yes",
+      "signatures": [
+        "Todd McFarlane",
+        "Stan Lee"
+      ],
+      "labelDesignation": "yellow"
+    },
+    "grade": "9.6",
+    "certificationCompany": "CGC",
+    "sourceMode": "historic",
+    "metadataMatchScore": 92,
+    "marketSource": "goldin",
+    "visualReview": {
+      "verdict": "unreadable",
+      "confidence": "medium",
+      "rationale": "The comic cover artwork and identity correspond. The target grading label is relatively small and its fine print is difficult to read; the candidate label is large and its CGC Signature Series text and 9.6 grade are clearly readable. Readability difference; no conflicting grade or grader observed.",
+      "visualDifferences": [
+        {
+          "field": "label readability",
+          "targetObservation": "The grading label is relatively small and its fine print is difficult to read.",
+          "candidateObservation": "The grading label is large and its CGC Signature Series text and 9.6 grade are clearly readable.",
+          "impact": "Readability difference; no conflicting grade or grader observed."
+        }
+      ],
+      "visualEvidence": {
+        "identityMatches": true,
+        "artworkMatches": true,
+        "gradingLabelVisible": true,
+        "graderVisible": true,
+        "numericGradeVisible": true,
+        "gradeMatches": true
+      }
+    }
+  },
+  "expected": {
+    "identity": "match",
+    "destination": "historic_market_context",
+    "reasonCode": "",
+    "ui": {
+      "code": "HISTORIC_MARKET_CONTEXT",
+      "label": "HISTORIC MARKET CONTEXT",
+      "reasonIncludes": [
+        "historic"
+      ]
+    }
+  }
+}
