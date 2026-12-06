@@ -4731,6 +4731,17 @@ describe("visual source filter", () => {
     });
   });
 
+  it("does not mistake a comic publication year for the marked issue number", () => {
+    const metadata = `title=The Amazing Spider-Man #238 CGC 9.6; category=comics; itemType=single_comic; fullItemDetails=${JSON.stringify({ issueNumber: "238", publisher: "Marvel" })}`;
+    const rows = buildMetadataFieldComparisons(metadata, { title: "1983 Marvel Amazing Spider-Man #238 CGC 9.6, White Pages" });
+    expect(rows.find((row) => row.fieldKey === "issueNumber")).toMatchObject({
+      titleDerivedValue: "238 (detected in title)",
+      titleDerivedStatus: "match",
+      status: "match",
+    });
+    expect(buildDeclaredIdentityReviews([{ title: "1983 Marvel Amazing Spider-Man #238 CGC 9.6, White Pages" }], metadata)).toEqual([]);
+  });
+
   it("treats Marvel and Marvel Comics as equivalent comic publishers at the identity gate", () => {
     const metadata = `title=The Amazing Spider-Man #238 CGC 9.6; category=comics; itemType=single_comic; fullItemDetails=${JSON.stringify({ issueNumber: "238", publisher: "Marvel" })}`;
     expect(buildDeclaredIdentityReviews([{ title: "The Amazing Spider-Man #238 Marvel Comics CGC 9.6", itemDetails: JSON.stringify({ publisher: "Marvel Comics" }) }], metadata)).toEqual([]);

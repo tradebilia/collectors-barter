@@ -6318,8 +6318,17 @@ function comicPublisherComparableValue(value: unknown): string {
   return aliases.find(([pattern]) => pattern.test(normalized))?.[1] ?? normalized;
 }
 function comicIssueNumber(value: unknown): string | null {
-  const match = candidateText(value).match(/(?:^|#|\bissue\s*)(\d{1,6}[a-z]?)(?:\b|$)/i);
-  return match?.[1]?.toLowerCase() ?? null;
+  const text = candidateText(value).trim();
+  if (!text) return null;
+  // Comic titles commonly contain both a four-digit publication year and an
+  // issue marker, e.g. "1983 Marvel Amazing Spider-Man #238". Prefer the
+  // explicit issue marker so the year can never become the issue number.
+  const marked = text.match(/(?:#|\bissue(?:\s*(?:no\.?|number))?\s*)(\d{1,6}[a-z]?)(?:\b|$)/i);
+  if (marked?.[1]) return marked[1].toLowerCase();
+  // Structured issue-number values are often passed as a bare scalar. Only
+  // accept a short bare value here; a four-digit bare value is a year.
+  const bare = text.match(/^\d{1,3}[a-z]?$/i);
+  return bare?.[0]?.toLowerCase() ?? null;
 }
 function comicDistribution(value: unknown): "direct" | "newsstand" | null {
   const normalized = comicComparableValue(value);
