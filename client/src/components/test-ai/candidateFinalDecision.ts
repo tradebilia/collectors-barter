@@ -1,6 +1,7 @@
 import type { CandidateDisplayRow } from '../../../../shared/testAiCandidateLedger';
 import { candidateExecutionAttemptFacts, candidateExecutionFact, candidateExecutionReceipt, candidateHistoricSaleDate, candidateIdentityFact, candidatePricingFact, formatCandidateDisplayPrice, hasActualVisualDispatch, hasActualVisualResponse, isHardCandidateDisplayException } from '../../../../shared/testAiCandidateStatus';
 import { hasMercariUndatedSoldAdmission, mercariPriceContextLabel } from '../../../../shared/testAiMercariTransport';
+import { hasStrongVisualContradiction } from '../../../../shared/testAiHighScoreAdmission';
 import { currentMarketContextAdmission, currentMarketContextGradingHold, isCurrentMarketContextSource } from '../../../../shared/testAiMarketContext';
 export type CandidateFinalDecision = { label: string; reason: string; code: string; className: string };
 const neutral = 'border-slate-600/60 bg-slate-900/60 text-slate-200';
@@ -391,6 +392,19 @@ function isActiveMarketContext(row: CandidateDisplayRow): boolean {
 /** Presentation only. Call after the existing current-request ledger reconciliation. */
 export function candidateFinalDecision(row: CandidateDisplayRow): CandidateFinalDecision {
   const pricing = candidatePricingFact(row);
+  if (hasStrongVisualContradiction(row.visualDifferences)) {
+    const difference = (Array.isArray(row.visualDifferences) ? row.visualDifferences : [])
+      .find((entry: any) => entry && typeof entry === 'object' && hasStrongVisualContradiction([entry]));
+    const field = String(difference?.field ?? 'identity').trim();
+    const target = String(difference?.targetObservation ?? 'target evidence').trim();
+    const candidate = String(difference?.candidateObservation ?? 'candidate evidence').trim();
+    return {
+      label: 'NOT USED — HARD EXCLUSION',
+      reason: `Hard exclusion: visual review recorded a material ${field} conflict — target “${target}”; candidate “${candidate}”.`,
+      code: 'VISUAL_MATERIAL_CONFLICT',
+      className: red,
+    };
+  }
   // Sale age changes the destination, not the identity. Some older display
   // projections arrive with FINAL_HARD_EXCLUDED because the date blocker was
   // copied before final historic classification. If age is the only blocker,

@@ -31,7 +31,11 @@ export function hasStrongVisualContradiction(differences: unknown): boolean {
     const candidate = String(difference.candidateObservation ?? '').trim();
     const impact = String(difference.impact ?? '');
     if (!target || !candidate || target.toLowerCase() === candidate.toLowerCase()) return false;
-    if (!/(?:major|material|hard|mandatory|conflict|mismatch)/i.test(impact)) return false;
+    // The visual reviewer emits both structured impacts such as
+    // "material identity difference" and rendered-review wording such as
+    // "High: candidate does not match ...". Both explicitly mean that the
+    // difference must block the high-score uncertainty exception.
+    if (!/(?:high|major|material|hard|mandatory|conflict|mismatch)/i.test(impact)) return false;
     if (/(?:serial|barcode|qr|tracking|certification|certificate|cert)_?(?:id|number)?/.test(field)
       && !/(?:label|designation|signature|autograph)/.test(field)) return false;
     return /(?:label|designation|signature|signatures|signed|autograph|grader|grading|grade|holder|slab|raw|identity|artwork|cover|edition|variant|form|packaging)/.test(field);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { hasStrongVisualContradiction, highScoreVisualAdmission } from '../shared/testAiHighScoreAdmission';
 import { currentMarketContextAdmission } from '../shared/testAiMarketContext';
+import { candidateFinalDecision } from '../client/src/components/test-ai/candidateFinalDecision';
 import { scoreComparable, type ComparableTarget, type MarketSale } from './testAiComparableEngine';
 import { sealCanonicalObservation } from './testAiCanonicalObservation';
 import { normalizeAnalysisMarketSale } from './testAiMarketEvidence';
@@ -48,6 +49,36 @@ describe('high metadata score visual admission policy', () => {
     expect(hasStrongVisualContradiction(visualDifferences)).toBe(true);
     const comparable = scoreComparable(target, { ...baseSale, visualDifferences });
     expect(comparable.accepted).toBe(false);
+  });
+
+  it('blocks the screenshot-shaped high-impact label and signature differences', () => {
+    const visualDifferences = [
+      {
+        field: 'gradingLabel/signature designation',
+        targetObservation: 'CGC labels appear yellow/Signature Series-style; target listing describes two signatures.',
+        candidateObservation: 'Blue CGC UNIVERSAL GRADE label; no signature designation is visible.',
+        impact: 'High: candidate does not match the target signed/Signature Series status.',
+      },
+      {
+        field: 'signatures',
+        targetObservation: 'Two signatures are visible across the cover artwork.',
+        candidateObservation: 'No signatures are visible on the cover.',
+        impact: 'High: key identity/edition difference.',
+      },
+    ];
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(true);
+    expect(highScoreVisualAdmission({
+      metadataMatchScore: 90,
+      visualReviewStatus: 'unreadable',
+      strongVisualContradiction: hasStrongVisualContradiction(visualDifferences),
+    })).toMatchObject({ eligible: false, hardBlockers: ['strong visual/material contradiction'] });
+    const row: any = {
+      ...baseSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 90,
+      visualReviewStatus: 'unreadable', imageUrl: 'https://example.test/candidate.jpg', visualDifferences,
+    };
+    expect(currentMarketContextAdmission(row)).toEqual({ eligible: false, basis: 'held' });
+    expect(candidateFinalDecision(row)).toMatchObject({ label: 'NOT USED — HARD EXCLUSION', code: 'VISUAL_MATERIAL_CONFLICT' });
+    expect(candidateFinalDecision(row).reason).toContain('gradingLabel/signature designation conflict');
   });
 
   it.each(['certification number', 'certification ID', 'serial number', 'barcode', 'QR code'])('ignores specimen-specific %s differences', (field) => {
