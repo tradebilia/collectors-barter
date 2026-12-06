@@ -1,0 +1,56 @@
+{
+  "category": "comics",
+  "itemType": "single_comic",
+  "schemaVersion": 1,
+  "id": "comic-hakes-edge-spider-verse-2-valuation",
+  "kind": "known_good",
+  "reference": {
+    "summary": "Hake’s Edge of Spider-Verse #2 completed sale with confirmed visual match",
+    "sourceType": "user_confirmed",
+    "sourceNote": "Durable fixture records the confirmed visual match and final valuation destination without private marketplace data."
+  },
+  "target": {
+    "title": "Edge of Spider-Verse #2 CGC 9.8",
+    "itemDetails": {
+      "issueNumber": "2",
+      "publisher": "Marvel",
+      "year": "2014",
+      "signed": "No"
+    },
+    "grade": "9.8",
+    "certificationCompany": "CGC"
+  },
+  "candidate": {
+    "title": "EDGE OF SPIDER-VERSE #2 NOVEMBER 2014 MARVEL CGC 9.8 NM/MINT (FIRST SPIDER-GWEN)",
+    "itemDetails": {
+      "issueNumber": "2",
+      "publisher": "Marvel",
+      "year": "2014",
+      "signed": "No"
+    },
+    "grade": "9.8",
+    "certificationCompany": "CGC",
+    "sourceMode": "sold",
+    "metadataMatchScore": 80,
+    "marketSource": "hakes",
+    "visualReview": {
+      "verdict": "match",
+      "confidence": "high",
+      "rationale": "Completed visual comparison confirmed the candidate comic matches the target; no specific visual differences were recorded.",
+      "visualDifferences": [],
+      "visualEvidence": {
+        "identityMatches": true
+      }
+    }
+  },
+  "expected": {
+    "identity": "match",
+    "destination": "valuation",
+    "reasonCode": "",
+    "ui": {
+      "code": "CURRENT_SALES_PRIMARY",
+      "label": "USED IN VALUATION",
+      "reasonIncludes": []
+    }
+  }
+}

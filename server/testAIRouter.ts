@@ -929,6 +929,27 @@ function mercariVisualMatch(row: any): boolean {
     || row?.visualExecution?.identity?.result === 'match'
     || row?.visualIdentityResult === 'match';
 }
+/** Only a completed, non-conflicting visual identity match may populate Hake's final row fields. */
+export function propagateHakesVisualApproval<T extends Record<string, any>>(row: T): T {
+  const status = typeof row.visualReviewStatus === 'string' ? row.visualReviewStatus.toLowerCase() : '';
+  const identity = row.visualExecution?.identity;
+  const completedMatch = row.visualExecution?.state === 'completed'
+    && identity?.result === 'match'
+    && (identity?.reviewVerdict === undefined || identity.reviewVerdict === 'match')
+    && row.visualExecution?.hardExclusion !== true
+    && (!status || status === 'match');
+  if (!completedMatch) return row;
+  return {
+    ...row,
+    identityMatched: true,
+    visualReviewStatus: 'match',
+    visualExecution: {
+      ...row.visualExecution,
+      hardExclusion: false,
+      identity: { ...identity, origin: 'visual', result: 'match', reviewVerdict: 'match' },
+    },
+  };
+}
 function mercariSafeScalarText(value: unknown): string {
   if (typeof value === 'string') return value;
   if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return String(value);
@@ -3540,20 +3561,22 @@ export const testAIRouter = router({
           reviewAllImageBearingCandidates: true,
         });
         const reviewed = [...visualFilter.listings, ...(visualFilter.contextListings ?? [])].map((record: any) => {
-          const verifiedCompletedSale = record.completed === true
-            && record.priceBasis === 'closed'
-            && Number(record.price) > 0
-            && String(record.currency ?? '').toUpperCase() === 'USD'
-            && record.identityMatched === true
-            && record.buyerPremiumIncluded !== false;
-          const hasVisualRequirement = Boolean(input.imageUrl && visualSourceCandidateImage(record));
-          const visualMatch = String(record.visualReviewStatus ?? '').toLowerCase() === 'match'
-            && record.visualExecution?.state === 'completed';
+          const approvedRecord = propagateHakesVisualApproval(record);
+          const verifiedCompletedSale = approvedRecord.completed === true
+            && approvedRecord.priceBasis === 'closed'
+            && Number(approvedRecord.price) > 0
+            && String(approvedRecord.currency ?? '').toUpperCase() === 'USD'
+            && approvedRecord.identityMatched === true
+            && approvedRecord.buyerPremiumIncluded !== false;
+          const hasVisualRequirement = Boolean(input.imageUrl && visualSourceCandidateImage(approvedRecord));
+          const visualMatch = approvedRecord.visualReviewStatus === 'match'
+            && approvedRecord.visualExecution?.state === 'completed'
+            && approvedRecord.visualExecution?.identity?.result === 'match';
           const eligible = verifiedCompletedSale && hasVisualRequirement && visualMatch
-            && record.evidenceDisposition !== 'rejected_objective_conflict';
+            && approvedRecord.evidenceDisposition !== 'rejected_objective_conflict';
           if (eligible) {
             return {
-              ...record,
+              ...approvedRecord,
               evidenceDisposition: 'valuation_eligible',
               valuationEligible: true,
               evidenceReasons: [...(Array.isArray(record.evidenceReasons) ? record.evidenceReasons : []),
@@ -3568,7 +3591,7 @@ export const testAIRouter = router({
                 ? 'Hake’s completed sale did not receive a completed visual image match; retained as context-only.'
                 : 'Hake’s visual review identified an objective identity conflict; retained as context-only.';
           return {
-            ...record,
+            ...approvedRecord,
             evidenceDisposition: 'context_only',
             valuationEligible: false,
             evidenceReasons: [...(Array.isArray(record.evidenceReasons) ? record.evidenceReasons : []), reason],

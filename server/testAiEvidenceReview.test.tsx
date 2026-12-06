@@ -66,6 +66,16 @@ describe('Evidence Review is the complete candidate decision view', () => {
     expect(html).not.toContain('No completed visual comparison');
     expect(html).toContain('Image match');
   });
+  it('labels a completed visual match with no differences as reviewed', () => {
+    const html = renderToStaticMarkup(createElement(TestAiVisualComparison, { listing: {
+      visualExecution: { version: 1, state: 'completed', reasonCode: 'review_returned', selectedForReview: true, hardExclusion: false,
+        identity: { origin: 'visual', result: 'match', reviewVerdict: 'match' },
+        attempts: [{ ordinal: 1, stage: 'initial', format: 'json_schema', outcome: 'usable_review' }] },
+      visualReviewStatus: 'match', visualDifferences: [],
+    } }));
+    expect(html).toContain('No specific visual differences were recorded.');
+    expect(html).not.toContain('No completed visual comparison');
+  });
   it('collapses equivalent Hake’s sale projections when provider IDs disagree', () => {
     const base = { title: 'TEENAGE MUTANT NINJA TURTLES (1988) - SHREDDER SERIES 1/10 BACK AFA 85 NM+', price: 750, currency: 'USD', imageUrl: 'https://example.test/hakes-shredder.jpg' };
     const rows = evidenceReviewCandidates({ id: 'hakes', label: 'Hake’s Auctions', packet: { sales: [

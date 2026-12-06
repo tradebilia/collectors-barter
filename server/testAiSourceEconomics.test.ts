@@ -9,6 +9,8 @@ const NOW = new Date('2026-11-09T12:00:00.000Z');
 const KEY = 'stage6-source-explicit-synthetic-signing-key';
 const TARGET = { title: '1996 Topps Kobe Bryant #138 PSA 10', category: 'sports_cards', itemType: 'single_card',
   grade: '10', certificationCompany: 'PSA', itemDetails: JSON.stringify({ year: '1996', manufacturer: 'Topps', player: 'Kobe Bryant', cardNumber: '138' }) };
+const HAKES_TARGET = { title: 'Edge of Spider-Verse #2 CGC 9.8', category: 'comics', itemType: 'single_comic',
+  grade: '9.8', certificationCompany: 'CGC', itemDetails: JSON.stringify({ issueNumber: '2', publisher: 'Marvel', year: '2014', signed: 'No' }) };
 const wire = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 function row(patch: Record<string, any> = {}): Record<string, any> {
   return { title: TARGET.title, price: 120, currency: 'USD', date: '2026-11-01T00:00:00.000Z',
@@ -42,12 +44,12 @@ function pristineRow(patch: Record<string, any> = {}): Record<string, any> {
     winning_bid: sale.winningBid, buyer_premium: sale.buyerPremium, total_price: sale.totalPrice,
     currency: sale.currency, price_basis: sale.priceBasis, completed_at: sale.date, grader: sale.grader, grade: sale.grade } };
 }
-function chain(adapter: NamedSourceAdapter, raw: Record<string, any>, options?: Parameters<typeof mapNamedSourceEconomics>[2]) {
+function chain(adapter: NamedSourceAdapter, raw: Record<string, any>, options?: Parameters<typeof mapNamedSourceEconomics>[2], analysisTarget = TARGET) {
   const mapped = mapNamedSourceEconomics(adapter, raw, options);
   const sealed = { ...mapped, ...sealCanonicalObservation(adapter, mapped, { acquiredAt: NOW, signingKey: KEY }) };
   const transported = wire(sealed);
   const verification = verifyCanonicalObservation(transported, { now: NOW, signingKey: KEY });
-  const normalized = normalizeAnalysisMarketSale(transported, NOW, { signingKey: KEY, target: TARGET, category: TARGET.category });
+  const normalized = normalizeAnalysisMarketSale(transported, NOW, { signingKey: KEY, target: analysisTarget, category: analysisTarget.category });
   expect(verification.verified).toBe(true);
   expect(sealed.identityApproval).toBeUndefined();
   expect(getVerifiedIdentityApproval(verification.sale, TARGET)).toBeNull();
@@ -182,6 +184,23 @@ describe('Stage 6 actual named source mapping and canonical economic handoff', (
     for (const field of ['visualExecution', 'metadataRanking', 'metadataScoreAwards', 'raw', 'metadataMatchScore'])
       expect(result.mapped[field as keyof typeof result.mapped]).toEqual(raw[field]);
     expect(result.verification.sale.visualRequirement).toBe('required'); held(result);
+  });
+  it('admits a completed Hake’s USD sale after the propagated visual match approval', () => {
+    const result = chain('hakes', row({ sourceId: 'hakes', completed: true, saleStatus: 'completed', priceBasis: 'closed',
+      buyerPremiumIncluded: true, identityMatched: true, evidenceDisposition: 'valuation_eligible', visualRequirement: 'required',
+      visualReviewStatus: 'match', visualExecution: { state: 'completed', hardExclusion: false,
+        identity: { origin: 'visual', result: 'match', reviewVerdict: 'match' } } }), { partition: 'sales' }, HAKES_TARGET);
+    expect(result.mapped.sourceEconomics.finalContextOnly).toBe(false);
+    expect(result.normalized).toMatchObject({ valuationEligible: true, sale: { evidenceDisposition: 'valuation_eligible' } });
+  });
+  it.each([
+    { visualReviewStatus: 'not_reviewed', visualExecution: { state: 'unknown', identity: { result: 'manual_unknown' } } },
+    { visualReviewStatus: 'unreadable', visualExecution: { state: 'completed', identity: { result: 'manual_unknown', reviewVerdict: 'unreadable' } } },
+    { visualReviewStatus: 'mismatch', visualExecution: { state: 'completed', hardExclusion: true, identity: { result: 'mismatch', reviewVerdict: 'mismatch' } } },
+  ])('holds Hake’s sale when visual approval is unresolved or mismatched', (visual) => {
+    const result = chain('hakes', row({ sourceId: 'hakes', completed: true, saleStatus: 'completed', priceBasis: 'closed',
+      buyerPremiumIncluded: true, identityMatched: true, evidenceDisposition: 'context_only', visualRequirement: 'required', ...visual }), { partition: 'sales' }, HAKES_TARGET);
+    held(result);
   });
   it.each(['signed_item_relevance', 'original_art_relevance'] as const)
   ('signs special eBay %s facts as final context while preserving actual relevance', (role) => {

@@ -179,6 +179,8 @@ export type CanonicalObservationFacts = {
   priceBasis: NonNullable<MarketSale['priceBasis']>;
   visualRequirement: VisualRequirement;
   visualReviewStatus: NonNullable<MarketSale['visualReviewStatus']>;
+  /** Hake's server-owned completed visual receipt state, when present. */
+  visualExecutionState?: 'completed';
   visualReviewRationale: string | null;
   evidenceDisposition: NonNullable<MarketSale['evidenceDisposition']> | null;
   evidenceReasons: string[];
@@ -403,6 +405,11 @@ function normalizedFacts(
     priceBasis: normalizePriceBasis(sale.priceBasis, 'unknown'),
     visualRequirement: options?.visualRequirement ?? (sale.visualRequirement === 'required' ? 'required' : 'not_required'),
     visualReviewStatus: normalizeVisualStatus(sale.visualReviewStatus),
+    ...(adapter.id === 'hakes' && (sale as any).visualExecution?.state === 'completed'
+      && (sale as any).visualExecution?.hardExclusion !== true
+      && (sale as any).visualExecution?.identity?.result === 'match'
+      && (!(sale as any).visualExecution?.identity?.reviewVerdict || (sale as any).visualExecution.identity.reviewVerdict === 'match')
+      ? { visualExecutionState: 'completed' as const } : {}),
     visualReviewRationale: clip(sale.visualReviewRationale, 300),
     evidenceDisposition: normalizeDisposition(sale.evidenceDisposition),
     evidenceReasons: normalizedReasons(sale.evidenceReasons),
@@ -920,6 +927,14 @@ function asMarketSale(facts: CanonicalObservationFacts, provenance: CanonicalObs
     priceBasis: facts.priceBasis,
     visualRequirement: facts.visualRequirement,
     visualReviewStatus: facts.visualReviewStatus,
+    ...(facts.visualExecutionState === 'completed' ? { visualExecutionState: 'completed' as const } : {}),
+    ...(facts.visualExecutionState === 'completed' ? {
+      visualExecution: {
+        version: 1, state: 'completed', reasonCode: 'canonical_provenance', selectedForReview: true, hardExclusion: false,
+        identity: { origin: 'visual', result: 'match', reviewVerdict: 'match' },
+        attempts: [{ ordinal: 1, stage: 'initial', format: 'json_schema', outcome: 'usable_review' }],
+      },
+    } : {}),
     visualReviewRationale: facts.visualReviewRationale,
     evidenceDisposition: facts.evidenceDisposition,
     evidenceReasons: reasons,

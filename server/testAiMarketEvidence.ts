@@ -164,6 +164,7 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
   const hakesVisualApproval = verification.verified && sourceId === 'hakes'
     && trustedInput.evidenceDisposition === 'valuation_eligible'
     && trustedInput.visualReviewStatus === 'match'
+    && (trustedInput as MarketSale & { visualExecutionState?: 'completed' }).visualExecutionState === 'completed'
     && (trustedInput.visualExecution as { state?: string } | undefined)?.state === 'completed';
   const finalVisualApproval = Boolean(identityApproval || hakesVisualApproval);
   const mercariUndated = Boolean(identityApproval && options?.target
