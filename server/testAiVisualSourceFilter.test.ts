@@ -1293,6 +1293,39 @@ describe("visual source filter", () => {
     ]));
   });
 
+  it("canonicalizes eBay comic year and signed fields before scoring", () => {
+    const target = buildVisualTargetMetadata({
+      title: "Amazing Spider-Man #300",
+      category: "comics",
+      itemType: "single_comic",
+      fullItemDetails: {
+        comicTitle: "Amazing Spider-Man", issueNumber: "300", publicationYear: "1988",
+        signed: "Yes", signatures: "Stan Lee", certificationNumber: "TARGET-CERT",
+      },
+    });
+    const candidate = {
+      title: "Amazing Spider-Man #300 Marvel",
+      itemSpecifics: [
+        { Name: "Comic Book Publication Year", Value: "1988" },
+        { Name: "Signed", Value: "Yes" },
+        { Name: "Signed By", Value: "Stan Lee" },
+        { Name: "Certification Number", Value: "CANDIDATE-CERT" },
+      ],
+    };
+    const score = comicsSingleVisualScore(candidate, target);
+    expect(score.awards).toEqual(expect.arrayContaining([
+      expect.objectContaining({ field: "publicationYear", awardedPoints: 5, source: "structured" }),
+      expect.objectContaining({ field: "signed", awardedPoints: 2, source: "structured" }),
+    ]));
+    expect(score.awards.some(award => award.field === "signatures")).toBe(false);
+    const signatures = buildMetadataFieldComparisons(target, { ...candidate, metadataScoreAwards: score.awards })
+      .find(row => row.fieldKey === "signatures");
+    expect(signatures).toMatchObject({ candidateValue: "Stan Lee", status: "match" });
+    expect(signatures?.rankingContribution?.awardedPoints).toBe(0);
+    expect(buildMetadataFieldComparisons(target, { ...candidate, metadataScoreAwards: score.awards })
+      .some(row => /certification number/i.test(row.fieldKey))).toBe(false);
+  });
+
   it("uses the approved Comics / Single Comic score-band visual caps", () => {
     expect(comicsSingleVisualCap(95)).toBe(10);
     expect(comicsSingleVisualCap(85)).toBe(8);

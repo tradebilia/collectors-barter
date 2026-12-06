@@ -52,6 +52,20 @@ describe('Stage 4 bounded structured projection', () => {
     expect(result).not.toHaveProperty('title');
     expect(result).not.toHaveProperty('titleEvidence');
   });
+  it('canonicalizes eBay comic provider labels into shared fields', () => {
+    const result = extractCandidateStructuredMetadata({
+      itemSpecifics: [
+        { Name: 'Comic Book Publication Year', Value: '1988' },
+        { Name: 'Signed', Value: 'Yes' },
+        { Name: 'Signed By', Value: 'Stan Lee' },
+      ],
+    });
+    expect(readMetadataValue(result, ['publicationYear'])).toBe('1988');
+    expect(readMetadataValue(result, ['signed'])).toBe('Yes');
+    expect(readMetadataValue(result, ['signatures'])).toBe('Stan Lee');
+    expect(result).not.toHaveProperty('Comic Book Publication Year');
+    expect(result).not.toHaveProperty('Signed By');
+  });
   it('supports nested known arrays and Other/custom across wrappers', () => {
     const result = extractCandidateStructuredMetadata({
       platform: 'Other',
