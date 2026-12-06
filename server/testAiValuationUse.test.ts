@@ -460,4 +460,19 @@ describe('Stage 5 actual final-use reporting — real synthetic pipeline', () =>
     expect(undated.analysisIntake?.sourceAdmission.blockerCodes).toContain('INVALID_DATE');
     expect(buildMarketProfile(coinTarget, [undated], null, now).comparables[0]?.valuationUse?.use.code).toBe('CONTEXT_ONLY');
   });
+
+  it('uses structured grader metadata for equivalent comic company names', () => {
+    const comicTarget: ComparableTarget = { title: 'Amazing Spider-Man #238 CGC 9.6', category: 'comics', itemType: 'single_comic',
+      grade: '9.60', certificationCompany: 'CGC Comics', itemDetails: JSON.stringify({ comicTitle: 'The Amazing Spider-Man', issueNumber: '238' }) };
+    const sale: MarketSale = { title: '1983 Marvel Amazing Spider-Man #238 - CGC 9.6', price: 872.40, currency: 'USD', date: '2022-10-28T00:00:00.000Z',
+      sourceId: 'goldin', sourceAdapter: 'goldin', saleId: 'goldin-238-cgc96', url: 'https://example.com/goldin/238', saleStatus: 'completed', priceBasis: 'closed',
+      certificationCompany: 'CGC', normalizedStructuredMetadata: { certificationCompany: 'CGC' }, evidenceDisposition: 'valuation_eligible', visualRequirement: 'not_required' };
+    const equivalent = scoreComparable(comicTarget, sale);
+    expect(equivalent.reasons).toContain('grading or authentication company matches');
+    expect(equivalent.reasons).not.toContain('grading or authentication company differs; retained as certification-adjacent evidence');
+
+    const different = scoreComparable(comicTarget, { ...sale, certificationCompany: 'CBCS', normalizedStructuredMetadata: { certificationCompany: 'CBCS' } });
+    expect(different.reasons).toContain('grading or authentication company differs; retained as certification-adjacent evidence');
+    expect(different.valuationRelationship).toBe('grade_adjacent_comparable');
+  });
 });

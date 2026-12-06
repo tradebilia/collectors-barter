@@ -12,7 +12,6 @@ import {
   boardGameBoxIncludedState,
   boardGameInstructionsIncludedState,
   classifyMarketplaceProductRole,
-  dollAccessoriesIncludedState,
   titleContainsValue,
   titleCompletenessState,
   titlePackagingState,
@@ -22,7 +21,7 @@ import { attachedStampPairAssessment, isAttachedStampPairTarget, stampPairTitleE
 import { autographReplicaReasonFromText } from "../shared/testAiAutographEvidence";
 import { extractMarketplaceLotQuantity, isExplicitMultiItemListing } from "../shared/testAiMarketplaceCandidate";
 import { withoutMarketplaceLotIdentifiers } from "../shared/testAiLotIdentifier";
-import { vintageToyCardedCompleteness, vintageToyExplicitCompleteness, vintageToyTitleCompletenessState } from "../shared/testAiVintageToyCompleteness";
+import { vintageToyAccessoriesIncludedState, vintageToyCardedCompleteness, vintageToyExplicitCompleteness, vintageToyTitleCompletenessState } from "../shared/testAiVintageToyCompleteness";
 import { assessVintageToyFieldEvidence, compareVintageToyFieldValues, isVintageToyEvidenceField, VINTAGE_TOY_FIELD_ALIASES, vintageToyVehicleTypeComparable, type VintageToyEvidenceField } from "../shared/testAiVintageToyFieldEvidence";
 import { parseTestAiDetails, resolveTestAiDetailValue } from "../shared/testAiCriteria";
 import { canonicalVideoGameGrader, videoGameGradersEquivalent } from "../shared/videoGameGraderEquivalence";
@@ -76,6 +75,7 @@ export type MetadataFieldComparison = {
     matched: boolean;
     structured: boolean;
     titleDerived: boolean;
+    descriptionDerived?: boolean;
     potentialPoints?: number;
     reasons: string[];
     awards?: RankingAward[];
@@ -2263,8 +2263,14 @@ export function applyVisualSourceReviews<T extends VisualSourceCandidate>(
       const warningReview = review.verdict === "mismatch" || hardVisualConflict || hardCoinMintMarkConflict || (options?.requireExactMatch && review.verdict !== "match") || (!options?.visualAcceptanceIsFinal && options?.requireCoinExactMatch && options.targetMetadata && !hasCompletedCoinAdjudication(review, options.targetMetadata, String(listing.title ?? "")));
       const executorReceipt = options?.executionReceipts?.get(index);
       const actualResponse = executorReceipt?.attempts.some((attempt) => attempt.outcome === "usable_review") === true;
+      // A pre-visual hold can mark the shared receipt as hard before dispatch.
+      // A later completed, non-conflicting visual match is the deciding result,
+      // so it clears only that stale flag. Genuine mismatch, unreadable,
+      // warning, and objective-conflict outcomes remain hard/held.
+      const confirmedVisualMatch = actualResponse && review.verdict === "match" && !warningReview;
       const visualExecution: VisualExecution = {
         ...(executorReceipt ?? { ...undispatchedVisualExecution("legacy_unknown"), state: "unknown" as const }),
+        ...(confirmedVisualMatch ? { hardExclusion: false } : {}),
         ...(hardVisualConflict || hardCoinMintMarkConflict ? { hardExclusion: true } : {}),
         identity: {
           result: !actualResponse && executorReceipt ? "manual_unknown"
@@ -2276,6 +2282,7 @@ export function applyVisualSourceReviews<T extends VisualSourceCandidate>(
       };
       if (executorReceipt) {
         executorReceipt.identity = visualExecution.identity;
+        if (confirmedVisualMatch) executorReceipt.hardExclusion = false;
         if (hardVisualConflict || hardCoinMintMarkConflict) executorReceipt.hardExclusion = true;
       }
       return {
@@ -2648,6 +2655,27 @@ function candidateStructuredDetails(listing: VisualSourceCandidate): Record<stri
   return extractCandidateStructuredMetadata(listing);
 }
 
+function candidateHasTransportedField(listing: VisualSourceCandidate, aliases: string[]): boolean {
+  return [listing, listing.itemDetails, listing.fullItemDetails, listing.details, listing.normalizedStructuredMetadata]
+    .flatMap(value => [value, visualMetadataDetails(value)])
+    .some(record => record && aliases.some(alias => Object.prototype.hasOwnProperty.call(record, alias)));
+}
+
+function candidateHasTransportedMetadata(listing: VisualSourceCandidate): boolean {
+  if (Object.keys(candidateStructuredDetails(listing)).length > 0) return true;
+  return [listing.itemDetails, listing.fullItemDetails, listing.details, listing.normalizedStructuredMetadata]
+    .some(value => {
+      if (Object.keys(visualMetadataDetails(value)).length > 0) return true;
+      if (typeof value !== "string" || !/^\s*[\[{]/.test(value)) return false;
+      try {
+        const parsed = JSON.parse(value);
+        return Boolean(parsed && typeof parsed === "object" && Object.keys(parsed).length > 0);
+      } catch {
+        return false;
+      }
+    });
+}
+
 /** A placeholder direct field must not hide the same fact in provider details. */
 function candidateMetadataValue(listing: VisualSourceCandidate, details: Record<string, unknown>, aliases: string[]): string {
   return readMetadataValue(listing, aliases) || readMetadataValue(details, aliases);
@@ -2988,12 +3016,16 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
 			const label = title.match(/\b(?:DGC|DGCC|Geffen(?:\s+Records?)?)\b/i)?.[0];
 			return label ? `${/^dgc{1,2}$/i.test(label) ? label.toUpperCase() : "Geffen Records"} (detected in title)` : "Unknown";
 		}
-			if (category === "movies" && /^(?:sealed|sealedStatus|packaging)$/i.test(key)) {
-	      const state = title.match(/\b(?:factory\s+sealed|unsealed|sealed|opened|used)\b/i)?.[0];
-      const value = state ? movieBoolean(state) : "";
-      return value ? `${value === 'yes' ? 'Yes' : 'No'} (inferred from title)` : "Unknown";
-    }
-				if (category === "autographs") {
+				if (category === "movies" && /^(?:sealed|sealedStatus|packaging)$/i.test(key)) {
+			      const state = title.match(/\b(?:factory\s+sealed|unsealed|sealed|opened|used)\b/i)?.[0];
+			      const value = state ? movieBoolean(state) : "";
+		      return value ? `${value === 'yes' ? 'Yes' : 'No'} (inferred from title)` : "Unknown";
+	    }
+		if (category === "comics" && /^(?:issueNumber|issueNo|issue|number)$/i.test(key)) {
+			const issue = comicIssueNumber(title);
+			return issue ? `${issue} (detected in title)` : "Unknown";
+		}
+	    if (category === "autographs") {
 				if (/^(?:signer|autographSigner)$/i.test(key)) {
 					const signer = autographSignerFromTitle(title, comparisonValue(targetValue));
 					if (!signer) return "Unknown";
@@ -3066,12 +3098,18 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
 			const state = determineExplicitGradingState({}, { category, title, identityValues });
 			return state.state === 'graded' ? "Yes (inferred from title)" : state.state === 'raw' ? "No (inferred from title)" : "Unknown";
 		}
-		if (/^(?:complete|completeness|isComplete|completeInBox|completeBox|cib)$/i.test(key)) {
-			const completeness = category === 'vintage_toys' ? vintageToyTitleCompletenessState(title, listing) : titleCompletenessState(title);
-		if (completeness === "no") return "No (inferred from title)";
-		if (completeness === "yes") return "Yes (inferred from title)";
-		return "Unknown";
-	}
+			if (/^(?:complete|completeness|isComplete|completeInBox|completeBox|cib)$/i.test(key)) {
+				const completeness = category === 'vintage_toys' ? vintageToyTitleCompletenessState(title, listing) : titleCompletenessState(title);
+			if (completeness === "no") return "No (inferred from title)";
+			if (completeness === "yes") return "Yes (inferred from title)";
+			return "Unknown";
+		}
+			if (category === "vintage_toys" && /^(?:accessoriesIncluded|accessories)$/i.test(key)) {
+				const accessories = vintageToyAccessoriesIncludedState(title, vintageToyItemTypeLabel(itemType) === "action figure/doll");
+				if (accessories === "yes") return "Yes (inferred from title)";
+				if (accessories === "no") return "No (inferred from title)";
+				return "Unknown";
+			}
 		if (category === "vintage_toys" && vintageToyItemTypeLabel(itemType) === "board game/puzzle"
 			&& /^(?:instructionsIncluded|instructions)$/i.test(key)) {
 			const instructions = boardGameInstructionsIncludedState(title);
@@ -3082,18 +3120,15 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
 				const boxIncluded = boardGameBoxIncludedState(title);
 				return boxIncluded === "yes" ? "Yes (inferred from title)" : "Unknown";
 			}
-			if (category === "vintage_toys" && vintageToyItemTypeLabel(itemType) === "action figure/doll"
-				&& /^(?:accessoriesIncluded|accessories)$/i.test(key)) {
-				const accessories = dollAccessoriesIncludedState(title);
-				return accessories === "yes" ? "Yes (inferred from title)" : "Unknown";
-			}
 			if (/^(?:sealed|factorySealed|sealedStatus|unopened|unopenedProduct)$/i.test(key)) {
 		if (/\b(?:unsealed|opened|open\s+box)\b/i.test(title)) return "No (inferred from title)";
 			if (/\b(?:factory\s+sealed|sealed|unopened)\b/i.test(title) && !/\bunsealed\b/i.test(title)) return "Yes (inferred from title)";
 		return "Unknown";
 	}
 		if (category !== "pokemon" && /^(?:packagingType|packaging|form|saleForm)$/i.test(key)) {
-			if (/\b(?:factory\s+sealed|sealed|moc|mint\s+on\s+card|carded)\b/i.test(title)) return "Sealed/Carded (inferred from title)";
+				if (category === "vintage_toys" && /\b(?:NRFB|NIB|new\s+in\s+box)\b/i.test(title)
+					&& !/\b(?:opened|loose|unboxed|boxless|no\s+(?:original\s+)?box|no\s+longer\s+boxed)\b/i.test(title)) return "Boxed (inferred from title)";
+				if (/\b(?:factory\s+sealed|sealed|moc|mint\s+on\s+card|carded)\b/i.test(title)) return "Sealed/Carded (inferred from title)";
 			if (/\b(?:loose|no\s+box|boxless)\b/i.test(title)) return "Loose (inferred from title)";
 			return "Unknown";
 		}
@@ -3316,6 +3351,7 @@ function vintageToyComparisonComponent(field: string, itemType: string) {
     playsetName: { aliases: ['playsetName'], candidateAliases: ['playsetName', 'name'], titleFallback: true },
     vehicleName: { aliases: ['vehicleName'], candidateAliases: ['vehicleName', 'name'], titleFallback: true },
     setNumber: { aliases: ['setNumber', 'setNo', 'number'] },
+    modelNumber: { aliases: ['modelNumber', 'itemNumber', 'itemNo', 'model', 'setNumber', 'setNo', 'catalogNumber', 'catalogNo', 'productCode'] },
     pieceCount: { aliases: ['pieceCount'], candidateAliases: ['pieceCount', 'pieces', 'numberOfPieces'], rowAliases: ['pieceCount', 'pieces', 'numberOfPieces'] },
     numberOfPieces: { aliases: ['numberOfPieces', 'pieceCount'], candidateAliases: ['numberOfPieces', 'pieceCount', 'pieces'], rowAliases: ['numberOfPieces', 'pieceCount', 'pieces'] },
     year: { aliases: ['year', 'releaseYear'] },
@@ -3528,9 +3564,13 @@ function rankingContributionForField(listing: VisualSourceCandidate, key: string
   const movieIdentityTitleAwarded = category === 'movies'
     && /^(?:title|movieTitle|boxSetName|seriesName)$/i.test(rowKey)
     && contribution.awards.some((award) => award.source === 'title');
+  const descriptionFields = Array.isArray(listing.descriptionMetadataFields)
+    ? listing.descriptionMetadataFields.map((field) => normalizedFieldKey(String(field))) : [];
+  const descriptionDerived = descriptionFields.includes(normalizedFieldKey(key)) && Boolean(meaningfulMetadataText(candidateValue));
   return { ...contribution,
     structured: (Boolean(coinSetField || singleCoinComponent || toyComponent) || contribution.structured) && columnAwarded("structured", candidateValue),
     titleDerived: movieIdentityTitleAwarded || (Boolean(coinSetField || singleCoinComponent || toyComponent) || contribution.titleDerived) && columnAwarded("title", titleDerivedValue),
+    descriptionDerived,
     potentialPoints,
     awardedPoints: contribution.awards.reduce((sum, award) => sum + award.awardedPoints, 0),
     sources: [...new Set(contribution.awards.map((award) => award.source))],
@@ -3877,7 +3917,7 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
       const states=explicitScoreGradingStates(targetMetadata,listing);
       if(!meaningfulMetadataText(target) && states.target.witness && ['raw','graded'].includes(states.target.state)) target=states.target.state==='raw'?'No':'Yes';
     }
-    const awards=(listing.metadataScoreAwards??[]).filter(award=>award.awardedPoints>0 && (award.field===component || component==='gradingCompany' && award.field==='certificationCompany' || component==='authenticated' && award.field==='authenticationIncluded'));
+    const awards=(listing.metadataScoreAwards??[]).filter(award=>award.awardedPoints>0 && (award.field===component || component==='toyName' && award.field==='toyNameCharacter' || component==='gradingCompany' && award.field==='certificationCompany' || component==='authenticated' && award.field==='authenticationIncluded'));
     awards.forEach(award=>ownedAwards.add(award));
     if (category === 'stamps' && ['gumType', 'setName'].includes(component) && awards.length === 0) {
       for (const award of listing.metadataScoreAwards ?? []) {
@@ -4154,9 +4194,15 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
   // Match the renderer's recorded-award identity rule without altering the
   // input snapshot. Duplicate transport copies are not additional points.
   const comparisonAwardKeys = new Set<string>();
+  const rawToyIdentity = toyContext ? (candidateDetails.toyNameCharacter ?? candidateDetails.toyName ?? candidateDetails.character) : undefined;
+  const hasExplicitToyIdentity = toyContext && candidateHasTransportedMetadata(listing);
+  const missingToyIdentity = hasExplicitToyIdentity && (!meaningfulMetadataText(rawToyIdentity)
+    || /^(?:unknown|n\/?a|not\s+(?:provided|specified)|none)$/i.test(String(rawToyIdentity).trim()));
   const comparisonAwards = listing.metadataScoreAwards ?? (category === 'autographs'
     ? autographMarketRelevanceScore(listing, targetMetadata).awards
-    : undefined);
+    : missingToyIdentity
+      ? vintageToyVisualScore(listing, targetMetadata).awards
+      : undefined);
   const comparisonListing = singleCoinContext || toyContext || category === 'autographs' ? { ...listing, metadataScoreAwards: (comparisonAwards ?? []).filter(award => {
     const identity = `${award.field}|${award.source}|${award.awardedPoints}`;
     if (comparisonAwardKeys.has(identity)) return false;
@@ -6005,6 +6051,13 @@ function vintageToyIdentityConflict(targetMetadata: string, listing: VisualSourc
     addText("packaging type", targetDetails.packagingType, ["packagingType", "packageType", "packaging"]);
   }
     const title = canonicalCandidateTitle(listing);
+    // Model / Item Number is a hard identity only when both sides declare a
+    // real value. Missing target or candidate values remain eligible for
+    // visual review; they are not evidence of a mismatch.
+    const modelNumberAssessment = vintageToyFieldAssessment(targetMetadata, listing, 'modelNumber');
+    if (modelNumberAssessment.status === 'different') {
+      return `${categoryLabel} model / item number differs: target “${modelNumberAssessment.targetValue}” vs candidate “${modelNumberAssessment.candidateValue === 'Unknown' ? modelNumberAssessment.titleDerivedValue : modelNumberAssessment.candidateValue}”.`;
+    }
     for (const [label, targetValue, aliases, kind] of checks) {
       if (targetValue == null || !candidateText(targetValue)) continue;
       if (label === "toy name or character" && vintageToyTitleIdentityConfirms(targetValue, title)) {
@@ -6252,6 +6305,17 @@ function isSingleComicTarget(targetMetadata: string): boolean {
 }
 function comicComparableValue(value: unknown): string {
   return normalizeComparableNumberWords(candidateText(value).toLowerCase()).replace(/[“”"']/g, "").replace(/\s+/g, " ").trim();
+}
+function comicPublisherComparableValue(value: unknown): string {
+  const normalized = comicComparableValue(value);
+  const aliases: Array<[RegExp, string]> = [
+    [/^marvel(?:\s+comics)?$/, 'marvel'],
+    [/^dc(?:\s+comics)?$/, 'dc'],
+    [/^image(?:\s+comics)?$/, 'image'],
+    [/^idw(?:\s+publishing)?$/, 'idw'],
+    [/^dark\s+horse(?:\s+comics)?$/, 'dark horse'],
+  ];
+  return aliases.find(([pattern]) => pattern.test(normalized))?.[1] ?? normalized;
 }
 function comicIssueNumber(value: unknown): string | null {
   const match = candidateText(value).match(/(?:^|#|\bissue\s*)(\d{1,6}[a-z]?)(?:\b|$)/i);
@@ -7015,8 +7079,8 @@ function comicSingleIdentityConflict(targetMetadata: string, listing: VisualSour
     return `Comic issue number differs: target is #${targetIssue}, but the candidate explicitly declares #${candidateIssue}.`;
   }
 
-  const targetPublisher = comicComparableValue(targetDetails.publisher);
-  const candidatePublisher = comicComparableValue(candidateDetails.publisher);
+  const targetPublisher = comicPublisherComparableValue(targetDetails.publisher);
+  const candidatePublisher = comicPublisherComparableValue(candidateDetails.publisher);
   if (targetPublisher && candidatePublisher && targetPublisher !== candidatePublisher) {
     return `Comic publisher differs: target is ${targetDetails.publisher}, but the candidate explicitly declares ${candidateDetails.publisher}.`;
   }
@@ -7231,16 +7295,13 @@ function candidateMultiItemReason<T extends VisualSourceCandidate>(listing: T, t
     const label = /\b(?:lot|bundle|group|collection|assortment)\b/i.test(categoryAwareText) ? "multi-item lot or collection language" : "multi-item language";
     return `Pre-visual lot filter: title or listing metadata contains ${label}; retained as context-only because the target is a single item.`;
   }
-  // A listing price such as "$2000" contains four digits but is not a
-  // second issue year. Remove explicit currency amounts before looking for
-  // multiple years, otherwise a single-stamp listing can be misclassified as
-  // a multi-year set and held out before visual review.
-  const yearEvidenceText = categoryAwareText
-    .replace(/(?:[$£]\s*\d[\d,]*(?:\.\d+)?)/g, " ")
-    .replace(/\b\d[\d,]*(?:\.\d+)?\s*(?:usd|dollars?|pounds?)\b/gi, " ");
-  const years = new Set(yearEvidenceText.match(/\b(?:17|18|19|20)\d{2}\b/g) ?? []);
-  if (years.size > 1 && /(?:\+|\/|,|\band\b|\bthrough\b|\-)/i.test(categoryAwareText)) {
-    return `Pre-visual lot filter: listing names multiple issue years (${[...years].join(", ")}); retained as context-only because the target is a single item.`;
+  // Multiple exact years are ambiguous year metadata, not evidence that the
+  // listing contains multiple physical items. Preserve the older safeguard
+  // only when the same title also explicitly declares a group/set/lot; a bare
+  // slash, range, comma, or plus between years remains a single-item unknown.
+  const years = new Set(categoryAwareText.match(/\b(?:17|18|19|20)\d{2}\b/g) ?? []);
+  if (years.size > 1 && /\b(?:lot|bundle|group|collection|assortment|set|pair|items?)\b/i.test(categoryAwareText)) {
+    return `Pre-visual lot filter: listing names multiple issue years (${[...years].join(", ")}) alongside explicit multi-item language; retained as context-only because the target is a single item.`;
   }
   return null;
 }
@@ -10318,35 +10379,35 @@ function selectPokemonVisualCandidates<T extends VisualSourceCandidate>(candidat
 const VINTAGE_TOY_SCORE_FIELDS = {
   "action figure/doll": [
     ["toyNameCharacter", 25], ["brand", 15], ["franchise", 15], ["year", 5],
-    ["packagingType", 10], ["complete", 10], ["accessoriesIncluded", 10], ["gradingCompany", 5], ["grade", 5],
+    ["packagingType", 10], ["complete", 10], ["accessoriesIncluded", 5], ["modelNumber", 5], ["gradingCompany", 5], ["grade", 5],
   ],
   "board game/puzzle": [
-    ["gamePuzzleName", 25], ["publisherBrand", 15], ["year", 5], ["complete", 15],
-    ["numberOfPieces", 10], ["instructionsIncluded", 10], ["boxIncluded", 10], ["gradingCompany", 5], ["grade", 5],
+    ["gamePuzzleName", 20], ["publisherBrand", 15], ["year", 5], ["complete", 15],
+    ["numberOfPieces", 10], ["instructionsIncluded", 10], ["boxIncluded", 10], ["modelNumber", 5], ["gradingCompany", 5], ["grade", 5],
   ],
   "electronic toy": [
-    ["toyName", 25], ["brand", 15], ["year", 5], ["tested", 15],
-    ["workingCondition", 15], ["batteryCompartmentCondition", 10], ["soundOrLights", 5], ["gradingCompany", 5], ["grade", 5],
+    ["toyName", 20], ["brand", 15], ["year", 5], ["tested", 15],
+    ["workingCondition", 15], ["batteryCompartmentCondition", 10], ["soundOrLights", 5], ["modelNumber", 5], ["gradingCompany", 5], ["grade", 5],
   ],
   LEGO: [
-    ["setNumber", 25], ["theme", 20], ["complete", 15], ["packagingType", 10],
-    ["releaseYear", 5], ["pieceCount", 5], ["minifiguresIncluded", 5], ["retiredStatus", 5], ["gradingCompany", 5], ["grade", 5],
+    ["setNumber", 25], ["theme", 15], ["complete", 15], ["packagingType", 10],
+    ["releaseYear", 5], ["pieceCount", 5], ["minifiguresIncluded", 5], ["retiredStatus", 5], ["modelNumber", 5], ["gradingCompany", 5], ["grade", 5],
   ],
   "model/kit": [
-    ["modelKitName", 25], ["brand", 10], ["scale", 15], ["builtOrUnbuilt", 15],
-    ["complete", 10], ["instructionsIncluded", 10], ["year", 5], ["gradingCompany", 5], ["grade", 5],
+    ["modelKitName", 20], ["brand", 10], ["scale", 15], ["builtOrUnbuilt", 15],
+    ["complete", 10], ["instructionsIncluded", 10], ["year", 5], ["modelNumber", 5], ["gradingCompany", 5], ["grade", 5],
   ],
   playset: [
-    ["playsetName", 25], ["brand", 15], ["franchise", 15], ["year", 5],
-    ["complete", 15], ["missingPieces", 10], ["originalBoxIncluded", 5], ["gradingCompany", 5], ["grade", 5],
+    ["playsetName", 20], ["brand", 15], ["franchise", 15], ["year", 5],
+    ["complete", 15], ["missingPieces", 10], ["originalBoxIncluded", 5], ["modelNumber", 5], ["gradingCompany", 5], ["grade", 5],
   ],
   "plush/stuffed toy": [
-    ["toyNameCharacter", 30], ["brand", 15], ["franchise", 10], ["year", 5],
-    ["tagsAttached", 10], ["condition", 10], ["gradingCompany", 10], ["grade", 10],
+    ["toyNameCharacter", 25], ["brand", 15], ["franchise", 10], ["year", 5],
+    ["tagsAttached", 10], ["condition", 10], ["modelNumber", 5], ["gradingCompany", 10], ["grade", 10],
   ],
   vehicle: [
     ["vehicleName", 25], ["brand", 15], ["franchise", 10], ["year", 5],
-    ["vehicleType", 15], ["packagingType", 10], ["workingFeatures", 10], ["gradingCompany", 5], ["grade", 5],
+    ["vehicleType", 15], ["packagingType", 10], ["workingFeatures", 5], ["modelNumber", 5], ["gradingCompany", 5], ["grade", 5],
   ],
 } as const;
 
@@ -10360,7 +10421,13 @@ function vintageToyScoreTargetValue(details: Record<string, unknown>, aliases: s
 
 function vintageToyScoreCandidateText(listing: VisualSourceCandidate, aliases: string[]): { explicit: string; text: string } {
   const details = candidateStructuredDetails(listing);
-  const explicit = vintageToyScoreText(firstMeaningfulValue(...aliases.map((alias) => details[alias] ?? labeledCandidateValue(details, [alias]))));
+  const rawExplicit = firstMeaningfulValue(...aliases.map((alias) => details[alias] ?? labeledCandidateValue(details, [alias])));
+  // Provider projections commonly transport Unknown/NA as a literal value.
+  // That is absence of evidence, not a candidate declaration; otherwise it
+  // blocks the independent title witness for identity and text fields.
+  const explicit = /^(?:unknown|n\/?a|not\s+(?:provided|specified)|none)$/i.test(String(rawExplicit ?? '').trim())
+    ? ''
+    : vintageToyScoreText(rawExplicit);
   const text = vintageToyScoreText(`${canonicalCandidateTitle(listing)} ${sourceText(normalizeVisualSourceCandidate(listing))}`);
   return { explicit, text };
 }
@@ -10371,7 +10438,10 @@ function vintageToyScoreTextMatch(targetValue: unknown, listing: VisualSourceCan
   const candidate = vintageToyScoreCandidateText(listing, aliases);
   if (candidate.explicit) return scoreMatch(candidate.explicit.includes(target) || target.includes(candidate.explicit), scoreCandidateEvidence(listing,aliases));
   if (!candidate.text) return null;
-  return candidate.text.includes(target) ? true : null;
+  const title = canonicalCandidateTitle(listing);
+  return (candidate.text.includes(target) || titleContainsValue(title, target))
+    ? scoreMatch(true, candidateHasTransportedMetadata(listing) ? { value: canonicalCandidateTitle(listing), source: 'title', field: aliases[0] } : null)
+    : null;
 }
 function vintageToyScoreIdentityMatch(targetValue: unknown, listing: VisualSourceCandidate, aliases: string[]): ScorePredicate {
   const targetTokens = vintageToyIdentityComparable(meaningfulMetadataText(targetValue));
@@ -10382,7 +10452,7 @@ function vintageToyScoreIdentityMatch(targetValue: unknown, listing: VisualSourc
   if (!candidateTokens.size) return null;
   if (!candidate.explicit) {
     const phrase = targetTokens.map(token => token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
-    if (new RegExp(`\\b(?:not|no|without|never|fake|replica|reproduction)\\b[\\s,;:-]*(?:a\\s+|an\\s+|the\\s+)?(?:${phrase}|(?:[a-z0-9]+\\s+){0,8}${phrase})\\b`, 'i').test(canonicalCandidateTitle(listing))) return scoreMatch(false);
+    if (new RegExp(`\\b(?:not|no|without|never(?!\s+removed\s+from\s+box)|fake|replica|reproduction)\\b[\\s,;:-]*(?:a\\s+|an\\s+|the\\s+)?(?:${phrase}|(?:[a-z0-9]+\\s+){0,8}${phrase})\\b`, 'i').test(canonicalCandidateTitle(listing))) return scoreMatch(false);
   }
   return scoreMatch(targetTokens.every((token) => candidateTokens.has(token))
     || [...candidateTokens].every((token) => targetTokens.includes(token))
@@ -10450,9 +10520,8 @@ function vintageToyScoreStateMatch(targetValue: unknown, listing: VisualSourceCa
 			const boxIncluded = boardGameBoxIncludedState(title);
 			if (boxIncluded !== "unknown") return scoreMatch(boxIncluded === target, { value: "Yes", source: "title", field: aliases[0] });
 		}
-		if (vintageToyItemTypeLabel(itemType) === "action figure/doll"
-			&& aliases.some((alias) => /^(?:accessoriesIncluded|accessories)$/i.test(alias))) {
-			const accessories = dollAccessoriesIncludedState(title);
+		if (aliases.some((alias) => /^(?:accessoriesIncluded|accessories)$/i.test(alias))) {
+			const accessories = vintageToyAccessoriesIncludedState(title, vintageToyItemTypeLabel(itemType) === "action figure/doll");
 			if (accessories !== "unknown") return scoreMatch(accessories === target, { value: "Yes", source: "title", field: aliases[0] });
 		}
 		const targetYes = target === "yes";
@@ -10528,7 +10597,9 @@ function toysOriginalAssessment(listing: VisualSourceCandidate,targetMetadata: s
   const targetAliases=component==='pieceCount'?['pieceCount']:definition.aliases.filter(a=>!['name','title','productName'].includes(a));
   const candidateAliases=definition.candidateAliases.filter(a=>!['name','title','productName'].includes(a));
   const targetObservations=originalTargetComponentObservations(targetMetadata,targetAliases).observations;
-  const candidateObservations=originalComponentObservations(listing,candidateAliases,'candidate').observations;
+  const candidateObservations=originalComponentObservations(listing,candidateAliases,'candidate').observations.filter(observation =>
+    !/^(?:unknown|n\/?a|not\s+(?:provided|specified)|none)$/i.test(String(observation.rawScalar ?? '').trim()),
+  );
   const scalar=(o:OriginalMetadataObservation)=>meaningfulMetadataText(o.rawScalar);
   const compare=(left:string,right:string):MetadataFieldComparison['status']=>{
     if(!meaningfulMetadataText(left)||!meaningfulMetadataText(right))return 'unknown';
@@ -10547,9 +10618,10 @@ function toysOriginalAssessment(listing: VisualSourceCandidate,targetMetadata: s
   const conflictAware = true;
   const targetConflict=conflictAware && targetObservations.some((observation,index)=>targetObservations.slice(index+1).some(other=>compare(scalar(observation),scalar(other))==='different'));
   const candidateConflict=candidateObservations.some((observation,index)=>candidateObservations.slice(index+1).some(other=>compare(scalar(observation),scalar(other))==='different'));
+  const titleIdentityNegation = /\b(?:not|no(?!\s*#?\s*\d)|without|never(?!\s+removed\s+from\s+box)|fake|replica|reproduction)\b/i;
   const titleConfirmsIdentity = identity && target && vintageToyIdentityValuesConflict(target, canonicalCandidateTitle(listing)) === false
-    && !/\b(?:not|no|without|never|fake|replica|reproduction)\b/i.test(canonicalCandidateTitle(listing));
-  const titleNegatesIdentity = identity && /\b(?:not|no|without|never|fake|replica|reproduction)\b/i.test(canonicalCandidateTitle(listing));
+    && !titleIdentityNegation.test(canonicalCandidateTitle(listing));
+  const titleNegatesIdentity = identity && titleIdentityNegation.test(canonicalCandidateTitle(listing));
   const opposed=Boolean(targetConflict || titleNegatesIdentity || candidateConflict && !titleConfirmsIdentity || target && candidateObservations.some(o=>compare(target,scalar(o))==='different') && !titleConfirmsIdentity);
   const native=original ?? (numeric?vintageToyScoreNumberMatch(target,listing,candidateAliases)
     :vintageToyComparisonScoreMatch(component,type,details,listing,targetMetadata,vintageToyScoreValue(target,listing,candidateAliases,state&&component==='builtOrUnbuilt'?'state':component==='gamePuzzleName'?'identity':'text'),state?'state':'text'));
@@ -10580,7 +10652,19 @@ export function vintageToyVisualScore(listing: VisualSourceCandidate, targetMeta
   const awards: RankingAward[] = [];
   let score = 0;
   const add = (field: string, points: number, value: unknown, aliases: string[], kind: "text" | "identity" | "year" | "number" | "state", positive?: RegExp, negative?: RegExp) => {
-    const original = vintageToyScoreValue(value, listing, aliases, kind, positive, negative, type);
+    const title = canonicalCandidateTitle(listing);
+    const candidateDetailsForIdentity = candidateStructuredDetails(listing);
+    const candidateIdentityRaw = candidateDetailsForIdentity.toyNameCharacter ?? candidateDetailsForIdentity.toyName ?? candidateDetailsForIdentity.character;
+    const candidateIdentityMissing = !meaningfulMetadataText(candidateIdentityRaw)
+      || /^(?:unknown|n\/?a|not\s+(?:provided|specified)|none)$/i.test(String(candidateIdentityRaw).trim());
+    const targetHasToyNameCharacter = Object.prototype.hasOwnProperty.call(details, 'toyNameCharacter')
+      && meaningfulMetadataText(details.toyNameCharacter);
+    const candidateHasExplicitIdentity = candidateHasTransportedMetadata(listing);
+    const titleIdentityMatch = field === 'toyNameCharacter' && targetHasToyNameCharacter && candidateHasExplicitIdentity && candidateIdentityMissing
+      && meaningfulMetadataText(value) && titleContainsValue(title, meaningfulMetadataText(value));
+    const original = titleIdentityMatch
+      ? scoreMatch(true, { value: title, source: 'title', field: aliases[0] })
+      : vintageToyScoreValue(value, listing, aliases, kind, positive, negative, type);
     const native = vintageToyComparisonScoreMatch(field, type, details, listing, targetMetadata, original, kind);
     const result = toysOriginalAssessment(listing,targetMetadata,field,native)?.predicate ?? native;
     if (scoreResult(result) === true) { score += points; matched.push(field); awards.push(scoreAward(field, points, result)); }
@@ -10613,6 +10697,7 @@ export function vintageToyVisualScore(listing: VisualSourceCandidate, targetMeta
       case "playsetName": add(field, points, vintageToyScoreTargetValue(details, ["playsetName"], extractTargetTitle(targetMetadata)), ["playsetName", "name"], "text"); break;
       case "vehicleName": add(field, points, vintageToyScoreTargetValue(details, ["vehicleName"], extractTargetTitle(targetMetadata)), ["vehicleName", "name"], "text"); break;
       case "setNumber": add(field, points, vintageToyScoreTargetValue(details, ["setNumber", "setNo", "number"]), ["setNumber", "setNo", "number"], "number"); break;
+      case "modelNumber": add(field, points, vintageToyScoreTargetValue(details, ["modelNumber", "itemNumber", "itemNo", "model", "setNumber", "setNo", "catalogNumber", "catalogNo", "productCode"]), ["modelNumber", "itemNumber", "itemNo", "model", "setNumber", "setNo", "catalogNumber", "catalogNo", "productCode"], "text"); break;
       case "pieceCount": add(field, points, vintageToyScoreTargetValue(details, ["pieceCount"]), ["pieceCount", "pieces", "numberOfPieces"], "number"); break;
       case "numberOfPieces": add(field, points, vintageToyScoreTargetValue(details, ["numberOfPieces", "pieceCount"]), ["numberOfPieces", "pieceCount", "pieces"], "number"); break;
       case "releaseYear": add(field, points, vintageToyScoreTargetValue(details, ["releaseYear", "year"]), ["releaseYear", "year"], "year"); break;

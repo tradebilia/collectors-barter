@@ -3435,10 +3435,10 @@ describe("visual source filter", () => {
     expect(row).toMatchObject({
       candidateValue: "Unknown", titleDerivedValue: "Yes (inferred from title)",
       titleDerivedStatus: "match", status: "match",
-      rankingContribution: { awardedPoints: 10, titleDerived: true },
+      rankingContribution: { awardedPoints: 5, titleDerived: true },
     });
     expect(vintageToyVisualScore(candidate, target)).toMatchObject({
-      score: 35, matched: expect.arrayContaining(["toyNameCharacter", "accessoriesIncluded"]),
+      score: 30, matched: expect.arrayContaining(["toyNameCharacter", "accessoriesIncluded"]),
     });
   });
 
@@ -3473,6 +3473,46 @@ describe("visual source filter", () => {
     expect(vintageToyVisualScore(candidate, target)).toMatchObject({
       matched: expect.arrayContaining(["packagingType", "workingFeatures"]),
     });
+  });
+
+  it("infers boxed, complete, and accessories included from Vintage Toys NRFB and NIB titles", () => {
+    const target = buildVisualTargetMetadata({
+      title: "1976 Mattel Superstar Barbie",
+      category: "vintage_toys",
+      itemType: "doll",
+      fullItemDetails: {
+        toyNameCharacter: "Superstar Barbie",
+        brand: "Mattel",
+        year: "1976",
+        packagingType: "Boxed",
+        complete: "Yes",
+        accessoriesIncluded: "Yes",
+      },
+    });
+    for (const title of [
+      "Mattel Barbie Superstar 1976 NRFB",
+      "Mattel Barbie Superstar 1976 NIB",
+      "Mattel Barbie Superstar 1976 NFRB",
+    ]) {
+      const candidate = { title };
+      const rows = buildMetadataFieldComparisons(target, candidate);
+      expect(rows.find((entry) => /packaging type/i.test(entry.targetField))).toMatchObject({
+        titleDerivedValue: expect.stringMatching(/^Boxed \((?:inferred|detected) in title\)$/), titleDerivedStatus: "match", status: "match",
+      });
+      expect(rows.find((entry) => /completeness/i.test(entry.targetField))).toMatchObject({
+        titleDerivedValue: "Yes (inferred from title)", titleDerivedStatus: "match", status: "match",
+      });
+      expect(rows.find((entry) => /accessories/i.test(entry.targetField))).toMatchObject({
+        titleDerivedValue: "Yes (inferred from title)", titleDerivedStatus: "match", status: "match",
+      });
+      expect(vintageToyVisualScore(candidate, target).matched).toEqual(expect.arrayContaining([
+        "packagingType", "complete", "accessoriesIncluded",
+      ]));
+    }
+    const unrelatedAbbreviation = buildMetadataFieldComparisons(target, { title: "Mattel Barbie Superstar 1976 NFB" });
+    expect(unrelatedAbbreviation.find((entry) => /packaging type/i.test(entry.targetField))?.titleDerivedValue).toBe("Unknown");
+    expect(unrelatedAbbreviation.find((entry) => /completeness/i.test(entry.targetField))?.titleDerivedValue).toBe("Unknown");
+    expect(unrelatedAbbreviation.find((entry) => /accessories/i.test(entry.targetField))?.titleDerivedValue).toBe("Unknown");
   });
 
   it("does not infer working features Yes when Unused is paired with an explicit non-working statement", () => {
@@ -3552,6 +3592,42 @@ describe("visual source filter", () => {
     expect(buildDeclaredIdentityReviews([approximate], target)).toEqual([]);
     const exactConflict = buildDeclaredIdentityReviews([{ title: "1983 MOTU Series 1 Man-At-Arms AFA 75", itemDetails: JSON.stringify({ franchise: "Masters of the Universe", year: "1983", grade: "75", certificationCompany: "AFA", packagingType: "Carded" }) }], target);
     expect(exactConflict[0]?.rationale).toContain("year differs");
+  });
+
+  it("treats two candidate title years as unknown rather than a hard exclusion", () => {
+    const target = buildVisualTargetMetadata({
+      title: "1976 Mattel Superstar Barbie",
+      category: "vintage_toys",
+      itemType: "doll",
+      fullItemDetails: { toyNameCharacter: "Superstar Barbie", brand: "Mattel", year: "1976" },
+    });
+    const candidate = {
+      title: "Vintage 1976/1977 Mattel Superstar Barbie (#9720) Never Removed From Box (NRFB)",
+      itemDetails: JSON.stringify({ toyNameCharacter: "Unknown", brand: "Mattel", year: "1976/1977" }),
+    };
+    const rows = buildMetadataFieldComparisons(target, candidate);
+    const toyName = rows.find((entry) => /Toy Name \/ Character/i.test(entry.targetField));
+    expect(toyName).toMatchObject({
+      candidateValue: "Unknown",
+      titleDerivedValue: "Superstar Barbie (detected in title)",
+      titleDerivedStatus: "match",
+      status: "match",
+      rankingContribution: { awardedPoints: 25, titleDerived: true },
+    });
+    const year = rows.find((entry) => /^Year$/i.test(entry.targetField));
+    expect(year).toMatchObject({
+      candidateValue: expect.stringMatching(/1976.*1977/),
+      titleDerivedValue: expect.stringMatching(/1976.*1977/),
+      titleDerivedStatus: "unknown",
+      status: "unknown",
+      rankingContribution: { awardedPoints: 0 },
+    });
+    expect(vintageToyVisualScore(candidate, target)).toMatchObject({
+      score: 40,
+      matched: expect.arrayContaining(["toyNameCharacter", "brand"]),
+    });
+    expect(multiItemLotReason(candidate, target)).toBeNull();
+    expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
   });
 
   it("uses a matching title year when structured Vintage Toys year metadata is mistyped", () => {
@@ -3686,6 +3762,52 @@ describe("visual source filter", () => {
     expect(result.listings[0]).not.toMatchObject({ rejectedObjectiveConflict: true });
     expect(result.contextListings?.[0]?.hardException).not.toBe(true);
     expect(result.preVisualExcludedCount).toBe(0);
+  });
+
+  it("awards title-derived Toy Name / Character when transported identity is Unknown", async () => {
+    const target = buildVisualTargetMetadata({
+      title: "Vintage Original 1976 Superstar Barbie Doll",
+      category: "vintage_toys",
+      itemType: "doll",
+      fullItemDetails: {
+        toyNameCharacter: "Superstar Barbie",
+        brand: "Mattel",
+        franchise: "Barbie",
+        year: "1976",
+        packagingType: "Boxed",
+        complete: "Yes",
+        accessoriesIncluded: "Yes",
+      },
+    });
+    const candidate = {
+      title: "Vintage Original 1976 Superstar Barbie Doll NIB Mattel No 9720",
+      imageUrl: "https://example.com/superstar-barbie-nib.jpg",
+      itemDetails: JSON.stringify({
+        toyNameCharacter: "Unknown",
+        brand: "Unknown",
+        franchise: "Unknown",
+        year: "Unknown",
+        packagingType: "Unknown",
+        complete: "Unknown",
+        accessoriesIncluded: "Unknown",
+      }),
+    };
+
+    expect(vintageToyVisualScore(candidate, target)).toMatchObject({
+      score: 85,
+      matched: expect.arrayContaining(["toyNameCharacter", "brand", "franchise", "year", "packagingType", "complete", "accessoriesIncluded"]),
+    });
+    const comparisons = buildMetadataFieldComparisons(target, candidate);
+    expect(comparisons).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        fieldKey: "toyName",
+        scoreComponent: "toyNameCharacter",
+        candidateValue: "Unknown",
+        titleDerivedValue: "Superstar Barbie (detected in title)",
+        titleDerivedStatus: "match",
+        rankingContribution: expect.objectContaining({ titleDerived: true, awardedPoints: 25 }),
+      }),
+    ]));
   });
 
   it("keeps a genuine single-character contradiction as a Vintage Toys hard exclusion", async () => {
@@ -4598,6 +4720,22 @@ describe("visual source filter", () => {
     expect(buildDeclaredIdentityReviews([{ title: "The Amazing Spider-Man #238 Signed CGC 9.6" }], metadata)[0]?.rationale).toContain("signature state differs");
   });
 
+  it("shows a comic issue number parsed from the candidate title in metadata comparison", () => {
+    const metadata = `title=The Amazing Spider-Man #238 CGC 9.6; category=comics; itemType=single_comic; fullItemDetails=${JSON.stringify({ issueNumber: "238", publisher: "Marvel" })}`;
+    const rows = buildMetadataFieldComparisons(metadata, { title: "The Amazing Spider-Man #238 Marvel Comics CGC 9.6" });
+    expect(rows.find((row) => row.fieldKey === "issueNumber")).toMatchObject({
+      candidateValue: "Unknown",
+      titleDerivedValue: "238 (detected in title)",
+      titleDerivedStatus: "match",
+      status: "match",
+    });
+  });
+
+  it("treats Marvel and Marvel Comics as equivalent comic publishers at the identity gate", () => {
+    const metadata = `title=The Amazing Spider-Man #238 CGC 9.6; category=comics; itemType=single_comic; fullItemDetails=${JSON.stringify({ issueNumber: "238", publisher: "Marvel" })}`;
+    expect(buildDeclaredIdentityReviews([{ title: "The Amazing Spider-Man #238 Marvel Comics CGC 9.6", itemDetails: JSON.stringify({ publisher: "Marvel Comics" }) }], metadata)).toEqual([]);
+  });
+
   it("exposes the vintage-toy packaging-form gate in the vision prompt", () => {
     const source = readFileSync(resolve(import.meta.dirname, "./testAiVisualSourceFilter.ts"), "utf8");
     expect(source).toContain("packaging form is a mandatory identity gate");
@@ -4792,6 +4930,32 @@ describe("visual source filter", () => {
       visualExecution: { hardExclusion: true, identity: { reviewVerdict: "unreadable" } },
     });
     expect(result.listings[0].visualAdmissionReason).toMatch(/material identity conflict/i);
+  });
+
+  it("clears a stale pre-visual hard flag after a completed clean match", () => {
+    const executionReceipt = {
+      version: 1 as const,
+      state: "completed" as const,
+      reasonCode: "review_returned" as const,
+      hardExclusion: true,
+      selectedForReview: true,
+      attempts: [{ ordinal: 1, stage: "initial" as const, format: "json_schema" as const, outcome: "usable_review" as const }],
+    };
+    const result = applyVisualSourceReviews([{
+      title: "Amazing Spider-Man #238 CGC 9.6",
+      sourceId: "goldin",
+      imageUrl: "https://example.com/spider-man-238.jpg",
+    }], [{
+      candidateIndex: 0,
+      verdict: "match",
+      confidence: "high",
+      rationale: "Both images show the same comic in matching CGC 9.6 holders.",
+      visualEvidence: { identityMatches: true, artworkMatches: true, gradeMatches: true },
+    }], 1, { executionReceipts: new Map([[0, executionReceipt]]) });
+    expect(result.listings[0]).toMatchObject({
+      visualReviewStatus: "match",
+      visualExecution: { state: "completed", hardExclusion: false, identity: { result: "match", origin: "visual" } },
+    });
   });
 	  it("automatically admits an ungraded confirmed match when the model records no visual differences", () => {
     const targetMetadata = buildVisualTargetMetadata({
