@@ -2340,6 +2340,21 @@ const DECLARED_VARIANT_PATTERNS = [
   /\b(?:variant|incentive|exclusive|virgin|blank cover|sketch cover)\b/i,
   /\b(?:signed|autographed|signature)\b/i,
 ];
+const COMIC_PRINTING_PATTERN = /\b(?:\d+(?:st|nd|rd|th)|first|second|third|fourth|fifth|sixth)\s+printing\b/i;
+const COMIC_FIRST_PRINTING_PATTERN = /\b(?:1st|first)\s+printing\b/i;
+
+function comicPrintingOrdinal(value: unknown): number | null {
+  const text = String(value ?? '');
+  const match = text.match(/\b(\d+)(?:st|nd|rd|th)\s+printing\b/i);
+  if (match) return Number(match[1]);
+  const word = text.match(/\b(first|second|third|fourth|fifth|sixth)\s+printing\b/i)?.[1]?.toLowerCase();
+  return word ? ({ first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6 }[word] ?? null) : null;
+}
+
+function comicPrintingLabel(ordinal: number): string {
+  const suffix = ordinal % 100 >= 11 && ordinal % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[ordinal % 10] ?? 'th');
+  return `${ordinal}${suffix} printing`;
+}
 
 function extractTargetTitle(metadata: string): string {
 	return metadataValue(metadata, "title");
@@ -7158,7 +7173,18 @@ function comicSingleIdentityConflict(targetMetadata: string, listing: VisualSour
   if (targetSigned !== "unknown" && candidateSigned !== "unknown" && targetSigned !== candidateSigned) {
     return `Comic signature state differs: target is explicitly ${targetSigned === "yes" ? "signed" : "unsigned"}, but the candidate explicitly declares the opposite.`;
   }
+  const targetPrinting = comicPrintingOrdinal(targetDetails.printing ?? targetTitle);
+  const candidatePrinting = comicPrintingOrdinal(candidateDetails.printing ?? candidateTitle);
+  if (targetPrinting !== null && candidatePrinting !== null && targetPrinting !== candidatePrinting) {
+    return `Comic printing differs: target declares ${comicPrintingLabel(targetPrinting)}, but the candidate explicitly declares ${comicPrintingLabel(candidatePrinting)}.`;
+  }
   return null;
+}
+
+function comicTargetAssumesFirstPrinting(targetMetadata: string, targetDetails: Record<string, unknown>, targetTitle: string): boolean {
+  if (normalizedChoice(metadataValue(targetMetadata, 'category')) !== 'comics') return false;
+  const targetPrinting = String(targetDetails.printing ?? '').trim();
+  return !COMIC_PRINTING_PATTERN.test(targetTitle) && !COMIC_PRINTING_PATTERN.test(targetPrinting);
 }
 
 /**
@@ -7175,6 +7201,7 @@ export function buildDeclaredIdentityReviews<T extends VisualSourceCandidate>(
   const targetDetails = extractTargetItemDetails(targetMetadata);
   const isMovieTarget = normalizedChoice(metadataValue(targetMetadata, 'category')) === 'movies';
   const isVideoGameTarget = normalizedChoice(metadataValue(targetMetadata, 'category')) === 'video_games';
+  const comicTargetDefaultsToFirstPrinting = comicTargetAssumesFirstPrinting(targetMetadata, targetDetails, targetTitle);
   const targetFacsimile = normalizedChoice(targetDetails.facsimile);
   const targetDistribution = normalizedChoice(targetDetails.distributionType);
   return listings.flatMap((listing, candidateIndex) => {
@@ -7190,6 +7217,13 @@ export function buildDeclaredIdentityReviews<T extends VisualSourceCandidate>(
       // create a hard exclusion before visual review.
       if (isVideoGameTarget) return false;
       if (isMovieTarget && pattern.source.includes('edition')) return false;
+      // Comic inventory convention: when the target does not specify a
+      // printing, it means the standard first printing. Do not reject a
+      // candidate that states that conventional value; explicit target
+      // printings still use the normal conflict rule below.
+      if (comicTargetDefaultsToFirstPrinting
+        && COMIC_FIRST_PRINTING_PATTERN.test(title)
+        && pattern.source.includes('printing')) return false;
       return pattern.test(title) && !pattern.test(targetTitle);
     });
     const phrase = conflict ? (title.match(conflict)?.[0] ?? "declared variant") : null;

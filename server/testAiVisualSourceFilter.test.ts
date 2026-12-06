@@ -4742,6 +4742,26 @@ describe("visual source filter", () => {
     expect(reviews.map((review) => review.rationale).join(" ")).toContain("Comic signature state differs");
   });
 
+  it("treats an unspecified comic target printing as the conventional 1st printing", () => {
+    const metadata = `title=Star Wars #1 CGC 9.8; category=comics; itemType=single_comic; fullItemDetails=${JSON.stringify({
+      comicTitle: "Star Wars", issueNumber: "1", publisher: "Marvel",
+    })}`;
+    expect(buildDeclaredIdentityReviews([
+      { title: "Star Wars #1 CGC 9.8 1st Printing" },
+    ], metadata)).toEqual([]);
+  });
+
+  it("keeps explicit later-printing conflicts hard when the target declares its printing", () => {
+    const metadata = `title=Star Wars #1 2nd Printing CGC 9.8; category=comics; itemType=single_comic; fullItemDetails=${JSON.stringify({
+      comicTitle: "Star Wars", issueNumber: "1", publisher: "Marvel", printing: "2nd Printing",
+    })}`;
+    const result = buildDeclaredIdentityReviews([
+      { title: "Star Wars #1 CGC 9.8 1st Printing" },
+    ], metadata);
+    expect(result[0]).toMatchObject({ verdict: "mismatch", confidence: "high" });
+    expect(result[0]?.rationale).toMatch(/1st printing/i);
+  });
+
   it("does not apply the Comics / Single Comic gate to other comic item types or unknown candidate fields", () => {
     const collectionTarget = `title=Amazing Spider-Man; category=comics; itemType=collection_lot; fullItemDetails=${JSON.stringify({ issueNumber: "300", publisher: "Marvel" })}`;
     expect(buildDeclaredIdentityReviews([{ title: "Amazing Spider-Man" }], collectionTarget)).toEqual([]);
