@@ -77,6 +77,18 @@ describe('high metadata score visual admission policy', () => {
     expect(currentMarketContextAdmission(row)).toEqual({ eligible: false, basis: 'held' });
   });
 
+  it('holds the exact score-80 eBay Active signed-candidate versus unsigned-target conflict', () => {
+    const row: any = {
+      sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 80,
+      evidenceDisposition: 'rejected_objective_conflict',
+      valuationUse: { use: { code: 'CURRENT_MARKET_CONTEXT', reasonCodes: ['SIGNED_FORM_CONFLICT'] } },
+      identityAdmission: { accepted: false, reasonDetails: ['signed form differs (signed candidate vs unsigned target)'] },
+    };
+    expect(currentMarketContextAdmission(row)).toEqual({ eligible: false, basis: 'held' });
+    expect(candidateFinalDecision(row)).toMatchObject({ code: 'HARD_EXCLUDED', label: 'NOT USED — HARD EXCLUSION' });
+    expect(candidateFinalDecision(row).reason).toMatch(/signed|signature|hard exclusion/i);
+  });
+
   it('blocks the screenshot-shaped high-impact label and signature differences', () => {
     const visualDifferences = [
       {

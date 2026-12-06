@@ -153,7 +153,13 @@ export function extractIdentityState(input: { category?: string | null; title?: 
   // candidate callers deliberately omit it and still require source evidence.
   // Authentication Included = No means unauthenticated, not unsigned.
   const declaredAutograph = normalized(input.category) === 'autographs';
-  const autograph = declaredAutograph || /\b(?:autograph|autographed|signed|signature|auto)\b/i.test(text) ? 'auto' : 'unknown';
+  const explicitUnsigned = Object.entries(details).some(([key, value]) =>
+    /^(?:signed|signature|signatures|signedby|signed_by|autograph|autographed)$/i.test(key.replace(/[^a-z]/gi, ''))
+      && /^(?:no|false|0|none|unsigned|not\s+signed)$/i.test(String(value).trim()),
+  ) || /\b(?:unsigned|not\s+signed|no\s+autograph)\b/i.test(text);
+  const autograph = declaredAutograph || /\b(?:autograph|autographed|signed|signature|auto)\b|\bsignature\s+series\b|\b(?:cgc|cbcs)\s+(?:\d+(?:\.\d+)?\s+)?ss\b/i.test(text)
+    ? 'auto'
+    : explicitUnsigned ? 'non_auto' : 'unknown';
   const signatureNames = extractSignatureNames(input);
   const titleAliases = new Set(['title', 'itemtitle', 'listingtitle', 'productname', 'name', 'canonicaltitle', 'normalizedlistingtitle', 'normalizedlistingtitlecandidates', 'titlecandidates']);
   const lotDetails = Object.entries(details).map(([key, value]) => titleAliases.has(key.toLowerCase().replace(/[^a-z0-9]/g, ''))
@@ -184,6 +190,8 @@ export function identityStateConflicts(target: IdentityStateSnapshot, sale: Iden
   if (target.parallel && sale.parallel && target.parallel !== sale.parallel) conflicts.push(`parallel/variant differs (${sale.parallel} vs ${target.parallel})`);
   if (target.autograph === 'auto' && sale.autograph === 'unknown') conflicts.push('autograph status is not stated');
   if (target.autograph === 'unknown' && sale.autograph === 'auto') conflicts.push('sale declares an autograph/signature not declared by target');
+  if (target.autograph === 'non_auto' && sale.autograph === 'auto') conflicts.push('signed form differs (signed candidate vs unsigned target)');
+  if (target.autograph === 'auto' && sale.autograph === 'non_auto') conflicts.push('signed form differs (unsigned candidate vs signed target)');
   if (compareSignatureNames && target.autograph === 'auto' && sale.autograph === 'auto' && target.signatureNames.length) {
     if (!sale.signatureNames.length) conflicts.push('signature name is not stated');
     else if (!signatureNameSetsEquivalent(target.signatureNames, sale.signatureNames)) conflicts.push(`signature name set differs (${sale.signatureNames.join(', ')} vs ${target.signatureNames.join(', ')})`);

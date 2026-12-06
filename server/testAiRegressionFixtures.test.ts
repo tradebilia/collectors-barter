@@ -70,13 +70,13 @@ function finalDecisionFor(fixture: RegressionFixture, score: ReturnType<typeof s
 
 describe('Test AI regression fixture convention', () => {
   it('loads the complete all-category fixture set with stable IDs and valid expectations', () => {
-    expect(fixtures).toHaveLength(35);
+    expect(fixtures).toHaveLength(36);
     expect(new Set(fixtures.map((fixture) => fixture.id)).size).toBe(fixtures.length);
     expect(new Set(fixtures.map((fixture) => fixture.category))).toEqual(new Set([
       'comics', 'sports_cards', 'vintage_toys', 'video_games', 'stamps', 'coins', 'pokemon', 'movies', 'music', 'autographs', 'disney_pins',
     ]));
     expect(fixtures.filter((fixture) => fixture.kind === 'known_good')).toHaveLength(17);
-    expect(fixtures.filter((fixture) => fixture.kind === 'known_bad')).toHaveLength(18);
+    expect(fixtures.filter((fixture) => fixture.kind === 'known_bad')).toHaveLength(19);
     for (const category of new Set(fixtures.map((fixture) => fixture.category))) {
       expect(fixtures.filter((fixture) => fixture.category === category && fixture.kind === 'known_good')).not.toHaveLength(0);
       expect(fixtures.filter((fixture) => fixture.category === category && fixture.kind === 'known_bad')).not.toHaveLength(0);
@@ -94,6 +94,7 @@ describe('Test AI regression fixture convention', () => {
     expect(fixtures.filter((fixture) => fixture.candidate.marketSource === 'ebay_active').map((fixture) => fixture.id)).toEqual([
       'comic-ebay-active-daredevil-168-context',
       'comic-ebay-active-edge-spider-verse-2-fourth-printing-exclusion',
+      'comic-ebay-active-edge-spider-verse-2-stan-lee-signed-unsigned',
     ]);
     expect(fixtures.find((fixture) => fixture.id === 'comic-ebay-active-daredevil-168-context')?.expected.destination).toBe('current_market_context');
     expect(fixtures.find((fixture) => fixture.id === 'comic-ebay-active-edge-spider-verse-2-fourth-printing-exclusion')?.expected.destination).toBe('hard_exclusion');

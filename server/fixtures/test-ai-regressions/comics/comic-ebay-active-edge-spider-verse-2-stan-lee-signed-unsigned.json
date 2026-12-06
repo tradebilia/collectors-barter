@@ -1,0 +1,53 @@
+{
+  "category": "comics",
+  "itemType": "single_comic",
+  "schemaVersion": 1,
+  "id": "comic-ebay-active-edge-spider-verse-2-stan-lee-signed-unsigned",
+  "kind": "known_bad",
+  "reference": {
+    "summary": "User-confirmed eBay Active Edge of Spider-Verse #2 candidate is CGC Signature Series signed by Stan Lee while the target is explicitly unsigned; it must be excluded from all valuation and market-context destinations.",
+    "sourceType": "user_confirmed",
+    "sourceNote": "Captured from the isolated Test AI UI. The active candidate title uses CGC 9.8 SS shorthand for Signature Series and names Stan Lee."
+  },
+  "target": {
+    "title": "Edge of Spider-Verse #2 CGC 9.8 Marvel Comics November 2014",
+    "itemDetails": {
+      "issueNumber": "2",
+      "publisher": "Marvel",
+      "publicationYear": "2014",
+      "signed": "No",
+      "signatures": []
+    },
+    "grade": "9.8",
+    "certificationCompany": "CGC"
+  },
+  "candidate": {
+    "title": "Edge of Spider-Verse #2 CGC 9.8 SS Stan Lee Rodriguez Autour Marvel Comics November 2014",
+    "itemDetails": {
+      "issueNumber": "2",
+      "publisher": "Marvel",
+      "publicationYear": "2014",
+      "signed": "Yes",
+      "signatures": ["Stan Lee"]
+    },
+    "grade": "9.8",
+    "certificationCompany": "CGC",
+    "sourceMode": "active",
+    "metadataMatchScore": 80,
+    "marketSource": "ebay_active"
+  },
+  "expected": {
+    "identity": "exclude",
+    "destination": "hard_exclusion",
+    "reasonCode": "SIGNED_FORM_CONFLICT",
+    "ui": {
+      "code": "FINAL_HARD_EXCLUDED",
+      "label": "NOT USED — HARD EXCLUSION",
+      "reasonIncludes": [
+        "signed",
+        "signature",
+        "hard exclusion"
+      ]
+    }
+  }
+}

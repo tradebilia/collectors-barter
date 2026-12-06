@@ -147,6 +147,22 @@ describe("visual source filter", () => {
     const pokemonProduct = buildVisualTargetMetadata({ title: "Pokémon Base Set Booster Bundle", category: "pokemon", itemType: "unopened_product", fullItemDetails: { productName: "Booster Bundle", setName: "Base Set", factorySealed: "Yes" } });
     expect(buildDeclaredIdentityReviews([{ title: "Pokémon Base Set Booster Bundle Factory Sealed" }], pokemonProduct)).toEqual([]);
 
+    const unsignedComicTarget = buildVisualTargetMetadata({
+      title: "Edge of Spider-Verse #2",
+      category: "comics",
+      itemType: "single_comic",
+      fullItemDetails: { comicTitle: "Edge of Spider-Verse", issueNumber: "2", signed: "No" },
+    });
+    const signedComicReviews = buildDeclaredIdentityReviews([
+      { title: "Edge of Spider-Verse #2 CGC 9.8 SS Stan Lee Rodriguez Autour", marketSource: "ebay_active" },
+    ], unsignedComicTarget);
+    expect(signedComicReviews).toHaveLength(1);
+    expect(signedComicReviews[0]).toMatchObject({
+      verdict: "mismatch",
+      confidence: "high",
+      rationale: expect.stringMatching(/signed|signature/i),
+    });
+
     const autographTarget = buildVisualTargetMetadata({ title: "Jane Doe signed photo", category: "autographs", itemType: "signed_item", fullItemDetails: { signer: "Jane Doe", signedItemType: "Photo", authenticationCompany: "JSA" } });
     expect(autographMarketRelevanceScore({ title: "Jane Doe signed object JSA", itemDetails: JSON.stringify({ itemType: "Photo" }) }, autographTarget).matched).toContain("signed item type");
 
