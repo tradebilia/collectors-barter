@@ -43,6 +43,7 @@ import { normalizeStampHingeFamily, normalizeStampHingeStatus as stampHingeCompa
 import { stampCountryFromTitle } from '../shared/testAiStampCountry';
 import { stampCertificateMetadataFieldText, stampCertificateMetadataText } from "../shared/testAiStampCertificateDate";
 import { isCoinSetMetadataTarget } from '../shared/testAiItemType';
+import { extractIdentityState, extractSignatureNames, identityStateConflicts } from './testAiIdentityState';
 import { compareCoinMintMarks, coinMintMarkFromTitle, coinMintMarksFromTitle, isUsCoinMintContext, type CoinMintContext } from '../shared/testAiCoinMint';
 import { coinComparisonComponent, coinComponentReadsField, type CoinComparisonComponent } from "../shared/testAiCoinScoreComponents";
 import { assessSingleCoinIdentity, isWalkingLibertySeries, walkingLibertySeriesFromTitle, isUsCoinEagleVarietyEquivalent, parseCoinCoreIdentities } from '../shared/testAiCoinIdentity';
@@ -2720,6 +2721,24 @@ function comparisonFieldLabel(key: string): string {
 function comparisonValue(value: unknown): string {
   return meaningfulMetadataText(value) || "Unknown";
 }
+function comicSignatureTitleEvidence(title: string, targetValue: string): { value: string; status: MetadataFieldComparison['status'] } {
+  const candidateNames = extractSignatureNames({ title, itemDetails: '{}' });
+  if (!candidateNames.length || !meaningfulMetadataText(targetValue) || /^unknown$/i.test(targetValue.trim())) {
+    return { value: 'Unknown', status: 'unknown' };
+  }
+  const targetNames = extractSignatureNames({ title: '', itemDetails: JSON.stringify({ signatures: targetValue }) });
+  if (!targetNames.length) return { value: 'Unknown', status: 'unknown' };
+  const conflicts = identityStateConflicts(
+    extractIdentityState({ category: 'comics', title: 'Signed', itemDetails: JSON.stringify({ signed: 'Yes', signatures: targetNames }) }),
+    extractIdentityState({ category: 'comics', title, itemDetails: JSON.stringify({ signed: 'Yes', signatures: candidateNames }) }),
+    true,
+    'comics',
+  );
+  return {
+    value: `${candidateNames.map((name) => name.replace(/\b\w/g, (letter) => letter.toUpperCase()).replace(/\bMc([a-z])/g, (_, letter: string) => `Mc${letter.toUpperCase()}`)).join(', ')} (detected in title)`,
+    status: conflicts.length ? 'different' : 'match',
+  };
+}
 function comparisonComparable(value: string): string {
   return normalizeComparableNumberWords(value.toLowerCase()).replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
 }
@@ -3021,10 +3040,13 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
 			      const value = state ? movieBoolean(state) : "";
 		      return value ? `${value === 'yes' ? 'Yes' : 'No'} (inferred from title)` : "Unknown";
 	    }
-		if (category === "comics" && /^(?:issueNumber|issueNo|issue|number)$/i.test(key)) {
-			const issue = comicIssueNumber(title);
-			return issue ? `${issue} (detected in title)` : "Unknown";
-		}
+			if (category === "comics" && /^(?:issueNumber|issueNo|issue|number)$/i.test(key)) {
+				const issue = comicIssueNumber(title);
+				return issue ? `${issue} (detected in title)` : "Unknown";
+			}
+			if (category === "comics" && /^signatures?$/i.test(key)) {
+				return comicSignatureTitleEvidence(title, targetValue).value;
+			}
 	    if (category === "autographs") {
 				if (/^(?:signer|autographSigner)$/i.test(key)) {
 					const signer = autographSignerFromTitle(title, comparisonValue(targetValue));
@@ -4439,6 +4461,9 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
             const titleYear = canonicalCandidateTitle(listing).match(/\b(?:18|19|20)\d{2}\b/)?.[0];
             if (titleYear) titleDerivedValue = titleYear;
           }
+          const comicSignatureTitle = category === 'comics' && /^signatures?$/i.test(key)
+            ? comicSignatureTitleEvidence(canonicalCandidateTitle(listing), targetValue) : null;
+          if (comicSignatureTitle) titleDerivedValue = comicSignatureTitle.value;
           if (toyAssessment && toyEvidenceField === 'packagingType'
             && toyAssessment.status === 'match'
             && compareVintageToyFieldValues('packagingType', targetValue, titleDerivedValue) === 'match'
@@ -4464,7 +4489,8 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
                 ? { ...fieldContribution!, matched: false, structured: false, titleDerived: false, awardedPoints: 0, awards: [], sources: [], scoringEvidence: [], reasons: [] }
                 : toyAssessment && toyAssessment.status !== 'match' && fieldContribution
                   ? { ...fieldContribution, structured: false, titleDerived: false } : fieldContribution;
-	          const titleDerivedStatus = states?.candidate.state === 'conflicted' || states?.target.state === 'conflicted'
+          const titleDerivedStatus = comicSignatureTitle ? comicSignatureTitle.status
+            : states?.candidate.state === 'conflicted' || states?.target.state === 'conflicted'
 	            ? 'unknown' : toyAssessment ? toyAssessment.titleStatus : singleCoinComponent?.fieldKey === 'coinTitleSeriesType' && coreIdentity ? coreIdentity.titleStatus
               : coinSetField ? coinSetComparisonStatus(coinSetField, coinSetTarget, coinSetTitle?.value)
               : singleCoinOriginalConflict ? 'different'
