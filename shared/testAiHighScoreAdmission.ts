@@ -16,6 +16,29 @@ export type HighScoreVisualAdmission = {
 };
 
 /**
+ * Strong visual differences must not be bypassed by the metadata-score
+ * exception. Certification/serial/barcode/QR values identify individual
+ * specimens and are expected to differ between genuine copies; label
+ * designations and signature state identify a different collectible.
+ */
+export function hasStrongVisualContradiction(differences: unknown): boolean {
+  if (!Array.isArray(differences)) return false;
+  return differences.some((entry) => {
+    if (!entry || typeof entry !== 'object') return false;
+    const difference = entry as Record<string, unknown>;
+    const field = String(difference.field ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '_');
+    const target = String(difference.targetObservation ?? '').trim();
+    const candidate = String(difference.candidateObservation ?? '').trim();
+    const impact = String(difference.impact ?? '');
+    if (!target || !candidate || target.toLowerCase() === candidate.toLowerCase()) return false;
+    if (!/(?:major|material|hard|mandatory|conflict|mismatch)/i.test(impact)) return false;
+    if (/(?:serial|barcode|qr|tracking|certification|certificate|cert)_?(?:id|number)?/.test(field)
+      && !/(?:label|designation|signature|autograph)/.test(field)) return false;
+    return /(?:label|designation|signature|signatures|signed|autograph|grader|grading|grade|holder|slab|raw|identity|artwork|cover|edition|variant|form|packaging)/.test(field);
+  });
+}
+
+/**
  * This is an admission/escalation rule, never a visual-match assertion. It
  * permits unresolved visual evidence only when the score is finite and at
  * least 80, and no independent hard safeguard or strong affirmative visual

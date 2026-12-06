@@ -4,7 +4,7 @@ import { hasCandidateImageReference } from './testAiCandidateImages';
 import { meaningfulMetadataText, metadataBooleanState } from './testAiMetadataValues';
 import { parseComparableGrade, readSourceGradeClaimsFromTitle } from './testAiGradeComparison';
 import { isRetiredTestAiSource } from './testAiRetiredSources';
-import { highScoreVisualAdmission } from './testAiHighScoreAdmission';
+import { hasStrongVisualContradiction, highScoreVisualAdmission } from './testAiHighScoreAdmission';
 
 export function isCurrentMarketContextSource(input: {
   sourceId?: string | null;
@@ -169,7 +169,8 @@ function highScoreContextAdmission(row: CandidateDisplayRow) {
     || row.evidenceDisposition === 'rejected_objective_conflict'
     || row.valuationUse?.use?.code === 'FINAL_HARD_EXCLUDED';
   return highScoreVisualAdmission({ metadataMatchScore: row.metadataMatchScore, visualReviewStatus: row.visualReviewStatus,
-    strongVisualContradiction: row.visualReviewStatus === 'mismatch' || row.visualIdentityResult === 'mismatch', existingHardSafeguard: hard });
+    strongVisualContradiction: row.visualReviewStatus === 'mismatch' || row.visualIdentityResult === 'mismatch'
+      || hasStrongVisualContradiction(row.visualDifferences), existingHardSafeguard: hard });
 }
 
 /** One cohort for cards, Run Summary and asking-price metrics. No image means

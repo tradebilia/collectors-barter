@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { highScoreVisualAdmission } from '../shared/testAiHighScoreAdmission';
+import { hasStrongVisualContradiction, highScoreVisualAdmission } from '../shared/testAiHighScoreAdmission';
 import { currentMarketContextAdmission } from '../shared/testAiMarketContext';
 import { scoreComparable, type ComparableTarget, type MarketSale } from './testAiComparableEngine';
 import { sealCanonicalObservation } from './testAiCanonicalObservation';
@@ -40,6 +40,23 @@ describe('high metadata score visual admission policy', () => {
     expect(comparable.identityAdmission?.blockerCodes).toContain('VISUAL_MISMATCH');
   });
 
+  it.each([
+    ['label designation', 'Yellow CGC Signature Series label', 'Blue CGC Universal label'],
+    ['signature', 'signed by Stan Lee', 'no signature visible'],
+  ])('blocks a material %s difference from high-score admission', (field, targetObservation, candidateObservation) => {
+    const visualDifferences = [{ field, targetObservation, candidateObservation, impact: 'material identity difference' }];
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(true);
+    const comparable = scoreComparable(target, { ...baseSale, visualDifferences });
+    expect(comparable.accepted).toBe(false);
+  });
+
+  it.each(['certification number', 'certification ID', 'serial number', 'barcode', 'QR code'])('ignores specimen-specific %s differences', (field) => {
+    const visualDifferences = [{ field, targetObservation: '0005685007', candidateObservation: '4803306004', impact: 'material identity difference' }];
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(false);
+    const comparable = scoreComparable(target, { ...baseSale, visualDifferences });
+    expect(comparable.accepted).toBe(true);
+  });
+
   it('keeps an explicit hard metadata conflict blocked at 90/100', () => {
     expect(highScoreVisualAdmission({ metadataMatchScore: 90, visualReviewStatus: 'unreadable', existingHardSafeguard: true }).eligible).toBe(false);
     const comparable = scoreComparable(target, { ...baseSale, title: 'Indiana Jones VHS 1981' });
@@ -54,6 +71,15 @@ describe('high metadata score visual admission policy', () => {
     };
     const admission = currentMarketContextAdmission(row);
     expect(admission).toEqual({ eligible: true, basis: 'high_score_visual_uncertainty' });
+  });
+
+  it('holds an unresolved active listing out of Current Market Context for a different label designation', () => {
+    const row: any = {
+      ...baseSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 90,
+      visualReviewStatus: 'unreadable', imageUrl: 'https://example.test/candidate.jpg',
+      visualDifferences: [{ field: 'label designation', targetObservation: 'Yellow CGC Signature Series label', candidateObservation: 'Blue CGC Universal label', impact: 'material identity difference' }],
+    };
+    expect(currentMarketContextAdmission(row)).toEqual({ eligible: false, basis: 'held' });
   });
 
   it('admits signed recent and historic sales to their respective final contexts', () => {

@@ -20,7 +20,7 @@ import { FINAL_VALUATION_USE_VERSION, boundedFinalSourceCorrelation, makeFinalAu
 import type { MetadataRankingBinding } from '../shared/testAiRankingPopulation';
 import { comparePokemonCardNumbers, parsePokemonCardNumber, readPokemonCardNumbersFromTitle,
   type PokemonCardNumberComparison } from '../shared/testAiPokemonCardNumber';
-import { highScoreVisualAdmission } from '../shared/testAiHighScoreAdmission';
+import { hasStrongVisualContradiction, highScoreVisualAdmission } from '../shared/testAiHighScoreAdmission';
 import { classifyDisneyPinForm, disneyPinFormsConflict } from '../shared/testAiDisneyPinForm';
 import { stampDenominationEvidenceFromTitle, normalizeStampDenomination } from '../shared/testAiStampDenomination';
 import { stampCountryFromTitle, stampCountriesEquivalent } from '../shared/testAiStampCountry';
@@ -2112,7 +2112,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
     materialVariantReview = true;
     reasons.push('sale declares a variant or release detail that the target does not state');
   }
-  const visualMismatch = sale.visualReviewStatus === 'mismatch';
+  const visualMismatch = sale.visualReviewStatus === 'mismatch' || hasStrongVisualContradiction(sale.visualDifferences);
   if (visualMismatch) {
     score -= 18;
     reasons.push('visual comparison flagged a mismatch; manual review required');

@@ -7,7 +7,7 @@ import { isRetiredTestAiObservation } from '../shared/testAiRetiredSources';
 import { getVerifiedIdentityApproval, hasVerifiedMercariUndatedSale, transferVerifiedIdentityApproval, verifyCanonicalObservation,
   MERCARI_REPORTED_SOLD_PRICE_BASIS } from './testAiCanonicalObservation';
 import { randomUUID } from 'node:crypto';
-import { highScoreVisualAdmission } from '../shared/testAiHighScoreAdmission';
+import { hasStrongVisualContradiction, highScoreVisualAdmission } from '../shared/testAiHighScoreAdmission';
 import { FINAL_VALUATION_USE_VERSION, boundedFinalSourceCorrelation, makeFinalAuditRef,
   boundedFinalDisplayCorrelation, boundedDiagnosticVisualExecution, retainServerNormalizationReport, structuredSourceAdmissionBlocker,
   type NormalizationBlockerCode, type ValuationUseSide } from '../shared/testAiValuationUse';
@@ -181,7 +181,7 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
   const highScoreVisualUncertaintyAdmission = Boolean((identityProbe?.basis === 'high_score_visual_uncertainty'
     || transportedIdentityProbe?.basis === 'high_score_visual_uncertainty')
     && highScoreVisualAdmission({ metadataMatchScore: input.metadataMatchScore, visualReviewStatus: input.visualReviewStatus ?? visualReviewStatus,
-      strongVisualContradiction: visualReviewStatus === 'mismatch' }).eligible
+      strongVisualContradiction: visualReviewStatus === 'mismatch' || hasStrongVisualContradiction(input.visualDifferences) }).eligible
     && visualReviewStatus !== 'mismatch'
     && !['rejected_objective_conflict', 'omitted_by_cap', 'not_visually_reviewed_window'].includes(String(trustedInput.evidenceDisposition)));
   // A signed visual approval proves that the reviewed images matched, but it
