@@ -81,6 +81,33 @@ describe('high metadata score visual admission policy', () => {
     expect(candidateFinalDecision(row).reason).toContain('gradingLabel/signature designation conflict');
   });
 
+  it('blocks the concise rendered grading and signature explanations shown in the review card', () => {
+    const visualDifferences = [
+      {
+        field: 'label designation',
+        targetObservation: 'Yellow-toned CGC label; designation appears consistent with a signed/Signature Series copy.',
+        candidateObservation: 'Blue label explicitly reads CGC Universal Grade.',
+        impact: 'The grading designation differs.',
+      },
+      {
+        field: 'signatures',
+        targetObservation: 'Two prominent signatures are visible across the cover art.',
+        candidateObservation: 'No corresponding cover signatures are visible.',
+        impact: 'Important signed-copy attribute is absent.',
+      },
+    ];
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(true);
+    expect(highScoreVisualAdmission({
+      metadataMatchScore: 80,
+      visualReviewStatus: 'unreadable',
+      strongVisualContradiction: hasStrongVisualContradiction(visualDifferences),
+    }).eligible).toBe(false);
+    expect(candidateFinalDecision({
+      sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 80,
+      visualReviewStatus: 'unreadable', visualDifferences,
+    } as any)).toMatchObject({ label: 'NOT USED — HARD EXCLUSION', code: 'VISUAL_MATERIAL_CONFLICT' });
+  });
+
   it.each(['certification number', 'certification ID', 'serial number', 'barcode', 'QR code'])('ignores specimen-specific %s differences', (field) => {
     const visualDifferences = [{ field, targetObservation: '0005685007', candidateObservation: '4803306004', impact: 'material identity difference' }];
     expect(hasStrongVisualContradiction(visualDifferences)).toBe(false);

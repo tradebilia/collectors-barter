@@ -834,3 +834,15 @@ Focused regression proves that matching structured eBay values award the configu
 Validation: the new comic regression passed; shared metadata extraction passed **61/61**; the temporary reproduction passed with score evidence showing `publicationYear: 5` and `signed: 2`; `git diff --check` passed. The broader visual-source suite retains the known inherited Board Game failures (**394/405** in the current run), and ranking/raw-score suites retain the same inherited Vintage Toy/raw-state failures as the clean baseline; baseline comparison confirmed those failures also occur without this patch. No database operations, migrations, seeds, destructive scripts, credential changes, production changes, publishing, deployment, or production-domain changes were performed. The isolated development preview remains development-only.
 
 Changed application files: `shared/testAiMetadataValues.ts` and focused regression coverage in `server/testAiVisualSourceFilter.test.ts`. GitHub remains the source of truth at `https://github.com/tradebilia/collectors-barter.git`.
+
+## 2026-12-06 — Fix concise comic visual-conflict wording bypass
+
+Rich provided a Test AI card showing a target with a yellow CGC Signature Series-style designation and two signatures, while the candidate had a blue CGC Universal label and no signatures. The visual panel correctly recorded both conflicts, but the candidate still entered Current Market Context at 80/100.
+
+Root cause: `hasStrongVisualContradiction()` recognized impacts containing `High`, `material`, `major`, `hard`, `mandatory`, `conflict`, or `mismatch`, but this rendered review used concise impacts: `The grading designation differs.` and `Important signed-copy attribute is absent.` Because neither wording matched the detector, the high-score visual-uncertainty fallback was allowed to proceed.
+
+The shared guard now also recognizes explicit `differs` and `absent` wording when the field is a material identity field such as label designation, grading, grade, or signatures. This blocks the high-score exception and the final card renders `NOT USED — HARD EXCLUSION`. Specimen-specific certification numbers/IDs, serials, barcodes, and QR codes remain excluded from this guard and stay neutral.
+
+Added an exact screenshot-shaped regression covering both concise impacts, the 80/100 threshold, Current Market Context blocking, and final hard-exclusion presentation. Validation passed: focused high-score policy **16/16**, TypeScript no-emit, production build, and `git diff --check`. No database operations, migrations, seeds, destructive scripts, credential changes, production changes, publishing, deployment, or production-domain changes were performed. The isolated development preview remains development-only.
+
+Changed files: `shared/testAiHighScoreAdmission.ts`, `server/testAiHighScoreAdmission.test.ts`, and this handoff.
