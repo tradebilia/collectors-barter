@@ -125,6 +125,34 @@ describe('high metadata score visual admission policy', () => {
     expect(candidateFinalDecision(row)).toMatchObject({ label: 'CURRENT MARKET CONTEXT — HIGH METADATA SCORE', code: 'ACTIVE_HIGH_SCORE_VISUAL_UNCERTAINTY' });
   });
 
+  it('allows label readability differences when no grade or grader conflict is observed', () => {
+    const visualDifferences = [{
+      field: 'label readability',
+      targetObservation: 'The grading label is relatively small and its fine print is difficult to read.',
+      candidateObservation: 'The grading label is large and its CGC Signature Series text and 9.6 grade are clearly readable.',
+      impact: 'Readability difference; no conflicting grade or grader observed.',
+    }];
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(false);
+    expect(highScoreVisualAdmission({
+      metadataMatchScore: 92,
+      visualReviewStatus: 'unreadable',
+      strongVisualContradiction: hasStrongVisualContradiction(visualDifferences),
+    })).toMatchObject({ eligible: true, visualUncertainty: true });
+    const comicTarget: ComparableTarget = {
+      title: 'Amazing Spider-Man #300 CGC 9.6 Signed Todd McFarlane & Stan Lee',
+      category: 'comics', itemType: 'single_comic', grade: '9.6', certificationCompany: 'CGC',
+      itemDetails: JSON.stringify({ issueNumber: '300', publisher: 'Marvel', signed: 'Yes', signatures: ['Todd McFarlane', 'Stan Lee'], labelDesignation: 'yellow' }),
+    };
+    const comparable = scoreComparable(comicTarget, {
+      ...baseSale,
+      title: '1988 Marvel Comics Amazing Spider-Man #300 (Signed by Stan Lee & Todd McFarlane First Full Appearance of Venom) — CGC 9.6 White Pages',
+      category: 'comics', itemType: 'single_comic', price: 2580, metadataMatchScore: 92,
+      sourceId: 'goldin', sourceLabel: 'Goldin', visualReviewStatus: 'unreadable', visualDifferences,
+    });
+    expect(comparable.accepted).toBe(true);
+    expect(comparable.valuationRelationship).toBe('direct_comparable');
+  });
+
   it('keeps a known-good comic match when signature appearance and placement vary by specimen', () => {
     const visualDifferences = [{
       field: 'signature appearance and placement',

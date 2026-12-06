@@ -65,10 +65,13 @@ export function hasStrongVisualContradiction(differences: unknown): boolean {
     // That is the same collectible identity, not a label-designation conflict.
     // Require both signals so a real yellow-vs-blue designation or signed-vs-
     // unsigned conflict remains blocking.
-    const explicitMaterialConflict = /(?:signature series|universal grade|designation differs|designation conflict|grading company differs|grade differs|material identity|signed[- ]copy|no signature|unsigned|high:|hard conflict|mismatch)/i.test(reviewText);
+    const readabilityOnly = /(?:readab|legib|fine print|small|large|clear(?:ly)? readable|difficult to read)/i.test(field + ' ' + reviewText)
+      && /(?:no conflicting? (?:grade|grader)|no (?:conflicting|material) (?:grade|grader)|grade(?:r)? conflict(?:ing)? not observed|no conflict(?:ing)? (?:grade|grader))/i.test(reviewText);
+    const explicitMaterialConflict = /(?:signature series|universal grade|designation differs|designation conflict|grading company differs|grade differs|material identity|signed[- ]copy|no signature|unsigned|high:|hard conflict|mismatch)/i.test(reviewText)
+      && !(readabilityOnly && /signature series/i.test(reviewText) && !/(?:designation differs|designation conflict|universal grade)/i.test(reviewText));
     const sameIdentityPresentation = !explicitMaterialConflict
-      && /(?:soft|presentation|layout|holder[ -]?label|label style|appearance)/i.test(reviewText)
-      && /(?:grader|grading company|numeric grade|grade).{0,60}(?:match|same|consistent|identical|agree)/i.test(reviewText);
+      && (readabilityOnly || /(?:soft|presentation|layout|holder[ -]?label|label style|appearance)/i.test(reviewText))
+      && (readabilityOnly || /(?:grader|grading company|numeric grade|grade).{0,60}(?:match|same|consistent|identical|agree)/i.test(reviewText));
     if (sameIdentityPresentation) return false;
     // The visual reviewer emits structured impacts such as
     // "material identity difference", rendered-review wording such as
