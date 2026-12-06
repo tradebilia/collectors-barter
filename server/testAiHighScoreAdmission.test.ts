@@ -125,6 +125,33 @@ describe('high metadata score visual admission policy', () => {
     expect(candidateFinalDecision(row)).toMatchObject({ label: 'CURRENT MARKET CONTEXT — HIGH METADATA SCORE', code: 'ACTIVE_HIGH_SCORE_VISUAL_UNCERTAINTY' });
   });
 
+  it('keeps a known-good comic match when signature appearance and placement vary by specimen', () => {
+    const visualDifferences = [{
+      field: 'signature appearance and placement',
+      targetObservation: 'A prominent gray autograph crosses Venom in the center of the cover; no prominent white autograph-like marks are visible on the upper-right red 300 background.',
+      candidateObservation: 'A gray autograph crosses the lower central figure, and prominent white autograph-like marks appear on the upper-right red 300 background.',
+      impact: 'Visible specimen-level signature variation; does not change the comic identity.',
+    }];
+    const comicTarget: ComparableTarget = {
+      title: 'Amazing Spider-Man #300 CGC 9.6 Signed Todd McFarlane & Stan Lee',
+      category: 'comics', itemType: 'single_comic', grade: '9.6', certificationCompany: 'CGC',
+      itemDetails: JSON.stringify({ issueNumber: '300', publisher: 'Marvel', signed: 'Yes', signatures: ['Todd McFarlane', 'Stan Lee'] }),
+    };
+    const comicSale: MarketSale = {
+      ...baseSale, title: comicTarget.title, category: 'comics', itemType: 'single_comic',
+      visualReviewStatus: 'mismatch', visualDifferences, metadataMatchScore: 82,
+    };
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(false);
+    const comparable = scoreComparable(comicTarget, comicSale);
+    expect(comparable.identityAdmission?.blockerCodes).not.toContain('VISUAL_MISMATCH');
+    const contextRow: any = {
+      ...comicSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', category: 'comics',
+      visualReviewStatus: 'mismatch', visualDifferences,
+    };
+    expect(currentMarketContextAdmission(contextRow)).toEqual({ eligible: true, basis: 'high_score_visual_uncertainty' });
+    expect(candidateFinalDecision(contextRow)).not.toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
+  });
+
   it('does not let presentation wording override a material designation conflict', () => {
     const visualDifferences = [{
       field: 'grading holder label',

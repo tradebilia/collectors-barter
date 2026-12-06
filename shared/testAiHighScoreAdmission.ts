@@ -16,6 +16,32 @@ export type HighScoreVisualAdmission = {
 };
 
 /**
+ * A signed comic can show the same autograph in a different location or with
+ * different ink/appearance because the photos are of different copies. That
+ * is specimen-level presentation evidence, not proof of a different signed
+ * collectible. Missing, unsigned, or otherwise absent signatures do not
+ * qualify for this exception.
+ */
+export function isNonMaterialComicSignaturePresentationDifference(differences: unknown): boolean {
+  if (!Array.isArray(differences)) return false;
+  return differences.some((entry) => {
+    if (!entry || typeof entry !== 'object') return false;
+    const difference = entry as Record<string, unknown>;
+    const field = String(difference.field ?? '').toLowerCase();
+    if (!/(?:signature|autograph)/.test(field)) return false;
+    const target = String(difference.targetObservation ?? '').trim();
+    const candidate = String(difference.candidateObservation ?? '').trim();
+    if (!target || !candidate) return false;
+    const reviewText = `${field} ${target} ${candidate} ${String(difference.impact ?? '')}`;
+    const absentSignature = /(?:no\s+(?:corresponding\s+)?signature|unsigned|without\s+(?:a\s+)?signature|signature(?:s)?\s+(?:absent|missing|not\s+visible)|does\s+not\s+show\s+(?:a\s+)?signature)/i;
+    if (absentSignature.test(reviewText)) return false;
+    return /(?:specimen[- ]level|appearance|placement|ink|autograph[- ]like|presentation|does\s+not\s+change\s+(?:the\s+)?(?:comic\s+)?identity|same\s+collectible)/i.test(reviewText)
+      && /(?:signature|autograph)/i.test(target)
+      && /(?:signature|autograph)/i.test(candidate);
+  });
+}
+
+/**
  * Strong visual differences must not be bypassed by the metadata-score
  * exception. Certification/serial/barcode/QR values identify individual
  * specimens and are expected to differ between genuine copies; label
@@ -31,6 +57,7 @@ export function hasStrongVisualContradiction(differences: unknown): boolean {
     const candidate = String(difference.candidateObservation ?? '').trim();
     const impact = String(difference.impact ?? '');
     if (!target || !candidate || target.toLowerCase() === candidate.toLowerCase()) return false;
+    if (isNonMaterialComicSignaturePresentationDifference([difference])) return false;
     const materialField = /(?:label|designation|signature|signatures|signed|autograph|grader|grading)/.test(field);
     const reviewText = `${field} ${target} ${candidate} ${impact}`;
     // A reviewer may notice a different label layout or holder presentation

@@ -4,7 +4,7 @@ import { hasCandidateImageReference } from './testAiCandidateImages';
 import { meaningfulMetadataText, metadataBooleanState } from './testAiMetadataValues';
 import { parseComparableGrade, readSourceGradeClaimsFromTitle } from './testAiGradeComparison';
 import { isRetiredTestAiSource } from './testAiRetiredSources';
-import { hasStrongVisualContradiction, highScoreVisualAdmission } from './testAiHighScoreAdmission';
+import { hasStrongVisualContradiction, highScoreVisualAdmission, isNonMaterialComicSignaturePresentationDifference } from './testAiHighScoreAdmission';
 
 export function isCurrentMarketContextSource(input: {
   sourceId?: string | null;
@@ -168,8 +168,11 @@ function highScoreContextAdmission(row: CandidateDisplayRow) {
   const hard = isHardCandidateDisplayException(row) || candidateExecutionReceipt(row)?.hardExclusion === true
     || row.evidenceDisposition === 'rejected_objective_conflict'
     || row.valuationUse?.use?.code === 'FINAL_HARD_EXCLUDED';
-  return highScoreVisualAdmission({ metadataMatchScore: row.metadataMatchScore, visualReviewStatus: row.visualReviewStatus,
-    strongVisualContradiction: row.visualReviewStatus === 'mismatch' || row.visualIdentityResult === 'mismatch'
+  const nonMaterialComicSignaturePresentation = fieldKey(row.category ?? row.identityApproval?.targetFields?.category) === 'comics'
+    && isNonMaterialComicSignaturePresentationDifference(row.visualDifferences);
+  return highScoreVisualAdmission({ metadataMatchScore: row.metadataMatchScore, visualReviewStatus: nonMaterialComicSignaturePresentation ? 'unreadable' : row.visualReviewStatus,
+    strongVisualContradiction: (row.visualReviewStatus === 'mismatch' && !nonMaterialComicSignaturePresentation)
+      || (row.visualIdentityResult === 'mismatch' && !nonMaterialComicSignaturePresentation)
       || hasStrongVisualContradiction(row.visualDifferences), existingHardSafeguard: hard });
 }
 

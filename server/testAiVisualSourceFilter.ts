@@ -44,6 +44,7 @@ import { stampCountryFromTitle } from '../shared/testAiStampCountry';
 import { stampCertificateMetadataFieldText, stampCertificateMetadataText } from "../shared/testAiStampCertificateDate";
 import { isCoinSetMetadataTarget } from '../shared/testAiItemType';
 import { extractIdentityState, extractSignatureNames, identityStateConflicts } from './testAiIdentityState';
+import { isNonMaterialComicSignaturePresentationDifference } from '../shared/testAiHighScoreAdmission';
 import { compareCoinMintMarks, coinMintMarkFromTitle, coinMintMarksFromTitle, isUsCoinMintContext, type CoinMintContext } from '../shared/testAiCoinMint';
 import { coinComparisonComponent, coinComponentReadsField, type CoinComparisonComponent } from "../shared/testAiCoinScoreComponents";
 import { assessSingleCoinIdentity, isWalkingLibertySeries, walkingLibertySeriesFromTitle, isUsCoinEagleVarietyEquivalent, parseCoinCoreIdentities } from '../shared/testAiCoinIdentity';
@@ -2067,6 +2068,13 @@ export function conservativeGradedVisualReviews(
     }
     const confirmedVisualIdentity = evidence?.identityMatches === true || evidence?.artworkMatches === true;
     const canCorrect = (review.verdict === "mismatch" || review.verdict === "unreadable") && safeEvidence && confirmedVisualIdentity;
+    const isComicTarget = normalizedChoice(metadataValue(targetMetadata, "category")) === "comics";
+    if (canCorrect && isComicTarget && isNonMaterialComicSignaturePresentationDifference(review.visualDifferences)) {
+      return withVisualNormalization(review, {
+        verdict: "match", confidence: review.confidence === "low" ? "medium" : review.confidence,
+        rationale: `${review.rationale} The signature appearance or placement differs between copies, but the reviewer identified it as specimen-level variation that does not change the comic identity. The visual match remains eligible for valuation.`,
+      }, "comic_signature_specimen_presentation");
+    }
     if (canCorrect && isVideoGameTarget && hasVideoGameSoftLabelOnlyConflict(rawRationale, targetMetadata)) {
       const identical = hasVideoGameIdenticalLabelEvidence(rawRationale);
       return withVisualNormalization(review, {
