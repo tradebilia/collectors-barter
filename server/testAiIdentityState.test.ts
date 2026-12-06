@@ -117,6 +117,14 @@ describe('universal analyzer identity state', () => {
     })).toEqual(['stan lee', 'todd mcfarlane']);
   });
 
+  it('parses signer names after Signed without requiring the word by', () => {
+    expect(extractSignatureNames({
+      title: 'Amazing Spider-Man #300 CGC 9.6 Signed Todd McFarlane & Stan Lee (1988, Marvel)',
+    })).toEqual(['todd mcfarlane', 'stan lee']);
+    const target = { title: 'Amazing Spider-Man #300 CGC 9.6 Signed', category: 'comics', grade: '9.6', certificationCompany: 'CGC', itemDetails: JSON.stringify({ issueNumber: '300', publisher: 'Marvel', signed: 'Yes', signatures: ['Todd McFarlane', 'Stan Lee'] }) };
+    expect(scoreComparable(target, sale('Amazing Spider-Man #300 CGC 9.6 Signed Todd McFarlane & Stan Lee (1988, Marvel)', 2500)).accepted).toBe(true);
+  });
+
   it('allows one-character signer typos but does not broadly fuzzy-match different people', () => {
     const target = { title: 'Amazing Spider-Man #300 CGC 9.6 Signed', category: 'comics', grade: '9.6', certificationCompany: 'CGC', itemDetails: JSON.stringify({ issueNumber: '300', publisher: 'Marvel', signed: 'Yes', signers: ['David Michelinie'] }) };
     expect(scoreComparable(target, sale('Amazing Spider-Man #300 Marvel CGC 9.6 Signed by David Michelini', 500)).accepted).toBe(true);

@@ -132,7 +132,7 @@ export function extractSignatureNames(input: { title?: string | null; itemDetail
   const explicitKeys = ['signatures', 'signer', 'signers', 'signatureName', 'signatureNames', 'signedBy', 'signedByName', 'autographBy', 'autographNames', 'artistSignature'];
   const names = explicitKeys.flatMap((key) => collectSignatureNames(details[key]));
   names.push(...collectStructuredSignatureNames(details));
-  const titleNames = String(input.title ?? '').match(/\b(?:signed|autograph(?:ed)?)\s+by\s+(.+?)(?=\s+[-–—(]|$)/i)?.[1];
+  const titleNames = String(input.title ?? '').match(/\b(?:signed|autograph(?:ed)?)(?:\s+by)?\s+(.+?)(?=\s+[-–—(]|$)/i)?.[1];
   if (titleNames) names.push(...collectSignatureNames(trimSignatureDescription(titleNames)));
   return [...new Set(names.map((name) => normalizeSignatureName(name)).filter(Boolean))];
 }
