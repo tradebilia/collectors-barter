@@ -1,0 +1,69 @@
+{
+  "category": "comics",
+  "itemType": "single_comic",
+  "schemaVersion": 1,
+  "target": {
+    "title": "Amazing Spider-Man #300 CGC 9.6 Signed Todd McFarlane & Stan Lee",
+    "itemDetails": {
+      "issueNumber": "300",
+      "publisher": "Marvel",
+      "signed": "Yes",
+      "signatures": [
+        "Todd McFarlane",
+        "Stan Lee"
+      ],
+      "labelDesignation": "yellow"
+    },
+    "grade": "9.6",
+    "certificationCompany": "CGC"
+  },
+  "id": "comic-wrong-label-designation",
+  "kind": "known_bad",
+  "reference": {
+    "summary": "Different CGC label designation",
+    "sourceType": "synthetic_policy_case",
+    "sourceNote": "Fixture contains no private marketplace URL or credential."
+  },
+  "candidate": {
+    "title": "Amazing Spider-Man #300 CGC 9.6",
+    "itemDetails": {
+      "issueNumber": "300",
+      "publisher": "Marvel",
+      "signed": "No",
+      "signatures": [],
+      "labelDesignation": "blue"
+    },
+    "grade": "9.6",
+    "certificationCompany": "CGC",
+    "sourceMode": "sold",
+    "metadataMatchScore": 94,
+    "visualReview": {
+      "verdict": "mismatch",
+      "confidence": "high",
+      "rationale": "The target has a yellow signed label and the candidate has a blue unsigned label.",
+      "visualDifferences": [
+        {
+          "field": "label designation",
+          "targetObservation": "CGC yellow signed label",
+          "candidateObservation": "CGC blue label",
+          "impact": "material identity conflict"
+        }
+      ],
+      "visualEvidence": {
+        "identityUnchanged": false
+      }
+    }
+  },
+  "expected": {
+    "identity": "exclude",
+    "destination": "hard_exclusion",
+    "reasonCode": "LABEL_DESIGNATION_CONFLICT",
+    "ui": {
+      "code": "VISUAL_MATERIAL_CONFLICT",
+      "label": "NOT USED \u2014 HARD EXCLUSION",
+      "reasonIncludes": [
+        "hard exclusion"
+      ]
+    }
+  }
+}

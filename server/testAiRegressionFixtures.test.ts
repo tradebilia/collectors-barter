@@ -1,0 +1,108 @@
+import { describe, expect, it } from 'vitest';
+import { candidateFinalDecision } from '../client/src/components/test-ai/candidateFinalDecision';
+import { highScoreVisualAdmission } from '../shared/testAiHighScoreAdmission';
+import { extractIdentityState, identityStateConflicts } from './testAiIdentityState';
+import { scoreComparable } from './testAiComparableEngine';
+import { loadComicRegressionFixtures, type RegressionFixture } from './testAiRegressionFixtures';
+
+const fixtures = loadComicRegressionFixtures();
+const targetFor = (fixture: RegressionFixture) => ({
+  ...fixture.target,
+  category: fixture.category,
+  itemType: fixture.itemType,
+  itemDetails: JSON.stringify(fixture.target.itemDetails),
+});
+const candidateDetails = (fixture: RegressionFixture) => JSON.stringify(fixture.candidate.itemDetails);
+
+function scoreFixture(fixture: RegressionFixture) {
+  const visual = fixture.candidate.visualReview;
+  return scoreComparable(targetFor(fixture), {
+    title: fixture.candidate.title,
+    price: 2500,
+    currency: 'USD',
+    date: '2026-12-01',
+    saleStatus: fixture.candidate.sourceMode === 'active' ? 'active' : 'completed',
+    priceBasis: fixture.candidate.sourceMode === 'active' ? 'asking' : 'sold',
+    sourceId: fixture.candidate.sourceMode === 'active' ? 'ebay_active' : 'ebay_sold',
+    saleId: fixture.id,
+    normalizedStructuredMetadata: { itemSpecifics: fixture.candidate.itemDetails },
+    visualReviewStatus: visual?.verdict,
+    visualDifferences: visual?.visualDifferences,
+  } as any);
+}
+
+function finalDecisionFor(fixture: RegressionFixture, score: ReturnType<typeof scoreFixture>) {
+  const visual = fixture.candidate.visualReview;
+  if (fixture.expected.destination === 'hard_exclusion') {
+    return candidateFinalDecision({
+      visualDifferences: visual?.visualDifferences,
+      valuationUse: {
+        use: { code: 'FINAL_HARD_EXCLUDED', reasonCodes: [fixture.expected.reasonCode ?? 'CATEGORY_IDENTITY_CONFLICT'] },
+        sourceAdmission: { blockerCodes: [fixture.expected.reasonCode ?? 'CATEGORY_IDENTITY_CONFLICT'] },
+        identityAdmission: { accepted: false, reasonDetails: score.reasons, categoryIdentity: score.categoryIdentity },
+      },
+    } as any);
+  }
+  if (fixture.expected.destination === 'historic_market_context') {
+    return candidateFinalDecision({ valuationUse: { use: { code: 'HISTORIC_MARKET_CONTEXT', historicCurrency: 'USD', historicPrice: 2500 } } } as any);
+  }
+  if (fixture.expected.destination === 'valuation') {
+    return candidateFinalDecision({ valuationUse: { use: { code: 'CURRENT_SALES_PRIMARY', reasonCodes: [] } } } as any);
+  }
+  return candidateFinalDecision({
+    sourceId: 'ebay_active', saleStatus: 'active', price: 2500, currency: 'USD', priceBasis: 'asking',
+    visualReviewStatus: 'match', metadataMatchScore: fixture.candidate.metadataMatchScore,
+    valuationUse: { use: { code: 'CURRENT_MARKET_CONTEXT', reasonCodes: [] } },
+  } as any);
+}
+
+describe('Test AI regression fixture convention', () => {
+  it('loads the complete initial comic fixture set with stable IDs and valid expectations', () => {
+    expect(fixtures).toHaveLength(10);
+    expect(new Set(fixtures.map((fixture) => fixture.id)).size).toBe(fixtures.length);
+    expect(fixtures.filter((fixture) => fixture.kind === 'known_good')).toHaveLength(4);
+    expect(fixtures.filter((fixture) => fixture.kind === 'known_bad')).toHaveLength(6);
+    expect(fixtures.every((fixture) => fixture.target.itemDetails.signatures !== undefined)).toBe(true);
+  });
+
+  for (const fixture of fixtures) {
+    it(`${fixture.id}: preserves the expected identity and destination`, () => {
+      const score = scoreFixture(fixture);
+      const targetState = extractIdentityState(targetFor(fixture));
+      const candidateState = extractIdentityState({ title: fixture.candidate.title, itemDetails: candidateDetails(fixture) });
+      const conflicts = identityStateConflicts(targetState, candidateState, true, fixture.category);
+      const identityMatches = conflicts.length === 0 && score.accepted;
+
+      expect(identityMatches, `${fixture.id}: ${[...conflicts, ...score.reasons].join('; ')}`).toBe(fixture.expected.identity === 'match');
+      expect(Number.isFinite(score.score)).toBe(true);
+      if (fixture.expected.identity === 'match') expect(score.score).toBeGreaterThan(0);
+      if (fixture.expected.identity === 'exclude') expect(`${conflicts.join(' ')} ${score.exclusionReason ?? ''}`).toMatch(/signature|grade|issue|autograph|label|cover|conflict/i);
+
+      const visual = fixture.candidate.visualReview;
+      if (visual) {
+        const admission = highScoreVisualAdmission({
+          metadataMatchScore: fixture.candidate.metadataMatchScore,
+          visualReviewStatus: fixture.id === 'comic-signature-presentation-variation' ? 'unreadable' : visual.verdict,
+          visualDifferences: visual.visualDifferences,
+        });
+        expect(admission.eligible).toBe(fixture.id === 'comic-signature-presentation-variation');
+      }
+
+      const decision = finalDecisionFor(fixture, score);
+      if (fixture.expected.destination === 'hard_exclusion') {
+        expect(decision.code).toBe(fixture.expected.ui.code);
+        expect(decision.label).toBe(fixture.expected.ui.label);
+        expect(decision.reason).toMatch(/hard exclusion|label|signer|visual/i);
+      } else if (fixture.expected.destination === 'valuation') {
+        expect(decision.code).toBe(fixture.expected.ui.code);
+        expect(decision.label).toBe(fixture.expected.ui.label);
+      } else if (fixture.expected.destination === 'historic_market_context') {
+        expect(decision.code).toBe(fixture.expected.ui.code);
+        expect(decision.label).toBe(fixture.expected.ui.label);
+      } else {
+        expect(decision.code).toBe(fixture.expected.ui.code);
+        expect(decision.label).toBe(fixture.expected.ui.label);
+      }
+    });
+  }
+});

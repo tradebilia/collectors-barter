@@ -1,0 +1,54 @@
+{
+  "category": "comics",
+  "itemType": "single_comic",
+  "schemaVersion": 1,
+  "target": {
+    "title": "Amazing Spider-Man #300 CGC 9.6 Signed Todd McFarlane & Stan Lee",
+    "itemDetails": {
+      "issueNumber": "300",
+      "publisher": "Marvel",
+      "signed": "Yes",
+      "signatures": [
+        "Todd McFarlane",
+        "Stan Lee"
+      ],
+      "labelDesignation": "yellow"
+    },
+    "grade": "9.6",
+    "certificationCompany": "CGC"
+  },
+  "id": "comic-two-signers-valuation",
+  "kind": "known_good",
+  "reference": {
+    "summary": "Complete two-signer comic match",
+    "sourceType": "user_confirmed",
+    "sourceNote": "Fixture contains no private marketplace URL or credential."
+  },
+  "candidate": {
+    "title": "Amazing Spider-Man #300 Marvel CGC 9.6 Signed Todd McFarlane & Stan Lee",
+    "itemDetails": {
+      "issueNumber": "300",
+      "publisher": "Marvel",
+      "signed": "Yes",
+      "signatures": [
+        "Todd McFarlane",
+        "Stan Lee"
+      ],
+      "labelDesignation": "yellow"
+    },
+    "grade": "9.6",
+    "certificationCompany": "CGC",
+    "sourceMode": "sold",
+    "metadataMatchScore": 95
+  },
+  "expected": {
+    "identity": "match",
+    "destination": "valuation",
+    "reasonCode": "",
+    "ui": {
+      "code": "CURRENT_SALES_PRIMARY",
+      "label": "USED IN VALUATION",
+      "reasonIncludes": []
+    }
+  }
+}

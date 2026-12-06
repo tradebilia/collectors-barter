@@ -1,0 +1,55 @@
+{
+  "category": "comics",
+  "itemType": "single_comic",
+  "schemaVersion": 1,
+  "target": {
+    "title": "Amazing Spider-Man #300 CGC 9.6 Signed Todd McFarlane & Stan Lee",
+    "itemDetails": {
+      "issueNumber": "300",
+      "publisher": "Marvel",
+      "signed": "Yes",
+      "signatures": [
+        "Todd McFarlane",
+        "Stan Lee"
+      ],
+      "labelDesignation": "yellow"
+    },
+    "grade": "9.6",
+    "certificationCompany": "CGC"
+  },
+  "id": "comic-missing-one-signer",
+  "kind": "known_bad",
+  "reference": {
+    "summary": "Candidate proves only one of two target signers",
+    "sourceType": "synthetic_policy_case",
+    "sourceNote": "Fixture contains no private marketplace URL or credential."
+  },
+  "candidate": {
+    "title": "Amazing Spider-Man #300 CGC 9.6 Signed Todd McFarlane",
+    "itemDetails": {
+      "issueNumber": "300",
+      "publisher": "Marvel",
+      "signed": "Yes",
+      "signatures": [
+        "Todd McFarlane"
+      ],
+      "labelDesignation": "yellow"
+    },
+    "grade": "9.6",
+    "certificationCompany": "CGC",
+    "sourceMode": "sold",
+    "metadataMatchScore": 92
+  },
+  "expected": {
+    "identity": "exclude",
+    "destination": "hard_exclusion",
+    "reasonCode": "SIGNER_SET_MISMATCH",
+    "ui": {
+      "code": "FINAL_HARD_EXCLUDED",
+      "label": "NOT USED \u2014 HARD EXCLUSION",
+      "reasonIncludes": [
+        "hard exclusion"
+      ]
+    }
+  }
+}

@@ -1,0 +1,70 @@
+{
+  "category": "comics",
+  "itemType": "single_comic",
+  "schemaVersion": 1,
+  "target": {
+    "title": "Amazing Spider-Man #300 CGC 9.6 Signed Todd McFarlane & Stan Lee",
+    "itemDetails": {
+      "issueNumber": "300",
+      "publisher": "Marvel",
+      "signed": "Yes",
+      "signatures": [
+        "Todd McFarlane",
+        "Stan Lee"
+      ],
+      "labelDesignation": "yellow"
+    },
+    "grade": "9.6",
+    "certificationCompany": "CGC"
+  },
+  "id": "comic-signature-presentation-variation",
+  "kind": "known_good",
+  "reference": {
+    "summary": "Same comic with specimen-level signature presentation variation",
+    "sourceType": "user_confirmed",
+    "sourceNote": "Fixture contains no private marketplace URL or credential."
+  },
+  "candidate": {
+    "title": "Amazing Spider-Man #300 Marvel CGC 9.6 Signed Todd McFarlane & Stan Lee",
+    "itemDetails": {
+      "issueNumber": "300",
+      "publisher": "Marvel",
+      "signed": "Yes",
+      "signatures": [
+        "Todd McFarlane",
+        "Stan Lee"
+      ],
+      "labelDesignation": "yellow"
+    },
+    "grade": "9.6",
+    "certificationCompany": "CGC",
+    "sourceMode": "sold",
+    "metadataMatchScore": 82,
+    "visualReview": {
+      "verdict": "mismatch",
+      "confidence": "high",
+      "rationale": "The review describes a specimen-level signature appearance and placement variation while confirming the same comic identity.",
+      "visualDifferences": [
+        {
+          "field": "signature appearance and placement",
+          "targetObservation": "Gray autograph crosses Venom in the center of the cover.",
+          "candidateObservation": "Gray autograph crosses the lower central figure.",
+          "impact": "specimen-level variation; comic identity unchanged"
+        }
+      ],
+      "visualEvidence": {
+        "identityUnchanged": true
+      }
+    }
+  },
+  "expected": {
+    "identity": "match",
+    "destination": "valuation",
+    "reasonCode": "",
+    "ui": {
+      "code": "CURRENT_SALES_PRIMARY",
+      "label": "USED IN VALUATION",
+      "reasonIncludes": []
+    }
+  }
+}

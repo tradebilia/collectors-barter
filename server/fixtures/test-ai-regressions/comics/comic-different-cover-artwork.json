@@ -1,0 +1,72 @@
+{
+  "category": "comics",
+  "itemType": "single_comic",
+  "schemaVersion": 1,
+  "target": {
+    "title": "Amazing Spider-Man #300 CGC 9.6 Signed Todd McFarlane & Stan Lee",
+    "itemDetails": {
+      "issueNumber": "300",
+      "publisher": "Marvel",
+      "signed": "Yes",
+      "signatures": [
+        "Todd McFarlane",
+        "Stan Lee"
+      ],
+      "labelDesignation": "yellow"
+    },
+    "grade": "9.6",
+    "certificationCompany": "CGC"
+  },
+  "id": "comic-different-cover-artwork",
+  "kind": "known_bad",
+  "reference": {
+    "summary": "Different cover artwork identity",
+    "sourceType": "synthetic_policy_case",
+    "sourceNote": "Fixture contains no private marketplace URL or credential."
+  },
+  "candidate": {
+    "title": "Venom #1 CGC 9.6 Signed Todd McFarlane & Stan Lee",
+    "itemDetails": {
+      "issueNumber": "1",
+      "publisher": "Marvel",
+      "signed": "Yes",
+      "signatures": [
+        "Todd McFarlane",
+        "Stan Lee"
+      ],
+      "labelDesignation": "yellow"
+    },
+    "grade": "9.6",
+    "certificationCompany": "CGC",
+    "sourceMode": "sold",
+    "metadataMatchScore": 90,
+    "visualReview": {
+      "verdict": "mismatch",
+      "confidence": "high",
+      "rationale": "The review identifies a different cover/artwork identity.",
+      "visualDifferences": [
+        {
+          "field": "cover artwork",
+          "targetObservation": "Amazing Spider-Man #300 cover",
+          "candidateObservation": "Different cover artwork",
+          "impact": "material identity conflict"
+        }
+      ],
+      "visualEvidence": {
+        "identityUnchanged": false
+      }
+    }
+  },
+  "expected": {
+    "identity": "exclude",
+    "destination": "hard_exclusion",
+    "reasonCode": "VISUAL_MATERIAL_CONFLICT",
+    "ui": {
+      "code": "VISUAL_MATERIAL_CONFLICT",
+      "label": "NOT USED \u2014 HARD EXCLUSION",
+      "reasonIncludes": [
+        "hard exclusion"
+      ]
+    }
+  }
+}
