@@ -164,7 +164,13 @@ export function TestAiItemAudit({ item, displayItem = item, summary: suppliedSum
     audit.mutate({ item: target, sales: intake.submitted, evidenceSummary: summary }, {
       onSuccess: data => {
         if (!mounted.current || latestKey.current !== key || activeRun.current !== runId || data.side !== 'item_a') return;
-        setReceipt({ key, sources: intake.sources, omitted: intake.omitted, snapshot: data.snapshot,
+        // Keep the original source packets for the evidence-review display.
+        // `intake.sources` is intentionally packet-free because it is the
+        // audit transport projection; using it here made every specialist
+        // packet disappear immediately after Item A completed, including
+        // Hake’s retained context rows. The submitted sales remain exactly
+        // `intake.submitted` and are not broadened by this display choice.
+        setReceipt({ key, sources, omitted: intake.omitted, snapshot: data.snapshot,
           outcome: { side: 'item_a', requestRunId: runId, submitted: intake.submitted,
             finalRows: data.snapshot.profile.comparables, analysisRunId: data.analysisRunId } });
       },
