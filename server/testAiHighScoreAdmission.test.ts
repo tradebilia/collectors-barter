@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { hasStrongVisualContradiction, highScoreVisualAdmission } from '../shared/testAiHighScoreAdmission';
 import { currentMarketContextAdmission } from '../shared/testAiMarketContext';
 import { candidateFinalDecision } from '../client/src/components/test-ai/candidateFinalDecision';
+import { mergeCandidateDisplayGroups } from '../shared/testAiCandidateLedger';
 import { scoreComparable, type ComparableTarget, type MarketSale } from './testAiComparableEngine';
 import { sealCanonicalObservation } from './testAiCanonicalObservation';
 import { normalizeAnalysisMarketSale } from './testAiMarketEvidence';
@@ -106,6 +107,23 @@ describe('high metadata score visual admission policy', () => {
       sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 80,
       visualReviewStatus: 'unreadable', visualDifferences,
     } as any)).toMatchObject({ label: 'NOT USED — HARD EXCLUSION', code: 'VISUAL_MATERIAL_CONFLICT' });
+  });
+
+  it('keeps the hard exclusion after the final display-ledger projection', () => {
+    const visualDifferences = [{
+      field: 'grading designation', targetObservation: 'Yellow CGC Signature Series label',
+      candidateObservation: 'Blue CGC Universal label', impact: 'The grading designation differs.',
+    }, {
+      field: 'signatures', targetObservation: 'Two signatures visible',
+      candidateObservation: 'No signatures visible', impact: 'Important signed-copy attribute is absent.',
+    }];
+    const [projected] = mergeCandidateDisplayGroups([[{
+      sourceId: 'ebay_active', sourceLabel: 'eBay Active', saleStatus: 'active', priceBasis: 'asking',
+      metadataMatchScore: 80, visualReviewStatus: 'unreadable', visualDifferences,
+      displayCorrelation: { side: 'item_a', sourceId: 'ebay_active', runId: 'run-1', occurrenceKey: 'occ-1' },
+    }]], { side: 'item_a', sourceId: 'ebay_active', runId: 'run-1' });
+    expect(projected.visualDifferences).toEqual(visualDifferences);
+    expect(candidateFinalDecision(projected)).toMatchObject({ label: 'NOT USED — HARD EXCLUSION', code: 'VISUAL_MATERIAL_CONFLICT' });
   });
 
   it.each(['certification number', 'certification ID', 'serial number', 'barcode', 'QR code'])('ignores specimen-specific %s differences', (field) => {

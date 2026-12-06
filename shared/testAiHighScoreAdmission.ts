@@ -31,16 +31,19 @@ export function hasStrongVisualContradiction(differences: unknown): boolean {
     const candidate = String(difference.candidateObservation ?? '').trim();
     const impact = String(difference.impact ?? '');
     if (!target || !candidate || target.toLowerCase() === candidate.toLowerCase()) return false;
+    const materialField = /(?:label|designation|signature|signatures|signed|autograph|grader|grading)/.test(field);
     // The visual reviewer emits structured impacts such as
     // "material identity difference", rendered-review wording such as
     // "High: candidate does not match ...", and concise field explanations
     // such as "The grading designation differs" or "signed-copy attribute is
-    // absent". These explicit material-field statements all block the
-    // high-score uncertainty exception.
-    if (!/(?:high|major|material|hard|mandatory|conflict|mismatch|differs|absent)/i.test(impact)) return false;
+    // absent". Explicit disagreement on a grading or signature field is
+    // blocking even if a provider omits the short impact explanation; these
+    // are material identity facts, not presentation-only differences.
     if (/(?:serial|barcode|qr|tracking|certification|certificate|cert)_?(?:id|number)?/.test(field)
       && !/(?:label|designation|signature|autograph)/.test(field)) return false;
-    return /(?:label|designation|signature|signatures|signed|autograph|grader|grading|grade|holder|slab|raw|identity|artwork|cover|edition|variant|form|packaging)/.test(field);
+    if (materialField) return true;
+    if (!/(?:high|major|material|hard|mandatory|conflict|mismatch|differs|absent)/i.test(impact)) return false;
+    return /(?:grade|holder|slab|raw|identity|artwork|cover|edition|variant|form|packaging)/.test(field);
   });
 }
 

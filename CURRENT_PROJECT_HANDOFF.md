@@ -846,3 +846,13 @@ The shared guard now also recognizes explicit `differs` and `absent` wording whe
 Added an exact screenshot-shaped regression covering both concise impacts, the 80/100 threshold, Current Market Context blocking, and final hard-exclusion presentation. Validation passed: focused high-score policy **16/16**, TypeScript no-emit, production build, and `git diff --check`. No database operations, migrations, seeds, destructive scripts, credential changes, production changes, publishing, deployment, or production-domain changes were performed. The isolated development preview remains development-only.
 
 Changed files: `shared/testAiHighScoreAdmission.ts`, `server/testAiHighScoreAdmission.test.ts`, and this handoff.
+
+## 2026-12-06 — Second-round audit: visual conflict must survive final card projection
+
+Rich reported that the same comic still appeared in Current Market Context after the first concise-wording fix. The first fix correctly changed the shared contradiction helper, but its regression tested the helper and a hand-built row only. It did not exercise the final candidate display-ledger projection that supplies the UI card.
+
+The second audit traced the full path: visual review -> `visualDifferences` -> candidate display merge -> `candidateFinalDecision()` -> Current Market Context badge. The guard is now stricter for material identity fields: an explicit disagreement on grading designation, grading, label designation, or signatures blocks high-score admission even if the provider's impact wording is short or missing. Certification-number/ID, serial, barcode, and QR fields remain neutral.
+
+Added a display-ledger regression that projects the exact yellow-label/blue-label and two-signatures/no-signatures observations through `mergeCandidateDisplayGroups()` and verifies the final card decision remains `NOT USED — HARD EXCLUSION`. This follows the prior fixes' lesson that helper tests are insufficient; the final user-facing decision path must be tested. Validation passed: high-score plus current-market visual admission suites **105/105**, TypeScript no-emit, production build, and `git diff --check`. No database operations, migrations, seeds, destructive scripts, credential changes, production changes, publishing, deployment, or production-domain changes were performed.
+
+Changed files: `shared/testAiHighScoreAdmission.ts`, `server/testAiHighScoreAdmission.test.ts`, and this handoff.
