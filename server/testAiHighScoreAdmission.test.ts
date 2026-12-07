@@ -149,8 +149,8 @@ describe('high metadata score visual admission policy', () => {
   it('allows a same-identity holder-label presentation difference', () => {
     const visualDifferences = [{
       field: 'grading holder label',
-      targetObservation: 'A narrow yellow label spans the top of the holder, with 9.6 at the left and a small hologram at the right.',
-      candidateObservation: 'A broad yellow label spans the top of the holder, with a large 9.6 panel at the left and a CGC hologram at the right.',
+      targetObservation: 'A narrow blue label spans the top of the holder, with 9.6 at the left and a small hologram at the right.',
+      candidateObservation: 'A broad blue label spans the top of the holder, with a large 9.6 panel at the left and a CGC hologram at the right.',
       impact: 'Soft holder-label presentation difference; the visible grader and numeric grade match.',
     }];
     expect(hasStrongVisualContradiction(visualDifferences)).toBe(false);
@@ -160,6 +160,20 @@ describe('high metadata score visual admission policy', () => {
     };
     expect(currentMarketContextAdmission(row)).toEqual({ eligible: true, basis: 'high_score_visual_uncertainty' });
     expect(candidateFinalDecision(row)).toMatchObject({ label: 'CURRENT MARKET CONTEXT — HIGH METADATA SCORE', code: 'ACTIVE_HIGH_SCORE_VISUAL_UNCERTAINTY' });
+  });
+
+  it('does not hard-exclude a cosmetic same-blue holder-label width difference without a designation conflict', () => {
+    const visualDifferences = [{
+      field: 'grading holder',
+      targetObservation: 'A holder with dark blue outer edges and a relatively narrow blue CGC label.',
+      candidateObservation: 'A clear holder with a broader blue CGC label.',
+      impact: 'Cosmetic holder presentation difference; no collectible identity conflict.',
+    }];
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(false);
+    expect(currentMarketContextAdmission({
+      ...baseSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 90,
+      visualReviewStatus: 'unreadable', visualDifferences,
+    } as any)).toEqual({ eligible: true, basis: 'high_score_visual_uncertainty' });
   });
 
   it('allows label readability differences when no grade or grader conflict is observed', () => {
@@ -223,6 +237,19 @@ describe('high metadata score visual admission policy', () => {
       targetObservation: 'Yellow CGC Signature Series label.',
       candidateObservation: 'Blue CGC Universal Grade label.',
       impact: 'Soft label presentation difference; the visible grader and numeric grade match, but the designation differs.',
+    }];
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(true);
+  });
+
+  it.each([
+    ['yellow', 'blue'],
+    ['purple', 'blue'],
+  ])('keeps a clearly different %s-versus-%s label color as a hard conflict', (targetColor, candidateColor) => {
+    const visualDifferences = [{
+      field: 'grading holder label',
+      targetObservation: `${targetColor} CGC label with the same holder layout`,
+      candidateObservation: `${candidateColor} CGC label with the same holder layout`,
+      impact: 'Cosmetic holder presentation difference, but the label colors are materially different.',
     }];
     expect(hasStrongVisualContradiction(visualDifferences)).toBe(true);
   });

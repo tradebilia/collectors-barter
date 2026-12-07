@@ -60,8 +60,18 @@ export function isNonMaterialComicHolderLabelPresentationDifference(differences:
     const reviewText = `${field} ${target} ${candidate} ${impact}`;
     const presentationOnly = /(?:non[- ]material|soft|presentation|layout|appearance|readab|design variation)/i.test(reviewText);
     const sameGradeAndGrader = /(?:grade|grader|grading company).{0,80}(?:match|same|consistent|identical|agree)/i.test(reviewText);
-    const materialIdentityLanguage = /(?:designation|signature|autograph|signed|printing|edition|issue|comic identity|material identity|conflict|mismatch|different collectible)/i.test(reviewText);
-    return presentationOnly && sameGradeAndGrader && !materialIdentityLanguage;
+    const colors = (value: string) => new Set(value.toLowerCase().match(/\b(?:blue|yellow|purple|red|green|orange|pink|black|white)\b/g) ?? []);
+    const targetColors = colors(target);
+    const candidateColors = colors(candidate);
+    const sameLabelColorFamily = targetColors.size > 0 && candidateColors.size > 0
+      && targetColors.size === candidateColors.size
+      && [...targetColors].every((color) => candidateColors.has(color));
+    const differentLabelColor = targetColors.size > 0 && candidateColors.size > 0 && !sameLabelColorFamily;
+    const materialIdentityLanguage = /(?:designation|signature|autograph|signed|printing|edition|issue|comic identity|different collectible|grade\s+(?:differs?|mismatch)|grader\s+(?:differs?|mismatch))/i.test(reviewText)
+      || differentLabelColor;
+    const sameColorPresentation = sameLabelColorFamily && /(?:holder|label|slab|presentation|layout|appearance)/i.test(reviewText);
+    return (presentationOnly || sameColorPresentation) && (sameGradeAndGrader || sameColorPresentation)
+      && !materialIdentityLanguage;
   });
 }
 
@@ -82,6 +92,7 @@ export function hasStrongVisualContradiction(differences: unknown): boolean {
     const impact = String(difference.impact ?? '');
     if (!target || !candidate || target.toLowerCase() === candidate.toLowerCase()) return false;
     if (isNonMaterialComicSignaturePresentationDifference([difference])) return false;
+    if (isNonMaterialComicHolderLabelPresentationDifference([difference])) return false;
     const materialField = /(?:label|designation|signature|signatures|signed|autograph|grader|grading|edition|printing|pressing)/.test(field);
     const reviewText = `${field} ${target} ${candidate} ${impact}`;
     // A reviewer may notice a different label layout or holder presentation
