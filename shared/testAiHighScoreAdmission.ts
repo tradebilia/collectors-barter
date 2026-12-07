@@ -42,6 +42,30 @@ export function isNonMaterialComicSignaturePresentationDifference(differences: u
 }
 
 /**
+ * A comic can use a different CGC holder/label layout or photographic
+ * presentation while retaining the same grader and numeric grade. This is a
+ * narrow provider-reconciliation exception; it never covers a designation,
+ * signature, printing, or other comic-identity conflict.
+ */
+export function isNonMaterialComicHolderLabelPresentationDifference(differences: unknown): boolean {
+  if (!Array.isArray(differences) || differences.length === 0) return false;
+  return differences.every((entry) => {
+    if (!entry || typeof entry !== 'object') return false;
+    const difference = entry as Record<string, unknown>;
+    const field = String(difference.field ?? '').trim().toLowerCase();
+    const target = String(difference.targetObservation ?? '').trim();
+    const candidate = String(difference.candidateObservation ?? '').trim();
+    const impact = String(difference.impact ?? '').trim();
+    if (!target || !candidate || !impact || !/(?:holder|label|slab|hologram|presentation|readability)/i.test(field)) return false;
+    const reviewText = `${field} ${target} ${candidate} ${impact}`;
+    const presentationOnly = /(?:non[- ]material|soft|presentation|layout|appearance|readab|design variation)/i.test(reviewText);
+    const sameGradeAndGrader = /(?:grade|grader|grading company).{0,80}(?:match|same|consistent|identical|agree)/i.test(reviewText);
+    const materialIdentityLanguage = /(?:designation|signature|autograph|signed|printing|edition|issue|comic identity|material identity|conflict|mismatch|different collectible)/i.test(reviewText);
+    return presentationOnly && sameGradeAndGrader && !materialIdentityLanguage;
+  });
+}
+
+/**
  * Strong visual differences must not be bypassed by the metadata-score
  * exception. Certification/serial/barcode/QR values identify individual
  * specimens and are expected to differ between genuine copies; label

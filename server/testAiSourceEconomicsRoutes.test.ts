@@ -472,6 +472,45 @@ describe('Stage 6 ACTUAL named source routes and restrictive source-fact sealing
     expect(source.sales).toHaveLength(1);
     expect(boundaries.llm).toHaveBeenCalled();
   });
+  it('admits a completed Goldin comic when visual evidence reconciles only a non-material holder-label presentation difference', async () => {
+    boundaries.specialist.mockResolvedValue(result([row('goldin-comic-holder-label', {
+      sourceId: 'goldin', title: COMIC.title, identityMatched: false, priceBasis: 'closed',
+      buyerPremiumIncluded: true, winningBid: 2500, buyerPremiumPercentage: 20,
+    })]));
+    boundaries.llm.mockResolvedValueOnce({ choices: [{ message: { content: JSON.stringify({ reviews: [{
+      candidateIndex: 0, verdict: 'match', confidence: 'high',
+      rationale: 'The same CGC grader and numeric grade are visible; only the holder-label presentation differs.',
+      visualDifferences: [{ field: 'grading holder-label presentation',
+        targetObservation: 'CGC grader and numeric grade 9.8 match; label layout differs.',
+        candidateObservation: 'CGC grader and numeric grade 9.8 match; alternate label layout.',
+        impact: 'Non-material holder-label presentation variation; grader and numeric grade match.' }],
+      visualEvidence: { slabVisible: true, gradingLabelVisible: true, graderVisible: true, numericGradeVisible: true,
+        gradeMatches: true, rawOrLooseVisible: false, identityMatches: true, artworkMatches: true },
+    }] }) } }] });
+    const source = await caller().getSpecialistMarketplaceData({ ...COMIC, imageUrl: IMAGE, sourceId: 'goldin', visualProvider: 'manus_forge' }) as Row;
+    expect(source.sales).toHaveLength(1);
+    expect(source.context).toHaveLength(0);
+    expect(source.sales[0]).toMatchObject({ evidenceDisposition: 'valuation_eligible', valuationEligible: true,
+      visualReviewStatus: 'match', visualExecution: { state: 'completed' } });
+    expect(source.sales[0].evidenceReasons.join(' ')).toContain('non-material comic holder-label presentation difference');
+  });
+  it('does not use the holder-label exception for a material label designation conflict', async () => {
+    boundaries.specialist.mockResolvedValue(result([row('goldin-comic-label-conflict', {
+      sourceId: 'goldin', title: COMIC.title, identityMatched: false, priceBasis: 'closed',
+      buyerPremiumIncluded: true, winningBid: 2500, buyerPremiumPercentage: 20,
+    })]));
+    boundaries.llm.mockResolvedValueOnce({ choices: [{ message: { content: JSON.stringify({ reviews: [{
+      candidateIndex: 0, verdict: 'match', confidence: 'high', rationale: 'Synthetic material designation conflict.',
+      visualDifferences: [{ field: 'grading label designation', targetObservation: 'CGC yellow Signature Series designation.',
+        candidateObservation: 'CGC blue Universal designation.', impact: 'Material designation conflict.' }],
+      visualEvidence: { slabVisible: true, gradingLabelVisible: true, graderVisible: true, numericGradeVisible: true,
+        gradeMatches: true, rawOrLooseVisible: false, identityMatches: true, artworkMatches: true },
+    }] }) } }] });
+    const source = await caller().getSpecialistMarketplaceData({ ...COMIC, imageUrl: IMAGE, sourceId: 'goldin', visualProvider: 'manus_forge' }) as Row;
+    expect(source.sales).toHaveLength(0);
+    expect(source.context).toHaveLength(1);
+    expect(source.context[0].valuationEligible).toBe(false);
+  });
   it('Goldin image-less non-autograph rows use metadata and completed-sale checks without visual approval', async () => {
     boundaries.llm.mockReset();
     boundaries.specialist.mockResolvedValue(result([row('goldin-no-image', {

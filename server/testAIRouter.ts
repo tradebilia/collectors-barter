@@ -49,6 +49,7 @@ import { autographReplicaReasonFromText } from '../shared/testAiAutographEvidenc
 import { metadataConflictReviewReason } from '../shared/testAiMetadataConflict';
 import { coinSetMaterialMetadataConflicts } from './testAiVisualSourceFilter';
 import { vintageToyCardedCompleteness } from '../shared/testAiVintageToyCompleteness';
+import { isNonMaterialComicHolderLabelPresentationDifference } from '../shared/testAiHighScoreAdmission';
 import { extractCandidateStructuredMetadata, readMetadataValue } from '../shared/testAiMetadataValues';
 import { isAttachedStampPairTarget } from '../shared/testAiStampPair';
 import { computeHipstampMetrics, lookupHipstampListings } from './hipstampMarketData';
@@ -3750,17 +3751,29 @@ export const testAIRouter = router({
         if (record.visualRequirement !== 'required') return record;
         const visualMatch = String(record.visualReviewStatus ?? '').toLowerCase() === 'match'
           && record.visualExecution?.state === 'completed';
-        const eligible = record.completed === true && record.identityMatched === true
+        const holderLabelPresentationOnly = input.category.trim().toLowerCase().replace(/[\s-]+/g, '_') === 'comics'
+          && isNonMaterialComicHolderLabelPresentationDifference(record.visualDifferences);
+        const providerIdentityApproved = record.identityMatched === true || holderLabelPresentationOnly;
+        const eligible = record.completed === true && providerIdentityApproved
           && visualMatch
-          && record.evidenceDisposition !== 'rejected_objective_conflict';
+          && (record.evidenceDisposition !== 'rejected_objective_conflict' || holderLabelPresentationOnly);
         if (eligible) {
           return {
             ...record,
+            ...(holderLabelPresentationOnly ? {
+              visualExecution: {
+                ...record.visualExecution,
+                hardExclusion: false,
+                identity: { ...record.visualExecution?.identity, result: 'approved' },
+              },
+            } : {}),
             evidenceDisposition: 'valuation_eligible',
             valuationEligible: true,
             evidenceReasons: [
               ...(Array.isArray(record.evidenceReasons) ? record.evidenceReasons : []),
-              'Verified Goldin completed USD sale with metadata identity match and completed visual match.',
+              holderLabelPresentationOnly
+                ? 'Verified Goldin completed USD sale with completed visual match; non-material comic holder-label presentation difference reconciled by visual evidence.'
+                : 'Verified Goldin completed USD sale with metadata identity match and completed visual match.',
             ],
           };
         }
@@ -3772,7 +3785,11 @@ export const testAIRouter = router({
             ...(Array.isArray(record.evidenceReasons) ? record.evidenceReasons : []),
             !visualMatch
               ? 'Goldin record did not receive a completed visual match; retained as context-only.'
-              : 'Goldin record did not pass the completed-sale or metadata identity checks; retained as context-only.',
+              : record.completed !== true
+                ? 'Goldin record is not confirmed as a completed sale; retained as context-only.'
+                : record.evidenceDisposition === 'rejected_objective_conflict'
+                  ? 'Goldin record has a material visual identity conflict; retained as context-only.'
+                  : 'Goldin record did not pass the provider metadata identity check; retained as context-only.',
           ],
         };
       });
