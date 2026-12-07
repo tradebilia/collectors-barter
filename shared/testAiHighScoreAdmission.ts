@@ -49,6 +49,7 @@ export function isNonMaterialComicSignaturePresentationDifference(differences: u
  */
 export function isNonMaterialComicHolderLabelPresentationDifference(differences: unknown): boolean {
   if (!Array.isArray(differences) || differences.length === 0) return false;
+  let holderDifferenceFound = false;
   return differences.every((entry) => {
     if (!entry || typeof entry !== 'object') return false;
     const difference = entry as Record<string, unknown>;
@@ -56,9 +57,19 @@ export function isNonMaterialComicHolderLabelPresentationDifference(differences:
     const target = String(difference.targetObservation ?? '').trim();
     const candidate = String(difference.candidateObservation ?? '').trim();
     const impact = String(difference.impact ?? '').trim();
-    if (!target || !candidate || !impact || !/(?:holder|label|slab|hologram|presentation|readability)/i.test(field)) return false;
+    if (!target || !candidate || !impact) return false;
     const reviewText = `${field} ${target} ${candidate} ${impact}`;
     const presentationOnly = /(?:non[- ]material|soft|presentation|layout|appearance|readab|design variation)/i.test(reviewText);
+    const negatedIdentity = /(?:does\s+not\s+affect|no\s+(?:collectible|comic)\s+identity|identity\s+(?:is\s+)?unchanged)/i.test(reviewText);
+    const materialIdentityLanguage = /(?:designation|signature|autograph|signed|printing|edition|issue|different collectible|grade\s+(?:differs?|mismatch)|grader\s+(?:differs?|mismatch))/i.test(reviewText)
+      || (/material\s+identity/i.test(reviewText) && !negatedIdentity);
+    const holderField = /(?:holder|label|slab|hologram|presentation|readability)/i.test(field);
+    // A visual review may include a second soft observation, such as a small
+    // cover-inset color variation, alongside the holder presentation change.
+    // It must not turn the entire review into a hard holder conflict unless it
+    // independently describes a material identity difference.
+    if (!holderField) return presentationOnly && !materialIdentityLanguage;
+    holderDifferenceFound = true;
     const sameGradeAndGrader = /(?:grade|grader|grading company).{0,80}(?:match|same|consistent|identical|agree)/i.test(reviewText);
     const colors = (value: string) => new Set(value.toLowerCase().match(/\b(?:blue|yellow|purple|red|green|orange|pink|black|white)\b/g) ?? []);
     const targetColors = colors(target);
@@ -66,13 +77,17 @@ export function isNonMaterialComicHolderLabelPresentationDifference(differences:
     const sameLabelColorFamily = targetColors.size > 0 && candidateColors.size > 0
       && targetColors.size === candidateColors.size
       && [...targetColors].every((color) => candidateColors.has(color));
+    const clearHolder = (value: string) => /\b(?:clear|transparent|colorless|uncolored)\b/i.test(value);
+    const clearVersusColorPresentation = (clearHolder(target) && candidateColors.size > 0)
+      || (clearHolder(candidate) && targetColors.size > 0);
     const differentLabelColor = targetColors.size > 0 && candidateColors.size > 0 && !sameLabelColorFamily;
-    const materialIdentityLanguage = /(?:designation|signature|autograph|signed|printing|edition|issue|comic identity|different collectible|grade\s+(?:differs?|mismatch)|grader\s+(?:differs?|mismatch))/i.test(reviewText)
-      || differentLabelColor;
-    const sameColorPresentation = sameLabelColorFamily && /(?:holder|label|slab|presentation|layout|appearance)/i.test(reviewText);
+    const materialLabelColorDifference = differentLabelColor && !clearVersusColorPresentation;
+    const sameColorPresentation = (sameLabelColorFamily || clearVersusColorPresentation)
+      && /(?:holder|label|slab|presentation|layout|appearance)/i.test(reviewText);
     return (presentationOnly || sameColorPresentation) && (sameGradeAndGrader || sameColorPresentation)
+      && !materialLabelColorDifference
       && !materialIdentityLanguage;
-  });
+  }) && holderDifferenceFound;
 }
 
 /**

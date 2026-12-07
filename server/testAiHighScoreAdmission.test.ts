@@ -176,6 +176,28 @@ describe('high metadata score visual admission policy', () => {
     } as any)).toEqual({ eligible: true, basis: 'high_score_visual_uncertainty' });
   });
 
+  it('does not hard-exclude blue-toned versus clear holder edges with a soft cover-color variation', () => {
+    const visualDifferences = [
+      {
+        field: 'grading holder',
+        targetObservation: 'The slab has a blue-toned perimeter around the comic and label.',
+        candidateObservation: 'The slab has a mostly clear, thick-edged perimeter around the comic and label.',
+        impact: 'Minor holder appearance difference; does not affect comic identity.',
+      },
+      {
+        field: 'cover inset color',
+        targetObservation: 'The small upper-left character inset appears predominantly blue.',
+        candidateObservation: 'The small upper-left character inset appears predominantly green.',
+        impact: 'Soft color variation in a small cover detail; the main cover artwork corresponds.',
+      },
+    ];
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(false);
+    expect(currentMarketContextAdmission({
+      ...baseSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 80,
+      visualReviewStatus: 'unreadable', visualDifferences,
+    } as any)).toEqual({ eligible: true, basis: 'high_score_visual_uncertainty' });
+  });
+
   it('allows label readability differences when no grade or grader conflict is observed', () => {
     const visualDifferences = [{
       field: 'label readability',
