@@ -25,6 +25,7 @@ import { verifyCanonicalObservation, getVerifiedIdentityApproval } from './testA
 import { normalizeAnalysisMarketSale } from './testAiMarketEvidence';
 import { buildMarketProfile } from './testAiComparableEngine';
 import { buildSoldCompsAnalysisSales } from '../shared/testAiSoldCompsTransport';
+import { candidateFinalDecision } from '../client/src/components/test-ai/candidateFinalDecision';
 
 const NOW = new Date('2026-11-09T12:00:00.000Z');
 const SIGNING_KEY = 'stage6-named-route-synthetic-signing-key-not-a-service-credential';
@@ -100,8 +101,10 @@ function verify(sale: Row) {
   const verified = verifyCanonicalObservation(wire(sale), { now: NOW, signingKey: SIGNING_KEY });
   expect(verified.verified).toBe(true);
   expect(sale.provenance).toMatchObject({ version: '2.9.0', policyVersion: '2.9.0' });
-  expect(sale.identityApproval).toBeUndefined();
-  expect(getVerifiedIdentityApproval(verified.sale, CARD)).toBeNull();
+  if (sale.sourceId !== 'goldin') {
+    expect(sale.identityApproval).toBeUndefined();
+    expect(getVerifiedIdentityApproval(verified.sale, CARD)).toBeNull();
+  }
   return verified.sale;
 }
 function expectHeld(sales: Row[], target: ComparableTarget = CARD) {
@@ -494,6 +497,33 @@ describe('Stage 6 ACTUAL named source routes and restrictive source-fact sealing
       visualReviewStatus: 'match', visualExecution: { state: 'completed' } });
     expect(source.sales[0].evidenceReasons.join(' ')).toContain('non-material comic holder-label presentation difference');
   });
+  it('retains an older approved Goldin comic in Historic Market Context, not current valuation', async () => {
+    boundaries.specialist.mockResolvedValue(result([row('goldin-comic-historic', {
+      sourceId: 'goldin', title: COMIC.title, identityMatched: false, priceBasis: 'closed',
+      buyerPremiumIncluded: true, winningBid: 2500, buyerPremiumPercentage: 20,
+      date: '2024-01-15T00:00:00.000Z',
+    })]));
+    boundaries.llm.mockResolvedValueOnce({ choices: [{ message: { content: JSON.stringify({ reviews: [{
+      candidateIndex: 0, verdict: 'match', confidence: 'high',
+      rationale: 'The same CGC grader and numeric grade are visible; only the holder-label presentation differs.',
+      visualDifferences: [{ field: 'grading holder-label presentation', targetObservation: 'CGC grader and numeric grade 9.8 match; label layout differs.', candidateObservation: 'CGC grader and numeric grade 9.8 match; alternate label layout.', impact: 'Non-material holder-label presentation variation; grader and numeric grade match.' }],
+      visualEvidence: { slabVisible: true, gradingLabelVisible: true, graderVisible: true, numericGradeVisible: true,
+        gradeMatches: true, rawOrLooseVisible: false, identityMatches: true, artworkMatches: true },
+    }] }) } }] });
+    const source = await caller().getSpecialistMarketplaceData({ ...COMIC, imageUrl: IMAGE, sourceId: 'goldin', visualProvider: 'manus_forge' }) as Row;
+    expect(source.sales).toHaveLength(1);
+    const sale = source.sales[0];
+    verify(sale);
+    expect(sale.identityApproval).toBeDefined();
+    const analysisComic = { ...COMIC, approvalTargetImageReference: IMAGE };
+    const normalized = normalizeAnalysisMarketSale(wire(sale), NOW, { signingKey: SIGNING_KEY, target: analysisComic, category: 'comics' });
+    const profile = buildMarketProfile(analysisComic, [normalized.sale], null, NOW);
+    const comparable = profile.comparables[0];
+    expect(comparable.valuationUse?.use.code).toBe('HISTORIC_MARKET_CONTEXT');
+    expect(profile.authoritativeSaleCount).toBe(0);
+    expect(profile.primaryValue).toBeNull();
+    expect(candidateFinalDecision(comparable as any)).toMatchObject({ label: 'HISTORIC MARKET CONTEXT', code: 'HISTORIC_MARKET_CONTEXT' });
+  });
   it('does not use the holder-label exception for a material label designation conflict', async () => {
     boundaries.specialist.mockResolvedValue(result([row('goldin-comic-label-conflict', {
       sourceId: 'goldin', title: COMIC.title, identityMatched: false, priceBasis: 'closed',
@@ -510,6 +540,9 @@ describe('Stage 6 ACTUAL named source routes and restrictive source-fact sealing
     expect(source.sales).toHaveLength(0);
     expect(source.context).toHaveLength(1);
     expect(source.context[0].valuationEligible).toBe(false);
+    const normalized = normalizeAnalysisMarketSale(wire(source.context[0]), NOW, { signingKey: SIGNING_KEY, target: COMIC, category: 'comics' });
+    const profile = buildMarketProfile(COMIC, [normalized.sale], null, NOW);
+    expect(profile.comparables[0]?.valuationUse?.use.code).not.toBe('HISTORIC_MARKET_CONTEXT');
   });
   it('Goldin image-less non-autograph rows use metadata and completed-sale checks without visual approval', async () => {
     boundaries.llm.mockReset();

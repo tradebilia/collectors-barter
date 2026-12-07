@@ -32,7 +32,7 @@ export const OBSERVATION_TOKEN_MAX_AGE_MS = 20 * 60 * 1_000;
 
 export const MERCARI_UNDATED_SALE_POLICY = 'mercari_undated_sold_v1' as const;
 export const MERCARI_REPORTED_SOLD_PRICE_BASIS = 'Sold-Comps Mercari sold=true reported sold price' as const;
-type FinalIdentityAdapterId = 'sold_comps' | 'mercari_sold_comps';
+type FinalIdentityAdapterId = 'sold_comps' | 'goldin' | 'mercari_sold_comps';
 type AdapterId =
   | 'sold_comps'
   | 'mercari_sold_comps'
@@ -230,7 +230,7 @@ export type IdentityApprovalV1 = {
   targetImageReferenceFingerprint: string;
   adapterId: FinalIdentityAdapterId;
   adapterVersion: string;
-  originMarketplace: 'ebay' | 'mercari';
+  originMarketplace: 'ebay' | 'goldin' | 'mercari';
   sourceRecordId: string | null;
   canonicalTransactionId: string;
   sourceFactsHash: string;
@@ -503,17 +503,22 @@ function approvalTransactionFormConflict(target: Pick<IdentityApprovalTargetInpu
 function approvalFactsAreEligible(facts: CanonicalObservationFacts, acquiredAt: string, adapterId: FinalIdentityAdapterId, target: Pick<IdentityApprovalTargetInput, 'category' | 'itemType'>): boolean {
   const date = facts.date ? Date.parse(facts.date) : NaN, acquisition = Date.parse(acquiredAt);
   const mercari = adapterId === 'mercari_sold_comps';
+  const expectedOrigin = mercari ? 'mercari' : adapterId === 'goldin' ? 'goldin' : 'ebay';
   const transactionUsable = mercari ? hasMeaningfulTransactionIdentity({ title: facts.title, price: facts.price, saleId: facts.sourceRecordId })
     || Boolean(facts.canonicalUrl && /^mercari\.com\/us\/item\/m\d+(?:\?|$)/i.test(facts.canonicalUrl)) : usableTransaction(facts);
   const dateEligible = mercari ? facts.date === null && facts.saleDatePolicy === MERCARI_UNDATED_SALE_POLICY
     && facts.completedStatusBasis === MERCARI_REPORTED_SOLD_PRICE_BASIS
     : facts.saleDatePolicy === undefined && Number.isFinite(date) && date <= acquisition;
-  return facts.validationErrors.length === 0 && facts.originMarketplace === (mercari ? 'mercari' : 'ebay')
+  const priceBasisEligible = adapterId === 'goldin' ? facts.priceBasis === 'closed' || facts.priceBasis === 'realized' : facts.priceBasis === 'sold';
+  const evidenceReasonsEligible = adapterId === 'goldin'
+    ? facts.evidenceReasons.every((reason) => /^Verified Goldin completed USD sale with /.test(reason))
+    : facts.evidenceReasons.length === 0;
+  return facts.validationErrors.length === 0 && facts.originMarketplace === expectedOrigin
     && transactionUsable && facts.currency === 'USD' && facts.price !== null && facts.price > 0
     && dateEligible && Number.isFinite(acquisition)
-    && facts.saleStatus === 'completed' && facts.priceBasis === 'sold'
+    && facts.saleStatus === 'completed' && priceBasisEligible
     && facts.visualRequirement === 'required' && facts.visualReviewStatus === 'match' && facts.evidenceDisposition === 'valuation_eligible'
-    && facts.evidenceReasons.length === 0 && !approvalTransactionFormConflict(target, facts.lotQuantity, facts.saleForm);
+    && evidenceReasonsEligible && !approvalTransactionFormConflict(target, facts.lotQuantity, facts.saleForm);
 }
 function metadataTarget(metadata: string): IdentityApprovalTargetInput | null {
   const details = metadata.match(/(?:^|;)\s*fullItemDetails=(.*)$/s)?.[1];
@@ -577,12 +582,12 @@ export type ServerFinalIdentityApprovalOptions = {
   /** Diagnostic callback only. Never changes approval or signing authority. */
   onRejected?: (reason: string) => void;
 };
-/** Server post-Stage-1 record-bound eBay or authorized undated Mercari path. */
+/** Server post-Stage-1 record-bound eBay/Goldin or authorized undated Mercari path. */
 export function createServerFinalIdentityApproval(options: ServerFinalIdentityApprovalOptions): ServerFinalIdentityApproval | null {
   const { sale, target, reviewedTarget, review, targetMetadata } = options;
   const visualIsFinal = options.visualAcceptanceIsFinal === true;
   const reject = (reason: string): null => { options.onRejected?.(reason); return null; };
-  if (sale.sourceId !== 'sold_comps' && sale.sourceId !== 'mercari_sold_comps') return reject('APPROVAL_SOURCE_UNSUPPORTED: source adapter cannot issue this visual approval.');
+  if (sale.sourceId !== 'sold_comps' && sale.sourceId !== 'goldin' && sale.sourceId !== 'mercari_sold_comps') return reject('APPROVAL_SOURCE_UNSUPPORTED: source adapter cannot issue this visual approval.');
   const adapterId = sale.sourceId;
   if (sale.sourceAdapter && sale.sourceAdapter !== adapterId) return reject('APPROVAL_ADAPTER_CONFLICT: source ID and adapter disagree.');
   if (adapterId === 'mercari_sold_comps' && (sale.originMarketplace !== 'mercari' || sale.recency !== 'undated'
@@ -684,7 +689,7 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
     requiredAdjudication, adjudicationCompleted: true,
     targetVersion: IDENTITY_APPROVAL_TARGET_VERSION, targetFields: canonical.fields,
     targetFingerprint: sha256(canonical.serialized), targetImageReferenceFingerprint: picture,
-    adapterId, adapterVersion: CANONICAL_ADAPTER_REGISTRY[adapterId].version, originMarketplace: adapterId === 'mercari_sold_comps' ? 'mercari' : 'ebay',
+    adapterId, adapterVersion: CANONICAL_ADAPTER_REGISTRY[adapterId].version, originMarketplace: adapterId === 'mercari_sold_comps' ? 'mercari' : adapterId === 'goldin' ? 'goldin' : 'ebay',
     sourceRecordId: facts.sourceRecordId, canonicalTransactionId: transactionId(adapterId, facts)!,
     sourceFactsHash: sourceFactsHash(facts), acquiredAt, decidingEvidence: evidence, decidingRationale: rationale, visualDifferences: differences,
     ...(candidate ? { candidateIdentityFields: candidate.fields } : {}),
@@ -721,8 +726,8 @@ function validApproval(approval: IdentityApprovalV1, facts: CanonicalObservation
     || !['high', 'medium'].includes(approval.confidence) || !['initial', 'high_resolution_retry'].includes(approval.decidingPass)
     || typeof approval.requiredAdjudication !== 'boolean' || approval.adjudicationCompleted !== true
     || approval.targetVersion !== IDENTITY_APPROVAL_TARGET_VERSION) return false;
-  if (!['sold_comps', 'mercari_sold_comps'].includes(provenance.adapterId) || approval.adapterId !== provenance.adapterId
-    || approval.adapterVersion !== provenance.adapterVersion || approval.originMarketplace !== (provenance.adapterId === 'mercari_sold_comps' ? 'mercari' : 'ebay')
+  if (!['sold_comps', 'goldin', 'mercari_sold_comps'].includes(provenance.adapterId) || approval.adapterId !== provenance.adapterId
+    || approval.adapterVersion !== provenance.adapterVersion || approval.originMarketplace !== (provenance.adapterId === 'mercari_sold_comps' ? 'mercari' : provenance.adapterId === 'goldin' ? 'goldin' : 'ebay')
     || provenance.originMarketplace !== facts.originMarketplace || approval.originMarketplace !== facts.originMarketplace
     || approval.sourceRecordId !== facts.sourceRecordId || approval.acquiredAt !== provenance.acquiredAt
     || approval.canonicalTransactionId !== transactionId(provenance.adapterId, facts)

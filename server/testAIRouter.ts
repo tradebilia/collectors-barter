@@ -2279,6 +2279,66 @@ export function sealSoldCompsFinalVisualListings<T extends MarketSale>(sales: T[
   });
 }
 
+/** Goldin completed-sale visual issuer. The approval is bound to the exact
+ * mapped row and target/image pair; material conflicts and economic blockers
+ * remain fail-closed just as they do for eBay Sold-Comps. */
+function sealGoldinFinalVisualListings<T extends MarketSale>(sales: T[], context: {
+  target: ComparableTarget;
+  targetMetadata: string;
+  targetImageReference: string;
+  query: string;
+}) {
+  const acquiredAt = new Date();
+  return sales.map((original) => {
+    const sale = prepareSourceTransactionIdentity(original);
+    const row = sale as T & Pick<VisualSourceReview, 'visualEvidence' | 'visualAudit' | 'visualDifferences'>;
+    const audit = row.visualAudit;
+    const confidence = audit?.finalPass === 'high_resolution_retry' ? audit.retryConfidence : audit?.initialConfidence;
+    const review: VisualSourceReview = {
+      candidateIndex: 0,
+      verdict: sale.visualReviewStatus === 'match' || sale.visualReviewStatus === 'rough_match' || sale.visualReviewStatus === 'mismatch'
+        ? sale.visualReviewStatus : 'unreadable',
+      confidence: confidence === 'high' || confidence === 'medium' ? confidence : 'low',
+      rationale: String(sale.visualReviewRationale ?? ''), visualEvidence: row.visualEvidence,
+      visualAudit: audit, visualDifferences: row.visualDifferences,
+    };
+    const reasons = Array.isArray(sale.evidenceReasons)
+      ? sale.evidenceReasons.map((reason) => String(reason ?? '').trim()).filter(Boolean) : [];
+    const securityReasons = reasons.filter((reason) =>
+      /multi-item lot|high-value price safety gate|cancelled|invalid price|unsupported currency|unknown currency/i.test(reason));
+    const restrictiveDisposition = sale.evidenceDisposition === 'omitted_by_cap'
+      || sale.evidenceDisposition === 'not_visually_reviewed_window';
+    const finalVisualAcceptanceCandidate = sale.sourceId === 'goldin'
+      && sale.saleStatus === 'completed' && sale.visualRequirement === 'required'
+      && sale.visualReviewStatus === 'match' && Boolean(audit)
+      && !restrictiveDisposition
+      && sale.evidenceDisposition !== 'rejected_objective_conflict'
+      && (sale.visualExecution as { hardExclusion?: boolean } | undefined)?.hardExclusion !== true;
+    const approvalSale = finalVisualAcceptanceCandidate && securityReasons.length === 0
+      ? { ...sale, evidenceDisposition: 'valuation_eligible' as const }
+      : sale;
+    const approvalFailures: string[] = [];
+    const approval = finalVisualAcceptanceCandidate
+      ? createServerFinalIdentityApproval({ sale: approvalSale, target: context.target, reviewedTarget: context.target,
+          targetImageReference: context.targetImageReference, expectedImageReference: context.targetImageReference,
+          targetMetadata: context.targetMetadata, review, acquiredAt, visualAcceptanceIsFinal: true,
+          onRejected: reason => approvalFailures.push(reason) })
+      : null;
+    const finalApprovalReason = approvalFailures.length
+      ? `Final approval rejected: ${approvalFailures.join('; ')}`
+      : 'Final approval was not issued because the completed visual/economic acceptance conditions were not met.';
+    const sealedSale = sale.visualRequirement === 'required' && !approval
+      ? { ...sale, evidenceReasons: [...new Set([...reasons, finalApprovalReason])],
+          ...(sale.evidenceDisposition === 'valuation_eligible' ? { evidenceDisposition: 'context_only' as const } : {}) }
+      : approval ? approvalSale : sale;
+    const sealed = sealCanonicalObservation('goldin', sealedSale, {
+      acquiredAt, query: context.query, identityApproval: approval ?? undefined,
+      serverOwnedIdentity: typeof sale.saleId === 'string' && sale.saleId.startsWith('server-row:'),
+    });
+    return { ...sealedSale, ...sealed };
+  });
+}
+
 // ─── Router ─────────────────────────────────────────────────────────────────
 export const testAIRouter = router({
   startPayPalComparisonInspection: protectedProcedure
@@ -3802,8 +3862,16 @@ export const testAIRouter = router({
       const valuationRecords = allReviewed.filter((record: any) =>
         record.completed && record.evidenceDisposition === 'valuation_eligible'
       );
-      const sealedReviewed = attachCanonicalProvenance('goldin', allReviewed.map((record) => mapNamedSourceEconomics('goldin', record,
-        { partition: valuationRecords.includes(record) ? 'sales' : 'context' })), { query: result.query });
+      const goldinApprovalTarget: ComparableTarget = {
+        title: input.title, category: input.category, itemType: input.itemType ?? undefined,
+        grade: input.grade ?? undefined, condition: input.condition ?? undefined,
+        certificationCompany: input.certificationCompany ?? undefined, itemDetails: input.itemDetails ?? undefined,
+      };
+      const mappedGoldinRows = allReviewed.map((record) => mapNamedSourceEconomics('goldin', record,
+        { partition: valuationRecords.includes(record) ? 'sales' : 'context' }));
+      const sealedReviewed = sealGoldinFinalVisualListings(mappedGoldinRows, {
+        target: goldinApprovalTarget, targetMetadata, targetImageReference: input.imageUrl ?? '', query: result.query,
+      });
       // Use the post-mapping signed fields for both partitions and all display
       // consumers. The existing final batch audit still verifies provenance,
       // transaction identity, recency and target-specific market relevance.
