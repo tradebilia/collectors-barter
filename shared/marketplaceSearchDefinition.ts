@@ -151,7 +151,7 @@ export function buildMarketplaceSearchDefinition(input: MarketplaceSearchDefinit
   } else if (category === 'comics' && itemType === 'original_art') {
     const queries = buildComicsOriginalArtQueries(input.itemDetails, input.title);
     baseTerms = [queries[0] ?? input.title];
-    fallbackQueries = queries;
+    fallbackQueries = queries.slice(1);
     marketContextOnly = true;
     fieldsUsed.push('artist', 'artwork title / character', 'art type', 'comic title', 'issue number');
   } else if (category === 'sports_cards') {
@@ -233,7 +233,11 @@ export function buildMarketplaceSearchDefinition(input: MarketplaceSearchDefinit
   // The primary query is returned separately as `query`. Keep this list to
   // distinct fallback forms only so adapters and the UI never label the
   // primary query as “Fallback 1”.
-  const mergedFallbacks = filterMonotonicSearchFallbacks(query, unique([...fallbackQueries, ...autographFallbacks, ...standardFallbacks])).slice(0, 10);
+  const explicitOriginalArtLadder = category === 'comics' && itemType === 'original_art';
+  const mergedFallbacks = (explicitOriginalArtLadder
+    ? unique(fallbackQueries)
+    : filterMonotonicSearchFallbacks(query, unique([...fallbackQueries, ...autographFallbacks, ...standardFallbacks])))
+    .slice(0, 10);
 
   return {
     category,

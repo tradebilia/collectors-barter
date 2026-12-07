@@ -1,5 +1,5 @@
 import { buildMarketplaceSearchDefinition, filterMonotonicSearchFallbacks } from '../shared/marketplaceSearchDefinition';
-import { parseTestAiDetails, resolveTestAiDetailValue } from '../shared/testAiCriteria';
+import { isComicsOriginalArt, parseTestAiDetails, resolveTestAiDetailValue } from '../shared/testAiCriteria';
 import { normalizeMarketplaceCandidate, type MarketplaceCandidate, type MarketplaceConditionEvidence } from '../shared/testAiMarketplaceCandidate';
 import { retrieveItemsAttempt, retrievalIssue, unavailableRetrievalAttempt, validateRetrievalRow,
   type RetrievalAttempt, type RetrievalAttemptContext, type RetrievalIssue, type RetrievalRowContract } from '../shared/testAiRetrievalAttempt';
@@ -173,6 +173,11 @@ function stampMercariFallbacks(input: AdditionalSoldCompsInput): string[] {
 
 function queryCandidates(input: AdditionalSoldCompsInput): string[] {
   const definition = buildMarketplaceSearchDefinition(input);
+  if (isComicsOriginalArt(input.itemType) && input.category.trim().toLowerCase().replace(/[- ]+/g, '_') === 'comics') {
+    return [definition.query, ...definition.fallbackQueries]
+      .filter((candidate, index, allCandidates) => candidate && allCandidates.indexOf(candidate) === index)
+      .slice(0, MAX_FALLBACK_QUERIES + 1);
+  }
   const candidates = filterMonotonicSearchFallbacks(definition.query, [
     ...vintageToyMercariFallbacks(input),
     ...definition.fallbackQueries,

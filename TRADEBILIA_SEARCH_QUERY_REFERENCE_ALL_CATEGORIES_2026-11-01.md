@@ -265,7 +265,14 @@ The following sections list every current item type. “Available inventory fiel
 ### Comics / Original Art
 
 **Pipeline status:** Market context; no visual review.  
-**Standard search identity:** Artist Name, Artwork Title / Character, Publisher, Art Type, Comic Title, Issue Number, Medium, Year Created, Signed By Artist, COA Included, Dimensions, Original Published Page, Comic Series, Issue Number, Page Number.
+**Standard search identity:** The marketplace query ladder is intentionally limited to Artist Name + the literal `Original Art` designation + Comic Series + Issue Number, then Artist Name + `Original Art` + Comic Series, then Artist Name + `Original Art` + Character. Other Original Art fields remain available for relevance scoring and context metadata, not these keyword tiers.
+
+**Query hierarchy:**
+1. Artist Name (`artistName`) + `Original Art` + Comic Series (`comicSeries`) + Issue Number (`issueNumber`).
+2. Artist Name (`artistName`) + `Original Art` + Comic Series (`comicSeries`).
+3. Artist Name (`artistName`) + `Original Art` + Character (`artworkTitleCharacter`, with the shared display alias Artwork Title / Character stored as `artworkTitle`).
+
+Missing optional fields are omitted safely; fallback tiers remove or replace criteria rather than adding them. Art Type, Publisher, Medium, year, signatures, COA, dimensions, and page fields remain downstream context/relevance fields.
 
 **Available inventory fields:**
 - **Listing Title** (`listingTitle`) — required.

@@ -150,12 +150,16 @@ describe('Test AI manufacturer criteria', () => {
       title: 'Todd McFarlane original art',
       category: 'comics',
       itemType: 'original_art',
-      itemDetails: { artistName: 'Todd McFarlane', artworkTitle: 'Spider-Man', artType: 'Comic Book Cover Art' },
+      itemDetails: { artistName: 'Todd McFarlane', artworkTitleCharacter: 'Spider-Man', comicSeries: 'Spawn', issueNumber: '300', artType: 'Comic Book Cover Art' },
     });
 
     expect(definition.marketContextOnly).toBe(true);
-    expect(definition.fallbackQueries.length).toBeGreaterThan(1);
-    expect(definition.fieldsUsed).toContain('artist');
+    expect(definition.query).toBe('Todd McFarlane Original Art Spawn 300');
+    expect(definition.fallbackQueries).toEqual([
+      'Todd McFarlane Original Art Spawn',
+      'Todd McFarlane Original Art Spider-Man',
+    ]);
+    expect(definition.fieldsUsed).toEqual(['artist', 'artwork title / character', 'art type', 'comic title', 'issue number']);
   });
 
   it('anchors a movie query to the title when structured fields contain only metadata', () => {

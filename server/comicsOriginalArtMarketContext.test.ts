@@ -3,22 +3,40 @@ import { buildComicsOriginalArtQueries, isComicsOriginalArt } from '../shared/te
 import { buildVisualTargetMetadata, filterVisualSourceCandidates, originalArtMarketRelevanceBand, originalArtMarketRelevanceScore } from './testAiVisualSourceFilter';
 
 describe('Comics Original Art market-context workflow', () => {
-  it('builds broad queries from the approved Original Art fields', () => {
+  it('builds the requested three-tier Original Art query hierarchy', () => {
     const queries = buildComicsOriginalArtQueries({
       artistName: 'Todd McFarlane',
-      artworkTitle: 'Spawn',
+      artworkTitleCharacter: 'Spider-Man',
       artType: 'Comic Book Cover Sketch / Remark',
-      coverSketchComicTitle: 'Spawn',
-      coverSketchIssueNumber: '300',
+      comicSeries: 'Spawn',
+      issueNumber: '300',
     }, 'fallback');
-    expect(queries[0]).toContain('Todd McFarlane');
-    expect(queries[0]).toContain('Comic Book Cover Sketch / Remark');
-    expect(queries[0]).toContain('Spawn');
+    expect(queries).toEqual([
+      'Todd McFarlane Original Art Spawn 300',
+      'Todd McFarlane Original Art Spawn',
+      'Todd McFarlane Original Art Spider-Man',
+    ]);
+    expect(queries[0]).toContain('Original Art');
     expect(queries[0]).toContain('300');
-    expect(queries.length).toBeGreaterThan(2);
+    expect(queries[1]).not.toContain('300');
+    expect(queries[2]).not.toContain('300');
+    expect(queries[0]).not.toContain('Comic Book Cover Sketch');
     expect(isComicsOriginalArt('original_art')).toBe(true);
     expect(isComicsOriginalArt('Original Art')).toBe(true);
     expect(isComicsOriginalArt('single_comic')).toBe(false);
+  });
+
+  it('uses Character as the second fallback identity and handles missing optional fields safely', () => {
+    expect(buildComicsOriginalArtQueries({
+      artistName: 'Todd McFarlane', comicSeries: 'Spawn', issueNumber: '300', artworkTitleCharacter: 'Spider-Man',
+    }, 'fallback')).toEqual([
+      'Todd McFarlane Original Art Spawn 300',
+      'Todd McFarlane Original Art Spawn',
+      'Todd McFarlane Original Art Spider-Man',
+    ]);
+    expect(buildComicsOriginalArtQueries({ artistName: 'Todd McFarlane', artworkTitleCharacter: 'Spider-Man' }, 'fallback'))
+      .toEqual(['Todd McFarlane Original Art', 'Todd McFarlane Original Art Spider-Man']);
+    expect(buildComicsOriginalArtQueries({}, 'fallback')).toEqual(['Original Art']);
   });
 
   it('keeps Original Art candidates as context and makes no visual-review call', async () => {
