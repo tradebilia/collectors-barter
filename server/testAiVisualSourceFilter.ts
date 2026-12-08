@@ -7265,6 +7265,7 @@ export function buildDeclaredIdentityReviews<T extends VisualSourceCandidate>(
     const movieIdentityConflictReason = movieIdentityConflict(targetMetadata, listing);
     const musicIdentityConflictReason = musicIdentityConflict(targetMetadata, listing);
     const pokemonIdentityConflictReason = pokemonIdentityConflict(targetMetadata, listing);
+    const comicsOriginalArtistCountConflictReason = comicsOriginalArtistCountConflict(targetMetadata, listing);
     const materialConflicts = musicMaterialConflicts(targetMetadata, listing, options)
       .filter((materialConflict) => {
         const vintageToy = normalizedChoice(metadataValue(targetMetadata, "category")) === "vintage_toys";
@@ -7290,9 +7291,9 @@ export function buildDeclaredIdentityReviews<T extends VisualSourceCandidate>(
         }
         return true;
       });
-    const fieldConflict = distributionConflict || facsimileConflict || Boolean(packagingConflict) || Boolean(gradingStateConflict) || Boolean(productFormConflict) || Boolean(sportsCardConflict) || Boolean(sportsCardSetConflictReason) || Boolean(sportsCardUnopenedProductConflictReason) || Boolean(mediaConditionConflict) || Boolean(completenessConflict) || Boolean(vintageToyIdentityConflictReason) || Boolean(compoundNumberConflict) || Boolean(comicSingleIdentityConflictReason) || Boolean(coinSingleIdentityConflictReason) || Boolean(coinSetIdentityConflictReason) || Boolean(paperMoneyIdentityConflictReason) || Boolean(stampsIdentityConflictReason) || Boolean(disneyPinsIdentityConflictReason) || Boolean(videoGameIdentityConflictReason) || Boolean(movieIdentityConflictReason) || Boolean(musicIdentityConflictReason) || Boolean(pokemonIdentityConflictReason) || materialConflicts.length > 0;
+    const fieldConflict = distributionConflict || facsimileConflict || Boolean(packagingConflict) || Boolean(gradingStateConflict) || Boolean(productFormConflict) || Boolean(sportsCardConflict) || Boolean(sportsCardSetConflictReason) || Boolean(sportsCardUnopenedProductConflictReason) || Boolean(mediaConditionConflict) || Boolean(completenessConflict) || Boolean(vintageToyIdentityConflictReason) || Boolean(compoundNumberConflict) || Boolean(comicSingleIdentityConflictReason) || Boolean(coinSingleIdentityConflictReason) || Boolean(coinSetIdentityConflictReason) || Boolean(paperMoneyIdentityConflictReason) || Boolean(stampsIdentityConflictReason) || Boolean(disneyPinsIdentityConflictReason) || Boolean(videoGameIdentityConflictReason) || Boolean(movieIdentityConflictReason) || Boolean(musicIdentityConflictReason) || Boolean(pokemonIdentityConflictReason) || Boolean(comicsOriginalArtistCountConflictReason) || materialConflicts.length > 0;
     if (!conflict && !fieldConflict) return [];
-    const reason = gradingStateConflict ?? sportsCardUnopenedProductConflictReason ?? sportsCardSetConflictReason ?? productFormConflict ?? sportsCardConflict ?? mediaConditionConflict ?? completenessConflict ?? vintageToyIdentityConflictReason ?? compoundNumberConflict ?? comicSingleIdentityConflictReason ?? coinSingleIdentityConflictReason ?? coinSetIdentityConflictReason ?? paperMoneyIdentityConflictReason ?? stampsIdentityConflictReason ?? disneyPinsIdentityConflictReason ?? videoGameIdentityConflictReason ?? movieIdentityConflictReason ?? musicIdentityConflictReason ?? pokemonIdentityConflictReason ?? packagingConflict ?? (materialConflicts.length > 0
+    const reason = gradingStateConflict ?? sportsCardUnopenedProductConflictReason ?? sportsCardSetConflictReason ?? productFormConflict ?? sportsCardConflict ?? mediaConditionConflict ?? completenessConflict ?? vintageToyIdentityConflictReason ?? compoundNumberConflict ?? comicSingleIdentityConflictReason ?? coinSingleIdentityConflictReason ?? coinSetIdentityConflictReason ?? paperMoneyIdentityConflictReason ?? stampsIdentityConflictReason ?? disneyPinsIdentityConflictReason ?? videoGameIdentityConflictReason ?? movieIdentityConflictReason ?? musicIdentityConflictReason ?? pokemonIdentityConflictReason ?? packagingConflict ?? comicsOriginalArtistCountConflictReason ?? (materialConflicts.length > 0
       ? metadataConflictReviewReason(materialConflicts)
       : distributionConflict
       ? `Distribution Type is ${targetDistribution === "direct" ? "Direct" : "Newsstand"}, but the title explicitly declares ${distributionPhrase}.`
@@ -9104,6 +9105,27 @@ function comicsOriginalIdentityAssessment(listing: VisualSourceCandidate, target
   const witness: ScoreEvidence | null = selected && structuredStatus === 'match' ? { field: selected.originalField, value: scalar(selected), source: 'structured' }
     : titleStatus === 'match' ? { field: component, value: title, source: 'title' } : null;
   return { predicate: scoreMatch(status === 'unknown' ? null : status === 'match', witness), status, targetObservations, candidateObservations, compare };
+}
+function comicsOriginalArtistCountConflict(targetMetadata: string, listing: VisualSourceCandidate): string | null {
+  if (normalizedChoice(metadataValue(targetMetadata, 'category')) !== 'comics'
+    || targetItemTypeValue(targetMetadata) !== 'original_art') return null;
+  const details = extractTargetItemDetails(targetMetadata);
+  const targetArtist = meaningfulMetadataText(firstMeaningfulValue(details.artistName, details.artist, details.creator));
+  if (!targetArtist || /^unknown$/i.test(targetArtist)) return null;
+  const title = canonicalCandidateTitle(listing);
+  if (!titleContainsValue(title, targetArtist)) return null;
+  const escapedTarget = targetArtist.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+  const artistAttributionWithConjunction = new RegExp(
+    `\\b(?:by|art\\s+by|drawn\\s+by|inked\\s+by|pencilled?\\s+by)\\b[^#|;]{0,100}(?:\\band\\b|&)[^#|;]{0,100}`,
+    'i',
+  );
+  const additionalArtistBeforeAfter = new RegExp(
+    `\\bOriginal\\s+Art\\b[^#|;]{2,100}\\bafter\\s+${escapedTarget}\\b`,
+    'i',
+  );
+  return artistAttributionWithConjunction.test(title) || additionalArtistBeforeAfter.test(title)
+    ? 'Original Art artist count differs: candidate title identifies an additional artist while the target has one artist.'
+    : null;
 }
 function comicGradeMatches(targetMetadata: string, candidate: NormalizedVisualSourceCandidate): ScorePredicate {
   return coinNumericGradeMatches(targetMetadata, candidate);

@@ -1,3 +1,9 @@
+## 2026-12-07 — Hard-exclude Original Art titles with an additional artist
+
+For Comics / Original Art, issue-number differences remain soft because issue number is a ranking preference. Artist identity is different: when the target declares one artist and the candidate title explicitly identifies an additional artist, the candidate is a material identity conflict and must be hard-excluded before any downstream review. Added a narrowly scoped detector for common title forms such as `Original Art ... after Target Artist` and `by Artist & Artist`. A single-artist title remains eligible for Original Art market context, and ordinary Comics / Single Comic behavior is unchanged.
+
+Added regressions for the reported `after` form, ampersand-separated artist names, a single-artist control, and ordinary-Comics scope isolation. Focused Original Art/active-route/marketplace/visual identity tests pass **12/12**, `pnpm check`, `pnpm build`, and `git diff --check` pass. No production deployment, database write, migration, seed, destructive operation, or production configuration change was performed.
+
 ## 2026-12-07 — Bypass the remaining outer issue filter for Comics / Original Art
 
 The eBay Active route still had a second, outer `filterListingsByNumber()` gate that ran before the shared Original Art context-only path. That gate was the reason a candidate such as issue 190 against target issue 189 was still labeled `NOT USED — HARD EXCLUSION`. Scoped the bypass to `isComicsOriginalArt(input.itemType)` in both eBay Active and Sold-Comps: Original Art now proceeds through the year/source pipeline regardless of issue mismatch, while ordinary Comics / Single Comic and all other categories retain their existing number hard filters. The shared Original Art branch continues to retain candidates as market context and explicitly prevents visual comparisons.

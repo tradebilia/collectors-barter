@@ -4742,6 +4742,21 @@ describe("visual source filter", () => {
     expect(reviews.map((review) => review.rationale).join(" ")).toContain("Comic signature state differs");
   });
 
+  it("hard-excludes Original Art when the candidate title names an additional artist", () => {
+    const metadata = `title=Spectacular Spider-Man original art; category=comics; itemType=original_art; fullItemDetails=${JSON.stringify({
+      artistName: "Sal Buscema", comicSeries: "Spectacular Spider-Man", issueNumber: "189",
+    })}`;
+    const result = buildDeclaredIdentityReviews([{
+      title: "Spectacular Spider-Man #200 Original Art Ernaga Desm... after Sal Buscema",
+    }], metadata);
+    expect(result[0]).toMatchObject({ verdict: "mismatch", confidence: "high" });
+    expect(result[0]?.rationale).toContain("artist count differs");
+    expect(buildDeclaredIdentityReviews([{ title: "Spectacular Spider-Man Original Art by Sal Buscema & John Romita" }], metadata)[0]?.rationale).toContain("artist count differs");
+    expect(buildDeclaredIdentityReviews([{ title: "Spectacular Spider-Man #200 Original Art after Sal Buscema" }], metadata)).toEqual([]);
+    const singleComicMetadata = `title=Spectacular Spider-Man; category=comics; itemType=single_comic; fullItemDetails=${JSON.stringify({ artistName: "Sal Buscema" })}`;
+    expect(buildDeclaredIdentityReviews([{ title: "Spectacular Spider-Man #200 Original Art Ernaga Desm... after Sal Buscema" }], singleComicMetadata)).toEqual([]);
+  });
+
   it("treats an unspecified comic target printing as the conventional 1st printing", () => {
     const metadata = `title=Star Wars #1 CGC 9.8; category=comics; itemType=single_comic; fullItemDetails=${JSON.stringify({
       comicTitle: "Star Wars", issueNumber: "1", publisher: "Marvel",
