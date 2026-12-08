@@ -2762,6 +2762,18 @@ function comicSignatureTitleEvidence(title: string, targetValue: string): { valu
     status: conflicts.length ? 'different' : 'match',
   };
 }
+function originalArtSignedByArtistTitleEvidence(title: string): { value: string; status: MetadataFieldComparison['status'] } {
+  // Negative language must win before the positive check. “Signed edition”
+  // is a product/edition phrase, not evidence that the artwork itself is
+  // signed by the artist.
+  if (/\b(?:unsigned|not\s+signed|no\s+(?:signature|autograph)|without\s+(?:a\s+)?(?:signature|autograph))\b/i.test(title)) {
+    return { value: 'No (detected in title)', status: 'match' };
+  }
+  if (/\b(?:signed\s+by\b|autographed\b|signed\b(?!\s+edition\b))/i.test(title)) {
+    return { value: 'Yes (detected in title)', status: 'match' };
+  }
+  return { value: 'Unknown', status: 'unknown' };
+}
 function comparisonComparable(value: string): string {
   return normalizeComparableNumberWords(value.toLowerCase()).replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
 }
@@ -4296,6 +4308,7 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
     "year",
   ]);
   if (category === 'comics') keys.add('signatures');
+  if (originalArtContext) keys.add('signedByArtist');
   if (isBoardGameTarget) {
     keys.add("gamePuzzleName");
     keys.add("completeness");
@@ -4436,7 +4449,9 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
         ? (musicItemTypeLabel(targetDetails.format) || musicItemTypeLabel(targetType) || undefined)?.replace(/\b\w/g, (letter) => letter.toUpperCase())
         : category === "music" && /^(?:condition|mediaCondition)$/i.test(key)
         ? firstMeaningfulValue(targetDetails.condition, targetDetails.mediaCondition, metadataValue(targetMetadata, key), resolvedVisualFieldValue(metadataValue(targetMetadata, key), targetDetails, key))
-	        : category === "autographs" && /^(?:authenticationIncluded|authenticated|authenticationStatus|isAuthenticated)$/i.test(key)
+        : originalArtContext && /^(?:signedByArtist|signed|isSigned)$/i.test(key)
+        ? firstMeaningfulValue(targetDetails.signedByArtist, targetDetails.signed, targetDetails.isSigned, metadataValue(targetMetadata, key))
+        : category === "autographs" && /^(?:authenticationIncluded|authenticated|authenticationStatus|isAuthenticated)$/i.test(key)
 	        ? targetType === 'collection_lot' ? firstMeaningfulValue(targetDetails.authenticationIncluded, targetDetails.authenticated, targetDetails.authenticationStatus, targetDetails.isAuthenticated) : autographTargetAuthenticationState(targetDetails)
         : movieIdentity
         ? firstMeaningfulValue(targetDetails.title, targetDetails.movieTitle, extractTargetTitle(targetMetadata))
@@ -4473,6 +4488,8 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
           : singleCoinComponent ? singleCoinOriginalConflict
             ? `Conflicted (${singleCoinComponent.fieldKey}=${coinStructured?.value ?? 'Unknown'}; contrary=${singleCoinOriginalConflict})`
             : comparisonValue(coinStructured?.value)
+          : originalArtContext && /^(?:signedByArtist|signed|isSigned)$/i.test(key)
+          ? comparisonValue(firstMeaningfulValue(candidateDetails.signedByArtist, candidateDetails.signed, candidateDetails.isSigned))
           : comparisonCandidateFieldValue(listing, candidateDetails, key, comparisonCategory)));
           if (category === 'stamps' && !/^(?:certificationCompany|gradingCompany|grader)$/i.test(key)
             && /\bPSE\b[\s\S]*\d+\s*\/\s*\d+/i.test(candidateValue)) candidateValue = 'Unknown';
@@ -4488,6 +4505,8 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
 		            ? `${coinSetDisplayValue(coinSetField, coinSetTitle.value)} (detected in title)` : 'Unknown'
 		            : usMintContext && key === 'mintMark' ? mintTitle ? `${mintTitle.value} (detected in title)` : 'Unknown'
               : singleCoinCapturedTitle !== undefined ? singleCoinCapturedTitle ? `${singleCoinCapturedTitle} (detected in title)` : 'Unknown'
+              : originalArtContext && /^(?:signedByArtist|signed|isSigned)$/i.test(key)
+                ? originalArtSignedByArtistTitleEvidence(canonicalCandidateTitle(listing)).value
               : comparisonTitleDerivedValue(listing, key, targetValue, comparisonCategory,
             /^(?:isgraded|graded|gradingstatus|gradingstate)$/.test(normalizedFieldKey(key)) ? explicitScoreGradingStates(targetMetadata, listing).candidateIdentityValues
               : category === "music" && /^(?:condition|mediaCondition)$/i.test(key) ? musicTargetConditionIdentityValues(targetMetadata) : [], targetDetails.country ?? targetDetails.issuingCountry, stampPair.targetPair, targetType);
@@ -4523,7 +4542,10 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
                 ? { ...fieldContribution!, matched: false, structured: false, titleDerived: false, awardedPoints: 0, awards: [], sources: [], scoringEvidence: [], reasons: [] }
                 : toyAssessment && toyAssessment.status !== 'match' && fieldContribution
                   ? { ...fieldContribution, structured: false, titleDerived: false } : fieldContribution;
-          const titleDerivedStatus = comicSignatureTitle ? comicSignatureTitle.status
+          const originalArtSignedTitle = originalArtContext && /^(?:signedByArtist|signed|isSigned)$/i.test(key)
+            ? originalArtSignedByArtistTitleEvidence(canonicalCandidateTitle(listing)) : null;
+          const titleDerivedStatus = originalArtSignedTitle ? originalArtSignedTitle.status
+            : comicSignatureTitle ? comicSignatureTitle.status
             : states?.candidate.state === 'conflicted' || states?.target.state === 'conflicted'
 	            ? 'unknown' : toyAssessment ? toyAssessment.titleStatus : singleCoinComponent?.fieldKey === 'coinTitleSeriesType' && coreIdentity ? coreIdentity.titleStatus
               : coinSetField ? coinSetComparisonStatus(coinSetField, coinSetTarget, coinSetTitle?.value)
@@ -7219,6 +7241,16 @@ export function buildDeclaredIdentityReviews<T extends VisualSourceCandidate>(
   const targetDistribution = normalizedChoice(targetDetails.distributionType);
   return listings.flatMap((listing, candidateIndex) => {
     const title = canonicalCandidateTitle(listing);
+    const originalArtTarget = normalizedChoice(metadataValue(targetMetadata, 'category')) === 'comics'
+      && targetItemTypeValue(targetMetadata) === 'original_art';
+    const targetSignedValue = firstMeaningfulValue(
+      targetDetails.signedByArtist,
+      targetDetails.signed,
+      targetDetails.isSigned,
+      originalArtTarget ? extractTargetTitle(targetMetadata) : '',
+    );
+    const originalArtTargetSigned = originalArtTarget ? signedState(`signed ${String(targetSignedValue)}`) : 'unknown';
+    const originalArtCandidateSigned = originalArtTarget ? signedState(sourceText(normalizeVisualSourceCandidate(listing))) : 'unknown';
     // Movie listings commonly add a release label such as "Special Edition"
     // while the target record leaves edition blank. That is a soft difference:
     // send the candidate to image review and let the visual result decide.
@@ -7230,6 +7262,11 @@ export function buildDeclaredIdentityReviews<T extends VisualSourceCandidate>(
       // create a hard exclusion before visual review.
       if (isVideoGameTarget) return false;
       if (isMovieTarget && pattern.source.includes('edition')) return false;
+      // Original Art has a dedicated Signed By Artist field. When that field
+      // explicitly agrees with the title, do not relabel the same state as a
+      // generic declared variant; an opposite state remains material below.
+      if (originalArtTarget && pattern.source.includes('signed')
+        && originalArtTargetSigned !== 'unknown' && originalArtCandidateSigned === originalArtTargetSigned) return false;
       // Comic inventory convention: when the target does not specify a
       // printing, it means the standard first printing. Do not reject a
       // candidate that states that conventional value; explicit target
@@ -7269,6 +7306,11 @@ export function buildDeclaredIdentityReviews<T extends VisualSourceCandidate>(
     const pokemonIdentityConflictReason = pokemonIdentityConflict(targetMetadata, listing);
     const comicsOriginalArtistCountConflictReason = comicsOriginalArtistCountConflict(targetMetadata, listing);
     const comicsOriginalArtistMissingConflictReason = comicsOriginalArtistMissingConflict(targetMetadata, listing);
+    const comicsOriginalSignedArtistConflictReason = comicsOriginalSignedArtistConflict(targetMetadata, listing);
+    const originalArtSignatureConflictReason = originalArtTarget && originalArtTargetSigned !== 'unknown'
+      && originalArtCandidateSigned !== 'unknown' && originalArtTargetSigned !== originalArtCandidateSigned
+      ? `Original Art signature state differs: target is explicitly ${originalArtTargetSigned === 'yes' ? 'signed by the artist' : 'not signed by the artist'}, but the candidate explicitly declares the opposite.`
+      : null;
     const materialConflicts = musicMaterialConflicts(targetMetadata, listing, options)
       .filter((materialConflict) => {
         const vintageToy = normalizedChoice(metadataValue(targetMetadata, "category")) === "vintage_toys";
@@ -7294,9 +7336,9 @@ export function buildDeclaredIdentityReviews<T extends VisualSourceCandidate>(
         }
         return true;
       });
-    const fieldConflict = distributionConflict || facsimileConflict || Boolean(packagingConflict) || Boolean(gradingStateConflict) || Boolean(productFormConflict) || Boolean(sportsCardConflict) || Boolean(sportsCardSetConflictReason) || Boolean(sportsCardUnopenedProductConflictReason) || Boolean(mediaConditionConflict) || Boolean(completenessConflict) || Boolean(vintageToyIdentityConflictReason) || Boolean(compoundNumberConflict) || Boolean(comicSingleIdentityConflictReason) || Boolean(coinSingleIdentityConflictReason) || Boolean(coinSetIdentityConflictReason) || Boolean(paperMoneyIdentityConflictReason) || Boolean(stampsIdentityConflictReason) || Boolean(disneyPinsIdentityConflictReason) || Boolean(videoGameIdentityConflictReason) || Boolean(movieIdentityConflictReason) || Boolean(musicIdentityConflictReason) || Boolean(pokemonIdentityConflictReason) || Boolean(comicsOriginalArtistCountConflictReason) || Boolean(comicsOriginalArtistMissingConflictReason) || materialConflicts.length > 0;
+    const fieldConflict = distributionConflict || facsimileConflict || Boolean(packagingConflict) || Boolean(gradingStateConflict) || Boolean(productFormConflict) || Boolean(sportsCardConflict) || Boolean(sportsCardSetConflictReason) || Boolean(sportsCardUnopenedProductConflictReason) || Boolean(mediaConditionConflict) || Boolean(completenessConflict) || Boolean(vintageToyIdentityConflictReason) || Boolean(compoundNumberConflict) || Boolean(comicSingleIdentityConflictReason) || Boolean(originalArtSignatureConflictReason) || Boolean(comicsOriginalSignedArtistConflictReason) || Boolean(coinSingleIdentityConflictReason) || Boolean(coinSetIdentityConflictReason) || Boolean(paperMoneyIdentityConflictReason) || Boolean(stampsIdentityConflictReason) || Boolean(disneyPinsIdentityConflictReason) || Boolean(videoGameIdentityConflictReason) || Boolean(movieIdentityConflictReason) || Boolean(musicIdentityConflictReason) || Boolean(pokemonIdentityConflictReason) || Boolean(comicsOriginalArtistCountConflictReason) || Boolean(comicsOriginalArtistMissingConflictReason) || materialConflicts.length > 0;
     if (!conflict && !fieldConflict) return [];
-    const reason = gradingStateConflict ?? sportsCardUnopenedProductConflictReason ?? sportsCardSetConflictReason ?? productFormConflict ?? sportsCardConflict ?? mediaConditionConflict ?? completenessConflict ?? vintageToyIdentityConflictReason ?? compoundNumberConflict ?? comicSingleIdentityConflictReason ?? coinSingleIdentityConflictReason ?? coinSetIdentityConflictReason ?? paperMoneyIdentityConflictReason ?? stampsIdentityConflictReason ?? disneyPinsIdentityConflictReason ?? videoGameIdentityConflictReason ?? movieIdentityConflictReason ?? musicIdentityConflictReason ?? pokemonIdentityConflictReason ?? packagingConflict ?? comicsOriginalArtistCountConflictReason ?? comicsOriginalArtistMissingConflictReason ?? (materialConflicts.length > 0
+    const reason = gradingStateConflict ?? sportsCardUnopenedProductConflictReason ?? sportsCardSetConflictReason ?? productFormConflict ?? sportsCardConflict ?? mediaConditionConflict ?? completenessConflict ?? vintageToyIdentityConflictReason ?? compoundNumberConflict ?? comicSingleIdentityConflictReason ?? originalArtSignatureConflictReason ?? comicsOriginalSignedArtistConflictReason ?? coinSingleIdentityConflictReason ?? coinSetIdentityConflictReason ?? paperMoneyIdentityConflictReason ?? stampsIdentityConflictReason ?? disneyPinsIdentityConflictReason ?? videoGameIdentityConflictReason ?? movieIdentityConflictReason ?? musicIdentityConflictReason ?? pokemonIdentityConflictReason ?? packagingConflict ?? comicsOriginalArtistCountConflictReason ?? comicsOriginalArtistMissingConflictReason ?? (materialConflicts.length > 0
       ? metadataConflictReviewReason(materialConflicts)
       : distributionConflict
       ? `Distribution Type is ${targetDistribution === "direct" ? "Direct" : "Newsstand"}, but the title explicitly declares ${distributionPhrase}.`
@@ -9141,6 +9183,19 @@ function comicsOriginalArtistMissingConflict(targetMetadata: string, listing: Vi
   const title = canonicalCandidateTitle(listing);
   if (candidateArtist || titleContainsValue(title, targetArtist)) return null;
   return 'Original Art artist is unknown: the candidate does not identify an artist in its structured metadata or title.';
+}
+function comicsOriginalSignedArtistConflict(targetMetadata: string, listing: VisualSourceCandidate): string | null {
+  if (normalizedChoice(metadataValue(targetMetadata, 'category')) !== 'comics'
+    || targetItemTypeValue(targetMetadata) !== 'original_art') return null;
+  const details = extractTargetItemDetails(targetMetadata);
+  const targetArtist = meaningfulMetadataText(firstMeaningfulValue(details.artistName, details.artist, details.creator));
+  if (!targetArtist || /^unknown$/i.test(targetArtist)) return null;
+  const candidateNames = extractSignatureNames({ title: canonicalCandidateTitle(listing), itemDetails: JSON.stringify(candidateStructuredDetails(listing)) });
+  if (!candidateNames.length) return null;
+  const targetComparable = comicTitleComparable(targetArtist);
+  return candidateNames.some(name => !comicTitleComparable(name).includes(targetComparable) && !targetComparable.includes(comicTitleComparable(name)))
+    ? `Original Art signed artist differs: target artist is ${targetArtist}, but the candidate title names ${candidateNames.join(', ')} as the signer.`
+    : null;
 }
 function comicGradeMatches(targetMetadata: string, candidate: NormalizedVisualSourceCandidate): ScorePredicate {
   return coinNumericGradeMatches(targetMetadata, candidate);

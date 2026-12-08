@@ -4804,6 +4804,56 @@ describe("visual source filter", () => {
     expect(buildDeclaredIdentityReviews([{ title: "The Amazing Spider-Man #238 Signed CGC 9.6" }], metadata)[0]?.rationale).toContain("signature state differs");
   });
 
+  it("derives Original Art Signed By Artist = Yes from generic and named title evidence", () => {
+    const metadata = `title=The Spectacular Spider-Man Original Art; category=comics; itemType=original_art; fullItemDetails=${JSON.stringify({
+      artistName: "Sal Buscema", signedByArtist: "yes",
+    })}`;
+    for (const title of [
+      "The Spectacular Spider-Man Original Art by Sal Buscema Signed",
+      "The Spectacular Spider-Man Original Art Signed by Sal Buscema",
+    ]) {
+      const row = buildMetadataFieldComparisons(metadata, { title }).find((entry) => entry.fieldKey === "signedByArtist");
+      expect(row).toMatchObject({
+        targetValue: "yes",
+        titleDerivedValue: "Yes (detected in title)",
+        titleDerivedStatus: "match",
+        status: "match",
+      });
+    }
+  });
+
+  it("derives Original Art Signed By Artist = No from explicit negative title wording", () => {
+    const metadata = `title=The Spectacular Spider-Man Original Art; category=comics; itemType=original_art; fullItemDetails=${JSON.stringify({
+      artistName: "Sal Buscema", signedByArtist: "no",
+    })}`;
+    const row = buildMetadataFieldComparisons(metadata, { title: "The Spectacular Spider-Man Original Art by Sal Buscema Unsigned" })
+      .find((entry) => entry.fieldKey === "signedByArtist");
+    expect(row).toMatchObject({
+      targetValue: "no",
+      titleDerivedValue: "No (detected in title)",
+      titleDerivedStatus: "match",
+      status: "match",
+    });
+  });
+
+  it("keeps a signed Original Art candidate versus an unsigned target as a hard exclusion", () => {
+    const metadata = `title=The Spectacular Spider-Man Original Art; category=comics; itemType=original_art; fullItemDetails=${JSON.stringify({
+      artistName: "Sal Buscema", signedByArtist: "no",
+    })}`;
+    const result = buildDeclaredIdentityReviews([{ title: "The Spectacular Spider-Man Original Art by Sal Buscema Signed" }], metadata);
+    expect(result[0]).toMatchObject({ verdict: "mismatch", confidence: "high" });
+    expect(result[0]?.rationale).toContain("signature state differs");
+  });
+
+  it("keeps a named Original Art signer mismatch as a hard exclusion", () => {
+    const metadata = `title=The Spectacular Spider-Man Original Art; category=comics; itemType=original_art; fullItemDetails=${JSON.stringify({
+      artistName: "Sal Buscema", signedByArtist: "yes",
+    })}`;
+    const result = buildDeclaredIdentityReviews([{ title: "The Spectacular Spider-Man Original Art Signed by Stan Lee" }], metadata);
+    expect(result[0]).toMatchObject({ verdict: "mismatch", confidence: "high" });
+    expect(result[0]?.rationale).toContain("signed artist differs");
+  });
+
   it("shows a comic issue number parsed from the candidate title in metadata comparison", () => {
     const metadata = `title=The Amazing Spider-Man #238 CGC 9.6; category=comics; itemType=single_comic; fullItemDetails=${JSON.stringify({ issueNumber: "238", publisher: "Marvel" })}`;
     const rows = buildMetadataFieldComparisons(metadata, { title: "The Amazing Spider-Man #238 Marvel Comics CGC 9.6" });
