@@ -15,6 +15,7 @@ vi.mock('./_core/env', () => ({ ENV: { jwtSecret: 'visual-admission-offline-key'
 vi.mock('./db', () => ({ getDb: offline.db, requireDb: offline.db }));
 
 import { candidateFinalDecision } from '../client/src/components/test-ai/candidateFinalDecision';
+import { currentMarketContextAdmission } from '../shared/testAiMarketContext';
 import {
   TestAiEvidenceReview, evidenceReviewCandidates, summarizeCurrentMarketPrices,
   summarizeHistoricMarketContext, summarizeUsedValuationPrices,
@@ -200,6 +201,54 @@ describe('unconfirmed, unavailable, skipped and stale receipts stay visible outs
       visualExecution: { ...receipt(), attempts: [attempt(), attempt('high_resolution_retry')] } });
     expect(candidateFinalDecision(row).code).toBe('ACTIVE_MARKET_CONTEXT_MATCH');
     expect(summarizeCurrentMarketPrices([row])).toEqual({ count: 1, low: 200, high: 200, average: 200 });
+  });
+});
+
+describe('Comics / Original Art current-market context does not require visual confirmation', () => {
+  it('admits an image-bearing Original Art listing with no visual review', () => {
+    const row = active('Original Art with candidate image', {
+      category: 'comics', itemType: 'original_art', visualReviewStatus: 'not_reviewed',
+      visualExecution: createNotDispatchedVisualExecution('workflow_context_only'),
+      visualRequirement: 'not_required_original_art',
+    });
+
+    expect(currentMarketContextAdmission(row)).toEqual({ eligible: true, basis: 'original_art_context' });
+    expect(candidateFinalDecision(row)).toMatchObject({
+      code: 'ACTIVE_ORIGINAL_ART_CONTEXT',
+      label: 'CURRENT MARKET CONTEXT — ORIGINAL ART (VISUAL NOT REQUIRED)',
+    });
+    expect(summarizeCurrentMarketPrices([row])).toEqual({ count: 1, low: 200, high: 200, average: 200 });
+  });
+
+  it('keeps an image-less Original Art listing in context under the same non-visual policy', () => {
+    const row = imageLess('Original Art without candidate image', {
+      category: 'comics', itemType: 'original_art', visualRequirement: 'not_required_original_art',
+    });
+
+    expect(currentMarketContextAdmission(row)).toEqual({ eligible: true, basis: 'original_art_context' });
+    expect(candidateFinalDecision(row).code).toBe('ACTIVE_ORIGINAL_ART_CONTEXT');
+  });
+
+  it('does not relax unresolved visual review for an ordinary Single Comic', () => {
+    const row = active('Ordinary comic with candidate image', {
+      category: 'comics', itemType: 'single_comic', visualReviewStatus: 'not_reviewed',
+      visualExecution: createNotDispatchedVisualExecution('workflow_context_only'),
+    });
+
+    expect(currentMarketContextAdmission(row).eligible).toBe(false);
+    expect(candidateFinalDecision(row).code).toBe('ACTIVE_VISUAL_CONFIRMATION_REQUIRED');
+  });
+
+  it('keeps a material Original Art identity conflict excluded', () => {
+    const row = active('Original Art with material identity conflict', {
+      category: 'comics', itemType: 'original_art', evidenceDisposition: 'rejected_objective_conflict',
+      evidenceReasons: ['Original Art artist count differs: candidate title identifies an additional artist while the target has one artist.'],
+      visualRequirement: 'not_required_original_art', visualReviewStatus: 'not_reviewed',
+      visualExecution: createNotDispatchedVisualExecution('workflow_context_only'),
+    });
+
+    expect(currentMarketContextAdmission(row).eligible).toBe(false);
+    expect(candidateFinalDecision(row)).toMatchObject({ code: 'HARD_EXCLUDED', label: 'NOT USED — HARD EXCLUSION' });
   });
 });
 

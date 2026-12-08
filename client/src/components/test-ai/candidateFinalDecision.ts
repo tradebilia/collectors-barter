@@ -469,6 +469,11 @@ export function candidateFinalDecision(row: CandidateDisplayRow): CandidateFinal
       reason: `Visual confirmation is incomplete, but the metadata score of ${Number(row.metadataMatchScore)}/100 met the high-score admission threshold and no material visual contradiction was recorded. This active listing is retained for current-market context at ${activeContextPrice}, not treated as a confirmed match, and does not set the primary sold-price value.`,
       code: 'ACTIVE_HIGH_SCORE_VISUAL_UNCERTAINTY', className: amber };
   }
+  if (contextAdmission.eligible && contextAdmission.basis === 'original_art_context') {
+    return { label: 'CURRENT MARKET CONTEXT — ORIGINAL ART (VISUAL NOT REQUIRED)',
+      reason: `Original Art is evaluated as broad market context rather than an exact visual comparable. Visual confirmation is not required for this active listing, which is retained at ${activeContextPrice} for current-market context and commentary but does not set the primary sold-price value.`,
+      code: 'ACTIVE_ORIGINAL_ART_CONTEXT', className: amber };
+  }
   if (contextAdmission.eligible && contextAdmission.basis === 'candidate_image_unavailable') {
     return { label: 'CURRENT MARKET CONTEXT — CANDIDATE IMAGE UNAVAILABLE',
       reason: `This active listing shows current asking-price activity at ${activeContextPrice}. No candidate image is available, so it was not sent for image review. It is retained under the missing-candidate-image exception, not visually confirmed, and does not set the primary sold-price value.`,

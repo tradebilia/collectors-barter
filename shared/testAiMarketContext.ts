@@ -5,6 +5,7 @@ import { meaningfulMetadataText, metadataBooleanState } from './testAiMetadataVa
 import { parseComparableGrade, readSourceGradeClaimsFromTitle } from './testAiGradeComparison';
 import { isRetiredTestAiSource } from './testAiRetiredSources';
 import { hasStrongVisualContradiction, highScoreVisualAdmission, isNonMaterialComicSignaturePresentationDifference } from './testAiHighScoreAdmission';
+import { isComicsOriginalArt } from './testAiCriteria';
 
 export function isCurrentMarketContextSource(input: {
   sourceId?: string | null;
@@ -162,8 +163,15 @@ export function isConfirmedCurrentMarketVisualMatch(row: CandidateDisplayRow): b
 
 export type CurrentMarketContextAdmission = {
   eligible: boolean;
-  basis: 'visual_match' | 'high_score_visual_uncertainty' | 'candidate_image_unavailable' | 'held';
+  basis: 'visual_match' | 'high_score_visual_uncertainty' | 'original_art_context' | 'candidate_image_unavailable' | 'held';
 };
+function isOriginalArtContextRow(row: CandidateDisplayRow): boolean {
+  const category = fieldKey(row.category ?? row.identityApproval?.targetFields?.category);
+  return isComicsOriginalArt(row.itemType)
+    || category === 'originalart'
+    || row.metadataRanking?.scorerRole === 'original_art_relevance'
+    || /^not_required_original_art(?:$|_)/i.test(String(row.visualRequirement ?? ''));
+}
 function highScoreContextAdmission(row: CandidateDisplayRow) {
   const hard = isHardCandidateDisplayException(row) || candidateExecutionReceipt(row)?.hardExclusion === true
     || row.evidenceDisposition === 'rejected_objective_conflict'
@@ -190,6 +198,12 @@ export function currentMarketContextAdmission(row: CandidateDisplayRow): Current
   const gradingHold = currentMarketContextGradingHold(row);
   const highScoreAdmission = highScoreContextAdmission(row);
   if (gradingHold?.kind === 'conflict' || gradingHold && !highScoreAdmission.eligible) return held;
+  // Original Art is intentionally a broad market-context cohort, not an
+  // exact visual comparable. The source route marks it as non-visual, so an
+  // available candidate image must not create a visual-confirmation hold.
+  // Keep this after the hard and grading gates above so material conflicts
+  // remain excluded.
+  if (isOriginalArtContextRow(row)) return { eligible: true, basis: 'original_art_context' };
   if (isConfirmedCurrentMarketVisualMatch(row)) return { eligible: true, basis: 'visual_match' };
   if (highScoreAdmission.eligible) return { eligible: true, basis: 'high_score_visual_uncertainty' };
   if (hasCandidateImageReference(row) || formatCandidateDisplayPrice(row) === 'Price unavailable') return held;
