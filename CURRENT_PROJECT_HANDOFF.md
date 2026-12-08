@@ -1,4 +1,10 @@
 
+## 2026-12-07 — Make Original Art issue number a ranking preference, not a hard exclusion
+
+For Comics / Original Art, issue number is sparse and should not determine identity by itself. Updated the isolated development visual-source policy so an issue-number conflict is filtered out of material hard-conflict gates and displayed as a soft difference. Artist Name and Comic Series remain the core identity anchors. Added an explicit ranking priority so candidates matching artist, comic title, and issue number rank ahead of broader candidates without a matching issue number. Ordinary Comics / Single Comic issue conflicts remain unchanged and hard-excluding.
+
+Focused Original Art, field, and marketplace-definition tests pass **46/46**. `pnpm check`, `pnpm build`, and `git diff --check` pass. The broader ranking-awards suite still reports nine unrelated pre-existing Vintage Toys arithmetic failures; no failure is in the Original Art path. No production deployment, database write, migration, seed, destructive operation, or production configuration change was performed.
+
 ## 2026-12-06 — Admit completed Goldin comics with non-material holder-label presentation differences
 
 The Goldin specialist route previously required the provider `identityMatched` flag even after a completed, high-confidence visual review returned `match`. That broad provider flag could remain false when the only recorded difference was a non-material CGC holder/label layout or readability presentation variation, incorrectly keeping an otherwise matching completed sale out of valuation.

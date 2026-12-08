@@ -2820,9 +2820,14 @@ function musicRecordSizesAgree(left: unknown, right: unknown): boolean {
 export function coinSetMaterialMetadataConflicts(targetMetadata: string, listing: VisualSourceCandidate, options?: { ignoreSubjectiveConditionDifferences?: boolean }) {
   const coinSetContext = isCoinSetMetadataTarget(targetMetadata);
   const category = normalizedChoice(metadataValue(targetMetadata, "category"));
+  const originalArtTarget = category === 'comics' && targetItemTypeValue(targetMetadata) === 'original_art';
   const boardGameTarget = category === 'vintage_toys' && vintageToyTargetItemType(targetMetadata) === 'board game/puzzle';
   return findMaterialMetadataConflicts(targetMetadata, listing, options)
     .filter((conflict) => {
+      // Original Art is identified primarily by artist and comic title. An
+      // issue number is a useful ranking signal, but a different issue must
+      // never become a hard exclusion in this market-context workflow.
+      if (originalArtTarget && normalizedFieldKey(conflict.field) === 'issuenumber') return false;
       // Piece Count is supporting Vintage Toys evidence, never item identity.
       // Keep its comparison row available to scoring/table code, but prevent
       // any aliased or transported count conflict from becoming a material
@@ -4155,6 +4160,12 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
       else if(readPokemonCardNumbersFromTitle(canonicalCandidateTitle(listing)).ambiguous) status='unknown';
     }
     if(originalAssessment) status=originalAssessment.status;
+    // Original Art uses artist and comic title as its core identity. Issue
+    // number differences remain visible in the comparison table, but are a
+    // soft relevance difference rather than a hard identity conflict.
+    if (category === 'comics' && type === 'original_art' && component === 'issueNumber' && status === 'different') {
+      status = 'soft_difference';
+    }
     if (toysAssessment?.status === 'different' && toysAssessment.candidateObservations.length > 1) structured=false;
     if(toysAssessment && !observations.length && awards.some(a=>a.source==='title') && row.rankingContribution?.titleDerived) titleDerived=true;
     if(coinsAssessment && (!type || type==='single_coin')) {
@@ -9620,11 +9631,20 @@ export function originalArtMarketRelevanceScore(listing: VisualSourceCandidate, 
   add('publisher', 5, originalArtFieldMatches(targetDetails.publisher, candidate, candidateText, ['publisher']));
   return { score, matched, unknown, awards };
 }
+function originalArtIssueMatchPriority(item: VisualSourceCandidate): number {
+  const awards = item.metadataScoreAwards ?? [];
+  const has = (field: string) => awards.some(award => award.field === field && award.awardedPoints > 0);
+  // Issue number only outranks broader candidates when the candidate also
+  // confirms the two identity anchors that determine the artwork market:
+  // artist and comic title.
+  return has('issueNumber') && has('artistName') && has('comicTitle') ? 1 : 0;
+}
 export function annotateOriginalArtMarketCandidates<T extends VisualSourceCandidate>(listings: T[], targetMetadata: string): T[] {
   return listings.map((item, index) => {
     const scoring = originalArtMarketRelevanceScore(item, targetMetadata);
     return { ...item, metadataMatchScore: scoring.score, metadataMatchReasons: scoring.matched, metadataUnknownFields: scoring.unknown, metadataScoreAwards: scoring.awards, metadataMatchRank: index + 1, metadataMatchLabel: 'Market Relevance Score' };
-  }).sort((a, b) => Number(b.metadataMatchScore ?? 0) - Number(a.metadataMatchScore ?? 0))
+  }).sort((a, b) => originalArtIssueMatchPriority(b) - originalArtIssueMatchPriority(a)
+    || Number(b.metadataMatchScore ?? 0) - Number(a.metadataMatchScore ?? 0))
     .map((item, index) => ({ ...item, metadataMatchRank: index + 1 }));
 }
 export function originalArtMarketRelevanceBand(score: number): string {

@@ -272,7 +272,7 @@ The following sections list every current item type. “Available inventory fiel
 2. Artist Name (`artistName`) + `Original Art` + Comic Series (`comicSeries`).
 3. Artist Name (`artistName`) + `Original Art` + Character (`artworkTitleCharacter`, with the shared display alias Artwork Title / Character stored as `artworkTitle`).
 
-Missing optional fields are omitted safely; fallback tiers remove or replace criteria rather than adding them. Art Type, Publisher, Medium, year, signatures, COA, dimensions, and page fields remain downstream context/relevance fields.
+Missing optional fields are omitted safely; fallback tiers remove or replace criteria rather than adding them. Art Type, Publisher, Medium, year, signatures, COA, dimensions, and page fields remain downstream context/relevance fields. For relevance ranking, Artist Name and Comic Series are the primary identity anchors. Issue Number is a soft preference only: a matching issue ranks above otherwise comparable candidates without a matching issue, but a different issue is not a hard exclusion.
 
 **Available inventory fields:**
 - **Listing Title** (`listingTitle`) — required.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildComicsOriginalArtQueries, isComicsOriginalArt } from '../shared/testAiCriteria';
-import { buildVisualTargetMetadata, filterVisualSourceCandidates, originalArtMarketRelevanceBand, originalArtMarketRelevanceScore } from './testAiVisualSourceFilter';
+import { annotateOriginalArtMarketCandidates, buildDeclaredIdentityReviews, buildMetadataFieldComparisons, buildVisualTargetMetadata, filterVisualSourceCandidates, originalArtMarketRelevanceBand, originalArtMarketRelevanceScore } from './testAiVisualSourceFilter';
 
 describe('Comics Original Art market-context workflow', () => {
   it('builds the requested three-tier Original Art query hierarchy', () => {
@@ -72,5 +72,29 @@ describe('Comics Original Art market-context workflow', () => {
     expect(result.reviewedCount).toBe(0);
     expect(result.reviews).toHaveLength(0);
     expect(result.note).toContain('not sent to visual analysis');
+  });
+
+  it('treats issue number as a soft difference and ranks a matching issue above broader candidates', () => {
+    const target = buildVisualTargetMetadata({
+      title: 'Todd McFarlane Spawn original art',
+      category: 'comics',
+      itemType: 'original_art',
+      fullItemDetails: {
+        artistName: 'Todd McFarlane', artworkTitle: 'Spawn', artType: 'Cover', comicSeries: 'Spawn', issueNumber: '300', publisher: 'Image',
+      },
+    });
+    const issueMismatch = {
+      title: 'Todd McFarlane Spawn Cover Original Art #301 Image',
+      itemDetails: JSON.stringify({ artistName: 'Todd McFarlane', artworkTitle: 'Spawn', artType: 'Cover', comicSeries: 'Spawn', issueNumber: '301', publisher: 'Image' }),
+    };
+    const issueMatch = {
+      title: 'Todd McFarlane Spawn Cover Original Art #300 Image',
+      itemDetails: JSON.stringify({ artistName: 'Todd McFarlane', artworkTitle: 'Spawn', artType: 'Cover', comicSeries: 'Spawn', issueNumber: '300', publisher: 'Image' }),
+    };
+    const mismatchRows = buildMetadataFieldComparisons(target, issueMismatch);
+    expect(mismatchRows.find((row) => row.fieldKey === 'issueNumber')).toMatchObject({ status: 'soft_difference' });
+    expect(buildDeclaredIdentityReviews([issueMismatch], target)).toEqual([]);
+    const ranked = annotateOriginalArtMarketCandidates([issueMismatch, issueMatch], target);
+    expect(ranked.map((candidate) => candidate.title)).toEqual([issueMatch.title, issueMismatch.title]);
   });
 });
