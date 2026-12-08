@@ -250,6 +250,36 @@ describe('Comics / Original Art current-market context does not require visual c
     expect(currentMarketContextAdmission(row).eligible).toBe(false);
     expect(candidateFinalDecision(row)).toMatchObject({ code: 'HARD_EXCLUDED', label: 'NOT USED — HARD EXCLUSION' });
   });
+
+  it('hard-excludes an Original Art candidate whose artist is unknown', async () => {
+    const targetMetadata = buildVisualTargetMetadata({
+      title: 'The Spectacular Spider-Man #222 Original Art', category: 'comics', itemType: 'original_art',
+      fullItemDetails: { artistName: 'Sal Buscema', comicSeries: 'The Spectacular Spider-Man', issueNumber: '222' },
+    });
+    const result = await filterVisualSourceCandidates({
+      sourceRole: 'ebay', sourceLabel: 'eBay Active', targetImageUrl: TARGET_IMAGE, targetMetadata,
+      listings: [
+        active('The Spectacular Spider-Man #222 (199) Carnage Marvel VF-', {
+          category: 'comics', itemType: 'original_art',
+          itemDetails: JSON.stringify({ comicSeries: 'The Spectacular Spider-Man', issueNumber: '222' }),
+        }),
+        active('Sal Buscema The Spectacular Spider-Man #222 Original Art', {
+          category: 'comics', itemType: 'original_art',
+          itemDetails: JSON.stringify({ comicSeries: 'The Spectacular Spider-Man', issueNumber: '222' }),
+        }),
+      ],
+    });
+    const unknownArtist = result.contextListings?.find((candidate) => candidate.title?.startsWith('The Spectacular')) as Row | undefined;
+    const knownArtist = result.contextListings?.find((candidate) => candidate.title?.startsWith('Sal Buscema')) as Row | undefined;
+    expect(unknownArtist).toBeDefined();
+    expect(unknownArtist).toMatchObject({ evidenceDisposition: 'rejected_objective_conflict', visualReviewStatus: 'mismatch' });
+    expect(unknownArtist?.evidenceReasons?.join(' ')).toContain('Original Art artist is unknown');
+    expect(candidateExecutionReceipt(unknownArtist as Row)).toMatchObject({ hardExclusion: true, reasonCode: 'declared_identity_conflict' });
+    expect(currentMarketContextAdmission(unknownArtist as Row).eligible).toBe(false);
+    expect(candidateFinalDecision(unknownArtist as Row)).toMatchObject({ code: 'HARD_EXCLUDED', label: 'NOT USED — HARD EXCLUSION' });
+    expect(knownArtist).toMatchObject({ evidenceDisposition: 'context_only', visualReviewStatus: 'not_reviewed' });
+    expect(currentMarketContextAdmission(knownArtist as Row)).toEqual({ eligible: true, basis: 'original_art_context' });
+  });
 });
 
 describe('candidate image genuinely unavailable is the narrow nonvisual exception', () => {
