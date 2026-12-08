@@ -4942,6 +4942,8 @@ function gradeCompanyConflict(targetMetadata: string, candidate: NormalizedVisua
 function universalCandidateConflict(targetMetadata: string, candidate: NormalizedVisualSourceCandidate): string | null {
   const target = targetText(targetMetadata);
   const source = sourceText(candidate);
+  const originalArtTarget = normalizedChoice(metadataValue(targetMetadata, "category")) === "comics"
+    && targetItemTypeValue(targetMetadata) === "original_art";
   const targetQuantity = targetNumericQuantity(targetMetadata);
   if (!isCoinSetMetadataTarget(targetMetadata) && targetQuantity === 1 && (candidate.quantity ?? 1) > 1) {
     return `Universal quantity filter: candidate declares ${candidate.quantity} items while the target quantity is 1.`;
@@ -4959,7 +4961,7 @@ function universalCandidateConflict(targetMetadata: string, candidate: Normalize
   }
   const targetUnusable = unusableState(target);
   const candidateUnusable = unusableState(source);
-  if (targetUnusable !== "unknown" && candidateUnusable !== "unknown" && targetUnusable !== candidateUnusable) {
+  if (!originalArtTarget && targetUnusable !== "unknown" && candidateUnusable !== "unknown" && targetUnusable !== candidateUnusable) {
     return `Material condition differs: target is explicitly ${targetUnusable === "yes" ? "for parts, damaged, or incomplete" : "usable/complete"}, but the candidate explicitly declares the opposite.`;
   }
   const targetSigned = signedState(target);

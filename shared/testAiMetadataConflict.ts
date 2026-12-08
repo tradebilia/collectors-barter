@@ -529,6 +529,8 @@ export function findMaterialMetadataConflicts(
   const target = canonicalFields(targetMetadata);
   const candidateRecord = candidateFields(candidate);
   const category = normalizeCategory(String(target.category ?? ''));
+  const originalArtTarget = category === 'comics'
+    && normalizeCategory(String(target.itemType ?? '')) === 'original_art';
   const boardGameTarget = category === 'vintage_toys'
     && /^(?:board_game(?:[_/].*)?|puzzle)$/.test(normalizeCategory(String(target.itemType ?? '')));
   const targetCondition = firstValue(target, 'condition');
@@ -551,6 +553,9 @@ export function findMaterialMetadataConflicts(
     && !isGradingCompanyField(field)
     && !(category === 'disney_pins' && ['grade', 'gradingCompany', 'certificationCompany', 'grader'].includes(field))
     && !((options.ignoreSubjectiveConditionDifferences || targetIsGraded) && ['condition', 'mediaCondition'].includes(field))
+    // Original Art value is anchored by artist and comic identity. Condition
+    // is market context for the artwork, not a material identity conflict.
+    && !(originalArtTarget && ['condition', 'mediaCondition'].includes(field))
     && !((options.ignoreSubjectiveConditionDifferences || targetIsGraded) && field === 'sealedStatus' && !targetHasExplicitSealedState)
     && !(category === 'music' && ['condition', 'mediaCondition'].includes(field))
     // Genre labels are broad marketplace classifications (for example Rock

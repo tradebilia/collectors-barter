@@ -97,4 +97,39 @@ describe('Comics Original Art market-context workflow', () => {
     const ranked = annotateOriginalArtMarketCandidates([issueMismatch, issueMatch], target);
     expect(ranked.map((candidate) => candidate.title)).toEqual([issueMatch.title, issueMismatch.title]);
   });
+
+  it('treats mint-versus-Used as a soft Original Art condition difference', async () => {
+    const target = buildVisualTargetMetadata({
+      title: 'The Spectacular Spider-Man #57 Original Art signed Sal Buscema',
+      category: 'comics',
+      itemType: 'original_art',
+      condition: 'mint',
+      fullItemDetails: {
+        artistName: 'Sal Buscema',
+        comicSeries: 'The Spectacular Spider-Man',
+        issueNumber: '57',
+      },
+    });
+    const candidate = {
+      title: 'Spectacular Spider-Man #57 PG #8 Interior Page Original Art signed Sal Buscema',
+      condition: 'Used',
+      imageUrl: 'https://example.com/spectacular-spider-man-57-original-art.jpg',
+      price: 1100,
+    };
+
+    expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
+    const result = await filterVisualSourceCandidates({
+      sourceRole: 'ebay',
+      sourceLabel: 'eBay Active',
+      targetImageUrl: 'https://example.com/target.jpg',
+      targetMetadata: target,
+      listings: [candidate],
+    });
+    expect(result.listings).toHaveLength(0);
+    expect(result.contextListings).toHaveLength(1);
+    expect(result.contextListings?.[0]).toMatchObject({
+      visualRequirement: 'not_required_original_art',
+      evidenceDisposition: 'context_only',
+    });
+  });
 });
