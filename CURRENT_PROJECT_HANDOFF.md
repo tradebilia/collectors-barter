@@ -1,3 +1,8 @@
+## 2026-12-07 — Bypass the remaining outer issue filter for Comics / Original Art
+
+The eBay Active route still had a second, outer `filterListingsByNumber()` gate that ran before the shared Original Art context-only path. That gate was the reason a candidate such as issue 190 against target issue 189 was still labeled `NOT USED — HARD EXCLUSION`. Scoped the bypass to `isComicsOriginalArt(input.itemType)` in both eBay Active and Sold-Comps: Original Art now proceeds through the year/source pipeline regardless of issue mismatch, while ordinary Comics / Single Comic and all other categories retain their existing number hard filters. The shared Original Art branch continues to retain candidates as market context and explicitly prevents visual comparisons.
+
+Added a route-level regression for the mismatched-issue case and a pre-vision assessment regression proving it is not excluded. Focused Original Art/field/marketplace/active-route tests pass, the ordinary Single Comic hard-exclusion regression passes, `pnpm check`, `pnpm build`, and `git diff --check` pass. The broader visual-source-filter suite still has the documented unrelated Vintage Toys Board Games arithmetic failures; none involve this change. No production deployment, database write, migration, seed, destructive operation, or production configuration change was performed.
 
 ## 2026-12-07 — Make Original Art issue number a ranking preference, not a hard exclusion
 

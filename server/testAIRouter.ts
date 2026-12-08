@@ -2747,9 +2747,14 @@ export const testAIRouter = router({
         );
         const filterEbayCandidates = (summaries: any[]) => {
           const byYear = filterTestAiListingsByYear(summaries, targetYear);
-          const byNumber = filterListingsByNumber(byYear, targetNumber, {
-            allowMissingNumber: input.category === 'sports_cards' || input.category === 'comics',
-          });
+          // Comics / Original Art is identified primarily by artist and comic
+          // title. Issue number is a ranking preference, not an outer hard
+          // filter. Ordinary Comics / Single Comic keeps this gate.
+          const byNumber = isComicsOriginalArt(input.itemType)
+            ? byYear
+            : filterListingsByNumber(byYear, targetNumber, {
+              allowMissingNumber: input.category === 'sports_cards' || input.category === 'comics',
+            });
           const byPlayer = filterListingsByPlayer(byNumber, playerName);
           const bySport = filterTestAiListingsBySport(byPlayer, targetSport);
           const byTargetGradingState = filterListingsByTargetGradingState(bySport, targetIsGraded);
@@ -4203,9 +4208,14 @@ export const testAIRouter = router({
         const issueNumber = input.category === 'comics' ? (resolveTestAiDetailValue(details, 'issueNumber') || null) : null;
         const cardNumber = input.category === 'sports_cards' ? (resolveTestAiDetailValue(details, 'cardNumber') || null) : null;
         const targetNumber = issueNumber || cardNumber;
-        const byNumber = filterListingsByNumber(byYear, targetNumber, {
-          allowMissingNumber: input.category === 'sports_cards' || input.category === 'comics',
-        });
+        // Keep Sold-Comps consistent with eBay Active. The dedicated Original
+        // Art branch below ranks all retrieved records as market context and
+        // never sends them to visual analysis.
+        const byNumber = isComicsOriginalArt(input.itemType)
+          ? byYear
+          : filterListingsByNumber(byYear, targetNumber, {
+            allowMissingNumber: input.category === 'sports_cards' || input.category === 'comics',
+          });
         // For sports cards: also filter by player name
         const playerName = input.category === 'sports_cards' ? (resolveTestAiDetailValue(details, 'player') || null) : null;
         const byPlayer = filterListingsByPlayer(byNumber, playerName);

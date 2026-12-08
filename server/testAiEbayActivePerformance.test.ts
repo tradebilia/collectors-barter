@@ -144,6 +144,17 @@ describe("Test AI eBay active-listing responsiveness", () => {
     expect(routerSource).toContain("buildMetadataFieldComparisons,");
   });
 
+  it("does not hard-filter Original Art by issue number or send it to visual review", () => {
+    const section = procedureSource("getEbayData: protectedProcedure", "// Fetch HIPStamp active listings");
+    expect(section).toContain("const byNumber = isComicsOriginalArt(input.itemType)");
+    expect(assessSoldCompsPreVisionCandidates({
+      category: "comics",
+      targetMetadata: "title=Spawn original art; category=comics; itemType=original_art; fullItemDetails={\"artistName\":\"Todd McFarlane\",\"comicSeries\":\"Spawn\",\"issueNumber\":\"189\"}",
+      listings: [{ title: "Todd McFarlane Spawn Original Art #190", itemDetails: JSON.stringify({ artistName: "Todd McFarlane", comicSeries: "Spawn", issueNumber: "190" }) }],
+      ignoreSubjectiveConditionDifferences: true,
+    }).excluded).toEqual([]);
+  });
+
   it("does not hold ordinary active-listing metrics behind AI image review", () => {
     const section = procedureSource("getEbayData: protectedProcedure", "// Fetch HIPStamp active listings");
     expect(section).toContain("includeVisualReview: z.boolean().optional()");
