@@ -4764,6 +4764,39 @@ describe("visual source filter", () => {
     expect(buildDeclaredIdentityReviews([{ title: productionArtTitle }], singleComicMetadata)).toEqual([]);
   });
 
+  it("hard-excludes explicit non-original artwork evidence only for Comics Original Art", () => {
+    const metadata = `title=Spectacular Spider-Man original art; category=comics; itemType=original_art; fullItemDetails=${JSON.stringify({
+      artistName: "Sal Buscema", comicSeries: "Spectacular Spider-Man", issueNumber: "189",
+    })}`;
+    const structured = buildDeclaredIdentityReviews([{
+      title: "Spectacular Spider-Man #189 Original Art by Sal Buscema",
+      itemDetails: JSON.stringify({ artType: "Licensed Reproduction" }),
+    }], metadata);
+    expect(structured[0]).toMatchObject({ verdict: "mismatch", confidence: "high" });
+    expect(structured[0]?.rationale).toMatch(/licensed reproduction|not original artwork/i);
+
+    for (const description of [
+      "This licensed reproduction is a print reproduction of the published artwork.",
+      "Color copy of the original page.",
+      "Limited edition poster lithograph.",
+    ]) {
+      const result = buildDeclaredIdentityReviews([{
+        title: "Spectacular Spider-Man #189 Original Art by Sal Buscema",
+        description,
+      }], metadata);
+      expect(result[0]).toMatchObject({ verdict: "mismatch", confidence: "high" });
+      expect(result[0]?.rationale).toMatch(/not original artwork/i);
+    }
+
+    expect(buildDeclaredIdentityReviews([{
+      title: "Spectacular Spider-Man #189 Original Art by Sal Buscema",
+      description: "Original published page with visible printed lettering.",
+    }], metadata)).toEqual([]);
+    expect(buildDeclaredIdentityReviews([{
+      title: "Spectacular Spider-Man #189 Licensed Reproduction",
+    }], `title=Spectacular Spider-Man #189; category=comics; itemType=single_comic; fullItemDetails=${JSON.stringify({ comicSeries: "Spectacular Spider-Man", issueNumber: "189" })}`)).toEqual([]);
+  });
+
   it("treats an unspecified comic target printing as the conventional 1st printing", () => {
     const metadata = `title=Star Wars #1 CGC 9.8; category=comics; itemType=single_comic; fullItemDetails=${JSON.stringify({
       comicTitle: "Star Wars", issueNumber: "1", publisher: "Marvel",
