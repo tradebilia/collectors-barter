@@ -4809,6 +4809,45 @@ describe("visual source filter", () => {
     }], `title=Spectacular Spider-Man #189; category=comics; itemType=single_comic; fullItemDetails=${JSON.stringify({ comicSeries: "Spectacular Spider-Man", issueNumber: "189" })}`)).toEqual([]);
   });
 
+  it("requires positive physical-original evidence for Comics Original Art without excluding ordinary comic metadata", () => {
+    const originalArtMetadata = `title=Spectacular Spider-Man original art; category=comics; itemType=original_art; fullItemDetails=${JSON.stringify({
+      artistName: "Sal Buscema", comicSeries: "Spectacular Spider-Man", issueNumber: "189", publisher: "Marvel",
+    })}`;
+    const ordinaryPrintedComic = buildDeclaredIdentityReviews([{
+      title: "Sal Buscema Spectacular Spider-Man #189 CGC 9.8 Blank Cover Marvel Comics",
+      itemDetails: JSON.stringify({ comicSeries: "Spectacular Spider-Man", issueNumber: "189", publisher: "Marvel", artType: "Cover" }),
+    }], originalArtMetadata);
+    expect(ordinaryPrintedComic[0]).toMatchObject({ verdict: "mismatch", confidence: "high" });
+    expect(ordinaryPrintedComic[0]?.rationale).toContain("Original Art evidence is unproven");
+    expect(ordinaryPrintedComic[0]?.rationale).not.toContain("issue number differs");
+    expect(ordinaryPrintedComic[0]?.rationale).not.toContain("publisher differs");
+
+    for (const title of [
+      "Sal Buscema Spectacular Spider-Man #189 Original Art",
+      "Sal Buscema Spectacular Spider-Man #189 Original Cover Art",
+      "Sal Buscema Spectacular Spider-Man #189 Sketch Cover",
+      "Sal Buscema Spectacular Spider-Man #189 Remark",
+    ]) {
+      expect(buildDeclaredIdentityReviews([{ title }], originalArtMetadata)).toEqual([]);
+    }
+    expect(buildDeclaredIdentityReviews([{
+      title: "Sal Buscema Spectacular Spider-Man #189",
+      itemDetails: JSON.stringify({ artType: "Original Cover Art" }),
+    }], originalArtMetadata)).toEqual([]);
+    expect(buildDeclaredIdentityReviews([{
+      title: "Sal Buscema Spectacular Spider-Man #189",
+      description: "One of one hand-drawn original cover by the artist on a blank comic cover.",
+    }], originalArtMetadata)).toEqual([]);
+
+    const singleComicMetadata = `title=Spectacular Spider-Man #189; category=comics; itemType=single_comic; fullItemDetails=${JSON.stringify({
+      comicSeries: "Spectacular Spider-Man", issueNumber: "189", publisher: "Marvel",
+    })}`;
+    expect(buildDeclaredIdentityReviews([{
+      title: "Sal Buscema Spectacular Spider-Man #189 CGC 9.8 Marvel Comics",
+      itemDetails: JSON.stringify({ artType: "Cover" }),
+    }], singleComicMetadata)).toEqual([]);
+  });
+
   it("treats an unspecified comic target printing as the conventional 1st printing", () => {
     const metadata = `title=Star Wars #1 CGC 9.8; category=comics; itemType=single_comic; fullItemDetails=${JSON.stringify({
       comicTitle: "Star Wars", issueNumber: "1", publisher: "Marvel",

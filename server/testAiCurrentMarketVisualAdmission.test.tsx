@@ -320,6 +320,26 @@ describe('Comics / Original Art current-market context does not require visual c
     expect(currentMarketContextAdmission(rootLicensedReproduction as Row).eligible).toBe(false);
     expect(candidateFinalDecision(rootLicensedReproduction as Row)).toMatchObject({ code: 'HARD_EXCLUDED', label: 'NOT USED — HARD EXCLUSION' });
   });
+
+  it('hard-excludes a printed comic when Original Art physical evidence is unproven', async () => {
+    const targetMetadata = buildVisualTargetMetadata({
+      title: 'The Spectacular Spider-Man #222 Original Art', category: 'comics', itemType: 'original_art',
+      fullItemDetails: { artistName: 'Sal Buscema', comicSeries: 'The Spectacular Spider-Man', issueNumber: '222' },
+    });
+    const result = await filterVisualSourceCandidates({
+      sourceRole: 'ebay', sourceLabel: 'eBay Active', targetImageUrl: TARGET_IMAGE, targetMetadata,
+      listings: [active('Sal Buscema The Spectacular Spider-Man #222 CGC 9.8 Blank Cover Marvel Comics', {
+        category: 'comics', itemType: 'original_art',
+        itemDetails: JSON.stringify({ comicSeries: 'The Spectacular Spider-Man', issueNumber: '222', publisher: 'Marvel', artType: 'Cover' }),
+      })],
+    });
+    const candidate = result.contextListings?.[0] as Row | undefined;
+    expect(candidate).toMatchObject({ evidenceDisposition: 'rejected_objective_conflict', visualReviewStatus: 'mismatch' });
+    expect(candidate?.evidenceReasons?.join(' ')).toContain('Original Art evidence is unproven');
+    expect(candidateExecutionReceipt(candidate as Row)).toMatchObject({ hardExclusion: true, reasonCode: 'declared_identity_conflict' });
+    expect(currentMarketContextAdmission(candidate as Row).eligible).toBe(false);
+    expect(candidateFinalDecision(candidate as Row)).toMatchObject({ code: 'HARD_EXCLUDED', label: 'NOT USED — HARD EXCLUSION' });
+  });
 });
 
 describe('candidate image genuinely unavailable is the narrow nonvisual exception', () => {
