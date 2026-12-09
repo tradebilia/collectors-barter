@@ -275,12 +275,18 @@ describe('Comics / Original Art current-market context does not require visual c
           category: 'comics', itemType: 'original_art',
           itemDetails: JSON.stringify({ comicSeries: 'The Spectacular Spider-Man', issueNumber: '222', artType: 'Licensed Reproduction' }),
         }),
+        active('Sal Buscema The Spectacular Spider-Man #222 Original Art', {
+          category: 'comics', itemType: 'original_art',
+          originalLicensedReproduction: 'Licensed Reproduction',
+          itemDetails: JSON.stringify({ comicSeries: 'The Spectacular Spider-Man', issueNumber: '222' }),
+        }),
       ],
     });
     const unknownArtist = result.contextListings?.find((candidate) => candidate.title?.startsWith('The Spectacular')) as Row | undefined;
     const knownArtist = result.contextListings?.find((candidate) => candidate.title?.startsWith('Sal Buscema')) as Row | undefined;
     const productionArt = result.contextListings?.find((candidate) => candidate.title?.includes('Production Art')) as Row | undefined;
     const licensedReproduction = result.contextListings?.find((candidate) => candidate.itemDetails?.includes('Licensed Reproduction')) as Row | undefined;
+    const rootLicensedReproduction = result.contextListings?.find((candidate) => candidate.originalLicensedReproduction === 'Licensed Reproduction') as Row | undefined;
     expect(unknownArtist).toBeDefined();
     expect(unknownArtist).toMatchObject({ evidenceDisposition: 'rejected_objective_conflict', visualReviewStatus: 'mismatch' });
     expect(unknownArtist?.evidenceReasons?.join(' ')).toContain('Original Art artist is unknown');
@@ -298,6 +304,11 @@ describe('Comics / Original Art current-market context does not require visual c
     expect(candidateExecutionReceipt(licensedReproduction as Row)).toMatchObject({ hardExclusion: true, reasonCode: 'declared_identity_conflict' });
     expect(currentMarketContextAdmission(licensedReproduction as Row).eligible).toBe(false);
     expect(candidateFinalDecision(licensedReproduction as Row)).toMatchObject({ code: 'HARD_EXCLUDED', label: 'NOT USED — HARD EXCLUSION' });
+    expect(rootLicensedReproduction).toMatchObject({ evidenceDisposition: 'rejected_objective_conflict', visualReviewStatus: 'mismatch' });
+    expect(rootLicensedReproduction?.evidenceReasons?.join(' ')).toMatch(/Licensed Reproduction|not original artwork/i);
+    expect(candidateExecutionReceipt(rootLicensedReproduction as Row)).toMatchObject({ hardExclusion: true, reasonCode: 'declared_identity_conflict' });
+    expect(currentMarketContextAdmission(rootLicensedReproduction as Row).eligible).toBe(false);
+    expect(candidateFinalDecision(rootLicensedReproduction as Row)).toMatchObject({ code: 'HARD_EXCLUDED', label: 'NOT USED — HARD EXCLUSION' });
   });
 });
 

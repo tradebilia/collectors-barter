@@ -4774,6 +4774,12 @@ describe("visual source filter", () => {
     }], metadata);
     expect(structured[0]).toMatchObject({ verdict: "mismatch", confidence: "high" });
     expect(structured[0]?.rationale).toMatch(/licensed reproduction|not original artwork/i);
+    const rootField = buildDeclaredIdentityReviews([{
+      title: "X-Men #1 pg. 4 Magneto Jim Lee 11x17 Framed Original Art Poster Marvel Comics",
+      originalLicensedReproduction: "Licensed Reproduction",
+    }], metadata);
+    expect(rootField[0]).toMatchObject({ verdict: "mismatch", confidence: "high" });
+    expect(rootField[0]?.rationale).toMatch(/licensed reproduction|not original artwork/i);
 
     for (const description of [
       "This licensed reproduction is a print reproduction of the published artwork.",
