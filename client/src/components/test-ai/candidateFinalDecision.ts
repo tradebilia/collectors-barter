@@ -405,6 +405,20 @@ function isOriginalArtSoldContextMatch(row: CandidateDisplayRow): boolean {
     && row.evidenceReasons.some((reason: unknown) => typeof reason === 'string'
       && /^Original Art market-range context only; not an exact comparable/i.test(reason.trim()));
 }
+function isAuthoritativeOriginalArtSoldValuation(row: CandidateDisplayRow, pricing: { code: string }): boolean {
+  // The server final-use receipt is authoritative for this no-visual workflow.
+  // A stale execution/display hold may still be carried by a reused marketplace
+  // row, but it must not demote a positively evidenced, completed Sold-Comps
+  // sale that the final analysis already admitted as a primary comparable.
+  return pricing.code === 'CURRENT_SALES_PRIMARY'
+    && row.evidenceDisposition === 'valuation_eligible'
+    && row.visualRequirement === 'not_required_original_art'
+    && row.metadataRanking?.scorerRole === 'original_art_relevance'
+    && row.valuationUse?.identityAdmission?.accepted !== false
+    && !(row.valuationUse?.identityAdmission?.categoryIdentity?.conflicts?.length)
+    && !(row.valuationUse?.sourceAdmission?.blockerCodes ?? []).some((code: string) =>
+      ['CATEGORY_IDENTITY_CONFLICT', 'UNIVERSAL_IDENTITY_CONFLICT', 'MATERIAL_IDENTITY_HOLD', 'VISUAL_MISMATCH'].includes(code));
+}
 /** Presentation only. Call after the existing current-request ledger reconciliation. */
 export function candidateFinalDecision(row: CandidateDisplayRow): CandidateFinalDecision {
   const pricing = candidatePricingFact(row);
@@ -436,6 +450,13 @@ export function candidateFinalDecision(row: CandidateDisplayRow): CandidateFinal
     reason: 'Positive Original Art evidence was found. This sold listing is retained as broad Original Art market-range context, not as an exact comparable or direct valuation input.',
     code: 'ORIGINAL_ART_MARKET_CONTEXT',
     className: amber,
+  };
+  if (isAuthoritativeOriginalArtSoldValuation(row, pricing)) return {
+    label: 'USED IN VALUATION',
+    reason: plainFinalReason(row, pricing.code, [])
+      ?? 'This completed Sold-Comps price was used as direct Comics / Original Art valuation evidence. Positive physical-original evidence was verified, and visual comparison is not required for this 1-of-1 market.',
+    code: pricing.code,
+    className: green,
   };
   // A reconciled historic-market code must not hide a recorded hard exclusion.
   // This is especially important for title-inferred grading conflicts: they are

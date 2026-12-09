@@ -241,6 +241,39 @@ describe('Comics / Original Art current-market context does not require visual c
     expect(candidateFinalDecision(row).code).toBe('ACTIVE_ORIGINAL_ART_CONTEXT');
   });
 
+  it('does not relabel an admitted Original Art Sold-Comps valuation as a hard exclusion when a stale execution hold is present', () => {
+    const row = active('X-Men / Jim Lee Original Art Sketch Autograph Custom Label CGC 9.8', {
+      category: 'comics', itemType: 'original_art', sourceId: 'sold_comps', sourceRole: 'completed_sale',
+      saleStatus: 'completed', priceBasis: 'sold', evidenceDisposition: 'valuation_eligible', valuationEligible: true,
+      visualRequirement: 'not_required_original_art', metadataRanking: { scorerRole: 'original_art_relevance' },
+      visualExecution: createNotDispatchedVisualExecution('workflow_context_only', { hardExclusion: true }),
+      valuationUse: {
+        sourceAdmission: { verification: 'verified', blockerCodes: [], reasonDetails: [] },
+        identityAdmission: { accepted: true, basis: 'server_original_art_market_relevance', categoryIdentity: { conflicts: [] } },
+        use: { code: 'CURRENT_SALES_PRIMARY', reasonCodes: [] },
+      },
+      evidenceReasons: ['Original Art evidence verified from the completed Sold-Comps listing.'],
+    });
+
+    expect(candidateFinalDecision(row)).toMatchObject({
+      label: 'USED IN VALUATION', code: 'CURRENT_SALES_PRIMARY',
+      reason: expect.stringContaining('visual comparison is not required'),
+    });
+    const submitted = stampCandidateDisplayIntake([row], 'item_a', 'request-art');
+    const finalRows = submitted.map((submittedRow, intakeOrdinal) => ({ ...submittedRow, valuationUse: {
+      ...row.valuationUse,
+      auditRef: { side: 'item_a', analysisRunId: 'analysis-art', intakeOrdinal,
+        displayCorrelation: submittedRow.displayCorrelation,
+        sourceCorrelation: { metadataOriginOccurrenceKey: submittedRow.metadataOriginOccurrenceKey } },
+    } }));
+    const html = render([], 'left', {
+      side: 'item_a', requestRunId: 'request-art', submitted, finalRows, analysisRunId: 'analysis-art',
+    }, [source(submitted, 'sold_comps')]);
+    expect(html).toContain('USED IN VALUATION');
+    expect(html).toContain('visual comparison is not required');
+    expect(html).not.toContain('NOT USED — HARD EXCLUSION');
+  });
+
   it('does not relax unresolved visual review for an ordinary Single Comic', () => {
     const row = active('Ordinary comic with candidate image', {
       category: 'comics', itemType: 'single_comic', visualReviewStatus: 'not_reviewed',
