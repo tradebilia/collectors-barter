@@ -24,7 +24,7 @@ import { candidateDisplayKey, collectEbayCandidateDisplayOccurrences, mergeCandi
 import { testAiAnalysisLifecycleKey, isCurrentTestAiFinalRequest } from '@shared/testAiAnalysisLifecycle';
 import { sourceRetainedDisplayGroups, sourceRetainedEmptyMessage, sourceEvidenceStatus, sourceEvidenceMessage, sourceVisualDisplayGroups, sourceReviewedGoldinSales, sourceRecordBucketLabel, sourceMetricDisplay, sourceRetrievalRows } from '@shared/testAiSourceDisplay';
 import { hasActualVisualResponse, formatCandidateDisplayPrice } from '@shared/testAiCandidateStatus';
-import { currentMarketContextAdmission } from '@shared/testAiMarketContext';
+import { currentMarketContextAdmission, isPositiveOriginalArtSoldContextPrice } from '@shared/testAiMarketContext';
 import { numistaRawConditionReference } from '@/lib/numistaRawConditionReference';
 import { toast } from 'sonner';
 import { buildComicsOriginalArtQueries, buildPriceChartingVideoGameSearchInput, buildStructuredItemQuery, isComicsOriginalArt, normalizeTestAiGrade, parseTestAiDetails, resolveTestAiGradingCompany, resolveTestAiManufacturer } from '@shared/testAiCriteria';
@@ -3118,6 +3118,12 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
       const listings = soldCompsData?.listings ?? [];
       const autographMarketContext = item.category === 'autographs' && soldCompsData?.marketContextOnly === true;
       const accepted = listings.filter((listing: any) => listing.evidenceDisposition === 'valuation_eligible' && Number(listing.price) > 0);
+      // Original Art sold rows are intentionally context-only. Preserve their
+      // positive prices for market-level discussion, but never place them in
+      // accepted/analyzer-submitted valuation populations.
+      const originalArtContext = listings.filter((listing: any) => isPositiveOriginalArtSoldContextPrice(listing));
+      const originalArtContextPrices = originalArtContext.map((listing: any) => Number(listing.price)).filter((price: number) => Number.isFinite(price) && price > 0);
+      const originalArtContextRecords = originalArtContext.map((listing: any, index: number) => toAnalyzerRecord(listing, index, 'context', 'Original Art broad market context only; not an exact comparable or direct valuation input.'));
       const currentValue = accepted.filter((listing: any) => {
         const timestamp = Date.parse(String(listing.endedAt ?? ''));
         return Number.isFinite(timestamp) && Date.now() >= timestamp && Date.now() - timestamp <= 365 * 86_400_000;
@@ -3144,6 +3150,14 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
           currentValuePrices: currentValue.map((listing: any) => Number(listing.price)).filter((price: number) => Number.isFinite(price) && price > 0),
           historicalTrendPrices: historicalTrend.map((listing: any) => Number(listing.price)).filter((price: number) => Number.isFinite(price) && price > 0),
           undatedSaleCount: listings.filter((listing: any) => !Number.isFinite(Date.parse(String(listing.endedAt ?? '')))).length,
+          contextPriceObservations: originalArtContextPrices,
+          contextAnalyzerRecords: originalArtContextRecords,
+          contextPriceSummary: originalArtContextPrices.length > 0 && soldCompsData?.metrics ? {
+            avg: Number(soldCompsData.metrics.avg), median: Number(soldCompsData.metrics.median),
+            min: Number(soldCompsData.metrics.min), max: Number(soldCompsData.metrics.max),
+            spreadPct: Number(soldCompsData.metrics.spreadPct), count: Number(soldCompsData.metrics.count),
+            confidence: soldCompsData.metrics.confidence,
+          } : undefined,
         },
         visualAnalysisRequired: !autographMarketContext,
         message: sourceEvidenceMessage(soldCompsData),

@@ -67,6 +67,10 @@ export type EvidenceSourceObservation = {
     historicalTrendSaleCount?: number;
     currentValuePrices?: number[];
     historicalTrendPrices?: number[];
+    /** Positive, non-valuation market observations such as Original Art sold context. */
+    contextPriceObservations?: number[];
+    contextAnalyzerRecords?: AnalyzerRecordDetail[];
+    contextPriceSummary?: { avg: number; median: number; min: number; max: number; spreadPct?: number; count: number; confidence?: string };
     recentSaleCount?: number;
     historicalSaleCount?: number;
     undatedSaleCount?: number;
@@ -573,13 +577,17 @@ function compactSubmittedPriceSummary(source: EvidenceSourceObservation): string
   }
   const currentPrices = source.market?.currentValuePrices;
   const historicalPrices = source.market?.historicalTrendPrices;
+  const contextPrices = source.market?.contextPriceObservations;
+  const contextSummary = source.market?.contextPriceSummary;
   const withholding = 'currency/basis unresolved — aggregate not shown; anonymous source observations, not final-price statistics';
   const observationCount = (values: number[]) => values.filter((price) => Number.isFinite(price) && price > 0).length;
   if (currentPrices || historicalPrices) {
-    return `${source.label}: source-stage price observations — ${source.kind === 'market_current' ? 'asking context' : 'current-window source candidates'}: ${observationCount(currentPrices ?? [])} priced observations; historical source candidates: ${observationCount(historicalPrices ?? [])} priced observations · ${withholding}.`;
+    const contextText = contextPrices ? `; broad market-context observations: ${observationCount(contextPrices)} priced observations${contextSummary ? ` (avg $${contextSummary.avg.toLocaleString()}, median $${contextSummary.median.toLocaleString()}, range $${contextSummary.min.toLocaleString()}–$${contextSummary.max.toLocaleString()})` : ''}` : '';
+    return `${source.label}: source-stage price observations — ${source.kind === 'market_current' ? 'asking context' : 'current-window source candidates'}: ${observationCount(currentPrices ?? [])} priced observations; historical source candidates: ${observationCount(historicalPrices ?? [])} priced observations${contextText} · ${withholding}.`;
   }
   if (!source.market) return null;
-  return `${source.label}: source-stage price observations — ${observationCount(source.market.analyzerSubmittedPrices ?? [])} priced observations · ${withholding}.`;
+  const contextText = contextPrices ? `; broad market-context observations: ${observationCount(contextPrices)} priced observations${contextSummary ? ` (avg $${contextSummary.avg.toLocaleString()}, median $${contextSummary.median.toLocaleString()}, range $${contextSummary.min.toLocaleString()}–$${contextSummary.max.toLocaleString()})` : ''}` : '';
+  return `${source.label}: source-stage price observations — ${observationCount(source.market.analyzerSubmittedPrices ?? [])} priced observations${contextText} · ${withholding}.`;
 }
 
 function compactSelectedSourceSummary(source: EvidenceSourceObservation): string {
@@ -693,7 +701,7 @@ function buildSourceDecision(source: EvidenceSourceObservation): EvidenceSourceD
     historicalTrend,
     context,
     acceptedPrices: (market?.analyzerSubmittedPrices ?? []).filter((price) => Number.isFinite(price) && price > 0),
-    analyzerRecords: market?.analyzerRecords ?? [],
+    analyzerRecords: [...(market?.analyzerRecords ?? []), ...(market?.contextAnalyzerRecords ?? [])],
     treatment,
     analyzerWeightPct: treatment === 'valuation_guide' ? 0 : null,
     treatmentReason,

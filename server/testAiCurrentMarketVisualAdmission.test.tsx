@@ -15,7 +15,7 @@ vi.mock('./_core/env', () => ({ ENV: { jwtSecret: 'visual-admission-offline-key'
 vi.mock('./db', () => ({ getDb: offline.db, requireDb: offline.db }));
 
 import { candidateFinalDecision } from '../client/src/components/test-ai/candidateFinalDecision';
-import { currentMarketContextAdmission } from '../shared/testAiMarketContext';
+import { currentMarketContextAdmission, isPositiveOriginalArtSoldContextPrice } from '../shared/testAiMarketContext';
 import {
   TestAiEvidenceReview, evidenceReviewCandidates, summarizeCurrentMarketPrices,
   summarizeHistoricMarketContext, summarizeUsedValuationPrices,
@@ -37,6 +37,18 @@ const ITEM = { id: 1, title: TITLE, category: 'coins', itemType: 'coin_set', pri
 const EMPTY = { count: 0, low: null, high: null, average: null };
 const NO_IMAGE_LABEL = 'CURRENT MARKET CONTEXT — CANDIDATE IMAGE UNAVAILABLE';
 const clone = <T,>(value: T): T => structuredClone(value);
+describe('Original Art sold-context price eligibility', () => {
+  it('accepts only positively evidenced priced context rows, never rejected or non-positive rows', () => {
+    const positive = {
+      sourceId: 'sold_comps', evidenceDisposition: 'context_only', metadataRanking: { scorerRole: 'original_art_relevance' },
+      evidenceReasons: ['Original Art market-range context only; not an exact comparable and not sent to visual analysis.'], price: 1250,
+    } as any;
+    expect(isPositiveOriginalArtSoldContextPrice(positive)).toBe(true);
+    expect(isPositiveOriginalArtSoldContextPrice({ ...positive, evidenceDisposition: 'rejected_objective_conflict', price: 900 })).toBe(false);
+    expect(isPositiveOriginalArtSoldContextPrice({ ...positive, evidenceReasons: ['Original Art evidence is unproven'], price: 900 })).toBe(false);
+    expect(isPositiveOriginalArtSoldContextPrice({ ...positive, price: 0 })).toBe(false);
+  });
+});
 const attempt = (stage: 'initial' | 'high_resolution_retry' = 'initial', outcome: 'usable_review' | 'error' | 'started' | 'no_decision' | 'timed_out' = 'usable_review') => ({
   ordinal: stage === 'initial' ? 1 : 2, stage, format: 'json_schema' as const, outcome,
 });

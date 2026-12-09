@@ -97,6 +97,22 @@ describe('normalizeTestAiEvidence', () => {
     expect(summary.marketEvidencePriceSummaries).toEqual(['The Card API Sales: source-stage price observations — 2 priced observations · currency/basis unresolved — aggregate not shown; anonymous source observations, not final-price statistics.']);
   });
 
+  it('keeps positively evidenced Original Art sold prices as market context, not valuation prices', () => {
+    const summary = normalizeTestAiEvidence({ title: 'Spawn Original Art', category: 'comics', itemType: 'original_art' }, [{
+      id: 'sold_comps', label: 'Sold-Comps', kind: 'market_completed', role: 'historical_context', status: 'success',
+      market: {
+        completedSaleCount: 1, analyzerSubmittedSaleCount: 0, analyzerSubmittedPrices: [],
+        contextPriceObservations: [1250],
+        contextPriceSummary: { avg: 1250, median: 1250, min: 1250, max: 1250, spreadPct: 0, count: 1, confidence: 'low' },
+        contextAnalyzerRecords: [{ id: 'oa-1', title: 'Spawn Original Art Cover', price: 1250, bucket: 'context' }],
+      },
+    }]);
+
+    expect(summary.marketEvidencePriceSummaries?.[0]).toContain('broad market-context observations: 1 priced observations');
+    expect(summary.marketEvidencePriceSummaries?.[0]).toContain('avg $1,250');
+    expect(summary.sourceDecisions?.[0]).toMatchObject({ accepted: 0, acceptedPrices: [], analyzerRecords: [expect.objectContaining({ bucket: 'context', price: 1250 })] });
+  });
+
   it('reports Sirius completed candidates separately from zero analyzer submissions', () => {
     const summary = normalizeTestAiEvidence({ title: '1985 Topps Mark McGwire', category: 'sports_cards', grade: '10', certificationCompany: 'PSA' }, [
       { id: 'sirius_sports_auctions', label: 'Sirius Sports Auctions', kind: 'market_completed', role: 'valuation_candidate', status: 'success', market: { completedSaleCount: 3, analyzerSubmittedSaleCount: 0, analyzerSubmittedPrices: [], historicalSaleCount: 3 } },

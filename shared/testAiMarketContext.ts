@@ -172,6 +172,20 @@ function isOriginalArtContextRow(row: CandidateDisplayRow): boolean {
     || row.metadataRanking?.scorerRole === 'original_art_relevance'
     || /^not_required_original_art(?:$|_)/i.test(String(row.visualRequirement ?? ''));
 }
+
+/** Original Art sold rows are broad market evidence, not exact comparables. */
+export function isPositiveOriginalArtSoldContextPrice(row: CandidateDisplayRow): boolean {
+  const reasons = [...(Array.isArray(row.evidenceReasons) ? row.evidenceReasons : []), String(row.visualReviewRationale ?? '')].join(' ');
+  const rawPrice = typeof row.price === 'object' && row.price !== null ? (row.price as any).value : row.price;
+  const price = Number(rawPrice);
+  return row.sourceId === 'sold_comps'
+    && row.evidenceDisposition === 'context_only'
+    && Number.isFinite(price) && price > 0
+    && row.metadataRanking?.scorerRole === 'original_art_relevance'
+    && !row.valuationUse?.use?.code?.includes('HARD_EXCLUDED')
+    && !/rejected_objective_conflict|unproven|printed comic|reproduction|replica|copy|non[- ]original/i.test(reasons)
+    && /Original Art market-range context only/i.test(reasons);
+}
 function highScoreContextAdmission(row: CandidateDisplayRow) {
   const hard = isHardCandidateDisplayException(row) || candidateExecutionReceipt(row)?.hardExclusion === true
     || row.evidenceDisposition === 'rejected_objective_conflict'
