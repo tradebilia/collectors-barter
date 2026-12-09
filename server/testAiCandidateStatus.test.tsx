@@ -126,6 +126,33 @@ describe('Stage 5 actual status render component', () => {
     expect(decision.reason).not.toContain('Active asking-price context only');
     expect(decision.reason).not.toContain('Recorded source economics');
   });
+  it('labels positively evidenced Original Art sold context as a match, not a hard exclusion', () => {
+    const decision = candidateFinalDecision({
+      sourceId: 'sold_comps', sourceLabel: 'eBay Sold-Comps', requestedMode: 'sold',
+      title: 'X-Men #1 Jim Lee Original Art Sketch Autograph',
+      metadataRanking: { scorerRole: 'original_art_relevance' }, evidenceDisposition: 'context_only',
+      evidenceReasons: ['Original Art market-range context only; not an exact comparable and not sent to visual analysis.'],
+      valuationUse: {
+        sourceAdmission: { verification: 'verified', verifiedSourceDisposition: 'context_only' },
+        use: { code: 'FINAL_HARD_EXCLUDED', reasonCodes: ['APPROVAL_CONTEXT_ONLY_ITEM_TYPE'], primaryMarketSales: false },
+      },
+    });
+    expect(decision).toMatchObject({ label: 'MATCH — ORIGINAL ART MARKET CONTEXT', code: 'ORIGINAL_ART_MARKET_CONTEXT' });
+    expect(decision.reason).toContain('Positive Original Art evidence was found');
+    expect(decision.reason).toContain('not as an exact comparable');
+  });
+  it('does not relabel a rejected Original Art evidence conflict as a context match', () => {
+    const decision = candidateFinalDecision({
+      metadataRanking: { scorerRole: 'original_art_relevance' }, evidenceDisposition: 'rejected_objective_conflict',
+      evidenceReasons: ['Original Art evidence is unproven: the candidate does not identify the artist’s physical original drawing or artwork.'],
+      valuationUse: {
+        sourceAdmission: { verification: 'verified', verifiedSourceDisposition: 'context_only' },
+        use: { code: 'FINAL_HARD_EXCLUDED', reasonCodes: ['APPROVAL_CONTEXT_ONLY_ITEM_TYPE'], primaryMarketSales: false },
+      },
+    });
+    expect(decision.label).toBe('NOT USED — HARD EXCLUSION');
+    expect(decision.code).toBe('FINAL_HARD_EXCLUDED');
+  });
   it('does not promote an informational success into a blocker when no actionable detail is recorded', () => {
     const decision = candidateFinalDecision({ sourceId: 'sold_comps', sourceEconomics: { finalContextOnly: true },
       valuationUse: {

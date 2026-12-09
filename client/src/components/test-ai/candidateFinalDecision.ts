@@ -389,6 +389,14 @@ function explicitContextReason(row: CandidateDisplayRow): string | undefined {
 function isActiveMarketContext(row: CandidateDisplayRow): boolean {
   return isCurrentMarketContextSource({ ...row, role: row.sourceRole ?? row.sourceRelevance?.role });
 }
+function isOriginalArtSoldContextMatch(row: CandidateDisplayRow): boolean {
+  if (row.evidenceDisposition !== 'context_only'
+    || row.metadataRanking?.scorerRole !== 'original_art_relevance'
+    || row.valuationUse?.use?.code !== 'FINAL_HARD_EXCLUDED') return false;
+  return Array.isArray(row.evidenceReasons)
+    && row.evidenceReasons.some((reason: unknown) => typeof reason === 'string'
+      && /^Original Art market-range context only; not an exact comparable/i.test(reason.trim()));
+}
 /** Presentation only. Call after the existing current-request ledger reconciliation. */
 export function candidateFinalDecision(row: CandidateDisplayRow): CandidateFinalDecision {
   const pricing = candidatePricingFact(row);
@@ -414,6 +422,12 @@ export function candidateFinalDecision(row: CandidateDisplayRow): CandidateFinal
     reason: 'This completed auction sale is older than 365 days. It is retained in Historic Market Context and excluded from the current valuation.',
     code: 'HISTORIC_MARKET_CONTEXT',
     className: historic,
+  };
+  if (isOriginalArtSoldContextMatch(row)) return {
+    label: 'MATCH — ORIGINAL ART MARKET CONTEXT',
+    reason: 'Positive Original Art evidence was found. This sold listing is retained as broad Original Art market-range context, not as an exact comparable or direct valuation input.',
+    code: 'ORIGINAL_ART_MARKET_CONTEXT',
+    className: amber,
   };
   // A reconciled historic-market code must not hide a recorded hard exclusion.
   // This is especially important for title-inferred grading conflicts: they are
