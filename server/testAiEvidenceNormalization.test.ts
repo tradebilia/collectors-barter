@@ -97,20 +97,18 @@ describe('normalizeTestAiEvidence', () => {
     expect(summary.marketEvidencePriceSummaries).toEqual(['The Card API Sales: source-stage price observations — 2 priced observations · currency/basis unresolved — aggregate not shown; anonymous source observations, not final-price statistics.']);
   });
 
-  it('keeps positively evidenced Original Art sold prices as market context, not valuation prices', () => {
+  it('includes positively evidenced Original Art sold prices in valuation summaries', () => {
     const summary = normalizeTestAiEvidence({ title: 'Spawn Original Art', category: 'comics', itemType: 'original_art' }, [{
-      id: 'sold_comps', label: 'Sold-Comps', kind: 'market_completed', role: 'historical_context', status: 'success',
+      id: 'sold_comps', label: 'Sold-Comps', kind: 'market_completed', role: 'valuation_candidate', status: 'success',
       market: {
-        completedSaleCount: 1, analyzerSubmittedSaleCount: 0, analyzerSubmittedPrices: [],
-        contextPriceObservations: [1250],
-        contextPriceSummary: { avg: 1250, median: 1250, min: 1250, max: 1250, spreadPct: 0, count: 1, confidence: 'low' },
-        contextAnalyzerRecords: [{ id: 'oa-1', title: 'Spawn Original Art Cover', price: 1250, bucket: 'context' }],
+        completedSaleCount: 3, analyzerSubmittedSaleCount: 3, analyzerSubmittedPrices: [100, 250, 500],
+        currentValueSaleCount: 3, currentValuePrices: [100, 250, 500],
+        analyzerRecords: [100, 250, 500].map((price, index) => ({ id: `oa-${index + 1}`, title: 'Spawn Original Art Cover', price, bucket: 'current_value' as const })),
       },
     }]);
 
-    expect(summary.marketEvidencePriceSummaries?.[0]).toContain('broad market-context observations: 1 priced observations');
-    expect(summary.marketEvidencePriceSummaries?.[0]).toContain('avg $1,250');
-    expect(summary.sourceDecisions?.[0]).toMatchObject({ accepted: 0, acceptedPrices: [], analyzerRecords: [expect.objectContaining({ bucket: 'context', price: 1250 })] });
+    expect(summary.marketEvidencePriceSummaries?.[0]).toContain('3 priced observations');
+    expect(summary.sourceDecisions?.[0]).toMatchObject({ accepted: 3, acceptedPrices: [100, 250, 500], analyzerRecords: [expect.objectContaining({ bucket: 'current_value', price: 100 }), expect.objectContaining({ bucket: 'current_value', price: 250 }), expect.objectContaining({ bucket: 'current_value', price: 500 })] });
   });
 
   it('reports Sirius completed candidates separately from zero analyzer submissions', () => {

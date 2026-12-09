@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { assessComparableCategoryIdentity, buildMarketProfile, deduplicateMarketSales, deterministicTradeComparison, getCategoryEvidenceThresholds, hasDefensibleCurrentSaleValue, normalizeCanonicalSaleUrl, scoreComparable, selectBalancedComparableSales, type MarketProfile, type MarketSale } from './testAiComparableEngine';
 import { TEST_AI_VALUE_UNAVAILABLE_MESSAGE } from '../shared/testAiEvidenceNormalization';
+import { retainServerNormalizationReport } from '../shared/testAiValuationUse';
 
 const target = {
   title: '1996 Topps Kobe Bryant #138 PSA 10',
@@ -11,8 +12,41 @@ const target = {
 };
 
 const sale = (title: string, price: number, date: string) => ({ title, price, currency: 'USD', date, saleStatus: 'completed' as const, priceBasis: 'sold' as const });
+const originalArtTarget = {
+  title: 'Spawn #300 Original Art by Todd McFarlane', category: 'comics', itemType: 'original_art',
+  itemDetails: JSON.stringify({ artistName: 'Todd McFarlane', comicSeries: 'Spawn', series: 'Spawn', issueNumber: '300', publisher: 'Image' }),
+};
+function verifiedOriginalArtSale(title: string, price = 250, artistName = 'Todd McFarlane') {
+  const candidate = {
+    ...sale(title, price, '2026-09-01'), sourceId: 'sold_comps', sourceLabel: 'Sold-Comps',
+    saleId: `oa-${price}`, observationId: `oa-observation-${price}`, canonicalTransactionId: `oa-transaction-${price}`,
+    completedStatusBasis: 'provider_completed', evidenceDisposition: 'valuation_eligible',
+    visualRequirement: 'not_required_original_art', visualReviewStatus: 'not_reviewed', metadataMatchScore: 90,
+    normalizedStructuredMetadata: { artistName, comicSeries: 'Spawn', issueNumber: '300' },
+  };
+  retainServerNormalizationReport(candidate, {
+    version: 'stage5-final-use-v1',
+    auditRef: { side: null, analysisRunId: 'original-art-test', intakeOrdinal: 0, intakeRef: 'original-art-test', sourceCorrelation: { metadataRanking: null, metadataOriginOccurrenceKey: null }, displayCorrelation: null, verifiedObservationId: candidate.observationId, verifiedCanonicalTransactionId: candidate.canonicalTransactionId },
+    sourceAdmission: { reportedDisposition: 'valuation_eligible', reportedVisualReviewStatus: 'not_reviewed', verifiedSourceId: 'sold_comps', verifiedSourceDisposition: 'valuation_eligible', verification: 'verified', normalizationEligible: true, blockerCodes: [], warningCodes: [] },
+  });
+  return candidate;
+}
 
 describe('Trade Analyzer 2.0 comparable engine', () => {
+  it('admits verified Original Art Sold-Comps as a direct no-visual comparable', () => {
+    const comparable = scoreComparable(originalArtTarget, verifiedOriginalArtSale('Todd McFarlane Spawn #300 Original Art Cover Image'));
+    expect(comparable.accepted).toBe(true);
+    expect(['near', 'exact']).toContain(comparable.classification);
+    expect(comparable.valuationRelationship).toBe('direct_comparable');
+    expect(comparable.identityAdmissionBasis).toBe('server_original_art_market_relevance');
+  });
+
+  it('keeps a material Original Art artist conflict rejected', () => {
+    const comparable = scoreComparable(originalArtTarget, verifiedOriginalArtSale('Jim Lee Spawn #300 Original Art Cover Image', 300, 'Jim Lee'));
+    expect(comparable.accepted).toBe(false);
+    expect(comparable.identityAdmission?.blockerCodes.length).toBeGreaterThan(0);
+  });
+
   it('uses the validated title-derived Disney Pin Name witness in final category admission', () => {
     const identity = assessComparableCategoryIdentity(
       {

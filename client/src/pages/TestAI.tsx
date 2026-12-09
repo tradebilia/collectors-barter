@@ -3118,9 +3118,6 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
       const listings = soldCompsData?.listings ?? [];
       const autographMarketContext = item.category === 'autographs' && soldCompsData?.marketContextOnly === true;
       const accepted = listings.filter((listing: any) => listing.evidenceDisposition === 'valuation_eligible' && Number(listing.price) > 0);
-      // Original Art sold rows are intentionally context-only. Preserve their
-      // positive prices for market-level discussion, but never place them in
-      // accepted/analyzer-submitted valuation populations.
       const originalArtContext = listings.filter((listing: any) => isPositiveOriginalArtSoldContextPrice(listing));
       const originalArtContextPrices = originalArtContext.map((listing: any) => Number(listing.price)).filter((price: number) => Number.isFinite(price) && price > 0);
       const originalArtContextRecords = originalArtContext.map((listing: any, index: number) => toAnalyzerRecord(listing, index, 'context', 'Original Art broad market context only; not an exact comparable or direct valuation input.'));

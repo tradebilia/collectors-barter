@@ -4330,6 +4330,14 @@ export const testAIRouter = router({
             itemType: input.itemType,
             itemDetails: input.itemDetails,
           });
+          const originalArtPositiveEvidence = /\b(?:orig(?:inal)?\.?\s+(?:comic\s+)?art(?:work)?|original\s+(?:cover(?:\s+art)?|drawing|page)|original\s+published\s+page|sketch\s+cover|comic\s+book\s+cover\s+sketch|remark|hand[-\s]?drawn|artist[-\s]?drawn|one[-\s]?of[-\s]?one|1\s+of\s+1|(?:pencil|inked|painted)\s+original)\b/i;
+          const originalArtNonOriginalEvidence = /\bproduction\s+art\b|\blicensed\s+reproduction\b|\breproduction\b|\b(?:copy|print|poster|lithograph|facsimile|reprint|replica|gicl[ée]e)\b/i;
+          const positivelyEvidencedOriginalArt = (item: any) => {
+            const text = JSON.stringify({ title: item.title, itemDetails: item.itemDetails, fullItemDetails: item.fullItemDetails,
+              details: item.details, description: item.description, itemDescription: item.itemDescription, rawMetadata: item.rawMetadata,
+              providerMetadata: item.providerMetadata, normalizedStructuredMetadata: item.normalizedStructuredMetadata });
+            return originalArtPositiveEvidence.test(text) && !originalArtNonOriginalEvidence.test(text);
+          };
           const rankedOriginalArtItems = rawItems.map((item: any) => ({
             ...item,
             ...originalArtMarketRelevanceScore({
@@ -4352,9 +4360,20 @@ export const testAIRouter = router({
             saleId: item.saleId ?? item.id ?? null,
             sourceId: 'sold_comps',
             sourceLabel: 'eBay Sold-Comps',
+            saleStatus: 'completed',
+            completed: true,
+            completedStatusBasis: 'Sold-Comps completed-sale endpoint',
+            priceBasis: 'sold',
             retrievalQuery: item.retrievalQuery ?? null,
-            evidenceDisposition: 'context_only',
-            evidenceReasons: ['Original Art market-range context only; not an exact comparable and not sent to visual analysis.'],
+            valuationEligible: positivelyEvidencedOriginalArt(item) && Number(item.soldPrice ?? item.price?.value ?? item.price ?? 0) > 0
+              && String(item.soldCurrency ?? item.currency ?? '').toUpperCase() === 'USD',
+            evidenceDisposition: positivelyEvidencedOriginalArt(item) && Number(item.soldPrice ?? item.price?.value ?? item.price ?? 0) > 0
+              && String(item.soldCurrency ?? item.currency ?? '').toUpperCase() === 'USD' ? 'valuation_eligible' : 'context_only',
+            evidenceReasons: positivelyEvidencedOriginalArt(item) && Number(item.soldPrice ?? item.price?.value ?? item.price ?? 0) > 0
+              && String(item.soldCurrency ?? item.currency ?? '').toUpperCase() === 'USD'
+              ? ['Original Art completed Sold-Comps sale; positive physical-original evidence qualifies for valuation without visual comparison.']
+              : ['Original Art market-range context only; not an exact comparable and not sent to visual analysis.'],
+            visualRequirement: 'not_required_original_art',
             visualExecution: createNotDispatchedVisualExecution('workflow_context_only'),
             visualReviewStatus: 'not_reviewed',
             metadataRanking: item.metadataRanking,
@@ -4370,15 +4389,15 @@ export const testAIRouter = router({
             label: 'Original Art',
             includeContextOnly: true,
           });
-          const metrics = computeMetrics(gatedMarketListings.filter((item: any) => !item.priceTailExcludedFromMetrics && item.currency === 'USD').map((item: any) => ({
+          const metrics = computeMetrics(gatedMarketListings.filter((item: any) => item.evidenceDisposition === 'valuation_eligible' && !item.priceTailExcludedFromMetrics && item.currency === 'USD').map((item: any) => ({
             ...item,
             price: { value: item.price, currency: item.currency },
           })));
           const sealedMarketListings = attachCanonicalProvenance('sold_comps', gatedMarketListings.map((item: any) =>
-            mapNamedSourceEconomics('sold_comps', item, { role: 'original_art_relevance', partition: 'context' })), { query });
+            mapNamedSourceEconomics('sold_comps', item, { role: 'original_art_relevance', partition: item.evidenceDisposition === 'valuation_eligible' ? 'sales' : 'context' })), { query });
           return {
             query,
-            marketContextOnly: true,
+            marketContextOnly: sealedMarketListings.every((item: any) => item.evidenceDisposition !== 'valuation_eligible'),
             retrievalCoverage,
             attemptIssues,
             partial,
@@ -4391,12 +4410,12 @@ export const testAIRouter = router({
               rawReceived: rawItems.length,
               retrievalCoverage,
               ledger: sealedMarketListings,
-              valuationEligible: 0,
-              warningReview: gatedMarketListings.length,
+              valuationEligible: sealedMarketListings.filter((item: any) => item.evidenceDisposition === 'valuation_eligible').length,
+              warningReview: sealedMarketListings.filter((item: any) => item.evidenceDisposition !== 'valuation_eligible').length,
               objectiveConflicts: 0,
               notVisuallyReviewed: gatedMarketListings.length,
             },
-            note: 'Original Art market context only: the results provide a broad price range and are not used as exact comparables or sent to visual analysis.',
+            note: 'Original Art Sold-Comps sales with positive physical-original evidence may enter valuation without visual comparison; unproven, non-original, or non-positive rows remain context or excluded.',
           };
         }
         const preVisionAssessment = assessSoldCompsPreVisionCandidates({

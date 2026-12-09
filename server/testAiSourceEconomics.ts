@@ -105,6 +105,13 @@ export function mapNamedSourceEconomics<T extends SourceRow>(
     && row.evidenceDisposition === 'valuation_eligible'
     && (adapterId === 'goldin' || row.valuationEligible === true)
     && String(row.visualRequirement ?? '').includes('not_required_autograph');
+  const eligibleOriginalArtSale = adapterId === 'sold_comps'
+    && role === 'original_art_relevance'
+    && options?.partition !== 'context'
+    && row.evidenceDisposition === 'valuation_eligible'
+    && row.valuationEligible === true
+    && String(row.visualRequirement ?? '').startsWith('not_required_original_art');
+  const eligibleSpecialMarketSale = eligibleAutographSale || eligibleOriginalArtSale;
   // Goldin's raw flag includes a broad search-title match. The completed lot
   // must use the later signer/object/authentication gate, not that retrieval
   // shortcut. Preserve the raw decision in sourceRelevance above; the actual
@@ -122,7 +129,7 @@ export function mapNamedSourceEconomics<T extends SourceRow>(
       mapped.completedStatusBasis = 'Sold-Comps completed-sale endpoint';
       mapped.priceBasis = 'sold';
       convention = 'reported_retail_sale';
-      if (!eligibleAutographSale) {
+      if (!eligibleSpecialMarketSale) {
         hold = true;
         caveats.push(role === 'original_art_relevance'
           ? 'Original Art is broad context; never a primary comparable.'
@@ -308,7 +315,7 @@ export function mapNamedSourceEconomics<T extends SourceRow>(
         && String(row.currency ?? '').toUpperCase() === 'USD' && row.identityMatched === true) hold = false;
       break;
   }
-  if (role !== 'source_observation' && !eligibleAutographSale) hold = true;
+  if (role !== 'source_observation' && !eligibleAutographSale && !eligibleOriginalArtSale) hold = true;
   if (adapterId !== 'sold_comps' && adapterId !== 'the_card_api' && row.completed === false) {
     hold = true;
     if (adapterId !== 'cardsight_ai') mapped.saleStatus = row.saleStatus === 'active' ? 'active' : 'unknown';

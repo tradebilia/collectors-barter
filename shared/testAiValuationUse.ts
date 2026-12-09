@@ -131,7 +131,7 @@ export type FinalIdentityAdmission = {
   categoryIdentity: FinalCategoryIdentity;
   titleCategoryIdentity: FinalCategoryIdentity;
   serverFinalApprovalVerified: boolean;
-  basis: 'server_final_visual' | 'server_autograph_market_relevance' | 'title_evidence' | 'high_score_visual_uncertainty' | 'not_admitted';
+  basis: 'server_final_visual' | 'server_autograph_market_relevance' | 'server_original_art_market_relevance' | 'title_evidence' | 'high_score_visual_uncertainty' | 'not_admitted';
   /** Bounded diagnostic explanations from the actual final identity assessment. */
   reasonDetails?: string[];
   visualReviewStatus: string;

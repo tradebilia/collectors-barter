@@ -188,7 +188,7 @@ export interface ComparableMatch {
   evidenceDisposition?: string | null;
   evidenceReasons?: string[] | null;
   identityApproval?: unknown;
-  identityAdmissionBasis?: 'server_final_visual' | 'server_autograph_market_relevance' | 'title_evidence' | 'high_score_visual_uncertainty';
+  identityAdmissionBasis?: 'server_final_visual' | 'server_autograph_market_relevance' | 'server_original_art_market_relevance' | 'title_evidence' | 'high_score_visual_uncertainty';
   visualEvidence?: VisualEvidence;
   visualAudit?: unknown;
   visualDifferences?: unknown[] | null;
@@ -1925,7 +1925,9 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   // cannot grant admission. The private receipt survives token stripping.
   const autographTarget = categoryKey === 'autographs'
     && String(target.itemType ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_') === 'signed_item';
-  const receipt = autographTarget ? readServerNormalizationReport(sale) : undefined;
+  const originalArtTarget = categoryKey === 'comics'
+    && ['original_art', 'comic_original_art', 'comics_original_art'].includes(String(target.itemType ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_'));
+  const receipt = (autographTarget || originalArtTarget) ? readServerNormalizationReport(sale) : undefined;
   const verifiedHistoricFacts = hasVerifiedHistoricSaleEconomics(sale);
   const verifiedSource = receipt?.sourceAdmission.verification === 'verified'
     && (receipt.sourceAdmission.normalizationEligible === true || verifiedHistoricFacts)
@@ -1933,6 +1935,9 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
     && Boolean(receipt.auditRef.verifiedObservationId);
   const canonical = autographTarget && !receipt ? verifyCanonicalObservation(sale) : null;
   const canonicalAutographSale = verifiedSource ? sale : canonical?.verified ? canonical.sale : null;
+  const originalArtMarketPolicy = originalArtTarget && verifiedSource && String(canonicalAutographSale?.visualRequirement) === 'not_required_original_art'
+    ? { eligible: true, score: Number(canonicalAutographSale?.metadataMatchScore ?? 0), reasons: ['positive physical-original evidence was server-verified'] }
+    : null;
   const autographMarketPolicy = canonicalAutographSale?.visualRequirement === 'not_required'
     && (canonicalAutographSale.evidenceDisposition === 'valuation_eligible' || verifiedHistoricFacts)
     ? (() => {
@@ -2198,6 +2203,9 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   if (autographMarketPolicy) reasons.push(...(autographMarketPolicy.eligible
     ? [`Server-recomputed Autographs market relevance ${autographMarketPolicy.score}/100; no exact visual identity claimed.`]
     : autographMarketPolicy.reasons));
+  if (originalArtMarketPolicy) reasons.push(...(originalArtMarketPolicy.eligible
+    ? [`Server-recomputed Original Art market relevance ${originalArtMarketPolicy.score}/100; completed Sold-Comps sale admitted without visual comparison.`]
+    : originalArtMarketPolicy.reasons));
   const priceIsUsable = price !== null && Number.isFinite(price) && price > 0;
   const categoryHardConflict = categoryIdentity.status === 'objective_conflict';
   if (blockingUniversalConflicts.length) {
@@ -2254,7 +2262,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   } else if (materialGradeConflict || materialCompanyConflict) {
     identityRelationship = 'same_object_different_state';
     valuationRelationship = 'grade_adjacent_comparable';
-  } else if (autographMarketPolicy?.eligible) {
+  } else if (autographMarketPolicy?.eligible || originalArtMarketPolicy?.eligible) {
     identityRelationship = 'related_object';
     valuationRelationship = 'direct_comparable';
   } else if (categoryDirectConfirmed && numberMatches) {
@@ -2288,7 +2296,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
       ? 'contextual'
     : categoryNeedsReview || universalNeedsReview
       ? 'contextual'
-    : autographMarketPolicy && !autographMarketPolicy.eligible
+    : (autographMarketPolicy && !autographMarketPolicy.eligible) || (originalArtMarketPolicy && !originalArtMarketPolicy.eligible)
       ? 'contextual'
     : visualMismatch || materialVariantReview || sale.evidenceDisposition === 'warning_review' && !highScoreAdmission.eligible || boundedScore < 48
       ? 'contextual'
@@ -2296,7 +2304,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
       ? 'contextual'
     : highScoreAdmission.eligible
       ? 'near'
-    : autographMarketPolicy?.eligible
+    : autographMarketPolicy?.eligible || originalArtMarketPolicy?.eligible
       ? 'near'
       : boundedScore >= 80
         ? 'exact'
@@ -2370,6 +2378,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   if (identityApproval && transactionLotConflict) identityBlockerCodes.push('APPROVED_LOT_CONFLICT');
   if (identityApproval && approvalHardStateConflict && !approvedIdentity) identityBlockerCodes.push('APPROVED_STATE_CONFLICT');
   if (autographMarketPolicy && !autographMarketPolicy.eligible) identityBlockerCodes.push('AUTOGRAPH_MARKET_POLICY_BLOCKED');
+  if (originalArtMarketPolicy && !originalArtMarketPolicy.eligible) identityBlockerCodes.push('ORIGINAL_ART_MARKET_POLICY_BLOCKED');
   if (restrictiveSourceDisposition) identityBlockerCodes.push('SOURCE_DISPOSITION_RESTRICTIVE');
   if (!approvedIdentity && identity.readiness !== 'ready') identityBlockerCodes.push('TARGET_IDENTITY_INCOMPLETE');
   if (!accepted && boundedScore < 48) identityBlockerCodes.push('IDENTITY_SCORE_BELOW_THRESHOLD');
@@ -2380,8 +2389,8 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
     titleCategoryIdentity: { ...titleCategoryIdentity, confirmedFields: [...titleCategoryIdentity.confirmedFields],
       unconfirmedFields: [...titleCategoryIdentity.unconfirmedFields], conflicts: [...titleCategoryIdentity.conflicts] },
     serverFinalApprovalVerified: Boolean(identityApproval || specialistVisualApproval),
-    basis: accepted ? approvedIdentity ? 'server_final_visual' : highScoreAdmission.eligible ? 'high_score_visual_uncertainty' : autographMarketPolicy?.eligible ? 'server_autograph_market_relevance' : 'title_evidence' : 'not_admitted',
-    reasonDetails: [...blockingUniversalConflicts, ...(highScoreAdmission.eligible ? [highScoreAdmission.reason] : []), ...(autographMarketPolicy?.eligible === false ? autographMarketPolicy.reasons : [])].slice(0, 20),
+    basis: accepted ? approvedIdentity ? 'server_final_visual' : highScoreAdmission.eligible ? 'high_score_visual_uncertainty' : autographMarketPolicy?.eligible ? 'server_autograph_market_relevance' : originalArtMarketPolicy?.eligible ? 'server_original_art_market_relevance' : 'title_evidence' : 'not_admitted',
+    reasonDetails: [...blockingUniversalConflicts, ...(highScoreAdmission.eligible ? [highScoreAdmission.reason] : []), ...(autographMarketPolicy?.eligible === false ? autographMarketPolicy.reasons : []), ...(originalArtMarketPolicy?.eligible === false ? originalArtMarketPolicy.reasons : [])].slice(0, 20),
     visualReviewStatus: sale.visualReviewStatus ?? 'not_reviewed', blockerCodes: identityBlockerCodes,
   };
   return {
@@ -2399,7 +2408,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
     valuationRelationship,
     categoryIdentity: finalCategoryIdentity,
     titleCategoryIdentity,
-    identityAdmissionBasis: approvedIdentity ? 'server_final_visual' : accepted && autographMarketPolicy?.eligible ? 'server_autograph_market_relevance' : 'title_evidence',
+    identityAdmissionBasis: approvedIdentity ? 'server_final_visual' : accepted && autographMarketPolicy?.eligible ? 'server_autograph_market_relevance' : originalArtMarketPolicy?.eligible ? 'server_original_art_market_relevance' : 'title_evidence',
     ...(identityApproval ? { identityApproval } : {}),
     sourceId: sale.sourceId ?? sale.marketplace ?? null,
     sourceLabel: sale.sourceLabel ?? sale.marketplace ?? sale.sourceId ?? null,

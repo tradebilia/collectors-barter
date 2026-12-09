@@ -403,7 +403,11 @@ function normalizedFacts(
     // not turn a missing provider field into a usable sale by applying a
     // registry default at the seal boundary.
     priceBasis: normalizePriceBasis(sale.priceBasis, 'unknown'),
-    visualRequirement: options?.visualRequirement ?? (sale.visualRequirement === 'required' ? 'required' : 'not_required'),
+    visualRequirement: options?.visualRequirement ?? (sale.visualRequirement === 'required'
+      ? 'required'
+      : /^not_required_/.test(String(sale.visualRequirement ?? ''))
+        ? String(sale.visualRequirement) as VisualRequirement
+        : 'not_required'),
     visualReviewStatus: normalizeVisualStatus(sale.visualReviewStatus),
     ...(adapter.id === 'hakes' && (sale as any).visualExecution?.state === 'completed'
       && (sale as any).visualExecution?.hardExclusion !== true

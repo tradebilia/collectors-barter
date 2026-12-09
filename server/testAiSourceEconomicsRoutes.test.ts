@@ -361,15 +361,16 @@ describe('Stage 6 ACTUAL named source routes and restrictive source-fact sealing
     expect(verify(source.listings[0]).currency).toBe(currency); expect(source.metrics).toBeNull();
     expectHeld(source.listings, SIGNED as typeof CARD); expect(boundaries.llm).not.toHaveBeenCalled();
   });
-  it('keeps Original Art raw/relevance/execution facts and source token final context; never primary', async () => {
+  it('admits positively evidenced Original Art Sold-Comps rows as direct valuation without visual dispatch', async () => {
     providerRows = [row('art-row', { title: 'John Byrne X-Men original comic art page', soldPrice: '120', soldCurrency: 'USD',
       date: undefined, endedAt: '2026-11-01T00:00:00.000Z', rawSentinel: 'retained-art-raw' })];
     const source = await caller().getSoldCompsData(ART) as Row;
-    expect(source.listings).toHaveLength(1); expect(source.audit.valuationEligible).toBe(0);
+    expect(source.listings).toHaveLength(1); expect(source.audit.valuationEligible).toBe(1);
     const sale = source.listings[0]; verify(sale);
-    expect(sale).toMatchObject({ evidenceDisposition: 'context_only', rawSentinel: 'retained-art-raw',
-      sourceRelevance: { role: 'original_art_relevance' }, visualExecution: { state: 'not_dispatched' } });
-    expectHeld(source.listings, ART as typeof CARD); expect(boundaries.llm).not.toHaveBeenCalled();
+    expect(sale).toMatchObject({ evidenceDisposition: 'valuation_eligible', valuationEligible: true, rawSentinel: 'retained-art-raw',
+      sourceRelevance: { role: 'original_art_relevance' }, saleStatus: 'completed', completedStatusBasis: 'Sold-Comps completed-sale endpoint', priceBasis: 'sold',
+      visualRequirement: 'not_required_original_art', visualExecution: { state: 'not_dispatched' } });
+    expect(source.visualReviewListings).toEqual([]); expect(source.metrics).toMatchObject({ count: 1, avg: 120, median: 120, min: 120, max: 120 }); expect(boundaries.llm).not.toHaveBeenCalled();
   });
   it.each(['signed_item', 'original_art'] as const)('retains earlier special eBay %s rows with later-query partial diagnostics', async (kind) => {
     const target = kind === 'signed_item' ? SIGNED : ART;
@@ -385,8 +386,7 @@ describe('Stage 6 ACTUAL named source routes and restrictive source-fact sealing
     expect(source.retrievalCoverage).toEqual(source.audit.retrievalCoverage);
     expect(source.retrievalCoverage[0].status).toBe('success');
     expect(source.retrievalCoverage.slice(1).every((attempt: Row) => attempt.status === 'error')).toBe(true);
-    if (kind === 'signed_item') expect(source.listings[0].evidenceDisposition).toBe('valuation_eligible');
-    else expectHeld(source.listings, target);
+    expect(source.listings[0].evidenceDisposition).toBe('valuation_eligible');
     expect(boundaries.llm).not.toHaveBeenCalled();
   });
   it('signs ComicConnect context partition restrictively and preserves nonvisual sales policy', async () => {

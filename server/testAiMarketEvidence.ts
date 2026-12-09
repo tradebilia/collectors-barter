@@ -47,6 +47,10 @@ function isAutographTarget(target: ComparableTarget | undefined): boolean {
   const itemType = sourceKey(target?.itemType);
   return category === 'autographs' || itemType === 'signed_item' || itemType === 'autograph';
 }
+function isOriginalArtTarget(target: ComparableTarget | undefined): boolean {
+  return sourceKey(target?.category) === 'comics'
+    && ['original_art', 'comic_original_art', 'comics_original_art'].includes(sourceKey(target?.itemType));
+}
 
 function safeText(value: unknown, maximum = 600): string | null {
   const text = typeof value === 'string' ? value.trim() : value === null || value === undefined ? '' : String(value).trim();
@@ -155,9 +159,11 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
   // source filter marks these rows as not required; do not re-enable a
   // Mercari visual approval requirement at the final audit boundary.
   const autographNoVisual = isAutographTarget(options?.target) && sourceId === 'mercari_sold_comps';
-  const visualRequirement = autographNoVisual || mercariSourceIdentityMissing ? 'not_required'
+  const originalArtNoVisual = isOriginalArtTarget(options?.target) && sourceId === 'sold_comps'
+    && String(trustedInput.visualRequirement ?? '').startsWith('not_required_original_art');
+  const visualRequirement = autographNoVisual || originalArtNoVisual || mercariSourceIdentityMissing ? 'not_required'
     : sourceId === 'mercari_sold_comps' || trustedInput.visualRequirement === 'required' ? 'required' : 'not_required';
-  const requiresFinalVisual = visualRequirement === 'required' || /^not_required_/.test(String(trustedInput.visualRequirement ?? ''));
+  const requiresFinalVisual = !originalArtNoVisual && (visualRequirement === 'required' || /^not_required_/.test(String(trustedInput.visualRequirement ?? '')));
   const identityApproval = verification.verified && options?.target
     ? getVerifiedIdentityApproval(trustedInput, options.target, options.target.approvalTargetImageReference)
     : null;

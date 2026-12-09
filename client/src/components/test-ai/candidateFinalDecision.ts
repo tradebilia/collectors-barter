@@ -109,8 +109,11 @@ function plainIdentityConflict(detail: string): string {
   return `The recorded identity conflict is: ${reason}${/[.!?]$/.test(reason) ? '' : '.'}`;
 }
 function plainFinalReason(row: CandidateDisplayRow, code: string, exactReasons: string[]): string | undefined {
-  if (code === 'CURRENT_SALES_PRIMARY') return row.valuationUse?.identityAdmission?.basis === 'server_autograph_market_relevance'
-    ? `This reported sold price was used as Autographs market evidence. Exact image review is not required.${row.sourceId === 'mercari_sold_comps' ? ' Sale date remains Unknown under the Mercari date exception.' : ''}` : undefined;
+  if (code === 'CURRENT_SALES_PRIMARY') {
+    if (row.valuationUse?.identityAdmission?.basis === 'server_autograph_market_relevance') return `This reported sold price was used as Autographs market evidence. Exact image review is not required.${row.sourceId === 'mercari_sold_comps' ? ' Sale date remains Unknown under the Mercari date exception.' : ''}`;
+    if (row.valuationUse?.identityAdmission?.basis === 'server_original_art_market_relevance') return 'This completed Sold-Comps price was used as direct Comics / Original Art valuation evidence. Positive physical-original evidence was verified, and visual comparison is not required for this 1-of-1 market.';
+    return undefined;
+  }
   if (code === 'FINAL_HARD_EXCLUDED') {
     const specificHardReason = hardExclusionReason(row);
     if (/^Hard exclusion: .+ differs — target “.+”; candidate “.+”\.$/.test(specificHardReason)) return specificHardReason;
@@ -124,7 +127,12 @@ function plainFinalReason(row: CandidateDisplayRow, code: string, exactReasons: 
   const autographNoVisual = row.visualRequirement === 'not_required'
     || typeof row.visualRequirement === 'string' && row.visualRequirement.startsWith('not_required_autograph')
     || row.metadataRanking?.scorerRole === 'signed_item_relevance';
+  const originalArtNoVisual = typeof row.visualRequirement === 'string' && row.visualRequirement.startsWith('not_required_original_art')
+    || row.metadataRanking?.scorerRole === 'original_art_relevance';
   const hasSourceHoldDetails = reasonCodes.has('SOURCE_DISPOSITION_RESTRICTIVE') && sourceDispositionBlockerDetails(row).length > 0;
+  if (originalArtNoVisual && row.evidenceDisposition === 'valuation_eligible' && code === 'CURRENT_SALES_PRIMARY') {
+    return 'This completed Sold-Comps price was used as direct Comics / Original Art valuation evidence. Positive physical-original evidence was verified; visual comparison is not required.';
+  }
   if (autographNoVisual && row.evidenceDisposition !== 'valuation_eligible' && !hasSourceHoldDetails) {
     const sourceReason = Array.isArray(row.evidenceReasons) ? row.evidenceReasons.find((reason: unknown) =>
       typeof reason === 'string' && /^(?:signer is|signed object type|market relevance score|Autograph candidate)/i.test(reason)) : undefined;
