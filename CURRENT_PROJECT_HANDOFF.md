@@ -1,3 +1,9 @@
+## 2026-12-08 — Detect slash-separated additional artists in Original Art titles
+
+The reported eBay candidate title `Orig. Comic Art, Cover Spec. Spider-Man #223, Artist SAL BUSCEMA/BILL SIENKIEWICZ` was incorrectly admitted to Current Market Context. The existing hard-exclusion detector recognized additional artists only in `by ... and ...`, `by ... & ...`, or `after ...` forms; it did not recognize the marketplace `Artist A/B` label. Because the title still contained the target artist, the metadata row showed Artist Name as a match while Comic Title showed different, but no declared identity review was generated, so the Original Art no-visual context branch admitted the row.
+
+Expanded the Comics / Original Art-only detector to recognize slash-, ampersand-, and `and`-separated names after an `Artist`/`Artists` label, and slash-separated names in existing `by` attribution forms. Added a regression for the exact screenshot title. The focused artist-count regression, Original Art market-context/current-admission suite (**98/98**), `pnpm check`, `pnpm build`, and `git diff --check` pass. No production deployment, database write, migration, seed, destructive operation, or production configuration change was performed.
+
 ## 2026-12-07 — Treat Original Art condition differences as soft market context
 
 The reported Comics / Original Art candidate with target condition `mint` and candidate condition `Used` was incorrectly hard-excluded by two upstream gates: the shared metadata conflict collector and the universal material-condition pre-visual guard. Scoped both gates to treat `condition` / `mediaCondition` as non-material for `category=comics; itemType=original_art`; artist identity, comic identity, signatures, grading, printing/edition, and other material conflicts remain unchanged. Original Art candidates still use the no-visual market-context workflow, while condition remains available as comparison/ranking context.

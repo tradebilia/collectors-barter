@@ -4753,6 +4753,9 @@ describe("visual source filter", () => {
     expect(result[0]?.rationale).toContain("artist count differs");
     expect(buildDeclaredIdentityReviews([{ title: "Spectacular Spider-Man Original Art by Sal Buscema & John Romita" }], metadata)[0]?.rationale).toContain("artist count differs");
     expect(buildDeclaredIdentityReviews([{ title: "Spectacular Spider-Man #200 Original Art after Sal Buscema" }], metadata)).toEqual([]);
+    const marketplaceTitle = "Orig. Comic Art, Cover Spec. Spider-Man #223, Artist SAL BUSCEMA/BILL SIENKIEWICZ";
+    expect(buildDeclaredIdentityReviews([{ title: marketplaceTitle }], metadata)[0]).toMatchObject({ verdict: "mismatch", confidence: "high" });
+    expect(buildDeclaredIdentityReviews([{ title: marketplaceTitle }], metadata)[0]?.rationale).toContain("artist count differs");
     const singleComicMetadata = `title=Spectacular Spider-Man; category=comics; itemType=single_comic; fullItemDetails=${JSON.stringify({ artistName: "Sal Buscema" })}`;
     expect(buildDeclaredIdentityReviews([{ title: "Spectacular Spider-Man #200 Original Art Ernaga Desm... after Sal Buscema" }], singleComicMetadata)).toEqual([]);
   });

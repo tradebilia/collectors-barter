@@ -9161,14 +9161,20 @@ function comicsOriginalArtistCountConflict(targetMetadata: string, listing: Visu
   if (!titleContainsValue(title, targetArtist)) return null;
   const escapedTarget = targetArtist.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
   const artistAttributionWithConjunction = new RegExp(
-    `\\b(?:by|art\\s+by|drawn\\s+by|inked\\s+by|pencilled?\\s+by)\\b[^#|;]{0,100}(?:\\band\\b|&)[^#|;]{0,100}`,
+    `\\b(?:by|art\\s+by|drawn\\s+by|inked\\s+by|pencilled?\\s+by)\\b[^#|;]{0,100}(?:\\band\\b|&|/)[^#|;]{0,100}`,
+    'i',
+  );
+  const artistLabelWithSeparator = new RegExp(
+    "\\bartists?\\s*[:=-]?\\s*[^#|;]{1,120}(?:/|&|\\band\\b)[^#|;]{1,120}",
     'i',
   );
   const additionalArtistBeforeAfter = new RegExp(
     `\\bOriginal\\s+Art\\b[^#|;]{2,100}\\bafter\\s+${escapedTarget}\\b`,
     'i',
   );
-  return artistAttributionWithConjunction.test(title) || additionalArtistBeforeAfter.test(title)
+  return artistAttributionWithConjunction.test(title)
+    || artistLabelWithSeparator.test(title)
+    || additionalArtistBeforeAfter.test(title)
     ? 'Original Art artist count differs: candidate title identifies an additional artist while the target has one artist.'
     : null;
 }
