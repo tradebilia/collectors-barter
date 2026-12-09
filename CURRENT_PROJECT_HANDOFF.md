@@ -1,3 +1,9 @@
+## 2026-12-08 — Hard-exclude Production Art from Original Art context
+
+For Comics / Original Art, a candidate title explicitly identifying `Production Art` is a different material art type from `Original Art` and must not enter Current Market Context, Historic Market Context, or valuation. Added a narrowly scoped declared-identity conflict for `Production Art` title wording. The rule applies only when the target is Comics / Original Art; ordinary Comics behavior is unchanged, and issue-number and condition differences remain soft under the existing Original Art policy.
+
+Added direct and end-to-end regressions proving the candidate receives a high-confidence mismatch, rejected-objective-conflict disposition, hard-exclusion receipt, and `NOT USED — HARD EXCLUSION` final decision. Full Current Market Context admission tests pass **93/93**; Original Art market-context tests pass **5/5**; the targeted artist/Production Art regression, `pnpm check`, `pnpm build`, and `git diff --check` pass. No production deployment, database write, migration, seed, destructive operation, or production configuration change was performed.
+
 ## 2026-12-08 — Detect slash-separated additional artists in Original Art titles
 
 The reported eBay candidate title `Orig. Comic Art, Cover Spec. Spider-Man #223, Artist SAL BUSCEMA/BILL SIENKIEWICZ` was incorrectly admitted to Current Market Context. The existing hard-exclusion detector recognized additional artists only in `by ... and ...`, `by ... & ...`, or `after ...` forms; it did not recognize the marketplace `Artist A/B` label. Because the title still contained the target artist, the metadata row showed Artist Name as a match while Comic Title showed different, but no declared identity review was generated, so the Original Art no-visual context branch admitted the row.

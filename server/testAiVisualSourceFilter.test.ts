@@ -4756,8 +4756,12 @@ describe("visual source filter", () => {
     const marketplaceTitle = "Orig. Comic Art, Cover Spec. Spider-Man #223, Artist SAL BUSCEMA/BILL SIENKIEWICZ";
     expect(buildDeclaredIdentityReviews([{ title: marketplaceTitle }], metadata)[0]).toMatchObject({ verdict: "mismatch", confidence: "high" });
     expect(buildDeclaredIdentityReviews([{ title: marketplaceTitle }], metadata)[0]?.rationale).toContain("artist count differs");
+    const productionArtTitle = "Spectacular Spider-Man #189 Production Art by Sal Buscema";
+    expect(buildDeclaredIdentityReviews([{ title: productionArtTitle }], metadata)[0]).toMatchObject({ verdict: "mismatch", confidence: "high" });
+    expect(buildDeclaredIdentityReviews([{ title: productionArtTitle }], metadata)[0]?.rationale).toContain("Production Art");
     const singleComicMetadata = `title=Spectacular Spider-Man; category=comics; itemType=single_comic; fullItemDetails=${JSON.stringify({ artistName: "Sal Buscema" })}`;
     expect(buildDeclaredIdentityReviews([{ title: "Spectacular Spider-Man #200 Original Art Ernaga Desm... after Sal Buscema" }], singleComicMetadata)).toEqual([]);
+    expect(buildDeclaredIdentityReviews([{ title: productionArtTitle }], singleComicMetadata)).toEqual([]);
   });
 
   it("treats an unspecified comic target printing as the conventional 1st printing", () => {

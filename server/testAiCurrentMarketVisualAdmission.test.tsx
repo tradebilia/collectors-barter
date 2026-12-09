@@ -267,10 +267,15 @@ describe('Comics / Original Art current-market context does not require visual c
           category: 'comics', itemType: 'original_art',
           itemDetails: JSON.stringify({ comicSeries: 'The Spectacular Spider-Man', issueNumber: '222' }),
         }),
+        active('The Spectacular Spider-Man #222 Production Art by Sal Buscema', {
+          category: 'comics', itemType: 'original_art',
+          itemDetails: JSON.stringify({ comicSeries: 'The Spectacular Spider-Man', issueNumber: '222' }),
+        }),
       ],
     });
     const unknownArtist = result.contextListings?.find((candidate) => candidate.title?.startsWith('The Spectacular')) as Row | undefined;
     const knownArtist = result.contextListings?.find((candidate) => candidate.title?.startsWith('Sal Buscema')) as Row | undefined;
+    const productionArt = result.contextListings?.find((candidate) => candidate.title?.includes('Production Art')) as Row | undefined;
     expect(unknownArtist).toBeDefined();
     expect(unknownArtist).toMatchObject({ evidenceDisposition: 'rejected_objective_conflict', visualReviewStatus: 'mismatch' });
     expect(unknownArtist?.evidenceReasons?.join(' ')).toContain('Original Art artist is unknown');
@@ -279,6 +284,10 @@ describe('Comics / Original Art current-market context does not require visual c
     expect(candidateFinalDecision(unknownArtist as Row)).toMatchObject({ code: 'HARD_EXCLUDED', label: 'NOT USED — HARD EXCLUSION' });
     expect(knownArtist).toMatchObject({ evidenceDisposition: 'context_only', visualReviewStatus: 'not_reviewed' });
     expect(currentMarketContextAdmission(knownArtist as Row)).toEqual({ eligible: true, basis: 'original_art_context' });
+    expect(productionArt).toMatchObject({ evidenceDisposition: 'rejected_objective_conflict', visualReviewStatus: 'mismatch' });
+    expect(productionArt?.evidenceReasons?.join(' ')).toContain('Production Art');
+    expect(currentMarketContextAdmission(productionArt as Row).eligible).toBe(false);
+    expect(candidateFinalDecision(productionArt as Row)).toMatchObject({ code: 'HARD_EXCLUDED', label: 'NOT USED — HARD EXCLUSION' });
   });
 });
 
