@@ -4759,6 +4759,12 @@ describe("visual source filter", () => {
     const productionArtTitle = "Spectacular Spider-Man #189 Production Art by Sal Buscema";
     expect(buildDeclaredIdentityReviews([{ title: productionArtTitle }], metadata)[0]).toMatchObject({ verdict: "mismatch", confidence: "high" });
     expect(buildDeclaredIdentityReviews([{ title: productionArtTitle }], metadata)[0]?.rationale).toContain("Production Art");
+    const productionArtTypeField = buildDeclaredIdentityReviews([{
+      title: "Sal Buscema 1991 X-MEN #1 JIM LEE PROMOTIONAL ART COVER MARVEL COMICS",
+      type: "Production Art",
+    }], metadata);
+    expect(productionArtTypeField[0]).toMatchObject({ verdict: "mismatch", confidence: "high" });
+    expect(productionArtTypeField[0]?.rationale).toContain("Production Art");
     const singleComicMetadata = `title=Spectacular Spider-Man; category=comics; itemType=single_comic; fullItemDetails=${JSON.stringify({ artistName: "Sal Buscema" })}`;
     expect(buildDeclaredIdentityReviews([{ title: "Spectacular Spider-Man #200 Original Art Ernaga Desm... after Sal Buscema" }], singleComicMetadata)).toEqual([]);
     expect(buildDeclaredIdentityReviews([{ title: productionArtTitle }], singleComicMetadata)).toEqual([]);

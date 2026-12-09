@@ -9199,8 +9199,30 @@ function comicsOriginalArtTypeConflict(targetMetadata: string, listing: VisualSo
     ? 'Original Art type differs: candidate title identifies Production Art while the target is Original Art.'
     : null;
 }
-const NON_ORIGINAL_ART_EVIDENCE_PATTERN = /\blicensed\s+reproduction\b|\breproduction\b|\b(?:copy|print|poster|lithograph|facsimile|reprint|replica|gicl[ée]e)\b/i;
+const NON_ORIGINAL_ART_EVIDENCE_PATTERN = /\bproduction\s+art\b|\blicensed\s+reproduction\b|\breproduction\b|\b(?:copy|print|poster|lithograph|facsimile|reprint|replica|gicl[ée]e)\b/i;
 const DESCRIPTION_KEYS = /^(?:description|itemdescription|listingdescription|fulldescription|descriptiontext|itemdetailsdescription)$/i;
+function candidateOriginalArtTypeEvidence(listing: VisualSourceCandidate): string {
+  // Marketplace adapters may transport the displayed Original Art Type as a
+  // direct generic `type` field. Keep this read scoped to the Comics /
+  // Original Art non-original gate rather than promoting `type` globally into
+  // structured identity metadata for every category.
+  const aliases = ['artType', 'art_type', 'type'];
+  const records = [
+    listing,
+    listing.itemDetails,
+    listing.fullItemDetails,
+    listing.details,
+    listing.normalizedStructuredMetadata,
+  ];
+  for (const value of records) {
+    const direct = readMetadataValue(value, aliases);
+    if (direct) return direct;
+    const parsed = visualMetadataDetails(value);
+    const wrapped = readMetadataValue(parsed, aliases);
+    if (wrapped) return wrapped;
+  }
+  return readMetadataValue(candidateStructuredDetails(listing), aliases);
+}
 function candidateDescriptionText(listing: VisualSourceCandidate): string {
   const descriptions: string[] = [];
   const seen = new WeakSet<object>();
@@ -9237,9 +9259,10 @@ function comicsOriginalNonOriginalConflict(targetMetadata: string, listing: Visu
   const structuredEvidence = Object.entries(candidate.details)
     .map(([key, value]) => `${key} ${candidateText(value)}`)
     .join(' ');
+  const directTypeEvidence = candidateOriginalArtTypeEvidence(listing);
   const evidenceSources: Array<[string, string]> = [
     ['title', candidate.title],
-    ['structured metadata', structuredEvidence],
+    ['structured metadata', `${structuredEvidence} type ${candidateText(directTypeEvidence)}`],
     ['description', candidateDescriptionText(listing)],
   ];
   for (const [source, text] of evidenceSources) {
