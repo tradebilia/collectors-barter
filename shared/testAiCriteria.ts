@@ -65,7 +65,10 @@ export function resolveTestAiDetailValue(details: Record<string, unknown>, key: 
 }
 
 export function isComicsOriginalArt(itemType: unknown): boolean {
-  return String(itemType ?? '').trim().toLowerCase().replace(/[ -]+/g, '_') === 'original_art';
+  const normalized = String(itemType ?? '').trim().toLowerCase().replace(/[ -]+/g, '_');
+  return normalized === 'original_art'
+    || normalized === 'comic_original_art'
+    || normalized === 'comics_original_art';
 }
 
 /**

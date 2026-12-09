@@ -147,6 +147,7 @@ describe("Test AI eBay active-listing responsiveness", () => {
   it("does not hard-filter Original Art by issue number or send it to visual review", () => {
     const section = procedureSource("getEbayData: protectedProcedure", "// Fetch HIPStamp active listings");
     expect(section).toContain("const byNumber = isComicsOriginalArt(input.itemType)");
+    expect(section).toContain("isComicsOriginalArt(input.itemType) ? 'original_art_relevance' : 'exact_comparable'");
     expect(assessSoldCompsPreVisionCandidates({
       category: "comics",
       targetMetadata: "title=Spawn original art; category=comics; itemType=original_art; fullItemDetails={\"artistName\":\"Todd McFarlane\",\"comicSeries\":\"Spawn\",\"issueNumber\":\"189\"}",

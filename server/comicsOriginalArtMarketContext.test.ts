@@ -23,7 +23,37 @@ describe('Comics Original Art market-context workflow', () => {
     expect(queries[0]).not.toContain('Comic Book Cover Sketch');
     expect(isComicsOriginalArt('original_art')).toBe(true);
     expect(isComicsOriginalArt('Original Art')).toBe(true);
+    expect(isComicsOriginalArt('Comic - Original Art')).toBe(true);
+    expect(isComicsOriginalArt('Comics Original Art')).toBe(true);
     expect(isComicsOriginalArt('single_comic')).toBe(false);
+  });
+
+  it('canonicalizes the live Comic - Original Art alias before shared admission', async () => {
+    const target = buildVisualTargetMetadata({
+      title: 'The Uncanny X-Men #27 Original Art',
+      category: 'comics',
+      itemType: 'Comic - Original Art',
+      itemDetails: { artistName: 'Jim Lee', comicSeries: 'The Uncanny X-Men', issueNumber: '27' },
+    });
+    expect(target).toContain('itemType=original_art');
+    const result = await filterVisualSourceCandidates({
+      sourceRole: 'ebay',
+      sourceLabel: 'eBay active listings',
+      targetImageUrl: null,
+      targetMetadata: target,
+      listings: [{
+        title: 'The Uncanny X-Men #27 Marvel Comics Jim Lee 1992',
+        itemDetails: JSON.stringify({ comicSeries: 'The Uncanny X-Men', issueNumber: '27', publisher: 'Marvel', artistName: 'Jim Lee', artType: 'Cover' }),
+      }],
+    });
+    expect(result.listings).toHaveLength(0);
+    expect(result.contextListings?.[0]).toMatchObject({
+      evidenceDisposition: 'rejected_objective_conflict',
+      visualReviewStatus: 'mismatch',
+      visualRequirement: 'not_required_original_art',
+      visualExecution: { hardExclusion: true },
+    });
+    expect(result.contextListings?.[0]?.evidenceReasons?.[0]).toContain('Original Art evidence is unproven');
   });
 
   it('uses Character as the second fallback identity and handles missing optional fields safely', () => {

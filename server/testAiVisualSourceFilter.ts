@@ -23,7 +23,7 @@ import { extractMarketplaceLotQuantity, isExplicitMultiItemListing } from "../sh
 import { withoutMarketplaceLotIdentifiers } from "../shared/testAiLotIdentifier";
 import { vintageToyAccessoriesIncludedState, vintageToyCardedCompleteness, vintageToyExplicitCompleteness, vintageToyTitleCompletenessState } from "../shared/testAiVintageToyCompleteness";
 import { assessVintageToyFieldEvidence, compareVintageToyFieldValues, isVintageToyEvidenceField, VINTAGE_TOY_FIELD_ALIASES, vintageToyVehicleTypeComparable, type VintageToyEvidenceField } from "../shared/testAiVintageToyFieldEvidence";
-import { parseTestAiDetails, resolveTestAiDetailValue } from "../shared/testAiCriteria";
+import { isComicsOriginalArt, parseTestAiDetails, resolveTestAiDetailValue } from "../shared/testAiCriteria";
 import { canonicalVideoGameGrader, videoGameGradersEquivalent } from "../shared/videoGameGraderEquivalence";
 import { normalizeVideoGameMetadata } from "../shared/videoGameMetadata";
 import { meaningfulMetadataText, readMetadataValue, extractCandidateStructuredMetadata, metadataBooleanState, collectOriginalMetadataObservations, type OriginalMetadataObservation } from "../shared/testAiMetadataValues";
@@ -1763,7 +1763,10 @@ export function buildVisualTargetMetadata(input: VisualTargetMetadataInput): str
   if (topLevelCondition !== undefined && firstMeaningfulValue(details.condition, details.mediaCondition) === undefined) {
     details.condition = topLevelCondition;
   }
-  const itemType = metadataText(firstMeaningfulValue(resolvedVisualFieldValue(input.itemType, details, "itemType"), details.itemType, details.productType, details.form));
+  const rawItemType = firstMeaningfulValue(resolvedVisualFieldValue(input.itemType, details, "itemType"), details.itemType, details.productType, details.form);
+  const itemType = isComicsOriginalArt(rawItemType) && normalizedVisualCategory(input.category) === "comics"
+    ? "original_art"
+    : metadataText(rawItemType);
   const grade = metadataText(firstMeaningfulValue(resolvedVisualFieldValue(input.grade, details, "grade"), details.grade));
   const certificationCompany = metadataText(
     firstMeaningfulValue(
