@@ -45,6 +45,10 @@ function findParallel(text: string): string | null {
   return match?.[0]?.trim().toLowerCase() ?? null;
 }
 
+function affirmativeIdentityValue(value: unknown): boolean {
+  return value === true || value === 1 || /^(?:yes|true|1)$/i.test(String(value ?? '').trim());
+}
+
 function normalizeSignatureName(value: unknown): string {
   return normalized(value).replace(/\b(?:signed|signature|autograph|autographed|by)\b/g, ' ').replace(/\bmc\s+(?=[a-z])/g, 'mc').replace(/\s+/g, ' ').trim();
 }
@@ -153,13 +157,17 @@ export function extractIdentityState(input: { category?: string | null; title?: 
   // candidate callers deliberately omit it and still require source evidence.
   // Authentication Included = No means unauthenticated, not unsigned.
   const declaredAutograph = normalized(input.category) === 'autographs';
+  const structuredSignedValue = Object.entries(details).find(([key]) =>
+    /^(?:signed|signature|signatures|signedby|signed_by|autograph|autographed)$/i.test(key.replace(/[^a-z]/gi, '')))?.[1];
   const explicitUnsigned = Object.entries(details).some(([key, value]) =>
     /^(?:signed|signature|signatures|signedby|signed_by|autograph|autographed)$/i.test(key.replace(/[^a-z]/gi, ''))
       && /^(?:no|false|0|none|unsigned|not\s+signed)$/i.test(String(value).trim()),
   ) || /\b(?:unsigned|not\s+signed|no\s+autograph)\b/i.test(text);
-  const autograph = declaredAutograph || /\b(?:autograph|autographed|signed|signature|auto)\b|\bsignature\s+series\b|\b(?:cgc|cbcs)\s+(?:\d+(?:\.\d+)?\s+)?ss\b/i.test(text)
-    ? 'auto'
-    : explicitUnsigned ? 'non_auto' : 'unknown';
+  const explicitSigned = structuredSignedValue !== undefined && affirmativeIdentityValue(structuredSignedValue);
+  const autograph = explicitUnsigned ? 'non_auto'
+    : declaredAutograph || explicitSigned || /\b(?:autograph|autographed|signed|signature|auto)\b|\bsignature\s+series\b|\b(?:cgc|cbcs)\s+(?:\d+(?:\.\d+)?\s+)?ss\b/i.test(text)
+      ? 'auto'
+      : 'unknown';
   const signatureNames = extractSignatureNames(input);
   const titleAliases = new Set(['title', 'itemtitle', 'listingtitle', 'productname', 'name', 'canonicaltitle', 'normalizedlistingtitle', 'normalizedlistingtitlecandidates', 'titlecandidates']);
   const lotDetails = Object.entries(details).map(([key, value]) => titleAliases.has(key.toLowerCase().replace(/[^a-z0-9]/g, ''))

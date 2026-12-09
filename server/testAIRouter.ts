@@ -4387,7 +4387,11 @@ export const testAIRouter = router({
           }));
           const gatedMarketListings = applyIsolatedMarketPriceTailGate(marketListings, {
             label: 'Original Art',
-            includeContextOnly: true,
+            // Context-only Original Art rows are intentionally broad and may
+            // include prints/posters/cards that are not valuation candidates.
+            // They must not form the statistical tail that suppresses a
+            // positively evidenced completed Sold-Comps sale.
+            includeContextOnly: false,
           });
           const metrics = computeMetrics(gatedMarketListings.filter((item: any) => item.evidenceDisposition === 'valuation_eligible' && !item.priceTailExcludedFromMetrics && item.currency === 'USD').map((item: any) => ({
             ...item,

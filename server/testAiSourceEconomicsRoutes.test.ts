@@ -372,6 +372,40 @@ describe('Stage 6 ACTUAL named source routes and restrictive source-fact sealing
       visualRequirement: 'not_required_original_art', visualExecution: { state: 'not_dispatched' } });
     expect(source.visualReviewListings).toEqual([]); expect(source.metrics).toMatchObject({ count: 1, avg: 120, median: 120, min: 120, max: 120 }); expect(boundaries.llm).not.toHaveBeenCalled();
   });
+  it('admits the live-shaped $6,999 Original Art row despite a high target estimate', async () => {
+    const liveArt = { title: 'Jim Lee X-Men #1 Original Art Sketch', category: 'comics', itemType: 'original_art', estimatedValue: 1_980_009,
+      itemDetails: JSON.stringify({ artistName: 'Jim Lee', comicSeries: 'X-Men', issueNumber: '1', artType: 'Comic Book Cover Sketch / Remark', signed: 'Yes' }) };
+    providerRows = [row('live-art-6999', { title: 'X-Men #1 Jim Lee Original Art Sketch Autograph Custom Label CGC 9.8', soldPrice: '6999', soldCurrency: 'USD', endedAt: '2026-11-01T00:00:00.000Z' })];
+    const source = await caller().getSoldCompsData(liveArt) as Row;
+    expect(source.listings).toHaveLength(1);
+    const sale = source.listings[0]; verify(sale);
+    expect(source.audit.valuationEligible).toBe(1);
+    expect(sale).toMatchObject({ price: 6999, evidenceDisposition: 'valuation_eligible', valuationEligible: true,
+      sourceRelevance: { disposition: 'valuation_eligible', role: 'original_art_relevance' }, saleStatus: 'completed', priceBasis: 'sold',
+      visualRequirement: 'not_required_original_art', visualExecution: { state: 'not_dispatched' } });
+    expect(source.listings.filter((item: Row) => item.evidenceDisposition === 'valuation_eligible')).toHaveLength(1);
+    expect(source.visualReviewListings).toEqual([]); expect(source.metrics).toMatchObject({ count: 1, avg: 6999, median: 6999, min: 6999, max: 6999 });
+    expect(boundaries.llm).not.toHaveBeenCalled();
+  });
+  it('does not let context-only Original Art posters and prints tail-gate a qualifying sold row', async () => {
+    const liveArt = { title: 'Jim Lee X-Men #1 Original Art Sketch', category: 'comics', itemType: 'original_art', estimatedValue: 1_980_009,
+      itemDetails: JSON.stringify({ artistName: 'Jim Lee', comicSeries: 'X-Men', issueNumber: '1', artType: 'Comic Book Cover Sketch / Remark', signed: 'Yes' }) };
+    providerRows = [
+      row('art-context-1', { title: 'X-Men #1 Jim Lee printed poster', soldPrice: '10', soldCurrency: 'USD', endedAt: '2026-11-01T00:00:00.000Z' }),
+      row('art-context-2', { title: 'X-Men #1 Jim Lee reproduction print', soldPrice: '20', soldCurrency: 'USD', endedAt: '2026-11-01T00:00:00.000Z' }),
+      row('art-context-3', { title: 'X-Men #1 Jim Lee lithograph', soldPrice: '30', soldCurrency: 'USD', endedAt: '2026-11-01T00:00:00.000Z' }),
+      row('art-context-4', { title: 'X-Men #1 Jim Lee art print', soldPrice: '40', soldCurrency: 'USD', endedAt: '2026-11-01T00:00:00.000Z' }),
+      row('art-qualifying-6999', { title: 'X-Men #1 Jim Lee Original Art Sketch Autograph Custom Label CGC 9.8', soldPrice: '6999', soldCurrency: 'USD', endedAt: '2026-11-01T00:00:00.000Z' }),
+    ];
+    const source = await caller().getSoldCompsData(liveArt) as Row;
+    const sale = source.listings.find((item: Row) => item.saleId === 'art-qualifying-6999')!;
+    expect(sale).toMatchObject({ price: 6999, evidenceDisposition: 'valuation_eligible', valuationEligible: true,
+      sourceRelevance: { disposition: 'valuation_eligible', role: 'original_art_relevance' }, saleStatus: 'completed', priceBasis: 'sold',
+      visualRequirement: 'not_required_original_art', visualExecution: { state: 'not_dispatched' } });
+    expect(sale.priceTailExcludedFromMetrics).not.toBe(true);
+    expect(source.audit.valuationEligible).toBe(1); expect(source.metrics).toMatchObject({ count: 1, avg: 6999, median: 6999, min: 6999, max: 6999 });
+    expect(source.visualReviewListings).toEqual([]); expect(boundaries.llm).not.toHaveBeenCalled();
+  });
   it.each(['signed_item', 'original_art'] as const)('retains earlier special eBay %s rows with later-query partial diagnostics', async (kind) => {
     const target = kind === 'signed_item' ? SIGNED : ART;
     providerRows = [row('special-partial', { title: kind === 'signed_item'

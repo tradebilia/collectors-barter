@@ -87,7 +87,7 @@ export interface MarketSale {
   evidenceDisposition?: 'valuation_eligible' | 'warning_review' | 'context_only' | 'rejected_objective_conflict' | 'omitted_by_cap' | 'not_visually_reviewed_window' | null;
   evidenceReasons?: string[] | null;
   /** Whether a visual check is necessary for this record's direct use. */
-  visualRequirement?: 'not_required' | 'required' | null;
+  visualRequirement?: 'not_required' | 'required' | 'not_required_original_art' | null;
   /** Specific price-economics facts prevent incomparable hammer and all-in prices from mixing. */
   buyerPremium?: 'included' | 'excluded' | 'unknown' | null;
   shipping?: 'included' | 'excluded' | 'unknown' | null;
@@ -1935,7 +1935,12 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
     && Boolean(receipt.auditRef.verifiedObservationId);
   const canonical = autographTarget && !receipt ? verifyCanonicalObservation(sale) : null;
   const canonicalAutographSale = verifiedSource ? sale : canonical?.verified ? canonical.sale : null;
-  const originalArtMarketPolicy = originalArtTarget && verifiedSource && String(canonicalAutographSale?.visualRequirement) === 'not_required_original_art'
+  const originalArtTargetArtist = firstString(details, ['artistName', 'artist', 'artist_name']);
+  const originalArtCandidateArtist = firstString(sale.normalizedStructuredMetadata ?? {}, ['artistName', 'artist', 'artist_name', 'creator']);
+  const originalArtArtistConflict = Boolean(originalArtTargetArtist && originalArtCandidateArtist
+    && normalizedIdentityText(originalArtTargetArtist) !== normalizedIdentityText(originalArtCandidateArtist));
+  const originalArtMarketPolicy = originalArtTarget && verifiedSource && !originalArtArtistConflict
+    && String(canonicalAutographSale?.visualRequirement) === 'not_required_original_art'
     ? { eligible: true, score: Number(canonicalAutographSale?.metadataMatchScore ?? 0), reasons: ['positive physical-original evidence was server-verified'] }
     : null;
   const autographMarketPolicy = canonicalAutographSale?.visualRequirement === 'not_required'
@@ -2208,6 +2213,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
     : originalArtMarketPolicy.reasons));
   const priceIsUsable = price !== null && Number.isFinite(price) && price > 0;
   const categoryHardConflict = categoryIdentity.status === 'objective_conflict';
+  if (originalArtArtistConflict) reasons.push(`Original Art artist differs: target artist is ${originalArtTargetArtist}, but the candidate identifies ${originalArtCandidateArtist}.`);
   if (blockingUniversalConflicts.length) {
     reasons.push(...blockingUniversalConflicts.map((reason) => `identity state conflict: ${reason}`));
   }
@@ -2217,6 +2223,9 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   const universalNeedsReview = blockingUniversalConflicts.some((reason) => reason.includes('not stated'));
   const categoryNeedsReview = categoryIdentity.status === 'needs_review';
   const categoryDirectConfirmed = categoryIdentity.status === 'direct_confirmed' || categoryIdentity.status === 'not_applicable';
+  const originalArtIdentityReady = Boolean(originalArtMarketPolicy?.eligible
+    && firstString(details, ['artistName', 'artist', 'artist_name'])
+    && firstString(details, ['comicSeries', 'comicTitle', 'comic_series', 'series']));
   // A date-only context downgrade does not invalidate verified matching facts.
   // The private historical receipt cannot clear any source or identity failure.
   const restrictiveSourceDisposition = Boolean(sale.evidenceDisposition && sale.evidenceDisposition !== 'valuation_eligible')
@@ -2224,7 +2233,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   const approvalHardStateConflict = universalIdentityConflicts.some((reason) => /grade differs|grading company differs/.test(reason));
   const signedFormConflicts = identityApproval ? signedComparableFormConflicts(target, sale.saleForm) : [];
   const transactionLotConflict = signedTransactionLotConflict(target, sale);
-  const unsignedMetadataConflict = !identityApproval && (materialNumberConflict || categoryHardConflict || universalHardConflict);
+  const unsignedMetadataConflict = !identityApproval && (materialNumberConflict || categoryHardConflict || universalHardConflict || originalArtArtistConflict);
   // A signed target/image-bound visual approval is the final identity decision.
   // Do not reopen it with title metadata after visual review. Keep only the
   // security/economic guards that still make the record incomparable: missing
@@ -2238,7 +2247,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
     existingHardSafeguard: transactionLotConflict || unsignedMetadataConflict || materialVariantConflict || materialNumberConflict
       || categoryHardConflict || universalHardConflict || approvalHardStateConflict || signedFormConflicts.length > 0
       || (restrictiveSourceDisposition && sale.evidenceDisposition !== 'warning_review')
-      || categoryNeedsReview || universalNeedsReview || identity.readiness !== 'ready' || !priceIsUsable,
+      || categoryNeedsReview || universalNeedsReview || (identity.readiness !== 'ready' && !originalArtIdentityReady) || !priceIsUsable,
   });
   if (approvedIdentity) reasons.push('identity confirmed by server-final target/source/image-bound visual approval; title omissions do not reopen identity');
   if (signedFormConflicts.length) reasons.push(...signedFormConflicts.map((conflict) => `signed structured form conflict: ${conflict}`));
@@ -2298,6 +2307,8 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
       ? 'contextual'
     : (autographMarketPolicy && !autographMarketPolicy.eligible) || (originalArtMarketPolicy && !originalArtMarketPolicy.eligible)
       ? 'contextual'
+    : originalArtMarketPolicy?.eligible
+      ? 'near'
     : visualMismatch || materialVariantReview || sale.evidenceDisposition === 'warning_review' && !highScoreAdmission.eligible || boundedScore < 48
       ? 'contextual'
     : identity.readiness !== 'ready'
@@ -2380,7 +2391,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   if (autographMarketPolicy && !autographMarketPolicy.eligible) identityBlockerCodes.push('AUTOGRAPH_MARKET_POLICY_BLOCKED');
   if (originalArtMarketPolicy && !originalArtMarketPolicy.eligible) identityBlockerCodes.push('ORIGINAL_ART_MARKET_POLICY_BLOCKED');
   if (restrictiveSourceDisposition) identityBlockerCodes.push('SOURCE_DISPOSITION_RESTRICTIVE');
-  if (!approvedIdentity && identity.readiness !== 'ready') identityBlockerCodes.push('TARGET_IDENTITY_INCOMPLETE');
+  if (!approvedIdentity && identity.readiness !== 'ready' && !originalArtIdentityReady) identityBlockerCodes.push('TARGET_IDENTITY_INCOMPLETE');
   if (!accepted && boundedScore < 48) identityBlockerCodes.push('IDENTITY_SCORE_BELOW_THRESHOLD');
   const identityAdmission: FinalIdentityAdmission = {
     accepted, classification, score: boundedScore, identityRelationship, valuationRelationship,

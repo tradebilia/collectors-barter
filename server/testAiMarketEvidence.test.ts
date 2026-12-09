@@ -81,6 +81,59 @@ describe('server-owned analysis market evidence normalization', () => {
     });
   });
 
+  it('preserves the Original Art Sold-Comps no-visual marker through final valuation admission', () => {
+    const originalArtTarget = {
+      title: 'X-Men #1 Jim Lee Original Art', category: 'comics', itemType: 'original_art',
+      itemDetails: JSON.stringify({ artistName: 'Jim Lee', comicSeries: 'X-Men', issueNumber: '1' }),
+    };
+    const observation = {
+      title: 'Jim Lee X-Men #1 Original Art Sketch', price: 6999, currency: 'USD', date: '2026-09-01T00:00:00.000Z',
+      sourceId: 'sold_comps', sourceLabel: 'eBay Sold-Comps', saleId: 'original-art-fixture',
+      saleStatus: 'completed' as const, completedStatusBasis: 'Sold-Comps completed-sale endpoint', priceBasis: 'sold' as const,
+      visualRequirement: 'not_required_original_art' as const, evidenceDisposition: 'valuation_eligible' as const,
+    };
+    const sealed = sealCanonicalObservation('sold_comps', observation, { acquiredAt: now, signingKey });
+    const result = normalizeAnalysisMarketSale({ ...observation, provenanceToken: sealed.provenanceToken }, now, {
+      signingKey, target: originalArtTarget, category: 'comics', side: 'item_a', analysisRunId: 'original-art-fixture-run', intakeOrdinal: 0,
+    });
+    expect(result).toMatchObject({ valuationEligible: true });
+    expect(result.sale).toMatchObject({ evidenceDisposition: 'valuation_eligible', visualRequirement: 'not_required_original_art', saleStatus: 'completed', priceBasis: 'sold', price: 6999 });
+    const profile = buildMarketProfile(originalArtTarget, [result.sale], null, now);
+    expect(profile.authoritativeSaleCount).toBe(1);
+    expect(profile.primaryValue).toBe(6999);
+    expect(profile.comparables[0].valuationUse?.use).toMatchObject({ code: 'CURRENT_SALES_PRIMARY', primaryMarketSales: true });
+    expect(profile.comparables[0].valuationUse?.identityAdmission).toMatchObject({ accepted: true, basis: 'server_original_art_market_relevance' });
+  });
+
+  it('admits the live-shaped Original Art sale below a high target estimate without visual comparison', () => {
+    const originalArtTarget = {
+      title: 'Jim Lee X-Men #1 Original Art Sketch', category: 'comics', itemType: 'original_art', estimatedValue: 1_980_009,
+      itemDetails: JSON.stringify({ artistName: 'Jim Lee', comicSeries: 'X-Men', issueNumber: '1', artType: 'Comic Book Cover Sketch / Remark', signed: 'Yes' }),
+    };
+    const observation = {
+      title: 'X-Men #1 Jim Lee Original Art Sketch Autograph Custom Label CGC 9.8', price: 6999,
+      currency: 'USD', date: '2026-09-21', sourceId: 'sold_comps', sourceLabel: 'eBay Sold-Comps',
+      saleId: 'live-shaped-original-art-6999', saleStatus: 'completed' as const,
+      completedStatusBasis: 'Sold-Comps completed-sale endpoint', priceBasis: 'sold' as const,
+      visualRequirement: 'not_required_original_art' as const, evidenceDisposition: 'valuation_eligible' as const,
+    };
+    const sealed = sealCanonicalObservation('sold_comps', observation, { acquiredAt: now, signingKey });
+    const result = normalizeAnalysisMarketSale({ ...observation, provenanceToken: sealed.provenanceToken }, now, {
+      signingKey, target: originalArtTarget, category: 'comics', side: 'item_a', analysisRunId: 'live-shaped-original-art-run', intakeOrdinal: 0,
+    });
+    expect(result).toMatchObject({ valuationEligible: true });
+    expect(result.sale).toMatchObject({
+      price: 6999, currency: 'USD', saleStatus: 'completed', priceBasis: 'sold',
+      visualRequirement: 'not_required_original_art', evidenceDisposition: 'valuation_eligible',
+    });
+    expect(result.sale.evidenceReasons ?? []).not.toContain(expect.stringMatching(/high-value price safety gate/i));
+    const profile = buildMarketProfile(originalArtTarget, [result.sale], null, now);
+    expect(profile.authoritativeSaleCount).toBe(1);
+    expect(profile.primaryValue).toBe(6999);
+    expect(profile.comparables[0].valuationUse?.use).toMatchObject({ code: 'CURRENT_SALES_PRIMARY' });
+    expect(profile.comparables[0].valuationUse?.identityAdmission).toMatchObject({ accepted: true, basis: 'server_original_art_market_relevance' });
+  });
+
   it('preserves visual grading evidence when no server identity approval exists', () => {
     const result = normalizeSale(sale({ visualEvidence: {
       rawOrLooseVisible: true, slabVisible: false, gradingLabelVisible: false, graderVisible: false,

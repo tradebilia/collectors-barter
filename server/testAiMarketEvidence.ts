@@ -161,7 +161,8 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
   const autographNoVisual = isAutographTarget(options?.target) && sourceId === 'mercari_sold_comps';
   const originalArtNoVisual = isOriginalArtTarget(options?.target) && sourceId === 'sold_comps'
     && String(trustedInput.visualRequirement ?? '').startsWith('not_required_original_art');
-  const visualRequirement = autographNoVisual || originalArtNoVisual || mercariSourceIdentityMissing ? 'not_required'
+  const visualRequirement = originalArtNoVisual ? 'not_required_original_art'
+    : autographNoVisual || mercariSourceIdentityMissing ? 'not_required'
     : sourceId === 'mercari_sold_comps' || trustedInput.visualRequirement === 'required' ? 'required' : 'not_required';
   const requiresFinalVisual = !originalArtNoVisual && (visualRequirement === 'required' || /^not_required_/.test(String(trustedInput.visualRequirement ?? '')));
   const identityApproval = verification.verified && options?.target
@@ -226,7 +227,14 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
   const statedTradeValue = options?.target?.statedTradeValue;
   const priceSafety = evaluateSoldCompPriceSafety(typeof statedTradeValue === 'number' && Number.isFinite(statedTradeValue)
     && statedTradeValue >= 0 ? statedTradeValue : undefined, price ?? NaN);
-  const highValuePriceConflict = priceSafety.applies && priceSafety.status !== 'accepted';
+  // Original Art Sold-Comps are explicitly broad-market evidence for a
+  // generally one-of-one object. A stale or aspirational target estimate
+  // must not suppress a positively evidenced completed sale; artist identity,
+  // non-original evidence, provenance, price, currency, date, and transaction
+  // safeguards remain enforced below and by the comparable engine.
+  const highValuePriceConflict = priceSafety.applies
+    && priceSafety.status !== 'accepted'
+    && !isOriginalArtTarget(options?.target);
   const inputReasons = Array.isArray(trustedInput.evidenceReasons) ? trustedInput.evidenceReasons.map((reason) => safeText(reason, 300)).filter((reason): reason is string => Boolean(reason)) : [];
   const ageOnlyHistoricalContext = trustedInput.evidenceDisposition === 'context_only'
     && dateInfo.recency === 'historical'
