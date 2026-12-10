@@ -7,7 +7,7 @@ import { isRetiredTestAiObservation } from '../shared/testAiRetiredSources';
 import { getVerifiedIdentityApproval, hasVerifiedMercariUndatedSale, transferVerifiedIdentityApproval, verifyCanonicalObservation,
   MERCARI_REPORTED_SOLD_PRICE_BASIS } from './testAiCanonicalObservation';
 import { randomUUID } from 'node:crypto';
-import { hasStrongVisualContradiction, highScoreVisualAdmission, isNonMaterialComicSignaturePresentationDifference } from '../shared/testAiHighScoreAdmission';
+import { hasStrongVisualContradiction, highScoreVisualAdmission, isNonMaterialComicProtectiveSleeveDifference, isNonMaterialComicSignaturePresentationDifference } from '../shared/testAiHighScoreAdmission';
 import { FINAL_VALUATION_USE_VERSION, boundedFinalSourceCorrelation, makeFinalAuditRef,
   boundedFinalDisplayCorrelation, boundedDiagnosticVisualExecution, retainServerNormalizationReport, structuredSourceAdmissionBlocker,
   type NormalizationBlockerCode, type ValuationUseSide } from '../shared/testAiValuationUse';
@@ -183,7 +183,10 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
   const transactionLotConflict = verification.verified && signedTransactionLotConflict(options?.target, trustedInput);
   const nonMaterialComicSignaturePresentation = sourceKey(options?.target?.category) === 'comics'
     && isNonMaterialComicSignaturePresentationDifference(input.visualDifferences);
-  const visualMismatch = visualReviewStatus === 'mismatch' && !nonMaterialComicSignaturePresentation;
+  const nonMaterialComicProtectiveSleeve = sourceKey(options?.target?.category) === 'comics'
+    && isNonMaterialComicProtectiveSleeveDifference(input.visualDifferences);
+  const nonMaterialComicPresentation = nonMaterialComicSignaturePresentation || nonMaterialComicProtectiveSleeve;
+  const visualMismatch = visualReviewStatus === 'mismatch' && !nonMaterialComicPresentation;
   // Preserve the trusted-row identity path for normal signed visual approvals.
   // A separate transported-row probe is used only to carry the explicit,
   // non-authoritative metadata score into the bounded unresolved-visual rule.
@@ -191,7 +194,7 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
   const transportedIdentityProbe = options?.target ? scoreComparable(options.target, { ...input, identityApproval: undefined }).identityAdmission : null;
   const highScoreVisualUncertaintyAdmission = Boolean((identityProbe?.basis === 'high_score_visual_uncertainty'
     || transportedIdentityProbe?.basis === 'high_score_visual_uncertainty')
-    && highScoreVisualAdmission({ metadataMatchScore: input.metadataMatchScore, visualReviewStatus: nonMaterialComicSignaturePresentation ? 'unreadable' : input.visualReviewStatus ?? visualReviewStatus,
+    && highScoreVisualAdmission({ metadataMatchScore: input.metadataMatchScore, visualReviewStatus: nonMaterialComicPresentation ? 'unreadable' : input.visualReviewStatus ?? visualReviewStatus,
       strongVisualContradiction: visualMismatch || hasStrongVisualContradiction(input.visualDifferences) }).eligible
     && !visualMismatch
     && !['rejected_objective_conflict', 'omitted_by_cap', 'not_visually_reviewed_window'].includes(String(trustedInput.evidenceDisposition)));

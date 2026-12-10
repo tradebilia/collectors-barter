@@ -4,7 +4,7 @@ import { hasCandidateImageReference } from './testAiCandidateImages';
 import { meaningfulMetadataText, metadataBooleanState } from './testAiMetadataValues';
 import { parseComparableGrade, readSourceGradeClaimsFromTitle } from './testAiGradeComparison';
 import { isRetiredTestAiSource } from './testAiRetiredSources';
-import { hasStrongVisualContradiction, highScoreVisualAdmission, isNonMaterialComicSignaturePresentationDifference } from './testAiHighScoreAdmission';
+import { hasStrongVisualContradiction, highScoreVisualAdmission, isNonMaterialComicProtectiveSleeveDifference, isNonMaterialComicSignaturePresentationDifference } from './testAiHighScoreAdmission';
 import { isComicsOriginalArt } from './testAiCriteria';
 
 export function isCurrentMarketContextSource(input: {
@@ -192,9 +192,12 @@ function highScoreContextAdmission(row: CandidateDisplayRow) {
     || row.valuationUse?.use?.code === 'FINAL_HARD_EXCLUDED';
   const nonMaterialComicSignaturePresentation = fieldKey(row.category ?? row.identityApproval?.targetFields?.category) === 'comics'
     && isNonMaterialComicSignaturePresentationDifference(row.visualDifferences);
-  return highScoreVisualAdmission({ metadataMatchScore: row.metadataMatchScore, visualReviewStatus: nonMaterialComicSignaturePresentation ? 'unreadable' : row.visualReviewStatus,
-    strongVisualContradiction: (row.visualReviewStatus === 'mismatch' && !nonMaterialComicSignaturePresentation)
-      || (row.visualIdentityResult === 'mismatch' && !nonMaterialComicSignaturePresentation)
+  const nonMaterialComicProtectiveSleeve = fieldKey(row.category ?? row.identityApproval?.targetFields?.category) === 'comics'
+    && isNonMaterialComicProtectiveSleeveDifference(row.visualDifferences);
+  const nonMaterialComicPresentation = nonMaterialComicSignaturePresentation || nonMaterialComicProtectiveSleeve;
+  return highScoreVisualAdmission({ metadataMatchScore: row.metadataMatchScore, visualReviewStatus: nonMaterialComicPresentation ? 'unreadable' : row.visualReviewStatus,
+    strongVisualContradiction: (row.visualReviewStatus === 'mismatch' && !nonMaterialComicPresentation)
+      || (row.visualIdentityResult === 'mismatch' && !nonMaterialComicPresentation)
       || hasStrongVisualContradiction(row.visualDifferences), existingHardSafeguard: hard });
 }
 

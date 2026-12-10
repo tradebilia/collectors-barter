@@ -91,6 +91,28 @@ export function isNonMaterialComicHolderLabelPresentationDifference(differences:
 }
 
 /**
+ * A raw comic may be photographed inside a clear protective bag or sleeve in
+ * one listing and outside that sleeve in another. That is packaging
+ * presentation, not a graded holder or a different comic identity.
+ */
+export function isNonMaterialComicProtectiveSleeveDifference(differences: unknown): boolean {
+  if (!Array.isArray(differences) || differences.length === 0) return false;
+  return differences.every((entry) => {
+    if (!entry || typeof entry !== 'object') return false;
+    const difference = entry as Record<string, unknown>;
+    const field = String(difference.field ?? '').trim().toLowerCase();
+    const target = String(difference.targetObservation ?? '').trim();
+    const candidate = String(difference.candidateObservation ?? '').trim();
+    const impact = String(difference.impact ?? '').trim();
+    const reviewText = `${field} ${target} ${candidate} ${impact}`;
+    if (!/(?:packaging|sleeve|bag|protector|protective plastic)/i.test(reviewText)) return false;
+    if (!/(?:comic|comic book)/i.test(reviewText)) return false;
+    if (/(?:slab|rigid case|hard case|grading label|graded holder|encapsulated|graded|numeric grade|grader)/i.test(reviewText)) return false;
+    return /(?:presentation|protective|sleeve|bag|plastic|identity is unchanged|does not affect .*identity|raw|ungraded|no sleeve)/i.test(reviewText);
+  });
+}
+
+/**
  * Strong visual differences must not be bypassed by the metadata-score
  * exception. Certification/serial/barcode/QR values identify individual
  * specimens and are expected to differ between genuine copies; label
@@ -108,6 +130,9 @@ export function hasStrongVisualContradiction(differences: unknown): boolean {
     if (!target || !candidate || target.toLowerCase() === candidate.toLowerCase()) return false;
     if (isNonMaterialComicSignaturePresentationDifference([difference])) return false;
     if (isNonMaterialComicHolderLabelPresentationDifference([difference])) return false;
+    if (isNonMaterialComicProtectiveSleeveDifference([difference])) return false;
+    if (/(?:graded holder|rigid graded holder|candidate is graded).*(?:raw|ungraded)/i.test(`${target} ${candidate} ${impact}`)
+      || /(?:raw|ungraded).*(?:graded holder|rigid graded holder|candidate is graded)/i.test(`${target} ${candidate} ${impact}`)) return true;
     const materialField = /(?:label|designation|signature|signatures|signed|autograph|grader|grading|edition|printing|pressing)/.test(field);
     const reviewText = `${field} ${target} ${candidate} ${impact}`;
     // A reviewer may notice a different label layout or holder presentation
@@ -117,7 +142,7 @@ export function hasStrongVisualContradiction(differences: unknown): boolean {
     // unsigned conflict remains blocking.
     const readabilityOnly = /(?:readab|legib|fine print|small|large|clear(?:ly)? readable|difficult to read)/i.test(field + ' ' + reviewText)
       && /(?:no conflicting? (?:grade|grader)|no (?:conflicting|material) (?:grade|grader)|grade(?:r)? conflict(?:ing)? not observed|no conflict(?:ing)? (?:grade|grader))/i.test(reviewText);
-    const explicitMaterialConflict = /(?:signature series|universal grade|designation differs|designation conflict|grading company differs|grade differs|material identity|signed[- ]copy|no signature|unsigned|high:|hard conflict|mismatch)/i.test(reviewText)
+    const explicitMaterialConflict = /(?:signature series|universal grade|designation differs|designation conflict|grading company differs|grade differs|material identity|signed[- ]copy|no signature|unsigned|high:|hard conflict|mismatch|rigid.{0,40}graded holder|graded holder.{0,40}raw|candidate is graded.{0,40}target is raw)/i.test(reviewText)
       && !(readabilityOnly && /signature series/i.test(reviewText) && !/(?:designation differs|designation conflict|universal grade)/i.test(reviewText));
     const sameIdentityPresentation = !explicitMaterialConflict
       && (readabilityOnly || /(?:soft|presentation|layout|holder[ -]?label|label style|appearance)/i.test(reviewText))

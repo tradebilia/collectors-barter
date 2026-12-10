@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasStrongVisualContradiction, highScoreVisualAdmission } from '../shared/testAiHighScoreAdmission';
+import { hasStrongVisualContradiction, highScoreVisualAdmission, isNonMaterialComicProtectiveSleeveDifference } from '../shared/testAiHighScoreAdmission';
 import { currentMarketContextAdmission } from '../shared/testAiMarketContext';
 import { candidateFinalDecision } from '../client/src/components/test-ai/candidateFinalDecision';
 import { mergeCandidateDisplayGroups } from '../shared/testAiCandidateLedger';
@@ -174,6 +174,52 @@ describe('high metadata score visual admission policy', () => {
       ...baseSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 90,
       visualReviewStatus: 'unreadable', visualDifferences,
     } as any)).toEqual({ eligible: true, basis: 'high_score_visual_uncertainty' });
+  });
+
+  it('does not hard-exclude a raw comic because one photo shows a clear protective sleeve', () => {
+    const visualDifferences = [{
+      field: 'packaging',
+      targetObservation: 'Comic is enclosed in a clear protective sleeve with visible plastic edges around it.',
+      candidateObservation: 'Comic is shown against a dark background with no sleeve visibly surrounding it.',
+      impact: 'Packaging presentation differs; the comic identity is unchanged and both items are raw.',
+    }];
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(false);
+    expect(isNonMaterialComicProtectiveSleeveDifference(visualDifferences)).toBe(true);
+    const row: any = {
+      ...baseSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 90,
+      category: 'comics', itemType: 'single_comic', visualReviewStatus: 'mismatch', visualDifferences,
+    };
+    expect(currentMarketContextAdmission(row)).toEqual({ eligible: true, basis: 'high_score_visual_uncertainty' });
+    expect(candidateFinalDecision(row)).not.toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
+    const comicTarget: ComparableTarget = {
+      title: 'Amazing Spider-Man #300', category: 'comics', itemType: 'single_comic',
+      itemDetails: JSON.stringify({ issueNumber: '300', publisher: 'Marvel' }),
+    };
+    const comparable = scoreComparable(comicTarget, {
+      ...baseSale, title: comicTarget.title, category: 'comics', itemType: 'single_comic',
+      visualReviewStatus: 'mismatch', visualDifferences,
+    });
+    expect(comparable.identityAdmission?.blockerCodes).not.toContain('VISUAL_MISMATCH');
+  });
+
+  it('does not apply the comic sleeve exception to non-comic packaging', () => {
+    const visualDifferences = [{
+      field: 'packaging',
+      targetObservation: 'Trading card is enclosed in a clear protective sleeve.',
+      candidateObservation: 'Trading card is shown without a sleeve.',
+      impact: 'Packaging presentation differs.',
+    }];
+    expect(isNonMaterialComicProtectiveSleeveDifference(visualDifferences)).toBe(false);
+  });
+
+  it('keeps a rigid graded-holder conflict hard even when packaging is mentioned', () => {
+    const visualDifferences = [{
+      field: 'packaging',
+      targetObservation: 'Raw comic in a clear protective sleeve.',
+      candidateObservation: 'Comic sealed in a rigid graded holder with a readable grading label.',
+      impact: 'The candidate is graded while the target is raw.',
+    }];
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(true);
   });
 
   it('does not hard-exclude blue-toned versus clear holder edges with a soft cover-color variation', () => {
