@@ -6444,6 +6444,16 @@ function comicDistribution(value: unknown): "direct" | "newsstand" | null {
   if (/\bdirect(?:\s+market|\s+edition)?\b/.test(normalized)) return "direct";
   return null;
 }
+function comicPublicationYear(value: unknown): number | null {
+  const match = candidateText(value).match(/\b((?:16|17|18|19|20)\d{2})\b/);
+  const year = match ? Number(match[1]) : NaN;
+  return Number.isInteger(year) ? year : null;
+}
+function comicSingleEffectiveDistribution(details: Record<string, unknown>, title: string): "direct" | "newsstand" | null {
+  const year = comicPublicationYear(firstMeaningfulValue(details.publicationYear, details.year, title));
+  if (year !== null && year < 1978) return "newsstand";
+  return comicDistribution(firstMeaningfulValue(details.distributionType, details.distribution, title));
+}
 function isSingleCoinTarget(targetMetadata: string): boolean {
   return normalizedChoice(metadataValue(targetMetadata, "category")) === "coins"
     && targetItemTypeValue(targetMetadata) === "single_coin";
@@ -7202,8 +7212,8 @@ function comicSingleIdentityConflict(targetMetadata: string, listing: VisualSour
     return `Comic publisher differs: target is ${targetDetails.publisher}, but the candidate explicitly declares ${candidateDetails.publisher}.`;
   }
 
-  const targetDistribution = comicDistribution(targetDetails.distributionType ?? targetDetails.distribution ?? targetTitle);
-  const candidateDistribution = comicDistribution(candidateDetails.distributionType ?? candidateDetails.distribution ?? candidateTitle);
+  const targetDistribution = comicSingleEffectiveDistribution(targetDetails, targetTitle);
+  const candidateDistribution = comicSingleEffectiveDistribution(candidateDetails, candidateTitle);
   if (targetDistribution && candidateDistribution && targetDistribution !== candidateDistribution) {
     return `Comic distribution type differs: target is ${targetDistribution === "direct" ? "Direct" : "Newsstand"}, but the candidate explicitly declares ${candidateDistribution === "direct" ? "Direct" : "Newsstand"}.`;
   }
@@ -9404,6 +9414,16 @@ function comicSinglePrintingScoreMatch(targetDetails: Record<string, unknown>, c
     : { value: comicPrintingLabel(1) + ' (assumed)', source: 'title' as const, field: 'printing' };
   return scoreMatch(targetPrinting === candidatePrinting, evidence);
 }
+function comicSingleDistributionScoreMatch(targetDetails: Record<string, unknown>, candidate: NormalizedVisualSourceCandidate, targetTitle: string): ScorePredicate {
+  const targetDistribution = comicSingleEffectiveDistribution(targetDetails, targetTitle);
+  const candidateDistribution = comicSingleEffectiveDistribution(candidate.details, candidate.title);
+  if (!targetDistribution || !candidateDistribution) return null;
+  const candidateExplicit = comicDistribution(firstMeaningfulValue(candidate.details.distributionType, candidate.details.distribution));
+  const candidateYear = comicPublicationYear(firstMeaningfulValue(candidate.details.publicationYear, candidate.details.year, candidate.title));
+  const value = candidateYear !== null && candidateYear < 1978 && !candidateExplicit
+    ? `${candidateDistribution === 'direct' ? 'Direct' : 'Newsstand'} (inferred from publication year)` : candidate.title;
+  return scoreMatch(targetDistribution === candidateDistribution, { value, source: candidateExplicit ? 'structured' : 'title', field: 'distributionType' });
+}
 
 
 const DISNEY_PINS_INDIVIDUAL_SCORE_FIELDS = [
@@ -9914,7 +9934,7 @@ export function comicsSingleVisualScore(listing: VisualSourceCandidate, targetMe
   add('printing', 5, comicSinglePrintingScoreMatch(targetDetails, candidate, extractTargetTitle(targetMetadata)));
   add('publisher',10,comicsOriginalIdentityAssessment(listing,targetMetadata,'publisher').predicate);
   add('publicationYear', 5, comicStructuredOrTitleValue(firstMeaningfulValue(targetDetails.publicationYear, targetDetails.year), candidate, ['publicationYear','year'], candidateText));
-  add('distributionType', 5, comicStructuredOrTitleValue(targetDetails.distributionType, candidate, ['distributionType','distribution'], candidateText));
+  add('distributionType', 5, comicSingleDistributionScoreMatch(targetDetails, candidate, extractTargetTitle(targetMetadata)));
   add('facsimile', 3, comicStructuredOrTitleBoolean(firstMeaningfulValue(targetDetails.facsimile, targetDetails.original), candidate, ['facsimile','original'], candidateText, /\b(?:facsimile|facsimile\s*edition|reprint)\b/i, /\b(?:original|first\s*print)\b/i));
   add('signed', 2, comicStructuredOrTitleBoolean(targetDetails.signed, candidate, ['signed','isSigned'], candidateText, /\b(?:signed|autograph(?:ed)?)\b/i, /\b(?:unsigned|not\s*signed)\b/i));
   return contingentGradingScore(listing, targetMetadata, COMICS_SINGLE_SCORE_FIELDS, { score, matched, unknown, awards });

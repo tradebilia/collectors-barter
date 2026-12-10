@@ -5575,6 +5575,35 @@ describe("visual source filter", () => {
     expect(reviews[0].rationale).toContain("Distribution Type is Direct");
   });
 
+  it("infers Newsstand for Comics / Single Comic publication years before 1978", () => {
+    const target = `title=Amazing Spider-Man #100; category=comics; itemType=single_comic; fullItemDetails=${JSON.stringify({
+      comicTitle: "Amazing Spider-Man", issueNumber: "100", publicationYear: "1977",
+    })}`;
+    const candidate = { title: "Amazing Spider-Man #100 1977", itemDetails: JSON.stringify({ publicationYear: "1977", distributionType: "Direct" }) };
+    expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
+    expect(comicsSingleVisualScore(candidate, target).awards)
+      .toEqual(expect.arrayContaining([expect.objectContaining({ field: "distributionType", awardedPoints: 5 })]));
+  });
+
+  it("keeps a post-1977 Direct comic distinct from an inferred pre-1978 Newsstand target", () => {
+    const target = `title=Amazing Spider-Man #100; category=comics; itemType=single_comic; fullItemDetails=${JSON.stringify({
+      comicTitle: "Amazing Spider-Man", issueNumber: "100", publicationYear: "1977",
+    })}`;
+    const reviews = buildDeclaredIdentityReviews([{
+      title: "Amazing Spider-Man #100 1979 Direct Market",
+      itemDetails: JSON.stringify({ publicationYear: "1979", distributionType: "Direct" }),
+    }], target);
+    expect(reviews[0]).toMatchObject({ verdict: "mismatch", confidence: "high" });
+    expect(reviews[0]?.rationale).toContain("Comic distribution type differs");
+  });
+
+  it("does not infer Newsstand for Comics collection lots", () => {
+    const target = `title=Amazing Spider-Man Collection; category=comics; itemType=collection_lot; fullItemDetails=${JSON.stringify({
+      publicationYear: "1977", distributionType: "Direct",
+    })}`;
+    expect(buildDeclaredIdentityReviews([{ title: "Amazing Spider-Man Collection 1977" }], target)).toEqual([]);
+  });
+
   it("flags explicit facsimile or reprint candidates when the target Facsimile field is No", () => {
     const reviews = buildDeclaredIdentityReviews(
       [
