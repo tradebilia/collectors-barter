@@ -1382,7 +1382,7 @@ describe("visual source filter", () => {
       title: "Iron Man #126",
       category: "comics",
       itemType: "single_comic",
-      fullItemDetails: { issueNumber: "126", publisher: "Marvel", signed: "Yes", signatures: "Bob Layton" },
+      fullItemDetails: { issueNumber: "126", publisher: "Marvel", publicationYear: "1979", signed: "Yes", signatures: "Bob Layton" },
     });
     const row = buildMetadataFieldComparisons(target, {
       title: "Iron Man #126 1979 Newsstand Signed Bob Layton TOS #39 Homage Marvel",
@@ -1393,6 +1393,12 @@ describe("visual source filter", () => {
       status: "match",
       titleDerivedStatus: "match",
     });
+    const rows = buildMetadataFieldComparisons(target, {
+      title: "Iron Man #126 1979 Newsstand Signed Bob Layton TOS #39 Homage Marvel",
+    });
+    expect(rows.find(entry => entry.fieldKey === "signed")).toMatchObject({ candidateValue: "Yes", status: "match" });
+    expect(rows.find(entry => entry.fieldKey === "publisher")).toMatchObject({ candidateValue: "Marvel", status: "match" });
+    expect(rows.find(entry => entry.fieldKey === "publicationYear")).toMatchObject({ candidateValue: "1979", status: "match" });
   });
 
   it("uses the approved Comics / Single Comic score-band visual caps", () => {

@@ -3083,11 +3083,20 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
 			      const value = state ? movieBoolean(state) : "";
 		      return value ? `${value === 'yes' ? 'Yes' : 'No'} (inferred from title)` : "Unknown";
 	    }
-				if (category === "comics" && /^(?:issueNumber|issueNo|issue|number)$/i.test(key)) {
-					const issue = comicIssueNumber(title);
-					return issue ? `${issue} (detected in title)` : "Unknown";
-				}
-				if (category === "comics" && /^printing$/i.test(key)) {
+					if (category === "comics" && /^(?:issueNumber|issueNo|issue|number)$/i.test(key)) {
+						const issue = comicIssueNumber(title);
+						return issue ? `${issue} (detected in title)` : "Unknown";
+					}
+					if (category === "comics" && /^(?:publicationYear|issueYear|year)$/i.test(key)) {
+						const year = title.match(/\b(?:18|19|20)\d{2}\b/)?.[0];
+						return year ? `${year} (detected in title)` : "Unknown";
+					}
+					if (category === "comics" && /^(?:signed|isSigned)$/i.test(key)) {
+						const negative = /\b(?:unsigned|not\s+signed|no\s+autograph|without\s+(?:an?\s+)?autograph)\b/i.test(title);
+						const positive = /\b(?:signed|autographed?|autograph|signature)\b/i.test(title);
+						return negative ? "No (detected in title)" : positive ? "Yes (detected in title)" : "Unknown";
+					}
+					if (category === "comics" && /^printing$/i.test(key)) {
 					const printing = comicPrintingOrdinal(title);
 					return printing !== null ? `${comicPrintingLabel(printing)} (detected in title)` : "Unknown";
 				}
@@ -4065,6 +4074,12 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
           const states=explicitScoreGradingStates(targetMetadata,listing);
           if(states.candidate.witness?.source==='title' && ['raw','graded'].includes(states.candidate.state)) display=states.candidate.state==='raw'?'No':'Yes';
         }
+        if (['signed', 'isSigned'].includes(component)) {
+          const negativeSigned = /\b(?:unsigned|not\s+signed|no\s+autograph|without\s+(?:an?\s+)?autograph)\b/i.test(evidence.value!);
+          const positiveSigned = /\b(?:signed|autographed?|autograph|signature)\b/i.test(evidence.value!);
+          if (negativeSigned) display = 'No';
+          else if (positiveSigned) display = 'Yes';
+        }
         if(category==='autographs' && component==='authenticated') display=autographAuthenticationState(autographCandidateAuthentication(listing,''))==='yes'?'Yes':'No';
         if(category==='autographs' && component==='signedItemType') { const object=autographObjectType(evidence.value!); display=object ? object.replace(/_/g,' ').replace(/\b\w/g,letter=>letter.toUpperCase()) : display; }
         if(category==='disney_pins') {
@@ -4198,6 +4213,16 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
       if(/^Conflicted \(/.test(row.targetValue)) {target=row.targetValue;status='different';}
       if(/^Conflicted \(/.test(row.candidateValue)) candidate=row.candidateValue;
       if(component==='yearDate' && coinsAssessment.titleValue && /^\d{4}$/.test(row.titleDerivedValue??'')) titleValue=row.titleDerivedValue;
+    }
+    // Once title evidence has independently matched the target, expose the
+    // parsed value in the candidate column instead of leaving a misleading
+    // Unknown beside a matching title-evidence explanation. Provider values
+    // and description/structured observations remain authoritative when they
+    // are meaningful.
+    if (category === 'comics' && (titleDerived || titleStatus === 'match')
+      && (!meaningfulMetadataText(candidate) || /^unknown$/i.test(candidate.trim()))
+      && meaningfulMetadataText(titleValue) && !/^unknown$/i.test(titleValue.trim())) {
+      candidate = titleValue.replace(/\s*\((?:inferred from|detected in|from) title\)\s*$/i, '').trim();
     }
     const boundedNewAssessment=Boolean(coinsAssessment || videoAssessment || moviesAssessment || musicAssessment || autographAssessment || toysAssessment || disneyAssessment);
     const arrayOriginal=originalAssessment && [...originalAssessment.candidateObservations,...originalAssessment.targetObservations].some(o=>o.arrayIndex!==undefined && [...originalAssessment.candidateObservations,...originalAssessment.targetObservations].filter(other=>other.arrayPath===o.arrayPath && other.inputSide===o.inputSide).length>1);
