@@ -1309,6 +1309,41 @@ describe("visual source filter", () => {
     ]));
   });
 
+  it("awards five points each for matching Variant and Printing, including an omitted first-printing candidate", () => {
+    const target = buildVisualTargetMetadata({
+      title: "Star Wars #1 Regular Cover 1st Printing",
+      category: "comics",
+      itemType: "single_comic",
+      fullItemDetails: {
+        comicTitle: "Star Wars", issueNumber: "1", variantDescription: "Regular Cover", printing: "1st Printing",
+      },
+    });
+    const score = comicsSingleVisualScore({
+      title: "Star Wars #1 Regular Cover",
+      itemDetails: JSON.stringify({ comicTitle: "Star Wars", issueNumber: "1", variantDescription: "Regular Cover" }),
+    }, target);
+    expect(score.awards).toEqual(expect.arrayContaining([
+      expect.objectContaining({ field: "variant", awardedPoints: 5 }),
+      expect.objectContaining({ field: "printing", awardedPoints: 5 }),
+    ]));
+    expect(score.matched).toEqual(expect.arrayContaining(["variant", "printing"]));
+  });
+
+  it("does not project Single Comic Printing scoring rules onto collection lots or Original Art", () => {
+    const collectionTarget = buildVisualTargetMetadata({
+      title: "Star Wars Collection Lot", category: "comics", itemType: "collection_lot",
+      fullItemDetails: { printing: "2nd Printing" },
+    });
+    const originalArtTarget = buildVisualTargetMetadata({
+      title: "Star Wars Original Art", category: "comics", itemType: "original_art",
+      fullItemDetails: { printing: "2nd Printing" },
+    });
+    expect(buildMetadataFieldComparisons(collectionTarget, { title: "Star Wars Collection Lot" })
+      .some(row => row.fieldKey === "printing" && row.rankingContribution?.awardedPoints === 5)).toBe(false);
+    expect(buildMetadataFieldComparisons(originalArtTarget, { title: "Star Wars Original Art" })
+      .some(row => row.fieldKey === "printing" && row.rankingContribution?.awardedPoints === 5)).toBe(false);
+  });
+
   it("canonicalizes eBay comic year and signed fields before scoring", () => {
     const target = buildVisualTargetMetadata({
       title: "Amazing Spider-Man #300",
@@ -4858,6 +4893,23 @@ describe("visual source filter", () => {
     expect(buildDeclaredIdentityReviews([
       { title: "Star Wars #1 CGC 9.8 2nd Printing" },
     ], metadata)[0]).toMatchObject({ verdict: "mismatch", confidence: "high" });
+  });
+
+  it("assumes an omitted Single Comic candidate Printing is 1st Printing", () => {
+    const firstPrintMetadata = `title=Star Wars #1; category=comics; itemType=single_comic; fullItemDetails=${JSON.stringify({
+      comicTitle: "Star Wars", issueNumber: "1", publisher: "Marvel", printing: "1st Printing",
+    })}`;
+    const comparison = buildMetadataFieldComparisons(firstPrintMetadata, { title: "Star Wars #1 CGC 9.8" }).find((row) => row.fieldKey === "printing");
+    expect(comparison).toMatchObject({
+      candidateValue: "1st printing (assumed)",
+      status: "match",
+    });
+    const secondPrintMetadata = `title=Star Wars #1; category=comics; itemType=single_comic; fullItemDetails=${JSON.stringify({
+      comicTitle: "Star Wars", issueNumber: "1", publisher: "Marvel", printing: "2nd Printing",
+    })}`;
+    const conflict = buildDeclaredIdentityReviews([{ title: "Star Wars #1 CGC 9.8" }], secondPrintMetadata);
+    expect(conflict[0]).toMatchObject({ verdict: "mismatch", confidence: "high" });
+    expect(conflict[0]?.rationale).toMatch(/printing differs/i);
   });
 
   it("keeps explicit later-printing conflicts hard when the target declares its printing", () => {

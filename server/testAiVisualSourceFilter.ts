@@ -3844,7 +3844,7 @@ function metadataOwnerStatus(category: string, type: string, component: string, 
   const bare = candidate.replace(/\s*\((?:detected|inferred)\s+(?:in|from)\s+title\)\s*$/i, '');
   if (category === 'comics' && component === 'printing') {
     const targetPrinting = comicPrintingOrdinal(target) ?? (/^(?:unknown|unspecified|not provided)$/i.test(target.trim()) ? 1 : null);
-    const candidatePrinting = comicPrintingOrdinal(bare);
+    const candidatePrinting = type === 'single_comic' ? (comicPrintingOrdinal(bare) ?? 1) : comicPrintingOrdinal(bare);
     return targetPrinting !== null && candidatePrinting !== null
       ? targetPrinting === candidatePrinting ? 'match' : 'different'
       : 'unknown';
@@ -4527,6 +4527,12 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
           if (category === 'comics' && key === 'publicationYear' && titleDerivedValue === 'Unknown') {
             const titleYear = canonicalCandidateTitle(listing).match(/\b(?:18|19|20)\d{2}\b/)?.[0];
             if (titleYear) titleDerivedValue = titleYear;
+          }
+          if (category === 'comics' && targetType === 'single_comic' && /^printing$/i.test(key)
+            && /^unknown$/i.test(candidateValue.trim())) {
+            candidateValue = comicPrintingOrdinal(titleDerivedValue) !== null
+              ? titleDerivedValue
+              : '1st printing (assumed)';
           }
           const comicSignatureTitle = category === 'comics' && /^signatures?$/i.test(key)
             ? comicSignatureTitleEvidence(canonicalCandidateTitle(listing), targetValue) : null;
@@ -7226,7 +7232,7 @@ function comicSingleIdentityConflict(targetMetadata: string, listing: VisualSour
     return `Comic signature state differs: target is explicitly ${targetSigned === "yes" ? "signed" : "unsigned"}, but the candidate explicitly declares the opposite.`;
   }
   const targetPrinting = comicPrintingOrdinal(targetDetails.printing ?? targetTitle) ?? 1;
-  const candidatePrinting = comicPrintingOrdinal(candidateDetails.printing ?? candidateTitle);
+  const candidatePrinting = comicPrintingOrdinal(candidateDetails.printing ?? candidateTitle) ?? 1;
   if (targetPrinting !== null && candidatePrinting !== null && targetPrinting !== candidatePrinting) {
     return `Comic printing differs: target declares ${comicPrintingLabel(targetPrinting)}, but the candidate explicitly declares ${comicPrintingLabel(candidatePrinting)}.`;
   }
@@ -8195,7 +8201,8 @@ const COMICS_SINGLE_SCORE_FIELDS = [
   ['issueNumber', 20],
   ['grade', 15],
   ['gradingCompany', 10],
-  ['variant', 10],
+  ['variant', 5],
+  ['printing', 5],
   ['publisher', 10],
   ['publicationYear', 5],
   ['distributionType', 5],
@@ -9384,6 +9391,20 @@ function comicStructuredOrTitleBoolean(value: unknown, candidate: NormalizedVisu
   return scoreMatch(targetPositive ? positive.test(candidate.title) : negative.test(candidate.title), { value: candidate.title, source: 'title', field: aliases[0] });
 }
 
+function comicSinglePrintingScoreMatch(targetDetails: Record<string, unknown>, candidate: NormalizedVisualSourceCandidate, targetTitle: string): ScorePredicate {
+  const targetPrinting = comicPrintingOrdinal(targetDetails.printing ?? targetTitle) ?? 1;
+  const structuredPrinting = candidate.details.printing;
+  const structuredOrdinal = comicPrintingOrdinal(structuredPrinting);
+  const titleOrdinal = comicPrintingOrdinal(candidate.title);
+  const candidatePrinting = structuredOrdinal ?? titleOrdinal ?? 1;
+  const evidence = structuredOrdinal !== null
+    ? { value: String(structuredPrinting), source: 'structured' as const, field: 'printing' }
+    : titleOrdinal !== null
+    ? { value: candidate.title, source: 'title' as const, field: 'printing' }
+    : { value: comicPrintingLabel(1) + ' (assumed)', source: 'title' as const, field: 'printing' };
+  return scoreMatch(targetPrinting === candidatePrinting, evidence);
+}
+
 
 const DISNEY_PINS_INDIVIDUAL_SCORE_FIELDS = [
   ['pinName', 25], ['character', 15], ['series', 15], ['year', 10],
@@ -9889,7 +9910,8 @@ export function comicsSingleVisualScore(listing: VisualSourceCandidate, targetMe
   add('issueNumber', 20, comicStructuredOrIssue(firstMeaningfulValue(targetDetails.issueNumber, targetDetails.issueNo, targetDetails.number), candidate, ['issueNumber','issueNo','number']));
   add('grade', 15, comicsOriginalGradeAssessment(listing,targetMetadata).predicate);
   add('gradingCompany', 10, comicsOriginalCompanyAssessment(listing,targetMetadata).predicate);
-  add('variant', 10, comicStructuredOrTitleValue(firstMeaningfulValue(targetDetails.variantDescription, targetDetails.variantCover, targetDetails.variant), candidate, ['variantDescription','variantCover','variant'], candidateText));
+  add('variant', 5, comicStructuredOrTitleValue(firstMeaningfulValue(targetDetails.variantDescription, targetDetails.variantCover, targetDetails.variant), candidate, ['variantDescription','variantCover','variant'], candidateText));
+  add('printing', 5, comicSinglePrintingScoreMatch(targetDetails, candidate, extractTargetTitle(targetMetadata)));
   add('publisher',10,comicsOriginalIdentityAssessment(listing,targetMetadata,'publisher').predicate);
   add('publicationYear', 5, comicStructuredOrTitleValue(firstMeaningfulValue(targetDetails.publicationYear, targetDetails.year), candidate, ['publicationYear','year'], candidateText));
   add('distributionType', 5, comicStructuredOrTitleValue(targetDetails.distributionType, candidate, ['distributionType','distribution'], candidateText));
