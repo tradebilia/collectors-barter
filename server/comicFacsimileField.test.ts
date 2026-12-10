@@ -47,6 +47,9 @@ describe("single-comic Facsimile field", () => {
   });
 
   it("places Printing in the single-comic Optional Fields layout", () => {
-    expect(layout).toContain("printing: { colSpan: 'full', position: 3 }");
+    expect(layout).toContain("optional: {\n      columns: 2,");
+    expect(layout).toContain("volume: { colSpan: 'half', position: 1 }");
+    expect(layout).toContain("firstAppearance: { colSpan: 'half', position: 2 }");
+    expect(layout).toContain("printing: { colSpan: 'half', position: 3 }");
   });
 });

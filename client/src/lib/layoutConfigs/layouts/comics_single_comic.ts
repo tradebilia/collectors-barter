@@ -43,11 +43,11 @@ export const comicsSinglecomicLayout: ItemTypeLayoutConfig = {
       },
     },
     optional: {
-      columns: 1,
+      columns: 2,
       fieldLayout: {
-        volume: { colSpan: 'full', position: 1 },
-        firstAppearance: { colSpan: 'full', position: 2 },
-        printing: { colSpan: 'full', position: 3 },
+        volume: { colSpan: 'half', position: 1 },
+        firstAppearance: { colSpan: 'half', position: 2 },
+        printing: { colSpan: 'half', position: 3 },
       },
     },
   },
