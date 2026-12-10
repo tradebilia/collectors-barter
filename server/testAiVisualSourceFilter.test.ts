@@ -4871,6 +4871,22 @@ describe("visual source filter", () => {
     expect(result[0]?.rationale).toMatch(/1st printing/i);
   });
 
+  it("parses marketplace shorthand 1st Print and hard-excludes it against a 2nd Printing target", () => {
+    const metadata = `title=Batman: The Dark Knight Returns; category=comics; itemType=single_comic; fullItemDetails=${JSON.stringify({
+      comicTitle: "Batman: The Dark Knight Returns", issueNumber: "1", publisher: "DC", printing: "2nd Printing",
+    })}`;
+    const candidateTitle = "DC BATMAN: THE DARK KNIGHT RETURNS #1-4 NM RARE 1ST PRINT HARDCOVER 1986 26-824";
+    const comparison = buildMetadataFieldComparisons(metadata, { title: candidateTitle }).find((row) => row.fieldKey === "printing");
+    expect(comparison).toMatchObject({
+      titleDerivedValue: "1st printing (detected in title)",
+      titleDerivedStatus: "different",
+      status: "different",
+    });
+    const result = buildDeclaredIdentityReviews([{ title: candidateTitle }], metadata);
+    expect(result[0]).toMatchObject({ verdict: "mismatch", confidence: "high" });
+    expect(result[0]?.rationale).toMatch(/printing differs/i);
+  });
+
   it("does not apply the Comics / Single Comic gate to other comic item types or unknown candidate fields", () => {
     const collectionTarget = `title=Amazing Spider-Man; category=comics; itemType=collection_lot; fullItemDetails=${JSON.stringify({ issueNumber: "300", publisher: "Marvel" })}`;
     expect(buildDeclaredIdentityReviews([{ title: "Amazing Spider-Man" }], collectionTarget)).toEqual([]);

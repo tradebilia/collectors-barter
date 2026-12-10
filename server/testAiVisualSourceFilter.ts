@@ -2343,14 +2343,14 @@ const DECLARED_VARIANT_PATTERNS = [
   /\b(?:variant|incentive|exclusive|virgin|blank cover|sketch cover)\b/i,
   /\b(?:signed|autographed|signature)\b/i,
 ];
-const COMIC_PRINTING_PATTERN = /\b(?:\d+(?:st|nd|rd|th)|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+printing\b/i;
-const COMIC_FIRST_PRINTING_PATTERN = /\b(?:1st|first)\s+printing\b/i;
+const COMIC_PRINTING_PATTERN = /\b(?:\d+(?:st|nd|rd|th)|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+print(?:ing)?\b/i;
+const COMIC_FIRST_PRINTING_PATTERN = /\b(?:1st|first)\s+print(?:ing)?\b/i;
 
 function comicPrintingOrdinal(value: unknown): number | null {
   const text = String(value ?? '');
-  const match = text.match(/\b(\d+)(?:st|nd|rd|th)\s+printing\b/i);
+  const match = text.match(/\b(\d+)(?:st|nd|rd|th)\s+print(?:ing)?\b/i);
   if (match) return Number(match[1]);
-  const word = text.match(/\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+printing\b/i)?.[1]?.toLowerCase();
+  const word = text.match(/\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+print(?:ing)?\b/i)?.[1]?.toLowerCase();
   return word ? ({ first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10 }[word] ?? null) : null;
 }
 
