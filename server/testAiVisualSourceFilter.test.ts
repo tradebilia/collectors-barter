@@ -1377,6 +1377,24 @@ describe("visual source filter", () => {
       .some(row => /certification number/i.test(row.fieldKey))).toBe(false);
   });
 
+  it("shows a title-derived comic signer in the candidate value when structured metadata is missing", () => {
+    const target = buildVisualTargetMetadata({
+      title: "Iron Man #126",
+      category: "comics",
+      itemType: "single_comic",
+      fullItemDetails: { issueNumber: "126", publisher: "Marvel", signed: "Yes", signatures: "Bob Layton" },
+    });
+    const row = buildMetadataFieldComparisons(target, {
+      title: "Iron Man #126 1979 Newsstand Signed Bob Layton TOS #39 Homage Marvel",
+    }).find(entry => entry.fieldKey === "signatures");
+    expect(row).toMatchObject({
+      candidateValue: "Bob Layton",
+      titleDerivedValue: "Bob Layton (detected in title)",
+      status: "match",
+      titleDerivedStatus: "match",
+    });
+  });
+
   it("uses the approved Comics / Single Comic score-band visual caps", () => {
     expect(comicsSingleVisualCap(95)).toBe(10);
     expect(comicsSingleVisualCap(85)).toBe(8);

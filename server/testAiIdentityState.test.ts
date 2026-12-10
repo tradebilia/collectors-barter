@@ -125,6 +125,23 @@ describe('universal analyzer identity state', () => {
     expect(scoreComparable(target, sale('Amazing Spider-Man #300 CGC 9.6 Signed Todd McFarlane & Stan Lee (1988, Marvel)', 2500)).accepted).toBe(true);
   });
 
+  it('does not attach trailing comic descriptors to a single title-derived signer', () => {
+    const title = 'Iron Man #126 1979 Newsstand Signed Bob Layton TOS #39 Homage Marvel';
+    expect(extractSignatureNames({ title })).toEqual(['bob layton']);
+
+    const target = {
+      title: 'Iron Man #126 CGC 9.4 Signed by Bob Layton',
+      category: 'comics',
+      grade: '9.4',
+      certificationCompany: 'CGC',
+      itemDetails: JSON.stringify({ issueNumber: '126', publisher: 'Marvel', signatures: ['Bob Layton'] }),
+    };
+    const matchingState = extractIdentityState({ title: `${title} CGC 9.4` });
+    expect(identityStateConflicts(extractIdentityState(target), matchingState, true, 'comics')).not.toContain('signature name set differs');
+    const differentSignerState = extractIdentityState({ title: 'Iron Man #126 1979 Newsstand Signed John Romita TOS #39 Homage Marvel CGC 9.4' });
+    expect(identityStateConflicts(extractIdentityState(target), differentSignerState, true, 'comics')).toContain('signature name set differs (john romita vs bob layton)');
+  });
+
   it('allows one-character signer typos but does not broadly fuzzy-match different people', () => {
     const target = { title: 'Amazing Spider-Man #300 CGC 9.6 Signed', category: 'comics', grade: '9.6', certificationCompany: 'CGC', itemDetails: JSON.stringify({ issueNumber: '300', publisher: 'Marvel', signed: 'Yes', signers: ['David Michelinie'] }) };
     expect(scoreComparable(target, sale('Amazing Spider-Man #300 Marvel CGC 9.6 Signed by David Michelini', 500)).accepted).toBe(true);

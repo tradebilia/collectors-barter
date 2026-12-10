@@ -4536,7 +4536,15 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
           }
           const comicSignatureTitle = category === 'comics' && /^signatures?$/i.test(key)
             ? comicSignatureTitleEvidence(canonicalCandidateTitle(listing), targetValue) : null;
-          if (comicSignatureTitle) titleDerivedValue = comicSignatureTitle.value;
+          if (comicSignatureTitle) {
+            titleDerivedValue = comicSignatureTitle.value;
+            // A parsed title value is candidate evidence, not merely a hidden
+            // comparison witness. Show it in the candidate column when the
+            // provider supplied no usable Signatures/Signed By value.
+            if (!meaningfulMetadataText(candidateValue) || /^unknown$/i.test(candidateValue.trim())) {
+              candidateValue = comicSignatureTitle.value.replace(/\s*\(detected in title\)\s*$/i, '');
+            }
+          }
           if (toyAssessment && toyEvidenceField === 'packagingType'
             && toyAssessment.status === 'match'
             && compareVintageToyFieldValues('packagingType', targetValue, titleDerivedValue) === 'match'

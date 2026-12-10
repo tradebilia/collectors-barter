@@ -81,10 +81,15 @@ function collectStructuredSignatureNames(value: unknown, depth = 0): string[] {
 }
 
 function trimSignatureDescription(value: string): string {
-  return value
-    .split(/\s+(?=(?:first|origin|appearance|white pages|off[- ]white|newsstand|direct edition)\b)/i)[0]
+  const trimmed = value
+    .split(/\s+(?=(?:first|origin|appearance|white pages|off[- ]white|newsstand|direct edition|tos|homage|marvel|dc comics)\b)/i)[0]
     .replace(/[–—-]\s*$/, '')
     .trim();
+  // Marketplace titles frequently append issue/cover/publisher descriptors
+  // without punctuation, e.g. "Signed Bob Layton TOS #39 Homage Marvel".
+  // Stop at known descriptor boundaries while leaving signer tokenization to
+  // collectSignatureNames so names such as "Todd Mc Farlane" remain intact.
+  return trimmed;
 }
 
 function editDistance(left: string, right: string): number {
