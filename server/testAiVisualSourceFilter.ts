@@ -2339,19 +2339,19 @@ const DECLARED_VARIANT_PATTERNS = [
   /\bcanadian\b/i,
   /\b(?:foil|holofoil|chrome)\b/i,
   /\b(?:reprint|facsimile)\b/i,
-  /\b(?:\d+(?:st|nd|rd|th)|second|third|fourth|fifth|sixth)\s+printing\b/i,
+  /\b(?:\d+(?:st|nd|rd|th)|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+printing\b/i,
   /\b(?:variant|incentive|exclusive|virgin|blank cover|sketch cover)\b/i,
   /\b(?:signed|autographed|signature)\b/i,
 ];
-const COMIC_PRINTING_PATTERN = /\b(?:\d+(?:st|nd|rd|th)|first|second|third|fourth|fifth|sixth)\s+printing\b/i;
+const COMIC_PRINTING_PATTERN = /\b(?:\d+(?:st|nd|rd|th)|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+printing\b/i;
 const COMIC_FIRST_PRINTING_PATTERN = /\b(?:1st|first)\s+printing\b/i;
 
 function comicPrintingOrdinal(value: unknown): number | null {
   const text = String(value ?? '');
   const match = text.match(/\b(\d+)(?:st|nd|rd|th)\s+printing\b/i);
   if (match) return Number(match[1]);
-  const word = text.match(/\b(first|second|third|fourth|fifth|sixth)\s+printing\b/i)?.[1]?.toLowerCase();
-  return word ? ({ first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6 }[word] ?? null) : null;
+  const word = text.match(/\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+printing\b/i)?.[1]?.toLowerCase();
+  return word ? ({ first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10 }[word] ?? null) : null;
 }
 
 function comicPrintingLabel(ordinal: number): string {
@@ -3083,10 +3083,14 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
 			      const value = state ? movieBoolean(state) : "";
 		      return value ? `${value === 'yes' ? 'Yes' : 'No'} (inferred from title)` : "Unknown";
 	    }
-			if (category === "comics" && /^(?:issueNumber|issueNo|issue|number)$/i.test(key)) {
-				const issue = comicIssueNumber(title);
-				return issue ? `${issue} (detected in title)` : "Unknown";
-			}
+				if (category === "comics" && /^(?:issueNumber|issueNo|issue|number)$/i.test(key)) {
+					const issue = comicIssueNumber(title);
+					return issue ? `${issue} (detected in title)` : "Unknown";
+				}
+				if (category === "comics" && /^printing$/i.test(key)) {
+					const printing = comicPrintingOrdinal(title);
+					return printing !== null ? `${comicPrintingLabel(printing)} (detected in title)` : "Unknown";
+				}
 			if (category === "comics" && /^signatures?$/i.test(key)) {
 				return comicSignatureTitleEvidence(title, targetValue).value;
 			}
@@ -3838,6 +3842,13 @@ function singleCoinComparisonValue(records: readonly Record<string, unknown>[], 
 /** Display only: the existing scorer remains the sole producer of points. */
 function metadataOwnerStatus(category: string, type: string, component: string, target: string, candidate: string): MetadataFieldComparison['status'] {
   const bare = candidate.replace(/\s*\((?:detected|inferred)\s+(?:in|from)\s+title\)\s*$/i, '');
+  if (category === 'comics' && component === 'printing') {
+    const targetPrinting = comicPrintingOrdinal(target) ?? (/^(?:unknown|unspecified|not provided)$/i.test(target.trim()) ? 1 : null);
+    const candidatePrinting = comicPrintingOrdinal(bare);
+    return targetPrinting !== null && candidatePrinting !== null
+      ? targetPrinting === candidatePrinting ? 'match' : 'different'
+      : 'unknown';
+  }
   if (category === 'disney_pins' && component === 'missingPins' && /^none$/i.test(target)) return /^none$/i.test(bare) ? 'match' : meaningfulMetadataText(bare) ? 'different' : 'unknown';
   if (category === 'disney_pins' && ['limitedEdition','openEdition','artistProof','preProduction','completeSet'].includes(component)) {
     const bool=(value:string):boolean|null=>/^(?:yes|true|1)$/i.test(value)?true:/^(?:no|false|0)$/i.test(value)?false:null;
@@ -4558,9 +4569,11 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
                   : (/^set$/i.test(String(targetValue).trim()) && /^(?:block|single(?:\s+stamp)?)\b/i.test(String(titleDerivedValue).replace(/\s*\(detected in title\)$/i, ''))
                     || stampTitleContradicts(targetValue, titleDerivedValue, key)) ? 'different' : titleDerivedValue === 'Unknown' ? 'unknown' : 'match'
 	              : singleCoinComponent?.fieldKey === 'denomination' && coinTitleIsAskingPrice(canonicalCandidateTitle(listing)) ? 'unknown'
-	              : category === 'music' && /^(?:packagingIncluded|originalPackaging)$/i.test(key) && titleDerivedValue !== 'Unknown'
-	                ? (musicBooleanValuesAgree(targetValue, titleDerivedValue.replace(/\s*\(detected in title\)$/i, '').startsWith('No') ? 'no' : 'yes') ? 'match' : 'different')
-	              : comparisonStatus(targetValue, titleDerivedValue, comparisonCategory, key, String(targetDetails.country ?? targetDetails.issuingCountry ?? ""), usMintContext, singleCoinComponent?.fieldKey === 'variety', singleCoinComponent?.fieldKey === 'denomination');
+		              : category === 'music' && /^(?:packagingIncluded|originalPackaging)$/i.test(key) && titleDerivedValue !== 'Unknown'
+		                ? (musicBooleanValuesAgree(targetValue, titleDerivedValue.replace(/\s*\(detected in title\)$/i, '').startsWith('No') ? 'no' : 'yes') ? 'match' : 'different')
+		              : category === 'comics' && /^printing$/i.test(key)
+		                ? metadataOwnerStatus('comics', targetType, 'printing', targetValue, titleDerivedValue)
+		              : comparisonStatus(targetValue, titleDerivedValue, comparisonCategory, key, String(targetDetails.country ?? targetDetails.issuingCountry ?? ""), usMintContext, singleCoinComponent?.fieldKey === 'variety', singleCoinComponent?.fieldKey === 'denomination');
 	            const rankingContribution = !singleCoinComponent && !toyComponent && titleDerivedStatus === 'match' && rankingContributionBase?.matched && (rankingContributionBase.sources ?? []).includes('title')
 		              ? { ...rankingContributionBase, titleDerived: true } : rankingContributionBase;
 	            const musicPackagingTitleMatch = category === 'music'
@@ -4577,10 +4590,11 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
 	          const structuredStatus = toyAssessment ? toyAssessment.structuredStatus : singleCoinComponent?.fieldKey === 'coinTitleSeriesType' && coreIdentity ? coreIdentity.structuredStatus
 	            : broadStampFormat ? 'unknown' : coinSetField
 	            ? coinSetStructuredStatus(listing, coinSetField, coinSetTarget)
-                    : category === 'stamps' && (key === 'sheetType' || key === 'format')
+		              : category === 'stamps' && (key === 'sheetType' || key === 'format')
                       ? meaningfulMetadataText(targetValue) && meaningfulMetadataText(candidateValue) && stampScoreText(targetValue) === stampScoreText(candidateValue)
                         ? 'match' : stampStructuredFormatStatus(targetValue, listing)
-                      : singleCoinOriginalConflict ? 'different'
+	                      : category === 'comics' && /^printing$/i.test(key) ? metadataOwnerStatus('comics', targetType, 'printing', targetValue, candidateValue)
+	                      : singleCoinOriginalConflict ? 'different'
                       : comparisonStatus(targetValue, candidateValue, category, key, String(targetDetails.country ?? targetDetails.issuingCountry ?? ""), usMintContext, singleCoinComponent?.fieldKey === 'variety', singleCoinComponent?.fieldKey === 'denomination');
 		              const envelopeObject = category === 'autographs' && /^(?:signedItemType|autographItemType)$/i.test(key)
 		              && /\benvelopes?\b/i.test(canonicalCandidateTitle(listing));
@@ -7211,7 +7225,7 @@ function comicSingleIdentityConflict(targetMetadata: string, listing: VisualSour
   if (targetSigned !== "unknown" && candidateSigned !== "unknown" && targetSigned !== candidateSigned) {
     return `Comic signature state differs: target is explicitly ${targetSigned === "yes" ? "signed" : "unsigned"}, but the candidate explicitly declares the opposite.`;
   }
-  const targetPrinting = comicPrintingOrdinal(targetDetails.printing ?? targetTitle);
+  const targetPrinting = comicPrintingOrdinal(targetDetails.printing ?? targetTitle) ?? 1;
   const candidatePrinting = comicPrintingOrdinal(candidateDetails.printing ?? candidateTitle);
   if (targetPrinting !== null && candidatePrinting !== null && targetPrinting !== candidatePrinting) {
     return `Comic printing differs: target declares ${comicPrintingLabel(targetPrinting)}, but the candidate explicitly declares ${comicPrintingLabel(candidatePrinting)}.`;
@@ -7265,6 +7279,9 @@ export function buildDeclaredIdentityReviews<T extends VisualSourceCandidate>(
       // create a hard exclusion before visual review.
       if (isVideoGameTarget) return false;
       if (isMovieTarget && pattern.source.includes('edition')) return false;
+      // Printing is a Single Comic identity field, not a category-wide comic
+      // phrase rule. The scoped comic identity check below owns this gate.
+      if (pattern.source.includes('printing')) return false;
       // Original Art has a dedicated Signed By Artist field. When that field
       // explicitly agrees with the title, do not relabel the same state as a
       // generic declared variant; an opposite state remains material below.

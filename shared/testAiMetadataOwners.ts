@@ -157,6 +157,7 @@ const OWNERS: Record<string, Record<string, MetadataOwner[]>> = {
       {"component": "publisher","fieldKey": "publisher","targetAliases": ["publisher"],"candidateAliases": ["publisher"],"rowAliases": ["publisher"]},
       {"component": "publicationYear","fieldKey": "publicationYear","targetAliases": ["publicationYear","year"],"candidateAliases": ["publicationYear","year"],"rowAliases": ["publicationYear","year"]},
       {"component": "distributionType","fieldKey": "distributionType","targetAliases": ["distributionType"],"candidateAliases": ["distributionType"],"rowAliases": ["distributionType"]},
+      {"component": "printing","fieldKey": "printing","targetAliases": ["printing"],"candidateAliases": ["printing"],"rowAliases": ["printing"]},
       {"component": "facsimile","fieldKey": "facsimile","targetAliases": ["facsimile","original"],"candidateAliases": ["facsimile"],"rowAliases": ["facsimile","original"]},
       {"component": "signed","fieldKey": "signed","targetAliases": ["signed"],"candidateAliases": ["signed"],"rowAliases": ["signed"]},
       {"component": "signatures","fieldKey": "signatures","targetAliases": ["signatures","signers","signatureNames"],"candidateAliases": ["signatures","signedBy","signers","signatureNames","signer"],"rowAliases": ["signatures","signedBy","signers","signatureNames"]},

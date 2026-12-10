@@ -4855,6 +4855,9 @@ describe("visual source filter", () => {
     expect(buildDeclaredIdentityReviews([
       { title: "Star Wars #1 CGC 9.8 1st Printing" },
     ], metadata)).toEqual([]);
+    expect(buildDeclaredIdentityReviews([
+      { title: "Star Wars #1 CGC 9.8 2nd Printing" },
+    ], metadata)[0]).toMatchObject({ verdict: "mismatch", confidence: "high" });
   });
 
   it("keeps explicit later-printing conflicts hard when the target declares its printing", () => {
@@ -4873,6 +4876,32 @@ describe("visual source filter", () => {
     expect(buildDeclaredIdentityReviews([{ title: "Amazing Spider-Man" }], collectionTarget)).toEqual([]);
     const singleTarget = `title=Amazing Spider-Man; category=comics; itemType=single_comic; fullItemDetails=${JSON.stringify({ issueNumber: "300", publisher: "Marvel" })}`;
     expect(buildDeclaredIdentityReviews([{ title: "Amazing Spider-Man #300" }], singleTarget)).toEqual([]);
+  });
+
+  it("matches explicit 7th Printing metadata and title-derived 10th-or-higher evidence", () => {
+    const seventhMetadata = `title=Star Wars #1 7th Printing; category=comics; itemType=single_comic; fullItemDetails=${JSON.stringify({ comicTitle: "Star Wars", issueNumber: "1", publisher: "Marvel", printing: "7th Printing" })}`;
+    expect(buildMetadataFieldComparisons(seventhMetadata, { title: "Star Wars #1 7th Printing Marvel" }).find((row) => row.fieldKey === "printing")).toMatchObject({
+      titleDerivedValue: "7th printing (detected in title)",
+      titleDerivedStatus: "match",
+      status: "match",
+    });
+
+    const tenthMetadata = `title=Star Wars #1 10th Printing or Higher; category=comics; itemType=single_comic; fullItemDetails=${JSON.stringify({ comicTitle: "Star Wars", issueNumber: "1", publisher: "Marvel", printing: "10th Printing or Higher" })}`;
+    expect(buildMetadataFieldComparisons(tenthMetadata, { title: "Star Wars #1 10th Printing Marvel" }).find((row) => row.fieldKey === "printing")).toMatchObject({
+      titleDerivedValue: "10th printing (detected in title)",
+      titleDerivedStatus: "match",
+      status: "match",
+    });
+  });
+
+  it("hard-excludes explicit 7th-versus-8th Printing conflicts and leaves other comic item types unaffected", () => {
+    const metadata = `title=Star Wars #1 7th Printing; category=comics; itemType=single_comic; fullItemDetails=${JSON.stringify({ comicTitle: "Star Wars", issueNumber: "1", publisher: "Marvel", printing: "7th Printing" })}`;
+    const conflict = buildDeclaredIdentityReviews([{ title: "Star Wars #1 8th Printing" }], metadata);
+    expect(conflict[0]).toMatchObject({ verdict: "mismatch", confidence: "high" });
+    expect(conflict[0]?.rationale).toMatch(/printing differs/i);
+
+    const collectionMetadata = `title=Star Wars; category=comics; itemType=collection_lot; fullItemDetails=${JSON.stringify({ printing: "7th Printing" })}`;
+    expect(buildDeclaredIdentityReviews([{ title: "Star Wars 8th Printing" }], collectionMetadata)).toEqual([]);
   });
 
   it("holds a comic candidate with an explicit issue-number conflict before vision", () => {
@@ -5547,7 +5576,7 @@ describe("visual source filter", () => {
     expect(VISUAL_REVIEW_MAX_CANDIDATES).toBe(30);
     const reviews = buildDeclaredIdentityReviews(
       Array.from({ length: 40 }, (_, index) => ({ title: `Comic #2 Fifth Printing ${index}` })),
-      "title=Comic #2 CGC 9.8",
+      "title=Comic #2 CGC 9.8; category=comics; itemType=single_comic",
     );
     expect(reviews).toHaveLength(40);
   });
@@ -5558,7 +5587,7 @@ describe("visual source filter", () => {
       item: { title: candidateIndex === 59 ? "Edge of Spider-Verse #2 Fifth Printing" : `Edge of Spider-Verse #2 CGC 9.8 copy ${candidateIndex}` },
       imageUrl: `https://example.com/${candidateIndex}.jpg`,
     }));
-    const metadata = "title=Edge of Spider-Verse #2 CGC 9.8; category=comics; grade=9.8";
+    const metadata = "title=Edge of Spider-Verse #2 CGC 9.8; category=comics; itemType=single_comic; grade=9.8";
     const declared = buildDeclaredIdentityReviews(candidates.map(candidate => candidate.item), metadata);
     const queue = prioritizeVisualSourceCandidates(candidates, metadata, declared);
     expect(VISUAL_REVIEW_MAX_CANDIDATES).toBe(30);

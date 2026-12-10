@@ -34,4 +34,19 @@ describe("single-comic Facsimile field", () => {
   it("places Distribution Type in the single-comic Required Fields layout", () => {
     expect(layout).toContain("distributionType: { colSpan: 'half', position: 6 }");
   });
+
+  it("defines Printing as an optional dropdown from 1st through 10th-or-higher", () => {
+    const fieldStart = definitions.indexOf("name: 'printing'");
+    expect(fieldStart).toBeGreaterThan(-1);
+    const field = definitions.slice(fieldStart, definitions.indexOf("  },", fieldStart) + 4);
+    expect(field).toContain("label: 'Printing'");
+    expect(field).toContain("inputType: 'dropdown'");
+    expect(field).toContain("requirement: 'optional'");
+    expect(field).toContain("'1st Printing'");
+    expect(field).toContain("'10th Printing or Higher'");
+  });
+
+  it("places Printing in the single-comic Optional Fields layout", () => {
+    expect(layout).toContain("printing: { colSpan: 'full', position: 3 }");
+  });
 });

@@ -799,6 +799,13 @@ export const COMICS_SINGLE_COMIC_FIELDS: FieldDefinition[] = [
     dropdownOptions: ['Yes', 'No', 'Unknown'],
   },
   {
+    name: 'printing',
+    label: 'Printing',
+    inputType: 'dropdown',
+    requirement: 'optional',
+    dropdownOptions: ['1st Printing', '2nd Printing', '3rd Printing', '4th Printing', '5th Printing', '6th Printing', '7th Printing', '8th Printing', '9th Printing', '10th Printing or Higher'],
+  },
+  {
     name: 'characterName',
     label: 'Character Name',
     inputType: 'text',
