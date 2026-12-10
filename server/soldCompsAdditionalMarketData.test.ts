@@ -106,6 +106,23 @@ describe('SoldComps additional marketplace adapters', () => {
     expect(listing?.providerMetadata).toMatchObject({ categoryName: 'Movies & TV', providerCondition: 'Pre-Owned' });
   });
 
+  it('parses an available Mercari comic description and exposes its provenance', () => {
+    const listing = normalizeMercariSoldCandidate({
+      itemId: 'm68084207893', title: 'Avengers #200 - Milestone Issue', price: '6.42', currency: 'USD', status: 'sold',
+      condition: 'Good', brand: 'Marvel',
+      description: '09/1980 - Avengers #200 - Milestone Issue. Marvel Comics Group. Good Condition - 100% Intact.',
+      url: 'https://www.mercari.com/us/item/m68084207893/',
+    });
+    expect(listing).toMatchObject({
+      description: '09/1980 - Avengers #200 - Milestone Issue. Marvel Comics Group. Good Condition - 100% Intact.',
+      itemDetails: { year: '1980', publisher: 'Marvel Comics Group', complete: 'yes' },
+      descriptionMetadataFields: expect.arrayContaining(['year', 'publisher', 'complete']),
+    });
+    expect(listing?.canonicalCandidate).toMatchObject({
+      structuredMetadata: { itemDetails: { year: '1980', publisher: 'Marvel Comics Group', complete: 'yes' } },
+    });
+  });
+
   it('preserves itemWebUrl as the canonical provider identity when url is absent', () => {
     const listing = normalizeMercariSoldCandidate({ itemId: 'm-web-url', title: 'Batman Laserdisc', price: '11', currency: 'USD', itemWebUrl: 'https://www.mercari.com/us/item/m-web-url/' });
     expect(listing).toMatchObject({ saleId: 'mercari:m-web-url', itemUrl: 'https://www.mercari.com/us/item/m-web-url/' });

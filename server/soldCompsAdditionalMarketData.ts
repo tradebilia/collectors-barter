@@ -6,6 +6,7 @@ import { retrieveItemsAttempt, retrievalIssue, unavailableRetrievalAttempt, vali
 import { captureMercariObservation, captureMercariResponseScrapedAt, encodeMercariRequestedMode, mercariObservedCurrency,
   mercariOriginalMetadata, type MercariListingStatus, type MercariObservationReport, type MercariObservedField,
   type MercariRequestedMode } from '../shared/testAiMercariObservation';
+import { extractDescriptionMetadataWithSources } from './specialistDescriptionMetadata';
 export type { MercariObservedField } from '../shared/testAiMercariObservation';
 
 export type AdditionalSoldCompsInput = {
@@ -48,6 +49,9 @@ export type AdditionalSoldCompsListing = {
   statusIssues?: readonly string[];
   economicIssues?: readonly string[];
   priceContext?: MercariObservationReport['priceContext'];
+  itemDetails?: Record<string, unknown>;
+  description?: string | null;
+  descriptionMetadataFields?: string[];
   saleStatus?: 'active' | 'unknown';
   priceBasis?: 'asking' | 'unknown';
   completedStatusBasis?: null;
@@ -223,6 +227,24 @@ function normalizeMercariObservedCandidate(row: unknown, report: MercariObservat
   const currency = mercariObservedCurrency(report);
   const providerUrl = [item.url, item.itemUrl, item.itemWebUrl, item.link, item.href]
     .find((value): value is string => typeof value === 'string' && value.trim().length > 0) ?? null;
+  const description = [item.description, item.itemDescription, item.descriptionText]
+    .find((value): value is string => typeof value === 'string' && value.trim().length > 0) ?? '';
+  // Provider fields remain structured evidence. Only fields explicitly found
+  // in prose are marked as description-derived; title evidence is handled by
+  // the shared comparison path later.
+  const descriptionMetadata = extractDescriptionMetadataWithSources({
+    title: '',
+    description,
+    provider: item,
+  });
+  const existingDetails = item.itemDetails && typeof item.itemDetails === 'object' && !Array.isArray(item.itemDetails)
+    ? item.itemDetails as Record<string, unknown> : {};
+  const parsedDescriptionDetails = Object.fromEntries(
+    Object.entries(descriptionMetadata.metadata).filter(([field]) =>
+      descriptionMetadata.descriptionMetadataFields.includes(field)),
+  );
+  const itemDetails = Object.keys(parsedDescriptionDetails).length > 0
+    ? { ...existingDetails, ...parsedDescriptionDetails } : existingDetails;
   const saleStatus = report.listingStatus === 'active' ? 'active' as const : 'unknown' as const;
   const priceBasis = report.listingStatus === 'active' ? 'asking' as const : 'unknown' as const;
   const imageValues = [
@@ -258,7 +280,9 @@ function normalizeMercariObservedCandidate(row: unknown, report: MercariObservat
     originMarketplace: 'Mercari',
     condition: item.condition,
     marketplaceCondition: item.condition,
-    description: item.description,
+    description,
+    ...(Object.keys(itemDetails).length ? { itemDetails } : {}),
+    descriptionMetadataFields: descriptionMetadata.descriptionMetadataFields,
     imageUrls: imageValues,
   }, {
     sourceId: 'mercari_sold_comps',
@@ -305,6 +329,9 @@ function normalizeMercariObservedCandidate(row: unknown, report: MercariObservat
     economicIssues: report.economicIssues,
     priceContext: report.priceContext,
     rawMetadata: item,
+    itemDetails,
+    description: description || null,
+    descriptionMetadataFields: descriptionMetadata.descriptionMetadataFields,
     providerMetadata: Object.freeze({
       ...item,
       providerCondition: item.condition,

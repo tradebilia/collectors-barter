@@ -75,4 +75,13 @@ describe('description-derived specialist metadata', () => {
     expect(result.brand).toBeUndefined();
     expect(result.accessoriesIncluded).toBeUndefined();
   });
+
+  it('recognizes Mercari-style comic description wording', () => {
+    const result = extractDescriptionMetadataWithSources({
+      title: 'Avengers #200 - Milestone Issue',
+      description: '09/1980 - Avengers #200 - Milestone Issue. Marvel Comics Group. Good Condition - 100% Intact.',
+    });
+    expect(result.metadata).toMatchObject({ year: '1980', publisher: 'Marvel Comics Group', complete: 'yes' });
+    expect(result.descriptionMetadataFields).toEqual(expect.arrayContaining(['year', 'publisher', 'complete']));
+  });
 });

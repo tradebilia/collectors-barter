@@ -96,10 +96,12 @@ export function extractDescriptionMetadataWithSources(options: DescriptionMetada
   put('brand', catalogMakerYear?.[1], 'description');
   put('manufacturer', catalogMakerYear?.[1], 'description');
   const descriptionYear = description.match(/\b(?:manufactured|made|produced)\s+(?:by\s+[A-Za-z][A-Za-z0-9&.'-]*(?:\s+[A-Za-z][A-Za-z0-9&.'-]*){0,2}\s+)?(?:in\s+)?((?:17|18|19|20)\d{2})\b/i)?.[1]
-    ?? description.match(/\b(?:from|circa|c\.)\s*(?:in\s+)?((?:17|18|19|20)\d{2})\b/i)?.[1];
+    ?? description.match(/\b(?:from|circa|c\.)\s*(?:in\s+)?((?:17|18|19|20)\d{2})\b/i)?.[1]
+    ?? description.match(/\b(?:0?[1-9]|1[0-2])\s*\/\s*((?:17|18|19|20)\d{2})\b/)?.[1];
   put('year', descriptionYear, 'description');
   const publisher = description.match(/\bpublisher\s*[:\-]\s*([^.;]{2,80})/i)?.[1];
-  put('publisher', publisher, 'description');
+  const comicsPublisher = description.match(/(?:^|[.;]\s*)([A-Z][A-Za-z&.'-]*(?:\s+[A-Z][A-Za-z&.'-]*){0,3}\s+Comics(?:\s+Group)?)(?=[.;]|$)/)?.[1];
+  put('publisher', publisher ?? comicsPublisher, 'description');
   if (/\b(?:original|in the original)\s+(?:box|packaging)\b/i.test(description)) put('packagingType', 'boxed', 'description');
   else if (/\b(?:loose|unboxed|without the box|no box)\b/i.test(description)) put('packagingType', 'loose', 'description');
   if (/\b(?:complete|complete with all parts)\b/i.test(description)) put('complete', 'yes', 'description');
@@ -107,6 +109,7 @@ export function extractDescriptionMetadataWithSources(options: DescriptionMetada
   const accessory = description.match(/\b(?:accessories|accessory|include(?:s|d)?)\s*(?:include(?:s|d)?|:)??\s*([^.;]{3,160})/i)?.[1]
     ?? description.match(/\bcomplete\s+with\s+([^.;]{3,160})/i)?.[1];
   if (accessory && /\b(?:accessor|clothing|stand|shoes?|hat|outfit|manual|box|parts?)\b/i.test(accessory)) put('accessoriesIncluded', accessory.trim(), 'description');
+  if (/\b100\s*%\s*intact\b/i.test(description)) put('complete', 'yes', 'description');
   const working = description.match(/\b((?:wind[- ]?up|working|works|functional)[^.;]{0,100})/i)?.[1];
   if (working) put('workingFeatures', working.trim(), 'description');
   const condition = description.match(/\b(?:condition|grade condition)\s*[:\-]\s*([^.;]{3,160})/i)?.[1];
