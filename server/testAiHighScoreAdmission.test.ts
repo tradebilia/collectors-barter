@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasStrongVisualContradiction, highScoreVisualAdmission, isNonMaterialComicProtectiveSleeveDifference } from '../shared/testAiHighScoreAdmission';
+import { hasStrongVisualContradiction, highScoreVisualAdmission, isNonMaterialComicProtectiveSleeveDifference, isNonMaterialComicUnlabeledClearHolderDifference } from '../shared/testAiHighScoreAdmission';
 import { currentMarketContextAdmission } from '../shared/testAiMarketContext';
 import { candidateFinalDecision } from '../client/src/components/test-ai/candidateFinalDecision';
 import { mergeCandidateDisplayGroups } from '../shared/testAiCandidateLedger';
@@ -220,6 +220,44 @@ describe('high metadata score visual admission policy', () => {
       impact: 'The candidate is graded while the target is raw.',
     }];
     expect(hasStrongVisualContradiction(visualDifferences)).toBe(true);
+  });
+
+  it('does not hard-exclude a comic in a rigid clear holder when no grader label is visible', () => {
+    const visualDifferences = [{
+      field: 'packaging/form',
+      targetObservation: 'Raw Captain America comic shown without a holder.',
+      candidateObservation: 'Captain America comic enclosed in a rigid clear plastic holder; no grader label is visible at the top.',
+      impact: 'Apparent raw-versus-encapsulated form difference, but the unlabeled holder is protective presentation and the comic is not proven graded.',
+    }];
+    expect(isNonMaterialComicUnlabeledClearHolderDifference(visualDifferences)).toBe(true);
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(false);
+    const row: any = {
+      ...baseSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 90,
+      category: 'comics', itemType: 'single_comic', visualReviewStatus: 'mismatch', visualDifferences,
+    };
+    expect(currentMarketContextAdmission(row)).toEqual({ eligible: true, basis: 'high_score_visual_uncertainty' });
+    expect(candidateFinalDecision(row)).not.toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
+  });
+
+  it('keeps a comic holder with a readable grader label hard against a raw target', () => {
+    const visualDifferences = [{
+      field: 'packaging/form',
+      targetObservation: 'Raw Captain America comic shown without a holder.',
+      candidateObservation: 'Captain America comic sealed in a rigid clear holder with a readable CGC 9.4 grading label.',
+      impact: 'The candidate is graded while the target is raw.',
+    }];
+    expect(isNonMaterialComicUnlabeledClearHolderDifference(visualDifferences)).toBe(false);
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(true);
+  });
+
+  it('does not apply the unlabeled-holder exception to non-comic items', () => {
+    const visualDifferences = [{
+      field: 'packaging/form',
+      targetObservation: 'Raw trading card shown without a holder.',
+      candidateObservation: 'Trading card enclosed in a rigid clear plastic holder; no grader label is visible at the top.',
+      impact: 'Apparent raw-versus-encapsulated form difference, but the unlabeled holder is protective presentation.',
+    }];
+    expect(isNonMaterialComicUnlabeledClearHolderDifference(visualDifferences)).toBe(false);
   });
 
   it('does not hard-exclude blue-toned versus clear holder edges with a soft cover-color variation', () => {

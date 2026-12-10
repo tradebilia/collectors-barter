@@ -113,6 +113,31 @@ export function isNonMaterialComicProtectiveSleeveDifference(differences: unknow
 }
 
 /**
+ * A clear or rigid enclosure is not automatically a grading slab for a comic.
+ * The identifying graded signal is the visible grader label at the top. When
+ * the visual review explicitly records that the holder has no visible grader
+ * label/grade, treat the enclosure as raw protective presentation instead of
+ * a graded-versus-raw identity conflict.
+ */
+export function isNonMaterialComicUnlabeledClearHolderDifference(differences: unknown): boolean {
+  if (!Array.isArray(differences) || differences.length === 0) return false;
+  return differences.every((entry) => {
+    if (!entry || typeof entry !== 'object') return false;
+    const difference = entry as Record<string, unknown>;
+    const field = String(difference.field ?? '').trim().toLowerCase();
+    const target = String(difference.targetObservation ?? '').trim();
+    const candidate = String(difference.candidateObservation ?? '').trim();
+    const impact = String(difference.impact ?? '').trim();
+    const reviewText = `${field} ${target} ${candidate} ${impact}`;
+    if (!/(?:comic|comic book)/i.test(reviewText)) return false;
+    if (!/(?:clear|transparent|rigid|hard)\s+(?:plastic\s+)?(?:holder|case|enclosure)|(?:holder|case|enclosure)[\s\S]{0,32}(?:clear|transparent|rigid|hard)/i.test(reviewText)) return false;
+    if (!/(?:no|without|absent|missing|not visible|not present|cannot see)\s+(?:a\s+)?(?:visible\s+)?(?:grader|grading)\s+label|(?:grader|grading)\s+label[\s\S]{0,24}(?:absent|missing|not visible|not present)/i.test(reviewText)) return false;
+    if (/(?:readable|visible)\s+(?:grader|grading)\s+label|(?:PSA|CGC|CBCS|PGS|CBCP|BGS|AFA|SGC)\s+\d{1,3}(?:\.\d+)?/i.test(reviewText)) return false;
+    return /(?:protective|raw|ungraded|not graded|no grade|presentation|enclosure|holder)/i.test(reviewText);
+  });
+}
+
+/**
  * Strong visual differences must not be bypassed by the metadata-score
  * exception. Certification/serial/barcode/QR values identify individual
  * specimens and are expected to differ between genuine copies; label
@@ -131,6 +156,7 @@ export function hasStrongVisualContradiction(differences: unknown): boolean {
     if (isNonMaterialComicSignaturePresentationDifference([difference])) return false;
     if (isNonMaterialComicHolderLabelPresentationDifference([difference])) return false;
     if (isNonMaterialComicProtectiveSleeveDifference([difference])) return false;
+    if (isNonMaterialComicUnlabeledClearHolderDifference([difference])) return false;
     if (/(?:graded holder|rigid graded holder|candidate is graded).*(?:raw|ungraded)/i.test(`${target} ${candidate} ${impact}`)
       || /(?:raw|ungraded).*(?:graded holder|rigid graded holder|candidate is graded)/i.test(`${target} ${candidate} ${impact}`)) return true;
     const materialField = /(?:label|designation|signature|signatures|signed|autograph|grader|grading|edition|printing|pressing)/.test(field);

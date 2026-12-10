@@ -20,7 +20,7 @@ import { FINAL_VALUATION_USE_VERSION, boundedFinalSourceCorrelation, makeFinalAu
 import type { MetadataRankingBinding } from '../shared/testAiRankingPopulation';
 import { comparePokemonCardNumbers, parsePokemonCardNumber, readPokemonCardNumbersFromTitle,
   type PokemonCardNumberComparison } from '../shared/testAiPokemonCardNumber';
-import { hasStrongVisualContradiction, highScoreVisualAdmission, isNonMaterialComicProtectiveSleeveDifference, isNonMaterialComicSignaturePresentationDifference } from '../shared/testAiHighScoreAdmission';
+import { hasStrongVisualContradiction, highScoreVisualAdmission, isNonMaterialComicProtectiveSleeveDifference, isNonMaterialComicSignaturePresentationDifference, isNonMaterialComicUnlabeledClearHolderDifference } from '../shared/testAiHighScoreAdmission';
 import { classifyDisneyPinForm, disneyPinFormsConflict } from '../shared/testAiDisneyPinForm';
 import { stampDenominationEvidenceFromTitle, normalizeStampDenomination } from '../shared/testAiStampDenomination';
 import { stampCountryFromTitle, stampCountriesEquivalent } from '../shared/testAiStampCountry';
@@ -2136,7 +2136,9 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
     && isNonMaterialComicSignaturePresentationDifference(sale.visualDifferences);
   const nonMaterialComicProtectiveSleeve = categoryKey === 'comics'
     && isNonMaterialComicProtectiveSleeveDifference(sale.visualDifferences);
-  const nonMaterialComicPresentation = nonMaterialComicSignaturePresentation || nonMaterialComicProtectiveSleeve;
+  const nonMaterialComicUnlabeledClearHolder = categoryKey === 'comics'
+    && isNonMaterialComicUnlabeledClearHolderDifference(sale.visualDifferences);
+  const nonMaterialComicPresentation = nonMaterialComicSignaturePresentation || nonMaterialComicProtectiveSleeve || nonMaterialComicUnlabeledClearHolder;
   const visualMismatch = (sale.visualReviewStatus === 'mismatch' && !nonMaterialComicPresentation)
     || hasStrongVisualContradiction(sale.visualDifferences);
   if (visualMismatch) {

@@ -7,7 +7,7 @@ import { isRetiredTestAiObservation } from '../shared/testAiRetiredSources';
 import { getVerifiedIdentityApproval, hasVerifiedMercariUndatedSale, transferVerifiedIdentityApproval, verifyCanonicalObservation,
   MERCARI_REPORTED_SOLD_PRICE_BASIS } from './testAiCanonicalObservation';
 import { randomUUID } from 'node:crypto';
-import { hasStrongVisualContradiction, highScoreVisualAdmission, isNonMaterialComicProtectiveSleeveDifference, isNonMaterialComicSignaturePresentationDifference } from '../shared/testAiHighScoreAdmission';
+import { hasStrongVisualContradiction, highScoreVisualAdmission, isNonMaterialComicProtectiveSleeveDifference, isNonMaterialComicSignaturePresentationDifference, isNonMaterialComicUnlabeledClearHolderDifference } from '../shared/testAiHighScoreAdmission';
 import { FINAL_VALUATION_USE_VERSION, boundedFinalSourceCorrelation, makeFinalAuditRef,
   boundedFinalDisplayCorrelation, boundedDiagnosticVisualExecution, retainServerNormalizationReport, structuredSourceAdmissionBlocker,
   type NormalizationBlockerCode, type ValuationUseSide } from '../shared/testAiValuationUse';
@@ -185,7 +185,9 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
     && isNonMaterialComicSignaturePresentationDifference(input.visualDifferences);
   const nonMaterialComicProtectiveSleeve = sourceKey(options?.target?.category) === 'comics'
     && isNonMaterialComicProtectiveSleeveDifference(input.visualDifferences);
-  const nonMaterialComicPresentation = nonMaterialComicSignaturePresentation || nonMaterialComicProtectiveSleeve;
+  const nonMaterialComicUnlabeledClearHolder = sourceKey(options?.target?.category) === 'comics'
+    && isNonMaterialComicUnlabeledClearHolderDifference(input.visualDifferences);
+  const nonMaterialComicPresentation = nonMaterialComicSignaturePresentation || nonMaterialComicProtectiveSleeve || nonMaterialComicUnlabeledClearHolder;
   const visualMismatch = visualReviewStatus === 'mismatch' && !nonMaterialComicPresentation;
   // Preserve the trusted-row identity path for normal signed visual approvals.
   // A separate transported-row probe is used only to carry the explicit,

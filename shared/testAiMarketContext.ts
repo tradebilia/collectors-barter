@@ -4,7 +4,7 @@ import { hasCandidateImageReference } from './testAiCandidateImages';
 import { meaningfulMetadataText, metadataBooleanState } from './testAiMetadataValues';
 import { parseComparableGrade, readSourceGradeClaimsFromTitle } from './testAiGradeComparison';
 import { isRetiredTestAiSource } from './testAiRetiredSources';
-import { hasStrongVisualContradiction, highScoreVisualAdmission, isNonMaterialComicProtectiveSleeveDifference, isNonMaterialComicSignaturePresentationDifference } from './testAiHighScoreAdmission';
+import { hasStrongVisualContradiction, highScoreVisualAdmission, isNonMaterialComicProtectiveSleeveDifference, isNonMaterialComicSignaturePresentationDifference, isNonMaterialComicUnlabeledClearHolderDifference } from './testAiHighScoreAdmission';
 import { isComicsOriginalArt } from './testAiCriteria';
 
 export function isCurrentMarketContextSource(input: {
@@ -194,7 +194,9 @@ function highScoreContextAdmission(row: CandidateDisplayRow) {
     && isNonMaterialComicSignaturePresentationDifference(row.visualDifferences);
   const nonMaterialComicProtectiveSleeve = fieldKey(row.category ?? row.identityApproval?.targetFields?.category) === 'comics'
     && isNonMaterialComicProtectiveSleeveDifference(row.visualDifferences);
-  const nonMaterialComicPresentation = nonMaterialComicSignaturePresentation || nonMaterialComicProtectiveSleeve;
+  const nonMaterialComicUnlabeledClearHolder = fieldKey(row.category ?? row.identityApproval?.targetFields?.category) === 'comics'
+    && isNonMaterialComicUnlabeledClearHolderDifference(row.visualDifferences);
+  const nonMaterialComicPresentation = nonMaterialComicSignaturePresentation || nonMaterialComicProtectiveSleeve || nonMaterialComicUnlabeledClearHolder;
   return highScoreVisualAdmission({ metadataMatchScore: row.metadataMatchScore, visualReviewStatus: nonMaterialComicPresentation ? 'unreadable' : row.visualReviewStatus,
     strongVisualContradiction: (row.visualReviewStatus === 'mismatch' && !nonMaterialComicPresentation)
       || (row.visualIdentityResult === 'mismatch' && !nonMaterialComicPresentation)
