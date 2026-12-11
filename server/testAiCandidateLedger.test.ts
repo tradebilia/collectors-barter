@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { freezeMetadataRankingPopulation, bindMetadataRankingPopulation } from '../shared/testAiRankingPopulation';
 import { candidateDisplayKey, mergeCandidateDisplayGroups, mergeCandidateDisplayProjection, mergeVisualReviewDisplayBatches, mergeEbayCandidateDisplayData, stampCandidateDisplayIntake, reconcileCandidateFinalUse, type CandidateFinalDisplayOutcome } from '../shared/testAiCandidateLedger';
 import { summarizeVisualExecutionOccurrences, type VisualExecution } from '../shared/testAiVisualExecution';
+import { candidateFinalDecision } from '../client/src/components/test-ai/candidateFinalDecision';
 
 const completed: VisualExecution = { version: 1, state: 'completed', reasonCode: 'review_returned', selectedForReview: true, hardExclusion: false,
   identity: { origin: 'visual', result: 'match', reviewVerdict: 'match' }, attempts: [{ ordinal: 1, stage: 'initial', format: 'json_schema', outcome: 'usable_review' }] };
@@ -25,6 +26,36 @@ function outcomeFor(submitted: any[], code = 'OUTLIER_EXCLUDED'): CandidateFinal
 }
 
 describe('Stage 5 actual candidate display merge boundary', () => {
+  it('final rendered decisions preserve the serial/parallel and same-identity exceptions while retaining genuine holds', () => {
+    const serial = {
+      sourceId: 'ebay_active', observationId: 'serial-observation', title: 'PSA 10 CENTERED DEAD /50+50/ 1985 TOPPS USA MARK McGWIRE ROOKIE SWEET CARD!',
+      price: { value: 125, currency: 'USD' }, evidenceDisposition: 'valuation_eligible', visualExecution: completed,
+      visualReviewStatus: 'match', metadataMatchScore: 96,
+    };
+    const psaPresentation = {
+      sourceId: 'ebay_active', observationId: 'psa-presentation-observation', title: '1985 Topps Mark McGwire #401 PSA 10',
+      visualDifferences: [
+        { field: 'gradingLabel', targetObservation: 'The PSA label shows 1985 Topps, Mark McGwire, #401, and a certification number, but no 84 USA Baseball Team descriptor.', candidateObservation: 'The PSA label shows the same details and includes the text 84 USA BASEBALL TEAM.', impact: 'Minor label-text difference; the visible card and its identity correspond.' },
+        { field: 'holder/framing', targetObservation: 'Target holder framing', candidateObservation: 'Candidate holder framing', impact: 'Presentation difference only; no apparent identity difference.' },
+      ],
+      visualReviewRationale: 'Hard exclusion: visual review recorded a material grading label text conflict',
+    };
+    const genuineLot = {
+      sourceId: 'ebay_active', observationId: 'lot-observation', title: '1985 Topps Mark McGwire #401 lot of 2',
+      evidenceDisposition: 'rejected_objective_conflict', evidenceReasons: ['candidate is an explicit lot, bundle, multipack, or collection; total price is not directly comparable to one target item'],
+    };
+    const genuineIdentityConflict = {
+      sourceId: 'ebay_active', observationId: 'identity-observation', title: '1984 USA Baseball Team Mark McGwire',
+      visualDifferences: [{ field: 'card identity', targetObservation: '1985 Topps Mark McGwire #401', candidateObservation: '1984 USA Baseball Team card', impact: 'Material identity conflict.' }],
+    };
+    const merged = mergeCandidateDisplayGroups([[serial, psaPresentation, genuineLot, genuineIdentityConflict]]);
+    const byTitle = (title: string) => merged.find((row) => row.title === title)!;
+    expect(candidateFinalDecision(byTitle(serial.title)).label).not.toBe('NOT USED — HARD EXCLUSION');
+    expect(candidateFinalDecision(byTitle(psaPresentation.title)).label).not.toBe('NOT USED — HARD EXCLUSION');
+    expect(candidateFinalDecision(byTitle(genuineLot.title))).toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
+    expect(candidateFinalDecision(byTitle(genuineIdentityConflict.title))).toMatchObject({ label: 'NOT USED — HARD EXCLUSION', code: 'VISUAL_MATERIAL_CONFLICT' });
+  });
+
   it('preserves a completed deciding response in both orders while enriching stale rich metadata', () => {
     const [parent] = population();
     const decided = { ...parent, visualExecution: completed, visualReviewStatus: 'match', evidenceDisposition: 'valuation_eligible', visualAudit: { decidingRationale: 'actual decision' } };

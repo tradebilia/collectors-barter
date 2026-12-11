@@ -1269,6 +1269,10 @@ function MarketplaceVisualReview({ data, targetImageUrl, sourceLabel, open: cont
 const VISUAL_REVIEW_CLIENT_BATCH_SIZE = 10;
 const VISUAL_REVIEW_CLIENT_MAX_BATCHES = 5;
 const VISUAL_REVIEW_CLIENT_TARGET_MATCHES = 3;
+// Bump when a server/client admission or final-display contract changes. These
+// fields are query-key discriminators only; they do not alter provider search.
+const EBAY_VISUAL_REVIEW_VERSION = 'ebay-v3-final-display-contract';
+const SOLD_COMPS_VISUAL_REVIEW_VERSION = 'sold-comps-v3-final-display-contract';
 
 function countAcceptedVisualMatches(data: any): number {
   // Operational legacy batch stop only, not Current Market Context admission.
@@ -4902,11 +4906,11 @@ export default function TestAI() {
   const effectiveRightItem = rightSearchItem ?? rightItem;
 
   const leftEbayQuery = trpc.testAI.getEbayData.useQuery(
-    leftSearchItem ? { title: leftSearchItem.title, category: leftSearchItem.category, itemType: leftSearchItem.itemType, grade: leftSearchItem.grade, condition: leftSearchItem.condition, certificationCompany: leftSearchItem.certificationCompany, itemDetails: leftSearchItem.itemDetails, imageUrl: leftSearchItem.primaryPhotoUrl, includeVisualReview: true, visualProvider, statedTradeValue: Number(leftSearchItem.estimatedValue) || undefined, coinSetPolicyVersion: isCoinSetTarget(leftSearchItem.category, leftSearchItem.itemType) ? COIN_SET_WHOLE_PRODUCT_POLICY : undefined } : { title: '', category: '' },
+    leftSearchItem ? { title: leftSearchItem.title, category: leftSearchItem.category, itemType: leftSearchItem.itemType, grade: leftSearchItem.grade, condition: leftSearchItem.condition, certificationCompany: leftSearchItem.certificationCompany, itemDetails: leftSearchItem.itemDetails, imageUrl: leftSearchItem.primaryPhotoUrl, includeVisualReview: true, visualReviewVersion: EBAY_VISUAL_REVIEW_VERSION, visualProvider, statedTradeValue: Number(leftSearchItem.estimatedValue) || undefined, coinSetPolicyVersion: isCoinSetTarget(leftSearchItem.category, leftSearchItem.itemType) ? COIN_SET_WHOLE_PRODUCT_POLICY : undefined } : { title: '', category: '', visualReviewVersion: EBAY_VISUAL_REVIEW_VERSION },
     { enabled: !leftIsCollectionLot && !!leftSearchItem && leftSourcesEnabled.has('ebay_active') }
   );
   const rightEbayQuery = trpc.testAI.getEbayData.useQuery(
-    rightSearchItem ? { title: rightSearchItem.title, category: rightSearchItem.category, itemType: rightSearchItem.itemType, grade: rightSearchItem.grade, condition: rightSearchItem.condition, certificationCompany: rightSearchItem.certificationCompany, itemDetails: rightSearchItem.itemDetails, imageUrl: rightSearchItem.primaryPhotoUrl, includeVisualReview: true, visualProvider, statedTradeValue: Number(rightSearchItem.estimatedValue) || undefined, coinSetPolicyVersion: isCoinSetTarget(rightSearchItem.category, rightSearchItem.itemType) ? COIN_SET_WHOLE_PRODUCT_POLICY : undefined } : { title: '', category: '' },
+    rightSearchItem ? { title: rightSearchItem.title, category: rightSearchItem.category, itemType: rightSearchItem.itemType, grade: rightSearchItem.grade, condition: rightSearchItem.condition, certificationCompany: rightSearchItem.certificationCompany, itemDetails: rightSearchItem.itemDetails, imageUrl: rightSearchItem.primaryPhotoUrl, includeVisualReview: true, visualReviewVersion: EBAY_VISUAL_REVIEW_VERSION, visualProvider, statedTradeValue: Number(rightSearchItem.estimatedValue) || undefined, coinSetPolicyVersion: isCoinSetTarget(rightSearchItem.category, rightSearchItem.itemType) ? COIN_SET_WHOLE_PRODUCT_POLICY : undefined } : { title: '', category: '', visualReviewVersion: EBAY_VISUAL_REVIEW_VERSION },
     { enabled: !rightIsCollectionLot && !!rightSearchItem && rightSourcesEnabled.has('ebay_active') }
   );
 
@@ -5001,11 +5005,11 @@ export default function TestAI() {
   );
 
   const leftSoldCompsQuery = trpc.testAI.getSoldCompsData.useQuery(
-    leftSearchItem ? buildSoldCompsApprovalInput({ title: leftSearchItem.title, category: leftSearchItem.category, itemType: leftSearchItem.itemType, grade: leftSearchItem.grade, condition: leftSearchItem.condition, certificationCompany: leftSearchItem.certificationCompany ?? '', itemDetails: leftSearchItem.itemDetails, statedTradeValue: leftItem?.estimatedValue ?? undefined, imageUrl: leftItem?.primaryPhotoUrl ?? leftSearchItem.primaryPhotoUrl, visualProvider }, effectiveLeftItem ?? leftSearchItem) : { title: '', category: '' },
+    leftSearchItem ? { ...buildSoldCompsApprovalInput({ title: leftSearchItem.title, category: leftSearchItem.category, itemType: leftSearchItem.itemType, grade: leftSearchItem.grade, condition: leftSearchItem.condition, certificationCompany: leftSearchItem.certificationCompany ?? '', itemDetails: leftSearchItem.itemDetails, statedTradeValue: leftItem?.estimatedValue ?? undefined, imageUrl: leftItem?.primaryPhotoUrl ?? leftSearchItem.primaryPhotoUrl, visualProvider }, effectiveLeftItem ?? leftSearchItem), visualReviewVersion: SOLD_COMPS_VISUAL_REVIEW_VERSION } : { title: '', category: '', visualReviewVersion: SOLD_COMPS_VISUAL_REVIEW_VERSION },
     { enabled: !leftIsCollectionLot && !!leftSearchItem && leftSourcesEnabled.has('sold_comps') }
   );
   const rightSoldCompsQuery = trpc.testAI.getSoldCompsData.useQuery(
-    rightSearchItem ? buildSoldCompsApprovalInput({ title: rightSearchItem.title, category: rightSearchItem.category, itemType: rightSearchItem.itemType, grade: rightSearchItem.grade, condition: rightSearchItem.condition, certificationCompany: rightSearchItem.certificationCompany ?? '', itemDetails: rightSearchItem.itemDetails, statedTradeValue: rightItem?.estimatedValue ?? undefined, imageUrl: rightItem?.primaryPhotoUrl ?? rightSearchItem.primaryPhotoUrl, visualProvider }, effectiveRightItem ?? rightSearchItem) : { title: '', category: '' },
+    rightSearchItem ? { ...buildSoldCompsApprovalInput({ title: rightSearchItem.title, category: rightSearchItem.category, itemType: rightSearchItem.itemType, grade: rightSearchItem.grade, condition: rightSearchItem.condition, certificationCompany: rightSearchItem.certificationCompany ?? '', itemDetails: rightSearchItem.itemDetails, statedTradeValue: rightItem?.estimatedValue ?? undefined, imageUrl: rightItem?.primaryPhotoUrl ?? rightSearchItem.primaryPhotoUrl, visualProvider }, effectiveRightItem ?? rightSearchItem), visualReviewVersion: SOLD_COMPS_VISUAL_REVIEW_VERSION } : { title: '', category: '', visualReviewVersion: SOLD_COMPS_VISUAL_REVIEW_VERSION },
     { enabled: !rightIsCollectionLot && !!rightSearchItem && rightSourcesEnabled.has('sold_comps') }
   );
   // Invalidate both columns' pre-mint-contract Mercari visual responses.

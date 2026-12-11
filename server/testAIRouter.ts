@@ -2579,6 +2579,9 @@ export const testAIRouter = router({
       category: z.string(),
       // Client cache discriminator only; it never changes provider queries or admission authority.
       coinSetPolicyVersion: z.literal(COIN_SET_WHOLE_PRODUCT_POLICY).optional(),
+      // Client cache discriminator for the rendered candidate/admission contract.
+      // It never changes provider queries or admission authority.
+      visualReviewVersion: z.string().max(80).optional(),
       grade: z.string().optional(),
       condition: z.string().optional(),
       certificationCompany: z.string().optional(),
@@ -3902,6 +3905,9 @@ export const testAIRouter = router({
     .input(z.object({
       title: z.string(),
       category: z.string(),
+      // Client cache discriminator for the rendered candidate/admission contract.
+      // It never changes provider queries or admission authority.
+      visualReviewVersion: z.string().max(80).optional(),
       grade: z.string().optional(),
       condition: z.string().optional(),
       certificationCompany: z.string().optional(),
