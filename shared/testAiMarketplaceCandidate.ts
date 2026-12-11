@@ -90,6 +90,10 @@ export function isExplicitMultiItemListing(listing: unknown, targetMetadata = ""
   const context = parseTargetMetadata(targetMetadata);
   const disneyIndividualPin = context.category === "disney_pins"
     && /(?:individual_pin|single_pin)/.test(context.itemType);
+  const sportsCardSingle = context.category === "sports_cards"
+    && /(?:single_card|individual_card)/.test(context.itemType);
+  const sportsCardSerialOrParallelNotation = sportsCardSingle
+    && /\/\s*\d+(?:\s*[+,/]\s*\d+)+\s*\//i.test(title);
   const videoGameAccessory = context.category === "video_games" && context.itemType === "accessory";
   const structuredTypes = [
     record.itemType,
@@ -128,7 +132,7 @@ export function isExplicitMultiItemListing(listing: unknown, targetMetadata = ""
 
   const explicitTitleMultiItem = /\b(?:mixed\s+)?(?:lot|bundle|multipack|multi[-\s]?pack|assortment|group\s+of|set\s+of\s+\d+|collection\s+lot|collection\s+of\s+\d+|(?:[2-9]|[1-9]\d|[1-9]\d{2})\s+pins?)\b/i.test(title)
     || /\b(?:cards?|comics?|issues?|figures?)\s+\d+\s*[-–]\s*\d+\b/i.test(title)
-    || /#?\d+\s*(?:\+|,|\/)\s*#?\d+(?:\s*(?:\+|,|\/)\s*#?\d+)+/i.test(title);
+    || (!sportsCardSerialOrParallelNotation && /#?\d+\s*(?:\+|,|\/)\s*#?\d+(?:\s*(?:\+|,|\/)\s*#?\d+)+/i.test(title));
   if (explicitTitleMultiItem) return true;
 
   // Named console packages such as “NES Action Set” and “Deluxe Set” are

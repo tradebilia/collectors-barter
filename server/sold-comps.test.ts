@@ -634,6 +634,15 @@ describe('Sold-Comps API key validation', () => {
     expect(single.evidenceDisposition).toBe('valuation_eligible');
   });
 
+  it('does not treat Sports Card serial or parallel notation as a multi-item lot', () => {
+    const title = 'PSA 10 CENTERED DEAD /50+50/ 1985 TOPPS USA MARK McGWIRE ROOKIE SWEET CARD!';
+    const targetMetadata = 'title=1985 Topps Mark McGwire #401; category=sports_cards; itemType=single_card';
+    expect(extractSoldCompLotQuantity(title)).toBeNull();
+    expect(hasExplicitSoldCompLot(title)).toBe(false);
+    expect(isExplicitMultiItemListing({ title }, targetMetadata)).toBe(false);
+    expect(isExplicitMultiItemListing({ title: '1985 Topps Mark McGwire Cards #401 + #402 + #403' }, targetMetadata)).toBe(true);
+  });
+
   it('does not treat a Disney pin release year as a lot quantity in the eBay pre-vision path', () => {
     expect(extractSoldCompLotQuantity('Disney Sitting Eeyore Pooh 2008 Pin C4')).toBeNull();
     expect(hasExplicitSoldCompLot('Disney Sitting Eeyore Pooh 2008 Pin C4')).toBe(false);
