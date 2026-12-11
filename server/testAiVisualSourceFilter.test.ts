@@ -4595,6 +4595,46 @@ describe("visual source filter", () => {
     expect(score.score).toBeGreaterThanOrEqual(70);
   });
 
+  it("shows a recognized Sports Cards title grader as Certification Company when structured metadata is absent", () => {
+    const target = buildVisualTargetMetadata({
+      title: "1985 Topps Mark McGwire #401 PSA 10",
+      category: "sports_cards",
+      itemType: "single_card",
+      grade: "10",
+      certificationCompany: "PSA",
+      fullItemDetails: { player: "Mark McGwire", year: "1985", manufacturer: "Topps", cardNumber: "401" },
+    });
+    const grader = buildMetadataFieldComparisons(target, {
+      title: "1985 Topps Mark McGwire #401 PSA 10",
+    }).find(row => row.fieldKey === "certificationCompany");
+    expect(grader).toMatchObject({
+      candidateValue: "PSA",
+      titleDerivedValue: "PSA (detected in title)",
+      status: "match",
+      titleDerivedStatus: "match",
+    });
+    expect(grader?.rankingContribution?.structured).toBe(false);
+    expect(grader?.rankingContribution?.titleDerived).toBe(true);
+  });
+
+  it.each([
+    ["1985 Topps Mark McGwire #401 BGS 10", "BGS"],
+    ["1985 Topps Mark McGwire #401 PSA certification number 12345", ""],
+  ])("does not invent a PSA grader from unrelated or different Sports Cards title text", (title, expectedTitleGrader) => {
+    const target = buildVisualTargetMetadata({
+      title: "1985 Topps Mark McGwire #401 PSA 10",
+      category: "sports_cards",
+      itemType: "single_card",
+      grade: "10",
+      certificationCompany: "PSA",
+      fullItemDetails: { player: "Mark McGwire", year: "1985", manufacturer: "Topps", cardNumber: "401" },
+    });
+    const grader = buildMetadataFieldComparisons(target, { title })
+      .find(row => row.fieldKey === "certificationCompany");
+    expect(grader?.candidateValue).toBe(expectedTitleGrader || "Unknown");
+    expect(grader?.titleDerivedValue).toBe(expectedTitleGrader ? `${expectedTitleGrader} (detected in title)` : "Unknown");
+  });
+
   it("holds a sports-card candidate with an explicit parallel conflict before vision", () => {
     const metadata = `title=Mike Trout; category=sports_cards; fullItemDetails=${JSON.stringify({ player: "Mike Trout", year: "2011", manufacturer: "Topps", parallel: "Chrome Refractor" })}`;
     const result = buildDeclaredIdentityReviews([

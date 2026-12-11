@@ -59,8 +59,9 @@ export function isNonMaterialComicHolderLabelPresentationDifference(differences:
     const impact = String(difference.impact ?? '').trim();
     if (!target || !candidate || !impact) return false;
     const reviewText = `${field} ${target} ${candidate} ${impact}`;
-    const presentationOnly = /(?:non[- ]material|soft|presentation|layout|appearance|readab|design variation)/i.test(reviewText);
-    const negatedIdentity = /(?:does\s+not\s+affect|no\s+(?:collectible|comic)\s+identity|identity\s+(?:is\s+)?unchanged)/i.test(reviewText);
+    const presentationOnly = /(?:non[- ]material|soft|presentation|layout|appearance|readab|design variation|minor label[- ]description)/i.test(reviewText);
+    const negatedIdentity = /(?:does\s+not\s+(?:affect|change)|no\s+(?:collectible|comic)\s+identity|identity\s+(?:is\s+)?unchanged)/i.test(reviewText);
+    const identityCorresponds = /(?:card|collectible|comic)\s+identity(?:\s+and\s+(?:grade|grader))?\s+(?:correspond|match|agree|is\s+unchanged)/i.test(reviewText);
     const materialIdentityLanguage = /(?:designation|signature|autograph|signed|printing|edition|issue|different collectible|grade\s+(?:differs?|mismatch)|grader\s+(?:differs?|mismatch))/i.test(reviewText)
       || (/material\s+identity/i.test(reviewText) && !negatedIdentity);
     const holderField = /(?:holder|label|slab|hologram|presentation|readability)/i.test(field);
@@ -70,7 +71,7 @@ export function isNonMaterialComicHolderLabelPresentationDifference(differences:
     // independently describes a material identity difference.
     if (!holderField) return presentationOnly && !materialIdentityLanguage;
     holderDifferenceFound = true;
-    const sameGradeAndGrader = /(?:grade|grader|grading company).{0,80}(?:match|same|consistent|identical|agree)/i.test(reviewText)
+    const sameGradeAndGrader = /(?:grade|grader|grading company).{0,80}(?:match|same|consistent|identical|agree|correspond)/i.test(reviewText)
       || /(?:both|each|same).{0,40}(?:show|have|are|is).{0,30}(?:graded|grade|grader)/i.test(reviewText);
     const colors = (value: string) => new Set(value.toLowerCase().match(/\b(?:blue|yellow|purple|red|green|orange|pink|black|white)\b/g) ?? []);
     const targetColors = colors(target);
@@ -85,7 +86,7 @@ export function isNonMaterialComicHolderLabelPresentationDifference(differences:
     const materialLabelColorDifference = differentLabelColor && !clearVersusColorPresentation;
     const sameColorPresentation = (sameLabelColorFamily || clearVersusColorPresentation)
       && /(?:holder|label|slab|presentation|layout|appearance)/i.test(reviewText);
-    return (presentationOnly || sameColorPresentation) && (sameGradeAndGrader || sameColorPresentation)
+    return (presentationOnly || sameColorPresentation) && (sameGradeAndGrader || identityCorresponds || negatedIdentity || sameColorPresentation)
       && !materialLabelColorDifference
       && !materialIdentityLanguage;
   }) && holderDifferenceFound;

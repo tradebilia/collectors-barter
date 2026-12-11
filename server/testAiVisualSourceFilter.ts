@@ -3992,6 +3992,17 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
     }
     if (!meaningfulMetadataText(target) && meaningfulMetadataText(row.targetValue)) target=row.targetValue;
     let observations=originalAssessment ? originalAssessment.candidateObservations.map(displayOriginal) : metadataOwnerObservations(listing,owner.candidateAliases);
+    // Sports-card scoring already validates grader tokens through the shared
+    // title-grade parser, but the comparison owner intentionally excludes
+    // title text from generic structured observations. Add only that
+    // validated grader capture here, and only when no structured grader was
+    // supplied, so provider metadata remains authoritative.
+    const sportsCardTitleGrader = category === 'sports_cards' && component === 'gradingCompany' && observations.length === 0
+      ? titleGradeEvidence(canonicalCandidateTitle(listing), 'sports_cards')?.grader?.trim()
+      : '';
+    if (sportsCardTitleGrader) {
+      observations = [{ field: 'gradingCompany', value: sportsCardTitleGrader, path: 'title.gradingCompany' }];
+    }
     if (category === 'sports_cards' && component === 'productName') {
       observations = observations.filter(observation => /(?:fullItemDetails|itemDetails|details|catalog)\./i.test(observation.path));
     }
@@ -4034,7 +4045,8 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
     if (!meaningfulMetadataText(candidate) && meaningfulMetadataText(row.candidateValue)) candidate=row.candidateValue;
     if(category==='movies' && component==='movieTitle') candidate=observations[0]?.value || 'Unknown';
     if(category==='music' && component==='format') { target=type;candidate=observations[0]?.value || row.candidateValue; }
-	    let titleValue=row.titleDerivedValue;
+    let titleValue=row.titleDerivedValue;
+    if (sportsCardTitleGrader) titleValue = `${sportsCardTitleGrader} (detected in title)`;
 	    if (category==='movies' && ['movieTitle','boxSetName'].includes(component)
 	      && awards.some(award=>award.source==='title')) {
 	      const canonicalTitle=movieTitleDerivedValue(canonicalCandidateTitle(listing),component);
@@ -4059,7 +4071,7 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
     }
     if(videoAssessment && component==='region') titleValue=videoAssessment.titleValue ? `${videoAssessment.titleValue} (detected in title)` : 'Unknown';
     if (coinsAssessment && ['yearDate','originalPackagingIncluded'].includes(component)) titleValue=coinsAssessment.titleValue ? `${coinsAssessment.titleValue} (detected in title)` : 'Unknown';
-    let structured=false,titleDerived=false;
+    let structured=false,titleDerived=Boolean(sportsCardTitleGrader);
     const scoringEvidence=awards.map(award=>({awardField:award.field,source:award.source,awardedPoints:award.awardedPoints,shared:false,evidence:(award.evidence??[]).map(evidence=>({...evidence}))}));
     for(const award of awards) for(const evidence of award.evidence??[]) {
       if(evidence.source==='structured') {

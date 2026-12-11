@@ -202,6 +202,32 @@ describe('high metadata score visual admission policy', () => {
     } as any)).not.toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
   });
 
+  it('does not hard-exclude a sports card when the review calls label text and framing minor differences', () => {
+    const visualDifferences = [
+      {
+        field: 'grading label text',
+        targetObservation: 'PSA label reads "1985 TOPPS," "MARK McGWIRE," "#401," and "GEM MT 10"; no team subtitle is visible.',
+        candidateObservation: 'PSA label shows the same year, player, card number, and grade, and additionally reads "84 USA BASEBALL TEAM."',
+        impact: 'Minor label-description difference; card identity and grade correspond.',
+      },
+      {
+        field: 'framing and holder appearance',
+        targetObservation: 'The full card and dark gray slab are shown in a smaller, more distant view.',
+        candidateObservation: 'The card fills most of the image in a closer view; the clear holder appears brighter and more reflective.',
+        impact: 'Presentation difference; does not change collectible identity.',
+      },
+    ];
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(false);
+    expect(currentMarketContextAdmission({
+      ...baseSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 73,
+      category: 'sports_cards', itemType: 'single_card', visualReviewStatus: 'mismatch', visualDifferences,
+    } as any)).toEqual({ eligible: false, basis: 'held' });
+    expect(candidateFinalDecision({
+      ...baseSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 73,
+      category: 'sports_cards', itemType: 'single_card', visualReviewStatus: 'mismatch', visualDifferences,
+    } as any)).not.toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
+  });
+
   it('does not hard-exclude a raw comic because one photo shows a clear protective sleeve', () => {
     const visualDifferences = [{
       field: 'packaging',
