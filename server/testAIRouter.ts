@@ -2848,6 +2848,8 @@ export const testAIRouter = router({
             normalizedListingTitleCandidates: marketplaceCandidate.titleCandidates,
             titleEvidence: marketplaceCandidate.titleEvidence, titleEvidenceSources: marketplaceCandidate.titleEvidenceSources,
             normalizedStructuredMetadata: marketplaceCandidate.structuredMetadata,
+            description: marketplaceCandidate.rawMetadata.description ?? marketplaceCandidate.rawMetadata.itemDescription ?? marketplaceCandidate.rawMetadata.descriptionText ?? null,
+            descriptionMetadataFields: marketplaceCandidate.descriptionMetadataFields ?? [],
             soldCompsMetadata: normalizeSoldCompsMetadata(item),
             imageUrl: marketplaceCandidate.imageUrl, imageUrls: marketplaceCandidate.imageUrls };
         }), 'ebay_active', targetMetadata, isAutographSignedItemTarget(targetMetadata)
@@ -2942,6 +2944,8 @@ export const testAIRouter = router({
             titleEvidence: marketplaceCandidate.titleEvidence,
             titleEvidenceSources: marketplaceCandidate.titleEvidenceSources,
             normalizedStructuredMetadata: marketplaceCandidate.structuredMetadata,
+            description: marketplaceCandidate.rawMetadata.description ?? marketplaceCandidate.rawMetadata.itemDescription ?? marketplaceCandidate.rawMetadata.descriptionText ?? null,
+            descriptionMetadataFields: marketplaceCandidate.descriptionMetadataFields ?? [],
             imageUrl: marketplaceCandidate.imageUrl,
             imageUrls: marketplaceCandidate.imageUrls,
             sourceId: 'ebay_active',
@@ -4164,12 +4168,14 @@ export const testAIRouter = router({
                 seenSoldKeys.add(key);
                 rawItems.push({ ...item, saleId, url: sourceUrl, itemUrl: sourceUrl ?? item.itemUrl ?? null,
                   soldPrice, imageUrl: imageUrls[0] ?? null, imageUrls,
-                  rawMetadata: { ...item }, providerMetadata: { ...item },
-                  normalizedListingTitle: candidate.title, normalizedListingTitleSource: candidate.titleSource,
-                  normalizedListingTitleCandidates: candidate.titleCandidates,
-                  titleEvidence: candidate.titleEvidence, titleEvidenceSources: candidate.titleEvidenceSources,
-                  normalizedStructuredMetadata: metadata, soldCompsMetadata: metadata,
-                  sourceId: 'sold_comps', sourceLabel: 'eBay Sold-Comps', retrievalQuery: fetchQuery });
+                rawMetadata: { ...item }, providerMetadata: { ...item },
+                normalizedListingTitle: candidate.title, normalizedListingTitleSource: candidate.titleSource,
+                normalizedListingTitleCandidates: candidate.titleCandidates,
+                titleEvidence: candidate.titleEvidence, titleEvidenceSources: candidate.titleEvidenceSources,
+                normalizedStructuredMetadata: metadata, soldCompsMetadata: metadata,
+                description: candidate.rawMetadata.description ?? candidate.rawMetadata.itemDescription ?? candidate.rawMetadata.descriptionText ?? null,
+                descriptionMetadataFields: candidate.descriptionMetadataFields ?? [],
+                sourceId: 'sold_comps', sourceLabel: 'eBay Sold-Comps', retrievalQuery: fetchQuery });
               }
             } catch {
               // Actual metadata conversions can fail on a single JSON row.

@@ -1,4 +1,6 @@
 import { normalizeMarketplaceCandidate, type MarketplaceCandidate } from '../shared/testAiMarketplaceCandidate';
+import { extractDescriptionMetadataWithSources } from './specialistDescriptionMetadata';
+import { meaningfulMetadataText } from '../shared/testAiMetadataValues';
 
 export type EbayCandidateDefaults = {
   sourceId?: string;
@@ -7,6 +9,10 @@ export type EbayCandidateDefaults = {
   saleStatus?: 'active' | 'completed' | 'closed' | 'unknown';
   priceBasis?: 'asking' | 'sold' | 'realized' | 'closed' | 'unknown';
 };
+
+function descriptionText(item: Record<string, unknown>): string {
+  return firstText(item.description, item.itemDescription, item.descriptionText, item.description_html) ?? '';
+}
 
 function text(value: unknown): string | null {
   if (typeof value !== 'string' && typeof value !== 'number') return null;
@@ -28,6 +34,41 @@ function firstText(...values: unknown[]): string | null {
     if (result) return result;
   }
   return null;
+}
+
+function structuredDescriptionProvider(
+  item: Record<string, unknown>,
+  localizedAspectFields: Record<string, unknown>,
+): Record<string, unknown> {
+  const sources = [
+    item.itemDetails,
+    item.itemSpecifics,
+    localizedAspectFields,
+    item,
+  ].filter((value): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value)));
+  const aliases: Record<string, string[]> = {
+    brand: ['brand', 'brand_name', 'manufacturer', 'maker'],
+    manufacturer: ['manufacturer', 'brand', 'brand_name', 'maker'],
+    year: ['year', 'manufacture_year', 'release_year', 'issue_year'],
+    packagingType: ['packagingType', 'packaging_type', 'package_type', 'packageStatus', 'packaging'],
+    complete: ['complete', 'is_complete', 'completeness', 'completeInBox', 'cib'],
+    accessoriesIncluded: ['accessoriesIncluded', 'accessories_included', 'accessories'],
+    workingFeatures: ['workingFeatures', 'working_features', 'functional_condition', 'working'],
+    condition: ['condition', 'condition_description'],
+    publisher: ['publisher', 'publisher_name'],
+    issueNumber: ['issueNumber', 'issue_number', 'issueNo', 'number'],
+    modelNumber: ['modelNumber', 'model_number', 'model', 'itemNumber', 'item_number'],
+    line: ['line', 'toyLine', 'series'],
+    franchise: ['franchise', 'theme'],
+  };
+  return Object.fromEntries(Object.entries(aliases).flatMap(([field, fieldAliases]) => {
+    for (const source of sources) {
+      const match = Object.entries(source).find(([key, value]) => fieldAliases.some((alias) => key.replace(/[^a-z0-9]/gi, '').toLowerCase() === alias.replace(/[^a-z0-9]/gi, '').toLowerCase())
+        && meaningfulMetadataText(value));
+      if (match) return [[field, match[1]]];
+    }
+    return [];
+  }));
 }
 
 function imageUrl(value: unknown): unknown {
@@ -98,6 +139,17 @@ export function normalizeEbayMarketplaceCandidate(
   const condition = firstText(item.marketplaceCondition, item.condition);
   const seller = firstText(item.sellerUsername, (item.seller as Record<string, unknown> | undefined)?.username);
   const localizedAspectFields = ebayLocalizedAspectFields(item.localizedAspects);
+  const description = descriptionText(item);
+  const descriptionProvider = structuredDescriptionProvider(item, localizedAspectFields);
+  const descriptionMetadata = extractDescriptionMetadataWithSources({
+    title,
+    description,
+    provider: descriptionProvider,
+  });
+  const descriptionDetails = Object.fromEntries(
+    Object.entries(descriptionMetadata.metadata).filter(([field]) => descriptionMetadata.descriptionMetadataFields.includes(field)
+      && !meaningfulMetadataText((item.itemDetails as Record<string, unknown> | undefined)?.[field])),
+  );
   const structuredMetadata = {
     ...(Object.keys(localizedAspectFields).length > 0 || item.itemSpecifics && typeof item.itemSpecifics === 'object'
       ? { itemSpecifics: { ...localizedAspectFields, ...(item.itemSpecifics as Record<string, unknown> | undefined) } } : {}),
@@ -105,6 +157,7 @@ export function normalizeEbayMarketplaceCandidate(
     ...(item.aspects && typeof item.aspects === 'object' ? { aspects: item.aspects } : {}),
     ...(item.specifics && typeof item.specifics === 'object' ? { specifics: item.specifics } : {}),
     ...(item.itemDetails && typeof item.itemDetails === 'object' ? { itemDetails: item.itemDetails } : {}),
+    ...(Object.keys(descriptionDetails).length > 0 ? { itemDetails: { ...((item.itemDetails && typeof item.itemDetails === 'object' && !Array.isArray(item.itemDetails)) ? item.itemDetails as Record<string, unknown> : {}), ...descriptionDetails } } : {}),
   };
 
   return normalizeMarketplaceCandidate({
@@ -127,6 +180,8 @@ export function normalizeEbayMarketplaceCandidate(
     seller,
     condition,
     marketplaceCondition: condition,
+    description,
+    descriptionMetadataFields: descriptionMetadata.descriptionMetadataFields,
     providerRecordId: item.providerRecordId ?? item.provider_record_id ?? item.saleId ?? item.itemId ?? item.item_id
       ?? item.sourceRecordId ?? item.source_record_id ?? item.lotId ?? item.listingId ?? item.listing_id
       ?? item.transactionId ?? item.transaction_id ?? item.ebayItemId ?? item.ebay_item_id ?? item.id,

@@ -3,6 +3,7 @@ import { hasStrongVisualContradiction, highScoreVisualAdmission, isNonMaterialCo
 import { currentMarketContextAdmission } from '../shared/testAiMarketContext';
 import { candidateFinalDecision } from '../client/src/components/test-ai/candidateFinalDecision';
 import { mergeCandidateDisplayGroups } from '../shared/testAiCandidateLedger';
+import { TEST_AI_SOURCE_APPLICABILITY } from '../shared/testAiSourceApplicability';
 import { scoreComparable, type ComparableTarget, type MarketSale } from './testAiComparableEngine';
 import { sealCanonicalObservation } from './testAiCanonicalObservation';
 import { normalizeAnalysisMarketSale } from './testAiMarketEvidence';
@@ -16,6 +17,9 @@ const baseSale: MarketSale = {
   saleStatus: 'completed', priceBasis: 'sold', sourceId: 'sold_comps', sourceAdapter: 'sold_comps', saleId: 'sale-1',
   visualRequirement: 'required', evidenceDisposition: 'warning_review', visualReviewStatus: 'unreadable', metadataMatchScore: 90,
 };
+const sportsCardMarketSourceIds = TEST_AI_SOURCE_APPLICABILITY
+  .filter((source) => source.categories === '*' || source.categories.includes('sports cards'))
+  .map((source) => source.sourceId);
 
 describe('high metadata score visual admission policy', () => {
   it('admits 90/100 with unresolved visual evidence without calling it a match', () => {
@@ -321,6 +325,164 @@ describe('high metadata score visual admission policy', () => {
     } as any)).not.toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
   });
 
+  it('accepts the screenshot-shaped label-layout wording when the candidate says same identity and adds a descriptor line', () => {
+    const visualDifferences = [
+      {
+        field: 'holder presentation',
+        targetObservation: 'The card is shown in a dark-edged PSA holder against a plain dark background, with the holder cropped close to the card.',
+        candidateObservation: 'The card is shown in a clear PSA holder with a blue PSA logo at the bottom, photographed against a wooden surface with more of the holder visible.',
+        impact: 'Presentation difference; the grading company, grade, and card identity match.',
+      },
+      {
+        field: 'grading label layout',
+        targetObservation: 'The label shows 1985 TOPPS, MARK McGWIRE, #401, GEM MT 10, and a barcode.',
+        candidateObservation: 'The label shows the same identity and grade, and also includes a 1984 USA BASEBALL TEAM line.',
+        impact: 'Label layout difference; it does not conflict with the card identity.',
+      },
+    ];
+    expect(isNonMaterialGradedHolderPresentationDifference(visualDifferences)).toBe(true);
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(false);
+    expect(candidateFinalDecision({
+      ...baseSale, sourceId: 'sold_comps', metadataMatchScore: 83,
+      category: 'sports_cards', itemType: 'single_card', visualReviewStatus: 'mismatch', visualDifferences,
+    } as any)).not.toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
+  });
+
+  it('accepts the exact Goldin wording when same information has additional descriptive label text', () => {
+    const visualDifferences = [
+      {
+        field: 'grading holder and framing',
+        targetObservation: 'The card is shown in a dark-framed PSA holder.',
+        candidateObservation: 'The card is shown in a clear PSA holder with different image framing.',
+        impact: 'Holder and image framing presentation differs; both show PSA slabs.',
+      },
+      {
+        field: 'grading label text',
+        targetObservation: 'The PSA label shows "1985 TOPPS", "MARK McGWIRE", and "#401".',
+        candidateObservation: 'The PSA label shows the same information and also includes "1984 USA BASEBALL TEAM."',
+        impact: 'Additional descriptive text on the label; the card identity and grade still correspond.',
+      },
+    ];
+    expect(isNonMaterialGradedHolderPresentationDifference(visualDifferences)).toBe(true);
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(false);
+    expect(candidateFinalDecision({
+      ...baseSale, sourceId: 'goldin', sourceAdapter: 'goldin', metadataMatchScore: 96,
+      category: 'sports_cards', itemType: 'single_card', visualReviewStatus: 'mismatch', visualDifferences,
+    } as any)).not.toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
+  });
+
+  it('accepts the exact Goldin screenshot wording when layout differs but identity and grade do not conflict', () => {
+    const visualDifferences = [
+      {
+        field: 'grading holder',
+        targetObservation: 'Dark gray PSA holder with a compact red-and-white label.',
+        candidateObservation: 'Clear PSA holder with a larger red-and-white label and visible internal framing.',
+        impact: 'Holder presentation differs, but both are PSA graded holders and the collectible identity matches.',
+      },
+      {
+        field: 'grading label text/layout',
+        targetObservation: 'Label reads "1985 TOPPS", "MARK McGWIRE", "#401", and "GEM MT 10."',
+        candidateObservation: 'Label also reads "1984 USA BASEBALL TEAM" and uses a different layout; it shows the same year, player, card number, and GEM MT 10 grade.',
+        impact: 'Label wording and layout differ, with no conflicting card identity or grade.',
+      },
+    ];
+    expect(isNonMaterialGradedHolderPresentationDifference(visualDifferences)).toBe(true);
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(false);
+    expect(candidateFinalDecision({
+      ...baseSale, sourceId: 'goldin', sourceAdapter: 'goldin', metadataMatchScore: 96,
+      category: 'sports_cards', itemType: 'single_card', visualReviewStatus: 'mismatch', visualDifferences,
+    } as any)).not.toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
+  });
+
+  it('accepts the exact Goldin label-detail wording when the candidate has the same details and grade plus added text', () => {
+    const visualDifferences = [{
+      field: 'grading label detail',
+      targetObservation: 'The label shows "1985 TOPPS," "MARK McGWIRE," "#401," and "GEM MT 10."',
+      candidateObservation: 'The label shows the same details and also includes "1984 USA BASEBALL TEAM."',
+      impact: 'Non-conflicting label-detail difference; the card identity and grade match.',
+    }];
+    expect(isNonMaterialGradedHolderPresentationDifference(visualDifferences)).toBe(true);
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(false);
+    expect(candidateFinalDecision({
+      ...baseSale, sourceId: 'goldin', sourceAdapter: 'goldin', metadataMatchScore: 96,
+      category: 'sports_cards', itemType: 'single_card', visualReviewStatus: 'mismatch', visualDifferences,
+    } as any)).not.toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
+  });
+
+  it('accepts the exact Goldin wording when the candidate lists matching anchors and an added USA Baseball Team line', () => {
+    const visualDifferences = [
+      {
+        field: 'grading label text',
+        targetObservation: 'The PSA label identifies 1985 Topps, Mark McGwire, #401, GEM MT 10; no USA Baseball Team line is visible.',
+        candidateObservation: 'The PSA label shows the same year, player, card number, and grade, plus a 1984 USA Baseball Team line.',
+        impact: 'Nonmaterial label-description difference; the card identity and grade correspond.',
+      },
+      {
+        field: 'image framing',
+        targetObservation: 'The card and holder are shown with more surrounding space and the full holder edges visible.',
+        candidateObservation: 'The card and holder are shown more tightly cropped, with the card artwork appearing larger.',
+        impact: 'Presentation difference only; no apparent collectible identity difference.',
+      },
+    ];
+    expect(isNonMaterialGradedHolderPresentationDifference(visualDifferences)).toBe(true);
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(false);
+    expect(candidateFinalDecision({
+      ...baseSale, sourceId: 'goldin', sourceAdapter: 'goldin', metadataMatchScore: 70,
+      category: 'sports_cards', itemType: 'single_card', visualReviewStatus: 'mismatch', visualDifferences,
+    } as any)).not.toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
+  });
+
+  it('accepts the exact Goldin wording when the candidate says same details and adds USA Baseball Team text', () => {
+    const visualDifferences = [
+      {
+        field: 'grading label',
+        targetObservation: 'The PSA label identifies 1985 Topps, Mark McGwire, #401, and GEM MT 10.',
+        candidateObservation: 'The PSA label shows the same details and adds "84 USA BASEBALL TEAM."',
+        impact: 'Minor label wording difference; consistent with the card shown.',
+      },
+      {
+        field: 'grading holder',
+        targetObservation: 'A compact, dark-edged PSA holder is visible around the card.',
+        candidateObservation: 'A taller clear PSA holder with visible circular fasteners surrounds the card.',
+        impact: 'Holder presentation difference; grader and grade match.',
+      },
+    ];
+    expect(isNonMaterialGradedHolderPresentationDifference(visualDifferences)).toBe(true);
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(false);
+    expect(candidateFinalDecision({
+      ...baseSale, sourceId: 'goldin', sourceAdapter: 'goldin', metadataMatchScore: 70,
+      category: 'sports_cards', itemType: 'single_card', visualReviewStatus: 'mismatch', visualDifferences,
+    } as any)).not.toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
+  });
+
+  it('applies the same-identity label and holder presentation exception to every active Sports Card market source', () => {
+    const visualDifferences = [
+      {
+        field: 'grading holder and framing',
+        targetObservation: 'The card is shown in a dark-framed PSA holder.',
+        candidateObservation: 'The card is shown in a clear PSA holder with different image framing.',
+        impact: 'Holder and image framing presentation differs; both show PSA slabs.',
+      },
+      {
+        field: 'grading label text',
+        targetObservation: 'The PSA label shows "1985 TOPPS", "MARK McGWIRE", and "#401".',
+        candidateObservation: 'The PSA label shows the same information and also includes "1984 USA BASEBALL TEAM."',
+        impact: 'Additional descriptive text on the label; the card identity and grade still correspond.',
+      },
+    ];
+    expect(sportsCardMarketSourceIds).toEqual(expect.arrayContaining([
+      'ebay_active', 'sold_comps', 'mercari_sold_comps', 'the_card_api', 'cardsight_ai', 'comc_parse',
+      'lelands', 'pristine_auction', 'collect_auction', 'sirius_sports_auctions', 'psa', 'bgs', 'sgc',
+      'one_thirty_point', 'pwcc', 'goldin', 'weiss', 'hakes',
+    ]));
+    for (const sourceId of sportsCardMarketSourceIds) {
+      expect(candidateFinalDecision({
+        ...baseSale, sourceId, sourceAdapter: sourceId, metadataMatchScore: 96,
+        category: 'sports_cards', itemType: 'single_card', visualReviewStatus: 'mismatch', visualDifferences,
+      } as any), sourceId).not.toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
+    }
+  });
+
   it('keeps a material-grading-label conflict hard when the anchors identify a different card', () => {
     const visualDifferences = [{
       field: 'grading label',
@@ -330,6 +492,21 @@ describe('high metadata score visual admission policy', () => {
     }];
     expect(isNonMaterialGradedHolderPresentationDifference(visualDifferences)).toBe(false);
     expect(hasStrongVisualContradiction(visualDifferences)).toBe(true);
+  });
+
+  it('keeps a Goldin different-card label hard even when it uses additional-text wording', () => {
+    const visualDifferences = [{
+      field: 'grading label text',
+      targetObservation: 'The PSA label shows "1985 TOPPS", "MARK McGWIRE", and "#401".',
+      candidateObservation: 'The PSA label shows different information and also includes "1984 USA BASEBALL TEAM #402".',
+      impact: 'Additional descriptive text on the label, but the card identity differs.',
+    }];
+    expect(isNonMaterialGradedHolderPresentationDifference(visualDifferences)).toBe(false);
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(true);
+    expect(candidateFinalDecision({
+      ...baseSale, sourceId: 'goldin', sourceAdapter: 'goldin', metadataMatchScore: 96,
+      category: 'sports_cards', itemType: 'single_card', visualReviewStatus: 'mismatch', visualDifferences,
+    } as any)).toMatchObject({ label: 'NOT USED — HARD EXCLUSION', code: 'VISUAL_MATERIAL_CONFLICT' });
   });
 
   it('keeps a sports-card team or card-identity conflict hard-blocked', () => {

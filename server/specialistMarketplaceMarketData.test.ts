@@ -428,6 +428,8 @@ describe('bounded specialist marketplace adapters', () => {
       priceBasis: 'closed',
       url: 'https://weiss.auction/auctions/1803422/lots/48137391',
       valuationEligible: true,
+      itemDetails: { publisher: 'Marvel Comics' },
+      descriptionMetadataFields: expect.arrayContaining(['publisher']),
     });
     expect(result.context).toHaveLength(1);
     expect(result.context[0]).toMatchObject({ completed: false, price: null, valuationEligible: false });
@@ -847,7 +849,7 @@ describe('bounded specialist marketplace adapters', () => {
         lot_id: '109637',
         lot_number: 48,
         title: '1990 NES Nintendo (USA) "Super Mario Bros. 3" Right Variation Sealed Video Game - WATA 9.6/A++',
-        description: 'Encapsulated and graded 9.6 by WATA Games. Sealed Nintendo Entertainment System copy.',
+        description: 'Encapsulated and graded 9.6 by WATA Games. Manufactured by Nintendo in 1990. Complete with original box.',
         status: 'Completed_Sold',
         final_price: 28000,
         buyer_premium: '20',
@@ -868,8 +870,40 @@ describe('bounded specialist marketplace adapters', () => {
       priceBasis: 'closed',
       currency: 'USD',
       valuationEligible: true,
+      itemDetails: { brand: 'Nintendo', year: '1990', complete: 'yes' },
+      descriptionMetadataFields: expect.arrayContaining(['brand', 'complete']),
     });
     expect(result.messages.join(' ')).toMatch(/Winning bid \$28,000 plus 20% buyer premium equals displayed all-in analyzer price \$33,600/i);
+  });
+
+  it('uses Goldin direct-lot description text to fill an unknown Sports Card Rookie Card field', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      auction_title: 'Goldin Sports Card Auction',
+      lot: {
+        lot_id: 'goldin-mcgwire-description',
+        lot_number: 401,
+        title: '1985 Topps #401 Mark McGwire PSA GEM MT 10',
+        description: '1985 Topps #401 Mark McGwire Rookie Card. PSA GEM MT 10.',
+        status: 'Completed_Sold',
+        final_price: 2150,
+        buyer_premium: '20',
+        end_timestamp: '2022-10-09T00:00:00Z',
+      },
+    }), { status: 200, headers: { 'content-type': 'application/json' } })));
+
+    const result = await lookupSpecialistMarketplace({
+      sourceId: 'goldin',
+      sourceUrl: 'https://goldin.co/item/1985-topps-mark-mcgwire-401',
+      title: '1985 Topps #401 Mark McGwire PSA 10',
+      category: 'sports_cards',
+      grade: '10',
+      certificationCompany: 'PSA',
+      itemDetails: JSON.stringify({ year: '1985', manufacturer: 'Topps', cardNumber: '401', player: 'Mark McGwire', rookieCard: 'unknown' }),
+    });
+    expect(result.sales[0]).toMatchObject({
+      itemDetails: expect.objectContaining({ rookieCard: 'yes' }),
+      descriptionMetadataFields: expect.arrayContaining(['rookieCard']),
+    });
   });
 
   it('hard-stops a source without a verified public completed-sale request contract', () => {
@@ -1086,4 +1120,5 @@ describe("Comic Book Realm CGC guide context adapter", () => {
       /aggregated guide estimate/i
     );
   });
+
 });

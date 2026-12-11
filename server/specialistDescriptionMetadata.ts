@@ -18,7 +18,7 @@ export type DescriptionMetadataResult = {
 const DEFAULT_FIELDS = [
   'brand', 'manufacturer', 'year', 'packagingType', 'complete',
   'accessoriesIncluded', 'workingFeatures', 'condition', 'publisher',
-  'issueNumber', 'modelNumber', 'line', 'franchise',
+  'issueNumber', 'modelNumber', 'line', 'franchise', 'rookieCard',
 ] as const;
 
 function clean(value: unknown): string {
@@ -78,6 +78,7 @@ export function extractDescriptionMetadataWithSources(options: DescriptionMetada
   put('modelNumber', firstMeaningful(structured, ['modelNumber', 'model_number', 'model', 'itemNumber', 'item_number']), 'provider');
   put('line', firstMeaningful(structured, ['line', 'toyLine', 'series']), 'provider');
   put('franchise', firstMeaningful(structured, ['franchise', 'theme']), 'provider');
+  put('rookieCard', firstMeaningful(structured, ['rookieCard', 'rookieStatus', 'rookie_card', 'rookie_status']), 'provider');
 
   const titleYear = title.match(/\b((?:17|18|19|20)\d{2})\b/)?.[1];
   put('year', titleYear, 'title');
@@ -102,6 +103,8 @@ export function extractDescriptionMetadataWithSources(options: DescriptionMetada
   const publisher = description.match(/\bpublisher\s*[:\-]\s*([^.;]{2,80})/i)?.[1];
   const comicsPublisher = description.match(/(?:^|[.;]\s*)([A-Z][A-Za-z&.'-]*(?:\s+[A-Z][A-Za-z&.'-]*){0,3}\s+Comics(?:\s+Group)?)(?=[.;]|$)/)?.[1];
   put('publisher', publisher ?? comicsPublisher, 'description');
+  if (/\b(?:non[-\s]?rookie|not\s+(?:a\s+)?rookie|no\s+rookie|non[-\s]?rc)\b/i.test(description)) put('rookieCard', 'no', 'description');
+  else if (/\b(?:rookie(?:\s+card)?|RC)\b/i.test(description)) put('rookieCard', 'yes', 'description');
   if (/\b(?:original|in the original)\s+(?:box|packaging)\b/i.test(description)) put('packagingType', 'boxed', 'description');
   else if (/\b(?:loose|unboxed|without the box|no box)\b/i.test(description)) put('packagingType', 'loose', 'description');
   if (/\b(?:complete|complete with all parts)\b/i.test(description)) put('complete', 'yes', 'description');

@@ -254,6 +254,7 @@ export type MarketplaceCandidate = {
   ranking: MarketplaceCandidateRanking;
   visual: MarketplaceCandidateVisual;
   valuation: MarketplaceCandidateValuation;
+  descriptionMetadataFields?: string[];
 };
 
 type CandidateInput = Record<string, unknown> & {
@@ -311,6 +312,7 @@ type CandidateInput = Record<string, unknown> & {
   condition?: unknown;
   marketplaceCondition?: unknown;
   description?: unknown;
+  descriptionMetadataFields?: unknown;
   conditionEvidence?: unknown;
 };
 
@@ -512,6 +514,7 @@ export function normalizeMarketplaceCandidate(input: CandidateInput, defaults: P
     seller: defaults.seller ?? nullableText(input.seller ?? input.sellerUsername),
     marketplaceCondition: defaults.marketplaceCondition ?? nullableText(input.marketplaceCondition ?? input.condition),
     conditionEvidence: defaults.conditionEvidence ?? buildConditionEvidence(input),
+    descriptionMetadataFields: defaults.descriptionMetadataFields ?? arrayOfText(input.descriptionMetadataFields),
     lotQuantity: defaults.lotQuantity ?? positiveInteger(input.lotQuantity),
     buyerPremium: defaults.buyerPremium ?? (['included', 'excluded', 'unknown'].includes(text(input.buyerPremium)) ? text(input.buyerPremium) as MarketplaceCandidate['buyerPremium'] : null),
     shipping: defaults.shipping ?? (['included', 'excluded', 'unknown'].includes(text(input.shipping)) ? text(input.shipping) as MarketplaceCandidate['shipping'] : null),

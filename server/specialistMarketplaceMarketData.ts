@@ -1047,6 +1047,8 @@ export function parseSpecialistMarketplaceHtml(sourceId: SandboxSpecialistSource
   const records = collectCandidateBlocks(sourceId, document).map(({ block, url, anchorText }) => {
     const body = text(block.textContent);
     const title = pickTitle(anchorText, body, pageTitle);
+    const descriptionMetadata = extractDescriptionMetadataWithSources({ title, description: body });
+    const itemDetails = descriptionMetadata.metadata;
     const amount = extractRealizedAmount(body);
     const completed = Boolean(amount && hasExplicitCompletedStatus(body));
     const grade = resolveSpecialistCandidateGrade(input, title, body, null);
@@ -1056,6 +1058,8 @@ export function parseSpecialistMarketplaceHtml(sourceId: SandboxSpecialistSource
       provider: source.label,
       title,
       description: body.slice(0, 2_000) || null,
+      ...(Object.keys(itemDetails).length ? { itemDetails } : {}),
+      descriptionMetadataFields: descriptionMetadata.descriptionMetadataFields,
       lotId: extractLotId(body, url),
       auctionName: pageTitle || null,
       url,
@@ -1216,7 +1220,8 @@ function parseWeissPublicSearchResponse(input: SpecialistMarketplaceLookupInput,
     const auction = lot.auction;
     const title = text(lot.name);
     const description = plainHtml(lot.description_html);
-    const itemDetails = extractDescriptionMetadata({ title, description, provider: lot });
+    const descriptionMetadata = extractDescriptionMetadataWithSources({ title, description, provider: lot });
+    const itemDetails = descriptionMetadata.metadata;
     const date = epochSecondsToIso(auction?.completes_at);
     const winningBidCents = numberValue(lot.leading_bid_amount_cents);
     const winningBid = winningBidCents != null ? winningBidCents / 100 : null;
@@ -1245,6 +1250,7 @@ function parseWeissPublicSearchResponse(input: SpecialistMarketplaceLookupInput,
       title: title || 'Untitled public Weiss lot',
       description: description || null,
       ...(Object.keys(itemDetails).length ? { itemDetails } : {}),
+      descriptionMetadataFields: descriptionMetadata.descriptionMetadataFields,
       lotId: text(lot.number) || (lot.id != null ? String(lot.id) : null),
       auctionName: text(auction?.name) || null,
       url: publicWeissLotUrl(lot.auction_id, lot.id),
@@ -1369,7 +1375,8 @@ async function enrichGoldinSearchRecords(input: SpecialistMarketplaceLookupInput
     }
     const title = detail.title || record.title;
     const description = detail.description || record.description;
-    const itemDetails = extractDescriptionMetadata({ title, description: description ?? '', existing: record.itemDetails });
+    const descriptionMetadata = extractDescriptionMetadataWithSources({ title, description: description ?? '', existing: record.itemDetails });
+    const itemDetails = descriptionMetadata.metadata;
     const coinGrade = input.category === 'coins' && (company === 'PCGS' || company === 'NGC')
       ? gradeSource.match(/\b(?:grade(?:d)?\s*)?(MS|PR|PF|AU|XF|EF|VF|F|G|PO|AG|FR|BU|SP)\s*(\d{1,3}(?:\.\d+)?\+?)/i)
       : null;
@@ -1391,6 +1398,7 @@ async function enrichGoldinSearchRecords(input: SpecialistMarketplaceLookupInput
       title,
       description: description || null,
       ...(Object.keys(itemDetails).length ? { itemDetails } : {}),
+      descriptionMetadataFields: [...new Set([...(record.descriptionMetadataFields ?? []), ...descriptionMetadata.descriptionMetadataFields])],
       imageUrl: detail.imageUrl ?? record.imageUrl,
       grade,
       certificationCompany,
@@ -1497,7 +1505,8 @@ function parseGoldinPublicLotResponse(input: SpecialistMarketplaceLookupInput, s
 
   const title = text(lot.title);
   const description = text(lot.description);
-  const itemDetails = extractDescriptionMetadata({ title, description, provider: lot });
+    const descriptionMetadata = extractDescriptionMetadataWithSources({ title, description, provider: lot });
+    const itemDetails = descriptionMetadata.metadata;
   const winningBid = numberValue(lot.final_price);
   const buyerPremiumPercentage = numberValue(lot.buyer_premium);
   const completed = normalize(lot.status) === 'completed sold' && winningBid != null && buyerPremiumPercentage != null;
@@ -1515,6 +1524,7 @@ function parseGoldinPublicLotResponse(input: SpecialistMarketplaceLookupInput, s
     title: title || 'Untitled public Goldin lot',
     description: description || null,
     ...(Object.keys(itemDetails).length ? { itemDetails } : {}),
+    descriptionMetadataFields: descriptionMetadata.descriptionMetadataFields,
     lotId,
     auctionName: text(payload.auction_title) || null,
     url: canonicalUrl(sourceUrl),

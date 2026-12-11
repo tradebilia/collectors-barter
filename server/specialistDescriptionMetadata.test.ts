@@ -84,4 +84,24 @@ describe('description-derived specialist metadata', () => {
     expect(result.metadata).toMatchObject({ year: '1980', publisher: 'Marvel Comics Group', complete: 'yes' });
     expect(result.descriptionMetadataFields).toEqual(expect.arrayContaining(['year', 'publisher', 'complete']));
   });
+
+  it('extracts Rookie Card from a Goldin-style sports-card description', () => {
+    const result = extractDescriptionMetadataWithSources({
+      title: '1985 Topps Mark McGwire #401 PSA GEM MT 10',
+      description: '1985 Topps #401 Mark McGwire Rookie Card. PSA GEM MT 10.',
+    });
+    expect(result.metadata.rookieCard).toBe('yes');
+    expect(result.descriptionMetadataFields).toContain('rookieCard');
+  });
+
+  it('keeps authoritative Rookie Card values ahead of description wording', () => {
+    const result = extractDescriptionMetadataWithSources({
+      title: '1985 Topps Mark McGwire #401 PSA GEM MT 10',
+      description: 'Rookie Card.',
+      provider: { rookieStatus: 'no' },
+      existing: { rookieCard: 'no' },
+    });
+    expect(result.metadata.rookieCard).toBe('no');
+    expect(result.descriptionMetadataFields).not.toContain('rookieCard');
+  });
 });

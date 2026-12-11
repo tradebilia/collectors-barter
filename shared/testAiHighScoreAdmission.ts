@@ -59,8 +59,8 @@ export function isNonMaterialComicHolderLabelPresentationDifference(differences:
     const impact = String(difference.impact ?? '').trim();
     if (!target || !candidate || !impact) return false;
     const reviewText = `${field} ${target} ${candidate} ${impact}`;
-    const presentationOnly = /(?:non[- ]material|soft|presentation|layout|appearance|framing|readab|design variation|minor label[- ](?:description|text)|label\s+text\s+(?:differs?|difference)(?:\s+in\s+detail)?|extra\s+descriptive\s+text)/i.test(reviewText);
-    const negatedIdentity = /(?:does\s+not\s+(?:affect|change)|no\s+(?:collectible|comic)\s+identity|no\s+conflict\s+with\s+(?:the\s+)?(?:visible\s+)?(?:card|collectible|comic)\s+identity|identity\s+(?:is\s+)?unchanged)/i.test(reviewText);
+    const presentationOnly = /(?:non[- ]material|soft|presentation|layout|appearance|framing|readab|design variation|minor label[- ](?:description|text|wording)|label\s+text\s+(?:differs?|difference)(?:\s+in\s+detail)?|(?:extra|additional)\s+descriptive\s+text)/i.test(reviewText);
+    const negatedIdentity = /(?:does\s+not\s+(?:affect|change|conflict\s+with)|no\s+(?:collectible|comic)\s+identity|no\s+(?:conflicting\s+)?(?:card|collectible|comic)\s+identity(?:\s+or\s+grade)?|no\s+conflict\s+with\s+(?:the\s+)?(?:visible\s+)?(?:card|collectible|comic)\s+identity|identity\s+(?:is\s+)?unchanged)/i.test(reviewText);
     const identityCorresponds = /(?:card|collectible|comic)\s+identity(?:\s+and\s+(?:grade|grader))?\s+(?:correspond|match|agree|is\s+unchanged)/i.test(reviewText)
       || /(?:visible\s+)?(?:card|collectible|comic)(?:\s+and\s+its)?\s+identity\s+(?:correspond|match|agree|is\s+unchanged)/i.test(reviewText);
     const sportsCardCoreLabelMatch = /(?:grading\s+label|label\s+text|label\s+details?)/i.test(field)
@@ -107,7 +107,16 @@ export function isNonMaterialComicHolderLabelPresentationDifference(differences:
 function sameSportsCardCoreLabelIdentity(target: string, candidate: string): boolean {
   const year = target.match(/\b(?:19|20)\d{2}\b/)?.[0];
   const candidateYear = candidate.match(/\b(?:19|20)\d{2}\b/)?.[0];
-  if (!year || (candidateYear && year !== candidateYear)) return false;
+  const candidateClaimsSameIdentity = /same\s+(?:(?:card|collectible)\s+)?identity(?:\s+and\s+(?:the\s+)?)?grade/i.test(candidate)
+    || /same\s+information\b.{0,100}(?:also|additionally|plus)\s+(?:includes?|contains?)/i.test(candidate)
+    || /same\s+(?:(?:card|label)\s+)?details(?:\s+and\s+(?:the\s+)?)?grade/i.test(candidate)
+    || /same\s+(?:(?:card|label)\s+)?details.{0,100}(?:also|additionally|plus)\s+(?:includes?|contains?)/i.test(candidate)
+    || /same\s+(?:(?:card|label)\s+)?details\s+and\s+adds?\b/i.test(candidate)
+    || /same\s+year\s*,?\s*player\s*,?\s*card\s+number\s*,?\s*and\s+grade/i.test(candidate);
+  const candidateAddsDescriptorLine = /(?:also|additionally|plus)\s+(?:includes?|contains?)\b/i.test(candidate)
+    || /same\s+(?:(?:card|label)\s+)?details\s+and\s+adds?\b/i.test(candidate)
+    || /(?:also|additionally|plus|includes?).{0,100}(?:line|descriptor|text|wording|detail)/i.test(candidate);
+  if (!year || (candidateYear && year !== candidateYear && !(candidateClaimsSameIdentity && candidateAddsDescriptorLine))) return false;
   const cardNumber = target.match(/(?:#|card\s*(?:no\.?|number)?\s*)\d{1,5}\b/i)?.[0].match(/\d{1,5}/)?.[0];
   const candidateCardNumber = candidate.match(/(?:#|card\s*(?:no\.?|number)?\s*)\d{1,5}\b/i)?.[0].match(/\d{1,5}/)?.[0];
   if (!cardNumber || (candidateCardNumber && cardNumber !== candidateCardNumber)) return false;
@@ -116,7 +125,8 @@ function sameSportsCardCoreLabelIdentity(target: string, candidate: string): boo
   const targetWords = words(target);
   const candidateWords = words(candidate);
   const overlap = [...targetWords].filter(word => candidateWords.has(word));
-  const candidateClaimsSameDetails = /same\s+(?:(?:card|label)\s+)?details(?:\s+and\s+(?:the\s+)?)?grade|same\s+(?:year|set|player|number|grade)/i.test(candidate);
+  const candidateClaimsSameDetails = candidateClaimsSameIdentity
+    || /same\s+(?:(?:card|label)\s+)?details(?:\s+and\s+(?:the\s+)?)?grade|same\s+(?:year|set|player|number|grade)/i.test(candidate);
   const targetHasCoreWords = targetWords.size >= 2;
   return (overlap.length >= 2 || (candidateClaimsSameDetails && targetHasCoreWords))
     && !/(?:different\s+(?:card|collectible|identity)|identity\s+(?:differs?|mismatch)|does\s+not\s+match)/i.test(`${target} ${candidate}`);
@@ -212,9 +222,10 @@ export function hasStrongVisualContradiction(differences: unknown): boolean {
       && /(?:no conflicting? (?:grade|grader)|no (?:conflicting|material) (?:grade|grader)|grade(?:r)? conflict(?:ing)? not observed|no conflict(?:ing)? (?:grade|grader))/i.test(reviewText);
     const explicitMaterialConflict = /(?:signature series|universal grade|designation differs|designation conflict|grading company differs|grade differs|material identity|signed[- ]copy|no signature|unsigned|high:|hard conflict|mismatch|rigid.{0,40}graded holder|graded holder.{0,40}raw|candidate is graded.{0,40}target is raw)/i.test(reviewText)
       && !(readabilityOnly && /signature series/i.test(reviewText) && !/(?:designation differs|designation conflict|universal grade)/i.test(reviewText));
+    const negatedIdentity = /no\s+(?:conflicting\s+)?(?:card|collectible|comic)\s+identity(?:\s+or\s+grade)?/i.test(reviewText);
     const sameIdentityPresentation = !explicitMaterialConflict
-      && (readabilityOnly || /(?:soft|presentation|layout|holder[ -]?label|label style|appearance|minor label[- ]text difference|extra descriptive text)/i.test(reviewText))
-      && (readabilityOnly
+      && (readabilityOnly || /(?:soft|presentation|layout|holder[ -]?label|label style|appearance|minor label[- ]text difference|(?:extra|additional) descriptive text)/i.test(reviewText))
+      && (readabilityOnly || negatedIdentity
         || /(?:grader|grading company|numeric grade|grade).{0,60}(?:match|same|consistent|identical|agree)/i.test(reviewText)
         || /(?:visible|collectible|card|comic)\s+(?:card\s+)?(?:and\s+its\s+)?identity\s+(?:correspond|match|agree|is\s+unchanged)/i.test(reviewText)
         || /no\s+(?:apparent\s+)?identity\s+difference/i.test(reviewText));

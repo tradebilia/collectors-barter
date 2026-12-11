@@ -243,6 +243,32 @@ describe("actual category awards and current model arithmetic", () => {
     }
   });
 
+  it("projects Rookie Status awards onto the canonical Rookie Card row", () => {
+    const target = buildVisualTargetMetadata({
+      title: "1985 Topps Mark McGwire Rookie Card #401 PSA 10",
+      category: "sports_cards",
+      itemType: "single_card",
+      fullItemDetails: {
+        player: "Mark McGwire", year: "1985", manufacturer: "Topps", cardNumber: "401", rookieCard: "yes",
+      },
+      grade: "10", certificationCompany: "PSA",
+    });
+    const candidate = {
+      title: "1985 Topps Mark McGwire Rookie Card #401 PSA 10",
+      itemDetails: JSON.stringify({
+        player: "Mark McGwire", year: "1985", manufacturer: "Topps", cardNumber: "401", rookieCard: "yes",
+      }),
+      grade: "10", gradingCompany: "PSA",
+    };
+    const score = sportsCardSingleVisualScore(candidate, target);
+    expect(score.awards.find((award) => award.field === "rookieStatus")).toMatchObject({ awardedPoints: 3 });
+    const projected = withMetadataFieldComparisons(target, {
+      ...candidate, metadataMatchScore: score.score, metadataScoreAwards: score.awards,
+    });
+    const rookieRow = projected.metadataFieldComparisons?.find((comparison) => /rookie/i.test(String(comparison.fieldKey ?? comparison.targetField ?? '')));
+    expect(rookieRow).toMatchObject({ status: "match", rankingContribution: { awardedPoints: 3 } });
+  });
+
   it('never displays title-derived MATCH with potential points but no earned award', () => {
     for (const row of fixtures) {
       const target = fixtureTarget(row);
