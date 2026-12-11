@@ -159,6 +159,7 @@ describe('manual Test AI selector boundary', () => {
     const runtime = extractCoverageRuntime(source);
     expect(Object.keys(runtime.SOURCE_TEST_RESULTS).length).toBeGreaterThan(0);
     expect(runtime.SOURCE_COVERAGE_CONFIRMED_MATCHES).toEqual(new Set([
+      'comics:ebay_active', 'comics:sold_comps', 'comics:goldin',
       'coins:ebay_active', 'coins:sold_comps', 'coins:numista', 'coins:pcgs',
       'vintage toys:ebay_active', 'vintage toys:sold_comps',
       'stamps:ebay_active', 'stamps:sold_comps',
@@ -208,31 +209,31 @@ describe('manual Test AI selector boundary', () => {
   it('executes the current source coverage tracker with isolated fixtures and only Rich confirmations promote matches', () => {
     const runtime = extractCoverageRuntime(source);
     const initialMarkup = renderToStaticMarkup(React.createElement(runtime.SourceCoverageTracker));
-    expect(initialMarkup).toContain('22 matched');
+    expect(initialMarkup).toContain('26 matched');
     expect(initialMarkup).toContain('Movies');
     expect(initialMarkup).toContain('Music');
     expect(initialMarkup).toContain('Autographs');
     expect(initialMarkup).toContain('Disney Pins');
-    expect(initialMarkup).toContain('14 pending');
-    expect((initialMarkup.match(/>Pending<\/span>/g) ?? []).length).toBe(14);
+    expect(initialMarkup).toContain('10 pending');
+    expect((initialMarkup.match(/>Pending<\/span>/g) ?? []).length).toBe(10);
     expect(initialMarkup).toContain('Numista Coin Catalog');
     expect(initialMarkup).toContain('PCGS CoinFacts');
-    expect((initialMarkup.match(/eBay Active/g) ?? []).length).toBe(10);
-    expect((initialMarkup.match(/eBay Sold/g) ?? []).length).toBe(10);
-    expect((initialMarkup.match(/Mercari Sold/g) ?? []).length).toBe(10);
+    expect((initialMarkup.match(/eBay Active/g) ?? []).length).toBe(11);
+    expect((initialMarkup.match(/eBay Sold/g) ?? []).length).toBe(11);
+    expect((initialMarkup.match(/Mercari Sold/g) ?? []).length).toBe(11);
     expect(initialMarkup).toContain('Goldin');
     expect(initialMarkup).not.toContain('NGC Auction Central');
 
     runtime.SOURCE_COVERAGE_CONFIRMED_MATCHES.add('music:ebay_active');
     const confirmedMarkup = renderToStaticMarkup(React.createElement(runtime.SourceCoverageTracker));
-    expect(confirmedMarkup).toContain('22 matched');
+    expect(confirmedMarkup).toContain('26 matched');
     expect(confirmedMarkup).toContain('eBay Active');
     expect(confirmedMarkup).toContain('Matched');
-    expect(confirmedMarkup).toContain('14 pending');
-    expect((confirmedMarkup.match(/>Pending<\/span>/g) ?? []).length).toBe(14);
-    expect((confirmedMarkup.match(/eBay Active/g) ?? []).length).toBe(10);
-    expect((confirmedMarkup.match(/eBay Sold/g) ?? []).length).toBe(10);
-    expect((confirmedMarkup.match(/Mercari Sold/g) ?? []).length).toBe(10);
+    expect(confirmedMarkup).toContain('10 pending');
+    expect((confirmedMarkup.match(/>Pending<\/span>/g) ?? []).length).toBe(10);
+    expect((confirmedMarkup.match(/eBay Active/g) ?? []).length).toBe(11);
+    expect((confirmedMarkup.match(/eBay Sold/g) ?? []).length).toBe(11);
+    expect((confirmedMarkup.match(/Mercari Sold/g) ?? []).length).toBe(11);
     expect(confirmedMarkup).toContain('Goldin');
     expect(runtime.SOURCE_TEST_RESULTS['music:ebay_active']).toBe('match');
   });

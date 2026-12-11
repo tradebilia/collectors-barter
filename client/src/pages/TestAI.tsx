@@ -527,6 +527,9 @@ const SOURCE_TEST_RESULTS: Record<string, 'match' | 'mismatch'> = {
 // Historical match results remain above for auditability; only this set moves
 // a category/source pair from Pending into Current matching sources.
 const SOURCE_COVERAGE_CONFIRMED_MATCHES = new Set<string>([
+  'comics:ebay_active',
+  'comics:sold_comps',
+  'comics:goldin',
   'vintage toys:ebay_active',
   'vintage toys:sold_comps',
   'coins:ebay_active',
