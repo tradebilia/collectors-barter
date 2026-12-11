@@ -277,6 +277,23 @@ function fieldComparable(field: string, value: string): string {
     : compact(value);
 }
 
+/**
+ * Marketplace sports-card set values often repeat the release year, e.g.
+ * "1985 Topps" while inventory stores the set as "Topps". The year is a
+ * separate identity field, so that prefix must not create a second set.
+ * Keep this normalization narrow: "Topps Stadium Club" remains distinct
+ * from "Topps" and genuine manufacturer/set conflicts still fail closed.
+ */
+function sportsCardSetComparable(value: string): string {
+  return compact(value).replace(/^(?:18|19|20)\d{2}/, '').replace(/(?:18|19|20)\d{2}$/, '');
+}
+
+function sportsCardSetValuesEquivalent(left: string, right: string): boolean {
+  const normalizedLeft = sportsCardSetComparable(left);
+  const normalizedRight = sportsCardSetComparable(right);
+  return Boolean(normalizedLeft && normalizedRight && normalizedLeft === normalizedRight);
+}
+
 function movieMaterialCondition(value: string): 'sealed' | 'for_parts' | 'damaged' | 'incomplete' | null {
   const normalized = key(value);
   if (/\b(?:sealed|factory sealed|unopened)\b/.test(normalized)) return 'sealed';
@@ -793,7 +810,11 @@ export function findMaterialMetadataConflicts(
       && videoGamePlatformComparable(targetValue) === videoGamePlatformComparable(directCandidateValue)) continue;
     if (category === 'comics' && field === 'publisher'
       && comicPublisherComparable(targetValue) === comicPublisherComparable(directCandidateValue)) continue;
-    if (directCandidateValue && fieldComparable(field, directCandidateValue) !== fieldComparable(field, targetValue)) {
+    const sportsCardSetAlias = category === 'sports_cards' && ['series', 'setName'].includes(field);
+    const valuesDiffer = sportsCardSetAlias
+      ? !sportsCardSetValuesEquivalent(targetValue, directCandidateValue)
+      : fieldComparable(field, directCandidateValue) !== fieldComparable(field, targetValue);
+    if (directCandidateValue && valuesDiffer) {
       // A candidate title such as "1976/1977" explicitly gives multiple
       // possible years. It is unknown for scoring, not proof of a different
       // year, even when a transport layer summarizes it as Conflicted(...).

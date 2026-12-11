@@ -1690,6 +1690,41 @@ describe("visual source filter", () => {
     expect(score.matched).toEqual(expect.arrayContaining(["player", "year", "manufacturerOrSet", "cardNumber", "gradingCompany", "grade", "singleCardForm", "rookieStatus"]));
   });
 
+  it("does not hard-exclude a sports-card set when the candidate repeats the year before the set name", () => {
+    const target = buildVisualTargetMetadata({
+      title: "1985 Topps Mark McGwire Rookie #401 PSA 10",
+      category: "sports_cards",
+      itemType: "single_card",
+      fullItemDetails: { player: "Mark McGwire", year: "1985", manufacturer: "Topps", setName: "Topps", cardNumber: "401" },
+    });
+    const conflicts = findMaterialMetadataConflicts(target, {
+      title: "1985 Topps Mark McGwire Rookie #401 PSA 10",
+      series: "1985 Topps",
+      manufacturer: "Topps",
+    });
+    expect(conflicts.filter(conflict => /^(?:series|setName)$/i.test(conflict.field))).toEqual([]);
+    expect(buildDeclaredIdentityReviews([{
+      title: "1985 Topps Mark McGwire Rookie #401 PSA 10",
+      series: "1985 Topps",
+      manufacturer: "Topps",
+    }], target)).toEqual([]);
+  });
+
+  it("keeps a genuinely different sports-card set as a material conflict", () => {
+    const target = buildVisualTargetMetadata({
+      title: "1985 Topps Mark McGwire Rookie #401 PSA 10",
+      category: "sports_cards",
+      itemType: "single_card",
+      fullItemDetails: { player: "Mark McGwire", year: "1985", manufacturer: "Topps", setName: "Topps", cardNumber: "401" },
+    });
+    const conflicts = findMaterialMetadataConflicts(target, {
+      title: "1985 Fleer Mark McGwire Rookie #401 PSA 10",
+      series: "1985 Fleer",
+      manufacturer: "Fleer",
+    });
+    expect(conflicts.some(conflict => /^(?:series|setName)$/i.test(conflict.field))).toBe(true);
+  });
+
   it("uses the approved Sports Cards score-band visual caps", () => {
     expect(sportsCardSingleVisualCap(95)).toBe(10);
     expect(sportsCardSingleVisualCap(85)).toBe(8);
