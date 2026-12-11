@@ -70,7 +70,8 @@ export function isNonMaterialComicHolderLabelPresentationDifference(differences:
     // independently describes a material identity difference.
     if (!holderField) return presentationOnly && !materialIdentityLanguage;
     holderDifferenceFound = true;
-    const sameGradeAndGrader = /(?:grade|grader|grading company).{0,80}(?:match|same|consistent|identical|agree)/i.test(reviewText);
+    const sameGradeAndGrader = /(?:grade|grader|grading company).{0,80}(?:match|same|consistent|identical|agree)/i.test(reviewText)
+      || /(?:both|each|same).{0,40}(?:show|have|are|is).{0,30}(?:graded|grade|grader)/i.test(reviewText);
     const colors = (value: string) => new Set(value.toLowerCase().match(/\b(?:blue|yellow|purple|red|green|orange|pink|black|white)\b/g) ?? []);
     const targetColors = colors(target);
     const candidateColors = colors(candidate);
@@ -88,6 +89,16 @@ export function isNonMaterialComicHolderLabelPresentationDifference(differences:
       && !materialLabelColorDifference
       && !materialIdentityLanguage;
   }) && holderDifferenceFound;
+}
+
+/**
+ * Graded-card holder and label presentation can vary between photographs while
+ * the grader, numeric grade, and collectible identity remain the same. Keep
+ * this category-neutral alias because the same evidence shape is used for
+ * sports cards as well as comics.
+ */
+export function isNonMaterialGradedHolderPresentationDifference(differences: unknown): boolean {
+  return isNonMaterialComicHolderLabelPresentationDifference(differences);
 }
 
 /**

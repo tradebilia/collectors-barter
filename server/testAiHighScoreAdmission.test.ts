@@ -176,6 +176,32 @@ describe('high metadata score visual admission policy', () => {
     } as any)).toEqual({ eligible: true, basis: 'high_score_visual_uncertainty' });
   });
 
+  it('does not hard-exclude a sports card when both PSA cards are graded and only holder/text presentation differs', () => {
+    const visualDifferences = [
+      {
+        field: 'grading holder',
+        targetObservation: 'The card is in a dark-edged PSA holder.',
+        candidateObservation: 'The card is in a clear PSA holder with a broad transparent outer rim.',
+        impact: 'Holder presentation differs, but both show graded cards.',
+      },
+      {
+        field: 'grading label',
+        targetObservation: 'The PSA label reads 1985 TOPPS, MARK McGWIRE, #401, and GEM MT 10.',
+        candidateObservation: 'The PSA label includes the same details and grade, plus "84 USA BASEBALL TEAM."',
+        impact: 'Soft label-text difference; card identity and grade agree.',
+      },
+    ];
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(false);
+    expect(currentMarketContextAdmission({
+      ...baseSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 96,
+      category: 'sports_cards', itemType: 'single_card', visualReviewStatus: 'mismatch', visualDifferences,
+    } as any)).toEqual({ eligible: true, basis: 'high_score_visual_uncertainty' });
+    expect(candidateFinalDecision({
+      ...baseSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 96,
+      category: 'sports_cards', itemType: 'single_card', visualReviewStatus: 'mismatch', visualDifferences,
+    } as any)).not.toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
+  });
+
   it('does not hard-exclude a raw comic because one photo shows a clear protective sleeve', () => {
     const visualDifferences = [{
       field: 'packaging',

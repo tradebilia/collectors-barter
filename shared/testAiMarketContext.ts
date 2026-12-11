@@ -4,7 +4,7 @@ import { hasCandidateImageReference } from './testAiCandidateImages';
 import { meaningfulMetadataText, metadataBooleanState } from './testAiMetadataValues';
 import { parseComparableGrade, readSourceGradeClaimsFromTitle } from './testAiGradeComparison';
 import { isRetiredTestAiSource } from './testAiRetiredSources';
-import { hasStrongVisualContradiction, highScoreVisualAdmission, isNonMaterialComicProtectiveSleeveDifference, isNonMaterialComicSignaturePresentationDifference, isNonMaterialComicUnlabeledClearHolderDifference } from './testAiHighScoreAdmission';
+import { hasStrongVisualContradiction, highScoreVisualAdmission, isNonMaterialComicProtectiveSleeveDifference, isNonMaterialComicSignaturePresentationDifference, isNonMaterialComicUnlabeledClearHolderDifference, isNonMaterialGradedHolderPresentationDifference } from './testAiHighScoreAdmission';
 import { isComicsOriginalArt } from './testAiCriteria';
 
 export function isCurrentMarketContextSource(input: {
@@ -196,10 +196,12 @@ function highScoreContextAdmission(row: CandidateDisplayRow) {
     && isNonMaterialComicProtectiveSleeveDifference(row.visualDifferences);
   const nonMaterialComicUnlabeledClearHolder = fieldKey(row.category ?? row.identityApproval?.targetFields?.category) === 'comics'
     && isNonMaterialComicUnlabeledClearHolderDifference(row.visualDifferences);
+  const nonMaterialGradedHolderPresentation = isNonMaterialGradedHolderPresentationDifference(row.visualDifferences);
   const nonMaterialComicPresentation = nonMaterialComicSignaturePresentation || nonMaterialComicProtectiveSleeve || nonMaterialComicUnlabeledClearHolder;
-  return highScoreVisualAdmission({ metadataMatchScore: row.metadataMatchScore, visualReviewStatus: nonMaterialComicPresentation ? 'unreadable' : row.visualReviewStatus,
-    strongVisualContradiction: (row.visualReviewStatus === 'mismatch' && !nonMaterialComicPresentation)
-      || (row.visualIdentityResult === 'mismatch' && !nonMaterialComicPresentation)
+  const nonMaterialPresentation = nonMaterialComicPresentation || nonMaterialGradedHolderPresentation;
+  return highScoreVisualAdmission({ metadataMatchScore: row.metadataMatchScore, visualReviewStatus: nonMaterialPresentation ? 'unreadable' : row.visualReviewStatus,
+    strongVisualContradiction: (row.visualReviewStatus === 'mismatch' && !nonMaterialPresentation)
+      || (row.visualIdentityResult === 'mismatch' && !nonMaterialPresentation)
       || hasStrongVisualContradiction(row.visualDifferences), existingHardSafeguard: hard });
 }
 
