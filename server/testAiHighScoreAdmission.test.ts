@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasStrongVisualContradiction, highScoreVisualAdmission, isNonMaterialComicProtectiveSleeveDifference, isNonMaterialComicUnlabeledClearHolderDifference } from '../shared/testAiHighScoreAdmission';
+import { hasStrongVisualContradiction, highScoreVisualAdmission, isNonMaterialComicProtectiveSleeveDifference, isNonMaterialComicUnlabeledClearHolderDifference, isNonMaterialGradedHolderPresentationDifference } from '../shared/testAiHighScoreAdmission';
 import { currentMarketContextAdmission } from '../shared/testAiMarketContext';
 import { candidateFinalDecision } from '../client/src/components/test-ai/candidateFinalDecision';
 import { mergeCandidateDisplayGroups } from '../shared/testAiCandidateLedger';
@@ -206,17 +206,24 @@ describe('high metadata score visual admission policy', () => {
     const visualDifferences = [
       {
         field: 'grading label text',
-        targetObservation: 'PSA label reads "1985 TOPPS," "MARK McGWIRE," "#401," and "GEM MT 10"; no team subtitle is visible.',
-        candidateObservation: 'PSA label shows the same year, player, card number, and grade, and additionally reads "84 USA BASEBALL TEAM."',
-        impact: 'Minor label-description difference; card identity and grade correspond.',
+        targetObservation: 'The PSA label shows 1985 TOPPS, MARK McGWIRE, #401, GEM MT 10, and the certification number; it does not show a separate team descriptor.',
+        candidateObservation: 'The PSA label also shows 84 USA BASEBALL TEAM beneath the player name.',
+        impact: 'Minor label-text difference; card identity and visible grade match.',
       },
       {
-        field: 'framing and holder appearance',
-        targetObservation: 'The full card and dark gray slab are shown in a smaller, more distant view.',
-        candidateObservation: 'The card fills most of the image in a closer view; the clear holder appears brighter and more reflective.',
-        impact: 'Presentation difference; does not change collectible identity.',
+        field: 'holder appearance',
+        targetObservation: 'The slab appears dark gray around the card, with a darker-looking border.',
+        candidateObservation: 'The slab appears clear and transparent around the card.',
+        impact: 'Presentation or photographic appearance difference; both are visibly PSA slabs.',
+      },
+      {
+        field: 'image framing',
+        targetObservation: 'The card and slab are shown in a tighter, smaller framing.',
+        candidateObservation: 'The card and slab are shown larger in the image, with more of the holder visible.',
+        impact: 'Framing difference; does not alter collectible identity.',
       },
     ];
+    expect(isNonMaterialGradedHolderPresentationDifference(visualDifferences)).toBe(true);
     expect(hasStrongVisualContradiction(visualDifferences)).toBe(false);
     expect(currentMarketContextAdmission({
       ...baseSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 73,
@@ -226,6 +233,21 @@ describe('high metadata score visual admission policy', () => {
       ...baseSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 73,
       category: 'sports_cards', itemType: 'single_card', visualReviewStatus: 'mismatch', visualDifferences,
     } as any)).not.toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
+  });
+
+  it('keeps a sports-card team or card-identity conflict hard-blocked', () => {
+    const visualDifferences = [{
+      field: 'grading label text',
+      targetObservation: 'The PSA label identifies the 1985 Topps Mark McGwire #401 card.',
+      candidateObservation: 'The PSA label identifies a different 1984 USA Baseball Team card with a different card identity.',
+      impact: 'Material card identity difference; this is not a minor label-text presentation variation.',
+    }];
+    expect(isNonMaterialGradedHolderPresentationDifference(visualDifferences)).toBe(false);
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(true);
+    expect(currentMarketContextAdmission({
+      ...baseSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 96,
+      category: 'sports_cards', itemType: 'single_card', visualReviewStatus: 'mismatch', visualDifferences,
+    } as any)).toEqual({ eligible: false, basis: 'held' });
   });
 
   it('does not hard-exclude a raw comic because one photo shows a clear protective sleeve', () => {
