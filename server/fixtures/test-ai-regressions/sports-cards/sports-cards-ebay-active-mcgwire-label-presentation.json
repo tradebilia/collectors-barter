@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "id": "sports-cards-ebay-active-mcgwire-label-presentation",
+  "category": "sports_cards",
+  "itemType": "single_card",
+  "kind": "known_good",
+  "reference": {
+    "summary": "Matching PSA 10 McGwire #401 with extra 84 USA BASEBALL TEAM text remains current asking-price context.",
+    "sourceType": "user_confirmed_policy_and_live_rendered_match",
+    "sourceNote": "Live isolated Test AI card rendered MATCH CONFIRMED — CURRENT MARKET CONTEXT on 2026-12-11. Exact screenshot wording and an additional specimen certification-number observation are preserved in offline actual-route tests. Certification numbers identify individual copies, not collectible identity. The full live target explicitly declares serialNumbered no; the provider candidate does not declare a serial status and must not inherit that no."
+  },
+  "target": {
+    "title": "1985 Mark McGwire Topps Rookie",
+    "grade": "10.00",
+    "certificationCompany": "PSA",
+    "itemDetails": {
+      "autograph": "no",
+      "cardNumber": "401",
+      "isGraded": "yes",
+      "manufacturer": "Topps",
+      "player": "Mark McGwire",
+      "quantity": "1",
+      "relicMemorabilia": "no",
+      "rookieCard": "yes",
+      "serialNumbered": "no",
+      "setName": "Topps",
+      "shippingAvailable": "yes",
+      "sport": "Baseball",
+      "year": "1985",
+      "condition": "mint"
+    }
+  },
+  "candidate": {
+    "title": "1985 Topps Mark McGwire Rookie 84 USA Baseball Team Card #401 PSA 10 GEM MINT",
+    "grade": "10",
+    "certificationCompany": "PSA",
+    "itemDetails": {
+      "autograph": "no",
+      "cardNumber": "401",
+      "isGraded": "yes",
+      "manufacturer": "Topps",
+      "player": "Mark McGwire",
+      "quantity": "1",
+      "relicMemorabilia": "no",
+      "rookieCard": "yes",
+      "setName": "Topps",
+      "shippingAvailable": "yes",
+      "sport": "Baseball",
+      "year": "1985",
+      "condition": "mint"
+    },
+    "sourceMode": "active",
+    "marketSource": "ebay_active",
+    "metadataMatchScore": 96,
+    "visualReview": {
+      "verdict": "match",
+      "confidence": "high",
+      "rationale": "Same card identity, PSA grader and numeric grade. Extra label text and photographic framing are non-material presentation differences.",
+      "visualDifferences": [
+        { "field": "grading label text", "targetObservation": "PSA label identifies 1985 Topps Mark McGwire #401.", "candidateObservation": "PSA label also includes 84 USA BASEBALL TEAM.", "impact": "Non-material label presentation; the card identity and grade match." },
+        { "field": "certification number", "targetObservation": "11111111", "candidateObservation": "22222222", "impact": "Different specimen certification numbers; not a collectible identity conflict." }
+      ],
+      "visualEvidence": { "slabVisible": true, "gradingLabelVisible": true, "graderVisible": true, "numericGradeVisible": true, "gradeMatches": true, "rawOrLooseVisible": false, "identityMatches": true, "artworkMatches": true }
+    }
+  },
+  "expected": {
+    "identity": "match",
+    "destination": "current_market_context",
+    "reasonCode": "SAME_IDENTITY_PSA_LABEL_PRESENTATION",
+    "ui": { "code": "ACTIVE_MARKET_CONTEXT_MATCH", "label": "MATCH CONFIRMED — CURRENT MARKET CONTEXT", "reasonIncludes": ["current", "asking"] }
+  }
+}

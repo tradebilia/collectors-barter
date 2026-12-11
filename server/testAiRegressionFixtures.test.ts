@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { candidateFinalDecision } from '../client/src/components/test-ai/candidateFinalDecision';
-import { highScoreVisualAdmission } from '../shared/testAiHighScoreAdmission';
+import { highScoreVisualAdmission, hasStrongVisualContradiction } from '../shared/testAiHighScoreAdmission';
+import { isExplicitMultiItemListing } from '../shared/testAiMarketplaceCandidate';
+import { buildDeclaredIdentityReviews, buildVisualTargetMetadata } from './testAiVisualSourceFilter';
 import { extractIdentityState, identityStateConflicts } from './testAiIdentityState';
 import { scoreComparable } from './testAiComparableEngine';
 import { loadRegressionFixtures, type RegressionFixture } from './testAiRegressionFixtures';
@@ -76,13 +78,13 @@ function finalDecisionFor(fixture: RegressionFixture, score: ReturnType<typeof s
 
 describe('Test AI regression fixture convention', () => {
   it('loads the complete all-category fixture set with stable IDs and valid expectations', () => {
-    expect(fixtures).toHaveLength(37);
+    expect(fixtures).toHaveLength(40);
     expect(new Set(fixtures.map((fixture) => fixture.id)).size).toBe(fixtures.length);
     expect(new Set(fixtures.map((fixture) => fixture.category))).toEqual(new Set([
       'comics', 'sports_cards', 'vintage_toys', 'video_games', 'stamps', 'coins', 'pokemon', 'movies', 'music', 'autographs', 'disney_pins',
     ]));
-    expect(fixtures.filter((fixture) => fixture.kind === 'known_good')).toHaveLength(18);
-    expect(fixtures.filter((fixture) => fixture.kind === 'known_bad')).toHaveLength(19);
+    expect(fixtures.filter((fixture) => fixture.kind === 'known_good')).toHaveLength(20);
+    expect(fixtures.filter((fixture) => fixture.kind === 'known_bad')).toHaveLength(20);
     for (const category of new Set(fixtures.map((fixture) => fixture.category))) {
       expect(fixtures.filter((fixture) => fixture.category === category && fixture.kind === 'known_good')).not.toHaveLength(0);
       expect(fixtures.filter((fixture) => fixture.category === category && fixture.kind === 'known_bad')).not.toHaveLength(0);
@@ -101,6 +103,9 @@ describe('Test AI regression fixture convention', () => {
       'comic-ebay-active-daredevil-168-context',
       'comic-ebay-active-edge-spider-verse-2-fourth-printing-exclusion',
       'comic-ebay-active-edge-spider-verse-2-stan-lee-signed-unsigned',
+      'sports-cards-ebay-active-mcgwire-centering',
+      'sports-cards-ebay-active-mcgwire-label-presentation',
+      'sports-cards-ebay-active-mcgwire-real-lot',
     ]);
     expect(fixtures.find((fixture) => fixture.id === 'comic-ebay-active-daredevil-168-context')?.expected.destination).toBe('current_market_context');
     expect(fixtures.find((fixture) => fixture.id === 'comic-ebay-active-edge-spider-verse-2-fourth-printing-exclusion')?.expected.destination).toBe('hard_exclusion');
@@ -115,7 +120,16 @@ describe('Test AI regression fixture convention', () => {
       const targetState = extractIdentityState(targetFor(fixture));
       const candidateState = extractIdentityState({ title: fixture.candidate.title, itemDetails: candidateDetails(fixture) });
       const conflicts = identityStateConflicts(targetState, candidateState, true, fixture.category);
-      const identityMatches = conflicts.length === 0 && score.accepted;
+      // Active asks do not use the sold-comparable acceptance contract (which
+      // requires the card number in the title). Use their real pre-vision gate;
+      // the accompanying router tests verify visual dispatch, merge and cards.
+      const activeSportsCard = fixture.category === 'sports_cards' && fixture.candidate.marketSource === 'ebay_active';
+      const metadata = activeSportsCard ? buildVisualTargetMetadata(targetFor(fixture)) : '';
+      const row = { ...fixture.candidate, itemDetails: candidateDetails(fixture), sourceId: fixture.candidate.marketSource };
+      const identityMatches = activeSportsCard
+        ? !isExplicitMultiItemListing(row, metadata) && buildDeclaredIdentityReviews([row], metadata).length === 0
+          && !hasStrongVisualContradiction(fixture.candidate.visualReview?.visualDifferences)
+        : conflicts.length === 0 && score.accepted;
 
       expect(identityMatches, `${fixture.id}: ${[...conflicts, ...score.reasons].join('; ')}`).toBe(fixture.expected.identity === 'match');
       expect(Number.isFinite(score.score)).toBe(true);
@@ -129,7 +143,7 @@ describe('Test AI regression fixture convention', () => {
           visualReviewStatus: fixture.id === 'comic-signature-presentation-variation' ? 'unreadable' : visual.verdict,
           visualDifferences: visual.visualDifferences,
         });
-        expect(admission.eligible).toBe(['comic-signature-presentation-variation', 'comic-ebay-active-daredevil-168-context', 'comic-goldin-label-readability-historic', 'comic-hakes-edge-spider-verse-2-valuation'].includes(fixture.id));
+        expect(admission.eligible).toBe(['comic-signature-presentation-variation', 'comic-ebay-active-daredevil-168-context', 'comic-goldin-label-readability-historic', 'comic-hakes-edge-spider-verse-2-valuation', 'sports-cards-ebay-active-mcgwire-centering', 'sports-cards-ebay-active-mcgwire-label-presentation'].includes(fixture.id));
       }
 
       const decision = finalDecisionFor(fixture, score);

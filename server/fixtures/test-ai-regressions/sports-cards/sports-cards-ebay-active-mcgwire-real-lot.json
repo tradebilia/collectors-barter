@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "id": "sports-cards-ebay-active-mcgwire-real-lot",
+  "category": "sports_cards",
+  "itemType": "single_card",
+  "kind": "known_bad",
+  "reference": {
+    "summary": "Explicit Lot of 2 remains hard-excluded even when its title contains centering notation.",
+    "sourceType": "synthetic_negative_control",
+    "sourceNote": "Counterexample to the exact live centering case; tests exercise shared detection and the actual eBay Active route with no network or DB access. Full live target metadata is retained; candidate serial status is unknown rather than copied from the target."
+  },
+  "target": {
+    "title": "1985 Mark McGwire Topps Rookie",
+    "grade": "10.00",
+    "certificationCompany": "PSA",
+    "itemDetails": {
+      "autograph": "no",
+      "cardNumber": "401",
+      "isGraded": "yes",
+      "manufacturer": "Topps",
+      "player": "Mark McGwire",
+      "quantity": "1",
+      "relicMemorabilia": "no",
+      "rookieCard": "yes",
+      "serialNumbered": "no",
+      "setName": "Topps",
+      "shippingAvailable": "yes",
+      "sport": "Baseball",
+      "year": "1985",
+      "condition": "mint"
+    }
+  },
+  "candidate": {
+    "title": "PSA 10 CENTERED DEAD +50/50+ 1985 TOPPS USA MARK McGWIRE ROOKIE SWEET CARD! Lot of 2",
+    "grade": "10",
+    "certificationCompany": "PSA",
+    "itemDetails": {
+      "autograph": "no",
+      "cardNumber": "401",
+      "isGraded": "yes",
+      "manufacturer": "Topps",
+      "player": "Mark McGwire",
+      "quantity": "1",
+      "relicMemorabilia": "no",
+      "rookieCard": "yes",
+      "setName": "Topps",
+      "shippingAvailable": "yes",
+      "sport": "Baseball",
+      "year": "1985",
+      "condition": "mint",
+      "lotQuantity": 2,
+      "saleForm": "lot"
+    },
+    "sourceMode": "active",
+    "marketSource": "ebay_active",
+    "metadataMatchScore": 75
+  },
+  "expected": {
+    "identity": "exclude",
+    "destination": "hard_exclusion",
+    "reasonCode": "EXPLICIT_MULTI_ITEM_LOT",
+    "ui": { "code": "FINAL_HARD_EXCLUDED", "label": "NOT USED — HARD EXCLUSION", "reasonIncludes": ["lot"] }
+  }
+}

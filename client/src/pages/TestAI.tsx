@@ -1271,8 +1271,8 @@ const VISUAL_REVIEW_CLIENT_MAX_BATCHES = 5;
 const VISUAL_REVIEW_CLIENT_TARGET_MATCHES = 3;
 // Bump when a server/client admission or final-display contract changes. These
 // fields are query-key discriminators only; they do not alter provider search.
-const EBAY_VISUAL_REVIEW_VERSION = 'ebay-v3-final-display-contract';
-const SOLD_COMPS_VISUAL_REVIEW_VERSION = 'sold-comps-v3-final-display-contract';
+const EBAY_VISUAL_REVIEW_VERSION = 'ebay-v4-exact-centering-and-receipt';
+const SOLD_COMPS_VISUAL_REVIEW_VERSION = 'sold-comps-v4-exact-centering-and-receipt';
 
 function countAcceptedVisualMatches(data: any): number {
   // Operational legacy batch stop only, not Current Market Context admission.

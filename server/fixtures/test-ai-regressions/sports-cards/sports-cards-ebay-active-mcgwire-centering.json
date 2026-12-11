@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "id": "sports-cards-ebay-active-mcgwire-centering",
+  "category": "sports_cards",
+  "itemType": "single_card",
+  "kind": "known_good",
+  "reference": {
+    "summary": "The live +50/50+ centering notation describes one card, not a multi-card lot.",
+    "sourceType": "user_report_and_live_route_reproduction",
+    "sourceNote": "Exact public listing title captured from the isolated Test AI route on 2026-12-11. The generic list regex incorrectly consumed 50/50+ 1985. Mock acquisition and images are used in the actual-route regression; no credentials or private URLs are stored. Provider count aliases must not undo this authorized notation exception, but independent explicit lot/form evidence still blocks."
+  },
+  "target": {
+    "title": "1985 Mark McGwire Topps Rookie",
+    "grade": "10.00",
+    "certificationCompany": "PSA",
+    "itemDetails": { "player": "Mark McGwire", "year": "1985", "manufacturer": "Topps", "setName": "Topps", "cardNumber": "401", "autograph": "No", "isGraded": "Yes", "serialNumbered": "No", "rookieCard": "Yes", "relicMemorabilia": "No", "sport": "Baseball", "quantity": "1", "shippingAvailable": "Yes", "condition": "mint" }
+  },
+  "candidate": {
+    "title": "PSA 10 CENTERED DEAD +50/50+ 1985 TOPPS USA MARK McGWIRE ROOKIE SWEET CARD!",
+    "grade": "10",
+    "certificationCompany": "PSA",
+    "itemDetails": { "player": "Mark McGwire", "year": "1985", "manufacturer": "Topps", "setName": "Topps", "cardNumber": "401", "autograph": "No", "isGraded": "Yes", "quantity": 2, "lotQuantity": 2, "itemCount": 2, "numberOfItems": 2 },
+    "sourceMode": "active",
+    "marketSource": "ebay_active",
+    "metadataMatchScore": 96,
+    "visualReview": {
+      "verdict": "match",
+      "confidence": "high",
+      "rationale": "Synthetic offline image review confirms the same 1985 Topps Mark McGwire #401 PSA 10 card. Centering notation is not a lot.",
+      "visualDifferences": [],
+      "visualEvidence": { "slabVisible": true, "gradingLabelVisible": true, "graderVisible": true, "numericGradeVisible": true, "gradeMatches": true, "rawOrLooseVisible": false, "identityMatches": true, "artworkMatches": true }
+    }
+  },
+  "expected": {
+    "identity": "match",
+    "destination": "current_market_context",
+    "reasonCode": "SINGLE_CARD_CENTERING_NOTATION",
+    "ui": { "code": "ACTIVE_MARKET_CONTEXT_MATCH", "label": "MATCH CONFIRMED — CURRENT MARKET CONTEXT", "reasonIncludes": ["current", "asking"] }
+  }
+}

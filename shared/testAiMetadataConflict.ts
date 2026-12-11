@@ -13,6 +13,7 @@ import { compareCoinMintMarks, isUsCoinMintContext } from './testAiCoinMint';
 import { coinDenominationObservations, isUsCoinHalfDollarDenomination, isUsCoinOneCentDenomination } from './testAiCoinDenomination';
 import { assessSingleCoinIdentity, parseCoinCoreIdentities, coinSubtypeValues, COIN_IDENTITY_ALIASES } from './testAiCoinIdentity';
 import { assessVintageToyFieldEvidence, VINTAGE_TOY_FIELD_ALIASES, type VintageToyEvidenceField } from './testAiVintageToyFieldEvidence';
+import { isExplicitMultiItemListing, isSportsCardSerialOrParallelNotation } from './testAiMarketplaceCandidate';
 export type MetadataConflict = {
   field: string;
   targetValue: string;
@@ -605,6 +606,8 @@ export function findMaterialMetadataConflicts(
       ?? '',
   );
   const candidateTitle = stampCertificateMetadataText(originalCandidateTitle, category);
+  const sportsCardNotationSingle = isSportsCardSerialOrParallelNotation(originalCandidateTitle, targetMetadata)
+    && !isExplicitMultiItemListing(candidate, targetMetadata);
   const conflicts: MetadataConflict[] = [];
   const centCountry = readMetadataValue(target, ['country', 'issuingCountry']);
   const centTarget = readMetadataValue(target, ['denomination', 'coinDenomination']);
@@ -654,6 +657,9 @@ export function findMaterialMetadataConflicts(
     }
   }
   for (const field of fields) {
+    // Preserve provider facts for display, but availability aliases are not
+    // material card identity for the authorized single-card notation case.
+    if (sportsCardNotationSingle && /^(?:quantity|lotquantity|itemcount|numberofitems|numberofpins)$/.test(compact(field))) continue;
     // Pokémon collector identities are compared above, not punctuation-stripped
     // exact fields or a first-digit title regex. Other categories keep that path.
     if (category === 'pokemon' && isPokemonNumberField(field)) continue;

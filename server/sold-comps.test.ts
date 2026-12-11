@@ -634,8 +634,8 @@ describe('Sold-Comps API key validation', () => {
     expect(single.evidenceDisposition).toBe('valuation_eligible');
   });
 
-  it('does not treat Sports Card serial or parallel notation as a multi-item lot', () => {
-    const title = 'PSA 10 CENTERED DEAD /50+50/ 1985 TOPPS USA MARK McGWIRE ROOKIE SWEET CARD!';
+  it.each(['/50+50/', '+50/50+'])('does not treat Sports Card %s notation as a multi-item lot', (notation) => {
+    const title = `PSA 10 CENTERED DEAD ${notation} 1985 TOPPS USA MARK McGWIRE ROOKIE SWEET CARD!`;
     const targetMetadata = 'title=1985 Topps Mark McGwire #401; category=sports_cards; itemType=single_card';
     expect(extractSoldCompLotQuantity(title)).toBeNull();
     expect(hasExplicitSoldCompLot(title)).toBe(false);

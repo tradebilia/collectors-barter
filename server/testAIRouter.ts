@@ -28,7 +28,7 @@ import { buildSourcePopulationReport, buildEmittedSourcePopulationReport } from 
 import { createNotDispatchedVisualExecution } from '../shared/testAiVisualExecution';
 import { AUTOGRAPH_SEARCH_DESIGNATION, buildComicsOriginalArtQueries, buildSportsCardTestAiCriteria, buildSportsCardTestAiQueries, buildVideoGameTestAiCriteria, filterTestAiListingsBySport, filterTestAiListingsByYear, isComicsOriginalArt, normalizeTestAiGrade, parseTestAiDetails, resolveTestAiDetailValue, resolveTestAiGradingCompany, resolveTestAiManufacturer, resolveTestAiYear } from '../shared/testAiCriteria';
 import { buildMarketplaceSearchDefinition, filterMonotonicSearchFallbacks } from '../shared/marketplaceSearchDefinition';
-import { extractMarketplaceLotQuantity, isExplicitMultiItemListing, normalizeMarketplaceCandidate } from '../shared/testAiMarketplaceCandidate';
+import { extractMarketplaceLotQuantity, isExplicitMultiItemListing, isSportsCardSerialOrParallelNotation, normalizeMarketplaceCandidate } from '../shared/testAiMarketplaceCandidate';
 import { excludeRetiredTestAiEvidence, formatTestAiEvidenceForAnalysis, TEST_AI_VALUE_UNAVAILABLE_MESSAGE } from '../shared/testAiEvidenceNormalization';
 import { excludeRetiredTestAiIdentityGate } from '../shared/testAiRetiredSources';
 import { deterministicTradeComparison, getHistoricMarketContextSales, marketProfileForPrompt, scoreComparable, signedComparableFormConflicts, type ComparableIdentityGate, type ComparableTarget, type MarketSale } from './testAiComparableEngine';
@@ -1787,6 +1787,13 @@ export function annotateSoldComparableCandidate(
 ) {
   const title = String(item?.title ?? '');
   const reasons: string[] = [];
+  if (isSportsCardSerialOrParallelNotation(title, context.targetMetadata ?? '')
+    && !isExplicitMultiItemListing(item, context.targetMetadata ?? '')) {
+    // This is the effective transaction unit, not a rewrite of provider data.
+    // rawMetadata retains the original aliases. Carry one card through both
+    // post-visual security checks and the final signed source-facts boundary.
+    item = { ...item, lotQuantity: 1 };
+  }
   const targetProvider = normalizeCertificationCompany(context.certificationCompany);
   const observedProvider = positiveCertificationProviders(title)[0] ?? null;
   const isStamp = String(context.category).toLowerCase() === 'stamps';

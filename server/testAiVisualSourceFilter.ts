@@ -19,7 +19,7 @@ import {
 import { classifyStampFormat, stampFormatsCompatible } from "./stampFormat";
 import { attachedStampPairAssessment, isAttachedStampPairTarget, stampPairTitleEvidence } from "../shared/testAiStampPair";
 import { autographReplicaReasonFromText } from "../shared/testAiAutographEvidence";
-import { extractMarketplaceLotQuantity, isExplicitMultiItemListing, isSportsCardSerialOrParallelNotation } from "../shared/testAiMarketplaceCandidate";
+import { extractMarketplaceLotQuantity, isExplicitMultiItemListing, isSportsCardSerialOrParallelNotation, withoutSportsCardCenteringNotation } from "../shared/testAiMarketplaceCandidate";
 import { withoutMarketplaceLotIdentifiers } from "../shared/testAiLotIdentifier";
 import { vintageToyAccessoriesIncludedState, vintageToyCardedCompleteness, vintageToyExplicitCompleteness, vintageToyTitleCompletenessState } from "../shared/testAiVintageToyCompleteness";
 import { assessVintageToyFieldEvidence, compareVintageToyFieldValues, isVintageToyEvidenceField, VINTAGE_TOY_FIELD_ALIASES, vintageToyVehicleTypeComparable, type VintageToyEvidenceField } from "../shared/testAiVintageToyFieldEvidence";
@@ -2008,9 +2008,12 @@ export function hasHardVisualIdentityConflict(review: VisualSourceReview, target
   const isVideoGame = normalizedChoice(metadataValue(targetMetadata, "category")) === "video_games";
   if (isNonMaterialGradedHolderPresentationDifference(review.visualDifferences)) return false;
   return (review.visualDifferences ?? []).some((difference) => {
-    if (!/major|material|hard|mandatory|conflict|mismatch/i.test(difference.impact)) return false;
     const field = normalizedChoice(difference.field);
     if (/serial|barcode|qr_code|tracking|(?:certification|certificate|cert)[_-](?:id|number)|holder[_-]id/.test(field)) return false;
+    // Judge each observation independently. A harmless specimen-number row
+    // must not invalidate the presentation exception for an adjacent label row.
+    if (isNonMaterialGradedHolderPresentationDifference([difference])) return false;
+    if (!/major|material|hard|mandatory|conflict|mismatch/i.test(difference.impact)) return false;
     if (!/identity|artwork|cover|game|platform|grade|grading|label|grader|certification|holder|slab|form|edition|variant|qualifier/.test(field)) return false;
     const target = difference.targetObservation.trim();
     const candidate = difference.candidateObservation.trim();
@@ -5036,7 +5039,11 @@ function universalCandidateConflict(targetMetadata: string, candidate: Normalize
   const originalArtTarget = normalizedChoice(metadataValue(targetMetadata, "category")) === "comics"
     && targetItemTypeValue(targetMetadata) === "original_art";
   const targetQuantity = targetNumericQuantity(targetMetadata);
-  if (!isCoinSetMetadataTarget(targetMetadata) && targetQuantity === 1 && (candidate.quantity ?? 1) > 1) {
+  // Preserve original provider counts for audit, but do not reinterpret this
+  // authorized single-card notation as a lot at a second quantity-only gate.
+  // Independent explicit lot/title/form evidence still runs in the lot gate.
+  if (!isCoinSetMetadataTarget(targetMetadata) && targetQuantity === 1 && (candidate.quantity ?? 1) > 1
+    && !isSportsCardSerialOrParallelNotation(candidate.title, targetMetadata)) {
     return `Universal quantity filter: candidate declares ${candidate.quantity} items while the target quantity is 1.`;
   }
   const gradingConflict = explicitGradingStateConflict(targetMetadata, candidate);
@@ -5572,8 +5579,9 @@ function sportsCardExplicitState(
     if (/\b(?:relic|memorabilia|patch|jersey|bat|ball)\b/i.test(title)) return "yes";
   }
   if (field === "serialNumbered") {
-    if (/\b(?:non[-\s]?numbered|un[-\s]?numbered|not\s+numbered|no\s+serial)\b/i.test(title)) return "no";
-    if (/\b(?:serial(?:ly)?\s+numbered|numbered)\b|\b\d{1,4}\s*\/\s*\d{1,5}\b/i.test(title)) return "yes";
+    const serialTitle = withoutSportsCardCenteringNotation(title);
+    if (/\b(?:non[-\s]?numbered|un[-\s]?numbered|not\s+numbered|no\s+serial)\b/i.test(serialTitle)) return "no";
+    if (/\b(?:serial(?:ly)?\s+numbered|numbered)\b|\b\d{1,4}\s*\/\s*\d{1,5}\b/i.test(serialTitle)) return "yes";
   }
   return null;
 }
@@ -10285,10 +10293,11 @@ export function sportsCardSingleVisualScore(listing: VisualSourceCandidate, targ
   const targetRelic = `${targetFeatureText} ${JSON.stringify(targetFeatureDetails)}`;
   const targetSerial = `${targetFeatureText} ${JSON.stringify(targetFeatureDetails)}`;
   const candidateIdentityText = `${candidateFeatureText} ${JSON.stringify(candidateFeatureDetails)}`;
+  const candidateSerialText = withoutSportsCardCenteringNotation(candidateIdentityText);
   add('rookieStatus', 3, sportsCardBooleanSignal(targetRookie, candidateIdentityText, /\b(?:rookie|rc)\b/i) === 'match', sportsCardBooleanSignal(targetRookie, candidateIdentityText, /\b(?:rookie|rc)\b/i) !== 'unknown');
   add('autographStatus', 3, sportsCardBooleanSignal(targetAutograph, candidateIdentityText, /\b(?:autograph(?:ed)?|signed|auto)\b/i) === 'match', sportsCardBooleanSignal(targetAutograph, candidateIdentityText, /\b(?:autograph(?:ed)?|signed|auto)\b/i) !== 'unknown');
   add('relicStatus', 2, sportsCardBooleanSignal(targetRelic, candidateIdentityText, /\b(?:relic|memorabilia|patch|jersey)\b/i) === 'match', sportsCardBooleanSignal(targetRelic, candidateIdentityText, /\b(?:relic|memorabilia|patch|jersey)\b/i) !== 'unknown');
-  add('serialNumberedStatus', 2, sportsCardBooleanSignal(targetSerial, candidateIdentityText, /\b(?:\d+\/\d+|serial(?:ized)?|numbered|print\s*run)\b/i) === 'match', sportsCardBooleanSignal(targetSerial, candidateIdentityText, /\b(?:\d+\/\d+|serial(?:ized)?|numbered|print\s*run)\b/i) !== 'unknown');
+  add('serialNumberedStatus', 2, sportsCardBooleanSignal(targetSerial, candidateSerialText, /\b(?:\d+\/\d+|serial(?:ized)?|numbered|print\s*run)\b/i) === 'match', sportsCardBooleanSignal(targetSerial, candidateSerialText, /\b(?:\d+\/\d+|serial(?:ized)?|numbered|print\s*run)\b/i) !== 'unknown');
 
   return contingentGradingScore(listing, targetMetadata, SPORTS_CARD_SCORE_FIELDS, { score, matched, unknown, awards });
 }

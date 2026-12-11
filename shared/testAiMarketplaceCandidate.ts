@@ -44,7 +44,19 @@ export function isSportsCardSerialOrParallelNotation(title: unknown, targetMetad
     && !/(?:^|_)(?:set|collection|bundle|lot|multi_card)(?:_|$)/.test(context.itemType)
     && !context.itemType.endsWith("_set");
   const normalizedTitle = withoutMarketplaceLotIdentifiers(title).trim();
-  return sportsCardSingle && /\/\s*\d+(?:\s*[+,/]\s*\d+)+\s*\//i.test(normalizedTitle);
+  // The live listing uses +50/50+, not the earlier /50+50/ transcription.
+  // Without this boundary the generic list detector consumes “50/50+ 1985”.
+  return sportsCardSingle && (/\/\s*\d+(?:\s*[+,/]\s*\d+)+\s*\//i.test(normalizedTitle)
+    || /\+\s*\d+\s*\/\s*\d+\s*\+/i.test(normalizedTitle));
+}
+
+function plusDelimitedCenteringTitle(title: string): string {
+  return title.replace(/\+\s*\d+\s*\/\s*\d+\s*\+/g, ' ');
+}
+
+/** Remove presentation ratios, not independent serial numbers or card lists. */
+export function withoutSportsCardCenteringNotation(title: string): string {
+  return plusDelimitedCenteringTitle(title).replace(/\/\s*\d+\s*\+\s*\d+\s*\//g, ' ');
 }
 
 function candidateStructuredDetails(listing: Record<string, unknown>): Record<string, unknown> {
@@ -82,6 +94,11 @@ export function isExplicitMultiItemListing(listing: unknown, targetMetadata = ""
   const disneyIndividualPin = context.category === "disney_pins"
     && /(?:individual_pin|single_pin)/.test(context.itemType);
   const sportsCardSerialOrParallelNotation = isSportsCardSerialOrParallelNotation(title, targetMetadata);
+  // Count aliases can be availability for this notation case. Explicit physical
+  // lots, sets, bundles and multiple item records still override that exception.
+  if (sportsCardSerialOrParallelNotation && [record, details].some(source =>
+    [source.isLot, source.isSet, source.bundle].some(value => value === true || /^(?:true|yes)$/i.test(String(value)))
+    || (Array.isArray(source.items) && source.items.length > 1))) return true;
   const structuredValues = [
     sportsCardSerialOrParallelNotation ? null : record.lotQuantity,
     sportsCardSerialOrParallelNotation ? null : record.itemCount,
@@ -134,11 +151,13 @@ export function isExplicitMultiItemListing(listing: unknown, targetMetadata = ""
     /(?:lot|bundle|mixed|assortment|group\s+of|multipack|multi\s*pack)/i.test(value)
     && !/^(?:collection|collection\s*[/_-]\s*lot)$/i.test(value),
   );
+  if (sportsCardSerialOrParallelNotation && structuredTypes.some(value => /(?:^|[\s_/-])set(?:$|[\s_/-])/i.test(value))) return true;
   if (explicitStructuredMultiItem) return true;
 
+  const numberListTitle = sportsCardSerialOrParallelNotation ? withoutSportsCardCenteringNotation(title) : title;
   const explicitTitleMultiItem = /\b(?:mixed\s+)?(?:lot|bundle|multipack|multi[-\s]?pack|assortment|group\s+of|set\s+of\s+\d+|collection\s+lot|collection\s+of\s+\d+|(?:[2-9]|[1-9]\d|[1-9]\d{2})\s+pins?)\b/i.test(title)
     || /\b(?:cards?|comics?|issues?|figures?)\s+\d+\s*[-–]\s*\d+\b/i.test(title)
-    || (!sportsCardSerialOrParallelNotation && /#?\d+\s*(?:\+|,|\/)\s*#?\d+(?:\s*(?:\+|,|\/)\s*#?\d+)+/i.test(title));
+    || /#?\d+\s*(?:\+|,|\/)\s*#?\d+(?:\s*(?:\+|,|\/)\s*#?\d+)+/i.test(numberListTitle);
   if (explicitTitleMultiItem) return true;
 
   // Named console packages such as “NES Action Set” and “Deluxe Set” are
