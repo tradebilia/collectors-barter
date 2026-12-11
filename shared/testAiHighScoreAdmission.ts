@@ -63,8 +63,12 @@ export function isNonMaterialComicHolderLabelPresentationDifference(differences:
     const negatedIdentity = /(?:does\s+not\s+(?:affect|change)|no\s+(?:collectible|comic)\s+identity|no\s+conflict\s+with\s+(?:the\s+)?(?:visible\s+)?(?:card|collectible|comic)\s+identity|identity\s+(?:is\s+)?unchanged)/i.test(reviewText);
     const identityCorresponds = /(?:card|collectible|comic)\s+identity(?:\s+and\s+(?:grade|grader))?\s+(?:correspond|match|agree|is\s+unchanged)/i.test(reviewText)
       || /(?:visible\s+)?(?:card|collectible|comic)(?:\s+and\s+its)?\s+identity\s+(?:correspond|match|agree|is\s+unchanged)/i.test(reviewText);
-    const materialIdentityLanguage = /(?:designation|signature|autograph|signed|printing|edition|issue|different collectible|grade\s+(?:differs?|mismatch)|grader\s+(?:differs?|mismatch))/i.test(reviewText)
-      || (/material\s+identity/i.test(reviewText) && !negatedIdentity);
+    const sportsCardCoreLabelMatch = /(?:grading\s+label|label\s+text|label\s+details?)/i.test(field)
+      && sameSportsCardCoreLabelIdentity(target, candidate);
+    const materialIdentityLanguage = !sportsCardCoreLabelMatch && (
+      /(?:designation|signature|autograph|signed|printing|edition|issue|different collectible|grade\s+(?:differs?|mismatch)|grader\s+(?:differs?|mismatch))/i.test(reviewText)
+      || (/material\s+identity/i.test(reviewText) && !negatedIdentity)
+    );
     const holderField = /(?:holder|label|slab|hologram|presentation|readability)/i.test(field);
     // A visual review may include a second soft observation, such as a small
     // cover-inset color variation, alongside the holder presentation change.
@@ -88,10 +92,34 @@ export function isNonMaterialComicHolderLabelPresentationDifference(differences:
     const materialLabelColorDifference = differentLabelColor && !clearVersusColorPresentation;
     const sameColorPresentation = (sameLabelColorFamily || clearVersusColorPresentation)
       && /(?:holder|label|slab|presentation|layout|appearance)/i.test(reviewText);
-    return (presentationOnly || sameColorPresentation) && (sameGradeAndGrader || identityCorresponds || negatedIdentity || sameColorPresentation)
+    return (presentationOnly || sportsCardCoreLabelMatch || sameColorPresentation) && (sameGradeAndGrader || identityCorresponds || negatedIdentity || sportsCardCoreLabelMatch || sameColorPresentation)
       && !materialLabelColorDifference
       && !materialIdentityLanguage;
   }) && holderDifferenceFound;
+}
+
+/**
+ * Some Sports Card vision passes call an added holder-label descriptor a
+ * "material grading label conflict" even when the collectible anchors match.
+ * Require the same year, card number, and at least two meaningful identity
+ * words before treating that wording as non-material label presentation.
+ */
+function sameSportsCardCoreLabelIdentity(target: string, candidate: string): boolean {
+  const year = target.match(/\b(?:19|20)\d{2}\b/)?.[0];
+  const candidateYear = candidate.match(/\b(?:19|20)\d{2}\b/)?.[0];
+  if (!year || (candidateYear && year !== candidateYear)) return false;
+  const cardNumber = target.match(/(?:#|card\s*(?:no\.?|number)?\s*)\d{1,5}\b/i)?.[0].match(/\d{1,5}/)?.[0];
+  const candidateCardNumber = candidate.match(/(?:#|card\s*(?:no\.?|number)?\s*)\d{1,5}\b/i)?.[0].match(/\d{1,5}/)?.[0];
+  if (!cardNumber || (candidateCardNumber && cardNumber !== candidateCardNumber)) return false;
+  const stopWords = new Set(['card', 'label', 'same', 'details', 'detail', 'grade', 'graded', 'grading', 'gem', 'mint', 'shows', 'includes', 'include', 'line', 'text', 'target', 'candidate', 'plus', 'additional', 'number']);
+  const words = (value: string) => new Set((value.toLowerCase().match(/[a-z]{4,}/g) ?? []).filter(word => !stopWords.has(word)));
+  const targetWords = words(target);
+  const candidateWords = words(candidate);
+  const overlap = [...targetWords].filter(word => candidateWords.has(word));
+  const candidateClaimsSameDetails = /same\s+(?:(?:card|label)\s+)?details(?:\s+and\s+(?:the\s+)?)?grade|same\s+(?:year|set|player|number|grade)/i.test(candidate);
+  const targetHasCoreWords = targetWords.size >= 2;
+  return (overlap.length >= 2 || (candidateClaimsSameDetails && targetHasCoreWords))
+    && !/(?:different\s+(?:card|collectible|identity)|identity\s+(?:differs?|mismatch)|does\s+not\s+match)/i.test(`${target} ${candidate}`);
 }
 
 /**

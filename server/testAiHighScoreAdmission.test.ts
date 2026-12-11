@@ -306,6 +306,32 @@ describe('high metadata score visual admission policy', () => {
     } as any)).not.toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
   });
 
+  it('accepts the live material-grading-label wording when the Sports Card anchors match', () => {
+    const visualDifferences = [{
+      field: 'grading label',
+      targetObservation: 'PSA label reads "1985 TOPPS," "MARK McGWIRE," "#401," and "GEM MT 10"; no USA Baseball Team line is visible.',
+      candidateObservation: 'PSA label includes the same card details and grade, with an additional "84 USA BASEBALL TEAM" line.',
+      impact: 'Material grading label conflict — target has no USA Baseball Team line; candidate includes one.',
+    }];
+    expect(isNonMaterialGradedHolderPresentationDifference(visualDifferences)).toBe(true);
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(false);
+    expect(candidateFinalDecision({
+      ...baseSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 96,
+      category: 'sports_cards', itemType: 'single_card', visualReviewStatus: 'mismatch', visualDifferences,
+    } as any)).not.toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
+  });
+
+  it('keeps a material-grading-label conflict hard when the anchors identify a different card', () => {
+    const visualDifferences = [{
+      field: 'grading label',
+      targetObservation: 'PSA label reads 1985 TOPPS MARK McGWIRE #401 GEM MT 10.',
+      candidateObservation: 'PSA label reads 1984 USA BASEBALL TEAM #401 GEM MT 10.',
+      impact: 'Material grading label conflict — different card identity.',
+    }];
+    expect(isNonMaterialGradedHolderPresentationDifference(visualDifferences)).toBe(false);
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(true);
+  });
+
   it('keeps a sports-card team or card-identity conflict hard-blocked', () => {
     const visualDifferences = [{
       field: 'grading label text',
