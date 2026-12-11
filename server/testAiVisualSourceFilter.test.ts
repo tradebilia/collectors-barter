@@ -41,6 +41,7 @@ import {
   normalizeExplicitUngradedVisualReviews,
   normalizeSingleCandidateVisualReview,
   normalizeVisualSourceReviews,
+  hasHardVisualIdentityConflict,
   normalizeVisualSourceCandidate,
   prepareUniversalVisualCandidates,
   promoteEbayImageUrl,
@@ -107,6 +108,23 @@ const structuredVisualResponse = (value: unknown) => ({
 
 describe("visual source filter", () => {
   beforeEach(() => { mockedInvokeLLM.mockReset(); });
+  it("does not convert same-identity PSA presentation text into a server material conflict", () => {
+    const target = buildVisualTargetMetadata({
+      title: "1985 Topps Mark McGwire #401", category: "sports_cards", itemType: "single_card",
+      grade: "10", certificationCompany: "PSA", fullItemDetails: { isGraded: "Yes", grade: "10", gradingCompany: "PSA" },
+    });
+    const normalized = conservativeGradedVisualReviews([{
+      candidateIndex: 0, verdict: "mismatch", confidence: "high",
+      rationale: "The PSA label shows the same details and adds an 84 USA BASEBALL TEAM line.",
+      visualEvidence: { slabVisible: true, gradingLabelVisible: true, graderVisible: true, numericGradeVisible: true, gradeMatches: true, rawOrLooseVisible: false, identityMatches: true, artworkMatches: true },
+      visualDifferences: [
+        { field: "grading holder and framing", targetObservation: "Dark gray PSA holder with the full card and label visible.", candidateObservation: "Clear, brown-tinted PSA holder in a closer crop.", impact: "Presentation difference; collectible identity is unchanged" },
+        { field: "grading label text", targetObservation: "PSA label shows 1985 TOPPS, MARK McGWIRE, #401, and GEM MT 10.", candidateObservation: "PSA label shows the same details plus 84 USA BASEBALL TEAM.", impact: "Extra descriptive text; no conflict with the card identity" },
+      ],
+    }], [{ title: "1985 Topps Mark McGwire #401 PSA 10 GEM MT" }], target)[0];
+    expect(hasHardVisualIdentityConflict(normalized!, target)).toBe(false);
+    expect(normalized?.rationale).not.toMatch(/material grading label conflict/i);
+  });
   it("uses provider title aliases consistently across category ranking models", () => {
     const coinTarget = buildVisualTargetMetadata({ title: "1999 United States Silver Dollar", category: "coins", itemType: "single_coin", fullItemDetails: { country: "United States", year: "1999", denomination: "Dollar" } });
     expect(coinsSingleVisualScore({ itemTitle: "1999 United States Silver Dollar", itemDetails: JSON.stringify({ country: "United States", year: "1999", denomination: "Dollar" }) }, coinTarget).score).toBeGreaterThan(0);

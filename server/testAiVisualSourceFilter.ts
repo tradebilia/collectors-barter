@@ -44,7 +44,7 @@ import { stampCountryFromTitle } from '../shared/testAiStampCountry';
 import { stampCertificateMetadataFieldText, stampCertificateMetadataText } from "../shared/testAiStampCertificateDate";
 import { isCoinSetMetadataTarget } from '../shared/testAiItemType';
 import { extractIdentityState, extractSignatureNames, identityStateConflicts } from './testAiIdentityState';
-import { isNonMaterialComicSignaturePresentationDifference } from '../shared/testAiHighScoreAdmission';
+import { isNonMaterialComicSignaturePresentationDifference, isNonMaterialGradedHolderPresentationDifference } from '../shared/testAiHighScoreAdmission';
 import { compareCoinMintMarks, coinMintMarkFromTitle, coinMintMarksFromTitle, isUsCoinMintContext, type CoinMintContext } from '../shared/testAiCoinMint';
 import { coinComparisonComponent, coinComponentReadsField, type CoinComparisonComponent } from "../shared/testAiCoinScoreComponents";
 import { assessSingleCoinIdentity, isWalkingLibertySeries, walkingLibertySeriesFromTitle, isUsCoinEagleVarietyEquivalent, parseCoinCoreIdentities } from '../shared/testAiCoinIdentity';
@@ -1995,7 +1995,7 @@ function hasExplicitGraderConflict(rationale: string, targetMetadata: string): b
   return Boolean(candidateGrader && !videoGameGradersEquivalent(metadataValue(targetMetadata, "category"), targetGrader, candidateGrader));
 }
 
-function hasHardVisualIdentityConflict(review: VisualSourceReview, targetMetadata: string): boolean {
+export function hasHardVisualIdentityConflict(review: VisualSourceReview, targetMetadata: string): boolean {
   const evidence = decidingVisualEvidence(review);
   if (evidence?.identityMatches === false || evidence?.artworkMatches === false) return true;
   const targetIsGraded = !hasExplicitlyUngradedTarget(targetMetadata)
@@ -2006,6 +2006,7 @@ function hasHardVisualIdentityConflict(review: VisualSourceReview, targetMetadat
   // overall verdict is conservative.
   if (targetIsGraded && evidence?.rawOrLooseVisible === true) return true;
   const isVideoGame = normalizedChoice(metadataValue(targetMetadata, "category")) === "video_games";
+  if (isNonMaterialGradedHolderPresentationDifference(review.visualDifferences)) return false;
   return (review.visualDifferences ?? []).some((difference) => {
     if (!/major|material|hard|mandatory|conflict|mismatch/i.test(difference.impact)) return false;
     const field = normalizedChoice(difference.field);
@@ -7498,9 +7499,9 @@ function candidateMultiItemReason<T extends VisualSourceCandidate>(listing: T, t
   const pair = attachedStampPairAssessment(targetMetadata, listing);
   if (pair.conflict) return `Pre-visual Stamp unit filter: ${pair.conflict}`;
   const sportsCardSerialOrParallel = isSportsCardSerialOrParallelNotation(title, targetMetadata);
-  const structuredQuantity = [listing.lotQuantity, listing.itemCount, listing.numberOfItems,
+  const structuredQuantity = [sportsCardSerialOrParallel ? null : listing.lotQuantity, listing.itemCount, listing.numberOfItems,
     sportsCardSerialOrParallel ? null : listing.quantity,
-    candidateDetails.lotQuantity, candidateDetails.itemCount, candidateDetails.numberOfItems,
+    sportsCardSerialOrParallel ? null : candidateDetails.lotQuantity, candidateDetails.itemCount, candidateDetails.numberOfItems,
     sportsCardSerialOrParallel ? null : candidateDetails.quantity]
     .map(value => Number(value))
     .find(value => Number.isFinite(value) && value > 1);
