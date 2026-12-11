@@ -41,7 +41,8 @@ function parseTargetMetadata(metadata: string): MultiItemTargetContext {
 export function isSportsCardSerialOrParallelNotation(title: unknown, targetMetadata = ""): boolean {
   const context = parseTargetMetadata(targetMetadata);
   const sportsCardSingle = context.category === "sports_cards"
-    && /(?:single_card|individual_card)/.test(context.itemType);
+    && !/(?:^|_)(?:set|collection|bundle|lot|multi_card)(?:_|$)/.test(context.itemType)
+    && !context.itemType.endsWith("_set");
   const normalizedTitle = withoutMarketplaceLotIdentifiers(title).trim();
   return sportsCardSingle && /\/\s*\d+(?:\s*[+,/]\s*\d+)+\s*\//i.test(normalizedTitle);
 }

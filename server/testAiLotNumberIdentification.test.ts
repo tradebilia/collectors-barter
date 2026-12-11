@@ -81,6 +81,14 @@ describe('Lot # identification is not multi-item evidence', () => {
       quantity: 2, sourceId: 'ebay_active', sourceAdapter: 'ebay_active',
     };
     expect(isMultiItemLot(listing, sportsTarget)).toBe(false);
+    const variantTarget = buildVisualTargetMetadata({
+      title: '1985 Topps Mark McGwire #401', category: 'sports_cards', itemType: 'sports_card',
+    });
+    expect(isMultiItemLot(listing, variantTarget)).toBe(false);
+    const setTarget = buildVisualTargetMetadata({
+      title: '1985 Topps Mark McGwire Card Set', category: 'sports_cards', itemType: 'card_set',
+    });
+    expect(isExplicitMultiItemListing(listing, setTarget)).toBe(true);
     const result = assessSoldCompsPreVisionCandidates({
       category: 'sports_cards', targetMetadata: sportsTarget, targetIsGraded: true, listings: [listing],
     });

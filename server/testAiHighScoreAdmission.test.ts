@@ -260,6 +260,29 @@ describe('high metadata score visual admission policy', () => {
     expect(candidateFinalDecision(row)).not.toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
   });
 
+  it('accepts the exact rendered presentation and extra-descriptive-text wording', () => {
+    const visualDifferences = [
+      {
+        field: 'grading holder and framing',
+        targetObservation: 'The card is shown in a dark gray PSA holder with the full card and label visible.',
+        candidateObservation: 'The card is shown in a clear, brown-tinted PSA holder in a closer crop.',
+        impact: 'Presentation difference; collectible identity is unchanged',
+      },
+      {
+        field: 'grading label text',
+        targetObservation: 'The label shows “1985 TOPPS,” “MARK McGWIRE,” “#401,” and “GEM MT 10.”',
+        candidateObservation: 'The label shows the same details plus “84 USA BASEBALL TEAM.”',
+        impact: 'Extra descriptive text; no conflict with the card identity',
+      },
+    ];
+    expect(isNonMaterialGradedHolderPresentationDifference(visualDifferences)).toBe(true);
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(false);
+    expect(candidateFinalDecision({
+      ...baseSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 96,
+      category: 'sports_cards', itemType: 'single_card', visualReviewStatus: 'mismatch', visualDifferences,
+    } as any)).not.toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
+  });
+
   it('keeps a sports-card team or card-identity conflict hard-blocked', () => {
     const visualDifferences = [{
       field: 'grading label text',
