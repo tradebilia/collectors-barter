@@ -71,6 +71,22 @@ describe('Lot # identification is not multi-item evidence', () => {
     expect(buildDeclaredIdentityReviews([listing], gradedMetadata)).toEqual([]);
     expect(classifyStampListing(listing).key).not.toBe('lot');
   });
+  it('keeps the exact Sports Card serial/parallel title in the active-route pre-vision population', () => {
+    const sportsTarget = buildVisualTargetMetadata({
+      title: '1985 Topps Mark McGwire #401', category: 'sports_cards', itemType: 'single_card',
+      grade: '10', certificationCompany: 'PSA', itemDetails: JSON.stringify({ isGraded: 'Yes', grade: '10', gradingCompany: 'PSA' }),
+    });
+    const listing = {
+      title: 'PSA 10 CENTERED DEAD /50+50/ 1985 TOPPS USA MARK McGWIRE ROOKIE SWEET CARD!',
+      quantity: 2, sourceId: 'ebay_active', sourceAdapter: 'ebay_active',
+    };
+    const result = assessSoldCompsPreVisionCandidates({
+      category: 'sports_cards', targetMetadata: sportsTarget, targetIsGraded: true, listings: [listing],
+    });
+    expect(result.excluded).toEqual([]);
+    expect(result.eligible).toHaveLength(1);
+    expect(result.eligible[0].reasons?.join(' ') ?? '').not.toMatch(/explicit lot|bundle|multipack|collection/i);
+  });
   it.each(['cards', 'comics', 'pins', 'games', 'records', 'items'])('does not turn Lot #4 %s into a quantity of four', noun => {
     const title = `Individual collectible Lot #4 ${noun}`;
     expect(extractMarketplaceLotQuantity(title)).toBeNull();

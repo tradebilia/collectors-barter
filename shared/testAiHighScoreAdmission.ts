@@ -59,7 +59,7 @@ export function isNonMaterialComicHolderLabelPresentationDifference(differences:
     const impact = String(difference.impact ?? '').trim();
     if (!target || !candidate || !impact) return false;
     const reviewText = `${field} ${target} ${candidate} ${impact}`;
-    const presentationOnly = /(?:non[- ]material|soft|presentation|layout|appearance|framing|readab|design variation|minor label[- ](?:description|text))/i.test(reviewText);
+    const presentationOnly = /(?:non[- ]material|soft|presentation|layout|appearance|framing|readab|design variation|minor label[- ](?:description|text)|label\s+text\s+(?:differs?|difference)(?:\s+in\s+detail)?)/i.test(reviewText);
     const negatedIdentity = /(?:does\s+not\s+(?:affect|change)|no\s+(?:collectible|comic)\s+identity|no\s+conflict\s+with\s+(?:the\s+)?(?:visible\s+)?(?:card|collectible|comic)\s+identity|identity\s+(?:is\s+)?unchanged)/i.test(reviewText);
     const identityCorresponds = /(?:card|collectible|comic)\s+identity(?:\s+and\s+(?:grade|grader))?\s+(?:correspond|match|agree|is\s+unchanged)/i.test(reviewText);
     const materialIdentityLanguage = /(?:designation|signature|autograph|signed|printing|edition|issue|different collectible|grade\s+(?:differs?|mismatch)|grader\s+(?:differs?|mismatch))/i.test(reviewText)

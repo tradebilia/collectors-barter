@@ -640,6 +640,8 @@ describe('Sold-Comps API key validation', () => {
     expect(extractSoldCompLotQuantity(title)).toBeNull();
     expect(hasExplicitSoldCompLot(title)).toBe(false);
     expect(isExplicitMultiItemListing({ title }, targetMetadata)).toBe(false);
+    expect(isExplicitMultiItemListing({ title, quantity: 2 }, targetMetadata)).toBe(false);
+    expect(isExplicitMultiItemListing({ title, itemCount: 2 }, targetMetadata)).toBe(true);
     expect(isExplicitMultiItemListing({ title: '1985 Topps Mark McGwire Cards #401 + #402 + #403' }, targetMetadata)).toBe(true);
   });
 

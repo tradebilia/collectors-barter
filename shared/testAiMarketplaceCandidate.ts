@@ -69,24 +69,6 @@ export function isExplicitMultiItemListing(listing: unknown, targetMetadata = ""
   const stampPair = attachedStampPairAssessment(targetMetadata, record);
   if (stampPair.conflict) return true;
   const title = withoutMarketplaceLotIdentifiers(record.title ?? record.itemTitle ?? record.listingTitle ?? record.productName ?? record.name ?? "").trim();
-  const structuredValues = [
-    record.lotQuantity,
-    record.itemCount,
-    record.numberOfItems,
-    record.numberOfPins,
-    record.quantity,
-    details.lotQuantity,
-    details.itemCount,
-    details.numberOfItems,
-    details.numberOfPins,
-    details.quantity,
-  ];
-  if (structuredValues.some((value) => {
-    const quantity = Number(value);
-    return Number.isFinite(quantity) && quantity > 1;
-  }) && !stampPair.eligibleForVisual) return true;
-  if (extractMarketplaceLotQuantity(title) !== null) return true;
-
   const context = parseTargetMetadata(targetMetadata);
   const disneyIndividualPin = context.category === "disney_pins"
     && /(?:individual_pin|single_pin)/.test(context.itemType);
@@ -94,6 +76,24 @@ export function isExplicitMultiItemListing(listing: unknown, targetMetadata = ""
     && /(?:single_card|individual_card)/.test(context.itemType);
   const sportsCardSerialOrParallelNotation = sportsCardSingle
     && /\/\s*\d+(?:\s*[+,/]\s*\d+)+\s*\//i.test(title);
+  const structuredValues = [
+    record.lotQuantity,
+    record.itemCount,
+    record.numberOfItems,
+    record.numberOfPins,
+    sportsCardSerialOrParallelNotation ? null : record.quantity,
+    details.lotQuantity,
+    details.itemCount,
+    details.numberOfItems,
+    details.numberOfPins,
+    sportsCardSerialOrParallelNotation ? null : details.quantity,
+  ];
+  if (structuredValues.some((value) => {
+    const quantity = Number(value);
+    return Number.isFinite(quantity) && quantity > 1;
+  }) && !stampPair.eligibleForVisual) return true;
+  if (extractMarketplaceLotQuantity(title) !== null) return true;
+
   const videoGameAccessory = context.category === "video_games" && context.itemType === "accessory";
   const structuredTypes = [
     record.itemType,
