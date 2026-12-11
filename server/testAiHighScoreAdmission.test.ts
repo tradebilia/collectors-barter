@@ -283,6 +283,29 @@ describe('high metadata score visual admission policy', () => {
     } as any)).not.toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
   });
 
+  it('accepts the exact PSA label-text and framing wording shown in the rendered decision card', () => {
+    const visualDifferences = [
+      {
+        field: 'grading label text',
+        targetObservation: 'The PSA label shows 1985 Topps, Mark McGwire, #401, and a certification number, but no 84 USA Baseball Team descriptor.',
+        candidateObservation: 'The PSA label shows the same details and includes the text 84 USA BASEBALL TEAM.',
+        impact: 'Minor label-text difference; the visible card and its identity correspond.',
+      },
+      {
+        field: 'image framing',
+        targetObservation: 'The card is shown smaller within the slab, with more of the front visible around it.',
+        candidateObservation: 'The card fills more of the image and is shown at a larger scale within the slab.',
+        impact: 'Presentation difference only; no apparent identity difference.',
+      },
+    ];
+    expect(isNonMaterialGradedHolderPresentationDifference(visualDifferences)).toBe(true);
+    expect(hasStrongVisualContradiction(visualDifferences)).toBe(false);
+    expect(candidateFinalDecision({
+      ...baseSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 96,
+      category: 'sports_cards', itemType: 'single_card', visualReviewStatus: 'mismatch', visualDifferences,
+    } as any)).not.toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
+  });
+
   it('keeps a sports-card team or card-identity conflict hard-blocked', () => {
     const visualDifferences = [{
       field: 'grading label text',

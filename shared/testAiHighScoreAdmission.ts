@@ -61,7 +61,8 @@ export function isNonMaterialComicHolderLabelPresentationDifference(differences:
     const reviewText = `${field} ${target} ${candidate} ${impact}`;
     const presentationOnly = /(?:non[- ]material|soft|presentation|layout|appearance|framing|readab|design variation|minor label[- ](?:description|text)|label\s+text\s+(?:differs?|difference)(?:\s+in\s+detail)?|extra\s+descriptive\s+text)/i.test(reviewText);
     const negatedIdentity = /(?:does\s+not\s+(?:affect|change)|no\s+(?:collectible|comic)\s+identity|no\s+conflict\s+with\s+(?:the\s+)?(?:visible\s+)?(?:card|collectible|comic)\s+identity|identity\s+(?:is\s+)?unchanged)/i.test(reviewText);
-    const identityCorresponds = /(?:card|collectible|comic)\s+identity(?:\s+and\s+(?:grade|grader))?\s+(?:correspond|match|agree|is\s+unchanged)/i.test(reviewText);
+    const identityCorresponds = /(?:card|collectible|comic)\s+identity(?:\s+and\s+(?:grade|grader))?\s+(?:correspond|match|agree|is\s+unchanged)/i.test(reviewText)
+      || /(?:visible\s+)?(?:card|collectible|comic)(?:\s+and\s+its)?\s+identity\s+(?:correspond|match|agree|is\s+unchanged)/i.test(reviewText);
     const materialIdentityLanguage = /(?:designation|signature|autograph|signed|printing|edition|issue|different collectible|grade\s+(?:differs?|mismatch)|grader\s+(?:differs?|mismatch))/i.test(reviewText)
       || (/material\s+identity/i.test(reviewText) && !negatedIdentity);
     const holderField = /(?:holder|label|slab|hologram|presentation|readability)/i.test(field);
@@ -184,8 +185,11 @@ export function hasStrongVisualContradiction(differences: unknown): boolean {
     const explicitMaterialConflict = /(?:signature series|universal grade|designation differs|designation conflict|grading company differs|grade differs|material identity|signed[- ]copy|no signature|unsigned|high:|hard conflict|mismatch|rigid.{0,40}graded holder|graded holder.{0,40}raw|candidate is graded.{0,40}target is raw)/i.test(reviewText)
       && !(readabilityOnly && /signature series/i.test(reviewText) && !/(?:designation differs|designation conflict|universal grade)/i.test(reviewText));
     const sameIdentityPresentation = !explicitMaterialConflict
-      && (readabilityOnly || /(?:soft|presentation|layout|holder[ -]?label|label style|appearance)/i.test(reviewText))
-      && (readabilityOnly || /(?:grader|grading company|numeric grade|grade).{0,60}(?:match|same|consistent|identical|agree)/i.test(reviewText));
+      && (readabilityOnly || /(?:soft|presentation|layout|holder[ -]?label|label style|appearance|minor label[- ]text difference|extra descriptive text)/i.test(reviewText))
+      && (readabilityOnly
+        || /(?:grader|grading company|numeric grade|grade).{0,60}(?:match|same|consistent|identical|agree)/i.test(reviewText)
+        || /(?:visible|collectible|card|comic)\s+(?:card\s+)?(?:and\s+its\s+)?identity\s+(?:correspond|match|agree|is\s+unchanged)/i.test(reviewText)
+        || /no\s+(?:apparent\s+)?identity\s+difference/i.test(reviewText));
     if (sameIdentityPresentation) return false;
     // The visual reviewer emits structured impacts such as
     // "material identity difference", rendered-review wording such as

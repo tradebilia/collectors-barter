@@ -84,14 +84,14 @@ export function isExplicitMultiItemListing(listing: unknown, targetMetadata = ""
   const sportsCardSerialOrParallelNotation = isSportsCardSerialOrParallelNotation(title, targetMetadata);
   const structuredValues = [
     sportsCardSerialOrParallelNotation ? null : record.lotQuantity,
-    record.itemCount,
-    record.numberOfItems,
-    record.numberOfPins,
+    sportsCardSerialOrParallelNotation ? null : record.itemCount,
+    sportsCardSerialOrParallelNotation ? null : record.numberOfItems,
+    sportsCardSerialOrParallelNotation ? null : record.numberOfPins,
     sportsCardSerialOrParallelNotation ? null : record.quantity,
     sportsCardSerialOrParallelNotation ? null : details.lotQuantity,
-    details.itemCount,
-    details.numberOfItems,
-    details.numberOfPins,
+    sportsCardSerialOrParallelNotation ? null : details.itemCount,
+    sportsCardSerialOrParallelNotation ? null : details.numberOfItems,
+    sportsCardSerialOrParallelNotation ? null : details.numberOfPins,
     sportsCardSerialOrParallelNotation ? null : details.quantity,
   ];
   if (structuredValues.some((value) => {

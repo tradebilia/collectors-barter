@@ -7499,9 +7499,13 @@ function candidateMultiItemReason<T extends VisualSourceCandidate>(listing: T, t
   const pair = attachedStampPairAssessment(targetMetadata, listing);
   if (pair.conflict) return `Pre-visual Stamp unit filter: ${pair.conflict}`;
   const sportsCardSerialOrParallel = isSportsCardSerialOrParallelNotation(title, targetMetadata);
-  const structuredQuantity = [sportsCardSerialOrParallel ? null : listing.lotQuantity, listing.itemCount, listing.numberOfItems,
+  const structuredQuantity = [sportsCardSerialOrParallel ? null : listing.lotQuantity,
+    sportsCardSerialOrParallel ? null : listing.itemCount,
+    sportsCardSerialOrParallel ? null : listing.numberOfItems,
     sportsCardSerialOrParallel ? null : listing.quantity,
-    sportsCardSerialOrParallel ? null : candidateDetails.lotQuantity, candidateDetails.itemCount, candidateDetails.numberOfItems,
+    sportsCardSerialOrParallel ? null : candidateDetails.lotQuantity,
+    sportsCardSerialOrParallel ? null : candidateDetails.itemCount,
+    sportsCardSerialOrParallel ? null : candidateDetails.numberOfItems,
     sportsCardSerialOrParallel ? null : candidateDetails.quantity]
     .map(value => Number(value))
     .find(value => Number.isFinite(value) && value > 1);
