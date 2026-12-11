@@ -206,9 +206,9 @@ describe('high metadata score visual admission policy', () => {
     const visualDifferences = [
       {
         field: 'grading label text',
-        targetObservation: 'The PSA label shows 1985 TOPPS, MARK McGWIRE, #401, GEM MT 10, and the certification number; it does not show a separate team descriptor.',
-        candidateObservation: 'The PSA label also shows 84 USA BASEBALL TEAM beneath the player name.',
-        impact: 'Minor label-text difference; card identity and visible grade match.',
+        targetObservation: 'The PSA label shows 1985 TOPPS, MARK McGWIRE, #401, GEM MT 10, and does not show a USA Baseball Team line.',
+        candidateObservation: 'The PSA label shows the same year, set, player, number, and grade, and adds an "84 USA BASEBALL TEAM" line.',
+        impact: 'Minor label-description difference; no conflict with the visible card identity.',
       },
       {
         field: 'holder appearance',
