@@ -80,6 +80,7 @@ describe('Lot # identification is not multi-item evidence', () => {
       title: 'PSA 10 CENTERED DEAD /50+50/ 1985 TOPPS USA MARK McGWIRE ROOKIE SWEET CARD!',
       quantity: 2, sourceId: 'ebay_active', sourceAdapter: 'ebay_active',
     };
+    expect(isMultiItemLot(listing, sportsTarget)).toBe(false);
     const result = assessSoldCompsPreVisionCandidates({
       category: 'sports_cards', targetMetadata: sportsTarget, targetIsGraded: true, listings: [listing],
     });

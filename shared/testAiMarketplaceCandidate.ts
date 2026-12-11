@@ -38,6 +38,14 @@ function parseTargetMetadata(metadata: string): MultiItemTargetContext {
   };
 }
 
+export function isSportsCardSerialOrParallelNotation(title: unknown, targetMetadata = ""): boolean {
+  const context = parseTargetMetadata(targetMetadata);
+  const sportsCardSingle = context.category === "sports_cards"
+    && /(?:single_card|individual_card)/.test(context.itemType);
+  const normalizedTitle = withoutMarketplaceLotIdentifiers(title).trim();
+  return sportsCardSingle && /\/\s*\d+(?:\s*[+,/]\s*\d+)+\s*\//i.test(normalizedTitle);
+}
+
 function candidateStructuredDetails(listing: Record<string, unknown>): Record<string, unknown> {
   const raw = listing.itemDetails ?? listing.item_details ?? listing.details ?? listing.specifics;
   if (raw && typeof raw === "object" && !Array.isArray(raw)) return raw as Record<string, unknown>;
@@ -72,10 +80,7 @@ export function isExplicitMultiItemListing(listing: unknown, targetMetadata = ""
   const context = parseTargetMetadata(targetMetadata);
   const disneyIndividualPin = context.category === "disney_pins"
     && /(?:individual_pin|single_pin)/.test(context.itemType);
-  const sportsCardSingle = context.category === "sports_cards"
-    && /(?:single_card|individual_card)/.test(context.itemType);
-  const sportsCardSerialOrParallelNotation = sportsCardSingle
-    && /\/\s*\d+(?:\s*[+,/]\s*\d+)+\s*\//i.test(title);
+  const sportsCardSerialOrParallelNotation = isSportsCardSerialOrParallelNotation(title, targetMetadata);
   const structuredValues = [
     record.lotQuantity,
     record.itemCount,

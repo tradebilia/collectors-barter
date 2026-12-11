@@ -19,7 +19,7 @@ import {
 import { classifyStampFormat, stampFormatsCompatible } from "./stampFormat";
 import { attachedStampPairAssessment, isAttachedStampPairTarget, stampPairTitleEvidence } from "../shared/testAiStampPair";
 import { autographReplicaReasonFromText } from "../shared/testAiAutographEvidence";
-import { extractMarketplaceLotQuantity, isExplicitMultiItemListing } from "../shared/testAiMarketplaceCandidate";
+import { extractMarketplaceLotQuantity, isExplicitMultiItemListing, isSportsCardSerialOrParallelNotation } from "../shared/testAiMarketplaceCandidate";
 import { withoutMarketplaceLotIdentifiers } from "../shared/testAiLotIdentifier";
 import { vintageToyAccessoriesIncludedState, vintageToyCardedCompleteness, vintageToyExplicitCompleteness, vintageToyTitleCompletenessState } from "../shared/testAiVintageToyCompleteness";
 import { assessVintageToyFieldEvidence, compareVintageToyFieldValues, isVintageToyEvidenceField, VINTAGE_TOY_FIELD_ALIASES, vintageToyVehicleTypeComparable, type VintageToyEvidenceField } from "../shared/testAiVintageToyFieldEvidence";
@@ -7497,7 +7497,11 @@ function candidateMultiItemReason<T extends VisualSourceCandidate>(listing: T, t
   const candidateDetails = candidateStructuredDetails(listing);
   const pair = attachedStampPairAssessment(targetMetadata, listing);
   if (pair.conflict) return `Pre-visual Stamp unit filter: ${pair.conflict}`;
-  const structuredQuantity = [listing.lotQuantity, listing.itemCount, listing.numberOfItems, listing.quantity, candidateDetails.lotQuantity, candidateDetails.itemCount, candidateDetails.numberOfItems, candidateDetails.quantity]
+  const sportsCardSerialOrParallel = isSportsCardSerialOrParallelNotation(title, targetMetadata);
+  const structuredQuantity = [listing.lotQuantity, listing.itemCount, listing.numberOfItems,
+    sportsCardSerialOrParallel ? null : listing.quantity,
+    candidateDetails.lotQuantity, candidateDetails.itemCount, candidateDetails.numberOfItems,
+    sportsCardSerialOrParallel ? null : candidateDetails.quantity]
     .map(value => Number(value))
     .find(value => Number.isFinite(value) && value > 1);
   if (structuredQuantity && !pair.eligibleForVisual) {
