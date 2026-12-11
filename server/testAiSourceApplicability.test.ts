@@ -101,10 +101,15 @@ describe('internal Test AI source-category applicability policy', () => {
     expect(TEST_AI_SOURCE_APPLICABILITY.some((source) => source.sourceId === 'cng')).toBe(false);
   });
 
-  it('does not associate Nate D. Sanders with Comics', () => {
+  it('associates Nate D. Sanders with Autographs only', () => {
     const comicsIds = getEligibleTestAiSources({ category: 'comics', hasTitle: true }).map((source) => source.sourceId);
     expect(comicsIds).not.toContain('nate_sanders');
     expect(SANDBOX_SPECIALIST_SOURCES.find((source) => source.id === 'nate_sanders')?.categories).not.toContain('comics');
-    expect(getEligibleTestAiSources({ category: 'autographs', hasTitle: true }).map((source) => source.sourceId)).toContain('nate_sanders');
+    const source = SANDBOX_SPECIALIST_SOURCES.find((entry) => entry.id === 'nate_sanders');
+    expect(source?.categories).toEqual(['autographs']);
+    expect(getEligibleTestAiSources({ category: 'autographs', hasTitle: true }).map((entry) => entry.sourceId)).toContain('nate_sanders');
+    for (const category of ['sports_cards', 'movies', 'music']) {
+      expect(getEligibleTestAiSources({ category, hasTitle: true }).map((entry) => entry.sourceId), `Nate D. Sanders should not be eligible for ${category}`).not.toContain('nate_sanders');
+    }
   });
 });
