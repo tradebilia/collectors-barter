@@ -186,6 +186,27 @@ describe('Sports Card authoritative structured visual contract', () => {
     expect(currentMarketContextAdmission(row).eligible).toBe(false);
   });
 
+  it('accepts confirmed set-design identity for a raw Sports Card factory set when generic identity evidence is omitted', () => {
+    const setMetadata = buildVisualTargetMetadata({
+      title: '1985 Topps Traded Factory Set', category: 'sports_cards', itemType: 'set',
+      itemDetails: { itemType: 'set', series: 'Topps Traded Set', year: '1985', isGraded: 'No', setType: 'Factory Set' },
+    });
+    const setReview = review({
+      rationale: 'Both images show the same 1985 Topps Traded factory-set box; the differences are packaging, tape, framing, and condition presentation only.',
+      visualEvidence: {
+        ...evidence, slabVisible: false, gradingLabelVisible: false, graderVisible: false,
+        numericGradeVisible: false, identityMatches: undefined, setDesignMatches: true, rawOrLooseVisible: true,
+      },
+      visualDifferences: [{
+        field: 'packaging and framing',
+        targetObservation: 'Factory-set box shown nearly straight-on.',
+        candidateObservation: 'The same factory-set box shown from above with tape and more worn edges.',
+        impact: 'Non-identity presentation and condition difference; the set packaging design and identifying text correspond.',
+      }],
+    });
+    expect(reconcileStructuredVisualReview(setReview, setMetadata)).toMatchObject({ finalDecision: 'match', verdict: 'match' });
+  });
+
   it('fails closed when an explicitly raw target receives a claimed match with a visibly graded candidate', () => {
     const rawMetadata = buildVisualTargetMetadata({ ...target, grade: undefined, certificationCompany: undefined,
       itemDetails: JSON.stringify({ ...fixture.target.itemDetails, isGraded: 'No' }) });

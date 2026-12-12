@@ -2237,16 +2237,18 @@ export function reconcileStructuredVisualReview(review: VisualSourceReview, targ
   let decision = normalizeVisualFinalDecision(review.finalDecision);
   const evidence = decidingVisualEvidence(review);
   const sports = normalizedChoice(metadataValue(targetMetadata, "category")) === "sports_cards";
+  const sportsCardSet = sports && sportsCardSetTarget(targetMetadata);
   const graded = sports && !hasExplicitlyUngradedTarget(targetMetadata)
     && Boolean(metadataValue(targetMetadata, "grade") || metadataValue(targetMetadata, "certificationCompany"));
   const explicitlyRaw = sports && hasExplicitlyUngradedTarget(targetMetadata);
+  const setDesignConfirmsIdentity = sportsCardSet && evidence?.setDesignMatches === true;
   const conflictingFacts = evidence?.identityMatches === false || evidence?.artworkMatches === false
     // These are collectible issue-year/variant facts, not extra descriptive
     // years or non-material label presentation. Explicit contradictions hold.
     || (sports && (evidence?.dateMatches === false || evidence?.varietyMatches === false))
     || (graded && (evidence?.gradeMatches === false || evidence?.rawOrLooseVisible === true))
     || (explicitlyRaw && (evidence?.slabVisible === true || evidence?.gradingLabelVisible === true));
-  const missingRequiredFacts = sports && (evidence?.identityMatches !== true
+  const missingRequiredFacts = sports && (!(evidence?.identityMatches === true || setDesignConfirmsIdentity)
     || (graded && !gradedVisualEvidenceIsConfirmed(evidence))
     || (explicitlyRaw && evidence?.rawOrLooseVisible !== true));
   const failedDecidingPass = review.visualAudit?.retryStatus === "failed";
@@ -2516,7 +2518,7 @@ export function sportsCardSetInstruction(metadata: string): string {
   const itemType = metadata.match(/(?:^|;)\s*itemType=([^;]*)/i)?.[1]?.trim().toLowerCase().replace(/[ -]+/g, "_") ?? "";
   const isSet = category === "sports_cards" && (itemType === "set" || itemType.endsWith("_set"));
   return isSet
-    ? " For a sports-card set target, item form is a mandatory identity gate: compare whether the target is a multi-card set, team/set product, or other multi-card presentation versus a single loose or individually slabbed card. If the target visibly contains multiple cards or set packaging and the candidate visibly contains one individual card, mark mismatch with high confidence even when the player, year, brand, grade, or price matches. If the set-versus-single form cannot be determined from the images, use unreadable/manual review rather than match."
+    ? " For a sports-card set target, item form is a mandatory identity gate: compare whether the target is a multi-card set, team/set product, or other multi-card presentation versus a single loose or individually slabbed card. If the target visibly contains multiple cards or set packaging and the candidate visibly contains one individual card, mark mismatch with high confidence even when the player, year, brand, grade, or price matches. For a multi-card set or factory-set box, setDesignMatches is the primary visual identity anchor; when the same set packaging/design is clearly confirmed, it may establish set identity even if the generic identityMatches boolean is omitted. Do not use this allowance for an individual-card candidate, a different set design, or an unresolved set-versus-single form. If the set-versus-single form cannot be determined from the images, use unreadable/manual review rather than match."
     : "";
 }
 
