@@ -103,7 +103,7 @@ function verify(sale: Row) {
   const verified = verifyCanonicalObservation(wire(sale), { now: NOW, signingKey: SIGNING_KEY });
   expect(verified.verified).toBe(true);
   expect(sale.provenance).toMatchObject({ version: '2.9.0', policyVersion: '2.9.0' });
-  if (sale.sourceId !== 'goldin' && sale.sourceId !== 'the_card_api') {
+  if (!['goldin', 'the_card_api', 'cardsight_ai'].includes(sale.sourceId)) {
     expect(sale.identityApproval).toBeUndefined();
     expect(getVerifiedIdentityApproval(verified.sale, CARD)).toBeNull();
   }
@@ -268,17 +268,34 @@ describe('Stage 6 ACTUAL named source routes and restrictive source-fact sealing
     expect(boundaries.llm).not.toHaveBeenCalled(); expect(boundaries.fetch).not.toHaveBeenCalled();
   });
   it('admits a Cardsight sold-endpoint auction while keeping fixed and live endpoint rows as context', async () => {
-    boundaries.cardsight.mockResolvedValue(result([row('bid', { sourceEndpoint: 'pricing', listingType: 'auction', completed: true, saleStatus: 'completed', priceBasis: 'realized', buyerPremium: 'included', saleId: 'bid' }),
-      row('bin', { sourceEndpoint: 'pricing', listingType: 'fixed', completed: false, saleStatus: 'active' })], [], { activeListings: [row('active-context', { sourceEndpoint: 'marketplace', listingType: 'auction', completed: false, saleStatus: 'active' })] }));
+    const bidFixture = row('bid', { sourceId: 'cardsight_ai', marketplace: 'ebay', sourceEndpoint: 'pricing', listingType: 'auction', completed: true, saleStatus: 'completed', priceBasis: 'realized', buyerPremium: 'included', saleId: 'bid' });
+    boundaries.cardsight.mockResolvedValue(result([bidFixture,
+      row('bin', { sourceEndpoint: 'pricing', listingType: 'fixed', completed: false, saleStatus: 'active' })], [], { activeListings: [
+      { ...bidFixture, visualReviewStatus: 'not_reviewed', visualExecution: undefined },
+      row('active-context', { sourceEndpoint: 'marketplace', listingType: 'auction', completed: false, saleStatus: 'active' }),
+    ] }));
     const source = await caller().getCardsightAiData(CARD) as Row;
     const bid = sourceRows(source).find((sale) => sale.id === 'bid')!;
     const bin = sourceRows(source).find((sale) => sale.id === 'bin')!;
     expect(verify(bid)).toMatchObject({ saleStatus: 'completed', priceBasis: 'realized', buyerPremium: 'included' });
     expect(verify(bin)).toMatchObject({ saleStatus: 'active', priceBasis: 'unknown', buyerPremium: 'unknown' });
-    expect(source.activeListings).toHaveLength(1);
-    expect(source.sales.some((sale: Row) => sale.saleId === 'bid')).toBe(true);
+    expect(source.activeListings).toHaveLength(2);
+    expect(source.sales.filter((sale: Row) => sale.saleId === 'bid')).toHaveLength(1);
     expect(source.context.some((sale: Row) => sale.sourceEndpoint === 'marketplace')).toBe(true);
+    expect(source.context.some((sale: Row) => sale.saleId === 'bid')).toBe(false);
+    const normalized = normalizeAnalysisMarketSale(wire(source.sales[0]) as any, NOW, { signingKey: SIGNING_KEY, target: CARD, category: CARD.category });
+    const profile = buildMarketProfile(CARD, [normalized.sale], null, NOW);
+    expect(profile.comparables[0]?.valuationUse?.use.code).toBe('CURRENT_SALES_PRIMARY');
     expectHeld(source.context);
+  });
+  it('keeps a Cardsight completed auction with unknown currency out of valuation', async () => {
+    boundaries.cardsight.mockResolvedValue(result([row('unknown-currency', { sourceEndpoint: 'pricing', listingType: 'auction', completed: true,
+      saleStatus: 'completed', priceBasis: 'realized', buyerPremium: 'included', currency: null })], [], { activeListings: [] }));
+    const source = await caller().getCardsightAiData(CARD) as Row;
+    expect(source.sales).toHaveLength(1);
+    const normalized = normalizeAnalysisMarketSale(wire(source.sales[0]) as any, NOW, { signingKey: SIGNING_KEY, target: CARD, category: CARD.category });
+    expect(normalized.valuationEligible).toBe(false);
+    expect(normalized.sale.evidenceDisposition).not.toBe('valuation_eligible');
   });
   it('uses actual Lelands flags and retains existing provider-context plus review-context in partial response', async () => {
     boundaries.lelands.mockResolvedValue(result([row('lelands-true', { buyersPremiumIncluded: true }),

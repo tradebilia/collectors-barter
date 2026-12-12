@@ -43,6 +43,21 @@ describe('Evidence Review is the complete candidate decision view', () => {
     const rows = evidenceReviewCandidates({ id: 'goldin', label: 'Goldin', packet: { sales: [{ title: 'Sale' }], context: [{ title: 'Context' }], data: { auctions: [{ title: 'Auction' }] } } });
     expect(rows.map(row => row.title)).toEqual(expect.arrayContaining(['Sale', 'Context', 'Auction']));
   });
+  it('shows one authoritative Cardsight observation when sealed and stale visual projections overlap', () => {
+    const sealed = { sourceId: 'cardsight_ai', sourceAdapter: 'cardsight_ai', id: 'cardsight-record-1', saleId: 'cardsight-record-1',
+      title: '1996 Topps Kobe Bryant #138 PSA 10', price: 120, currency: 'USD', date: '2026-11-01T00:00:00.000Z',
+      sourceEndpoint: 'pricing', listingType: 'auction', completed: true, saleStatus: 'completed', priceBasis: 'realized',
+      evidenceDisposition: 'valuation_eligible', visualReviewStatus: 'match', visualReviewFinalDecision: 'match',
+      visualExecution: { state: 'completed' }, sourceEconomics: { policy: 'stage6-named-source-mapping-v1' },
+      provenance: { payloadHash: 'sealed-observation' } };
+    const stale = { ...sealed, visualReviewStatus: 'not_reviewed', visualReviewFinalDecision: undefined,
+      visualExecution: undefined, evidenceDisposition: 'context_only', provenance: undefined };
+    const rows = evidenceReviewCandidates({ id: 'cardsight_ai', label: 'Cardsight.ai', packet: {
+      sales: [sealed], context: [], visualReviewListings: [stale], visualFilter: { contextListings: [stale] },
+    } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: 'cardsight-record-1', visualReviewStatus: 'match', evidenceDisposition: 'valuation_eligible' });
+  });
   it('preserves Hake’s completed visual receipt on the context-only final card path', () => {
     const reviewed = {
       sourceId: 'hakes', sourceLabel: 'Hake’s Auctions',

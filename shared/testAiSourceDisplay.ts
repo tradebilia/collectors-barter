@@ -70,17 +70,71 @@ export function sourceRetrievalCoverage(data: any) {
     label: partialRetrieval ? 'partial/error retrieval' : query?.measured || audit.length ? 'measured retrieval' : 'unmeasured retrieval' };
 }
 
+function cardsightObservationAliases(row: any): string[] {
+  if (row?.sourceId !== 'cardsight_ai' && row?.sourceAdapter !== 'cardsight_ai') return [];
+  const values = [row?.providerRecordId, row?.recordId, row?.listingId, row?.saleId, row?.id,
+    row?.raw?.providerRecordId, row?.raw?.recordId, row?.raw?.listingId, row?.raw?.id,
+    row?.url, row?.link].filter((value) => typeof value === 'string' && value.trim());
+  return [...new Set(values.map((value) => {
+    const normalized = String(value).trim().replace(/\/$/, '').toLowerCase();
+    return /^https?:\/\//.test(normalized) ? `url:${normalized}` : `id:${normalized}`;
+  }))];
+}
+
+function cardsightProjectionStrength(row: any): number {
+  return (row?.sourceEndpoint === 'pricing' ? 8 : 0)
+    + (String(row?.listingType ?? '').toLowerCase() === 'auction' ? 4 : 0)
+    + (row?.completed === true || row?.saleStatus === 'completed' ? 4 : 0)
+    + (row?.visualReviewFinalDecision === 'match' || row?.visualReviewStatus === 'match' ? 4 : 0)
+    + (row?.visualExecution?.state === 'completed' ? 2 : 0)
+    + (row?.evidenceDisposition === 'valuation_eligible' ? 2 : 0)
+    + (row?.provenance?.payloadHash ? 1 : 0);
+}
+
+/** Join only explicit Cardsight provider identity; title/price/date are not identity. */
+export function dedupeCardsightProviderRows(rows: any[]): any[] {
+  const byAlias = new Map<string, any>();
+  const output: any[] = [];
+  for (const row of rows) {
+    const aliases = cardsightObservationAliases(row);
+    if (!aliases.length) { output.push(row); continue; }
+    const previous = aliases.map((alias) => byAlias.get(alias)).find(Boolean);
+    if (!previous) {
+      output.push(row);
+      aliases.forEach((alias) => byAlias.set(alias, row));
+      continue;
+    }
+    if (cardsightProjectionStrength(row) > cardsightProjectionStrength(previous)) {
+      const index = output.indexOf(previous);
+      if (index >= 0) output[index] = row;
+      aliases.forEach((alias) => byAlias.set(alias, row));
+    }
+  }
+  return output;
+}
+
+export function removeOverlappingCardsightProviderRows(authoritative: any[], rows: any[]): any[] {
+  const aliases = new Set(authoritative.flatMap(cardsightObservationAliases));
+  return rows.filter((row) => !cardsightObservationAliases(row).some((alias) => aliases.has(alias)));
+}
+
 /** Prefer the actual mapped source projections for display. The diagnostic tag
- * identifies a projection, never identity or price authority. Legacy ordering is
- * unchanged, and complementary raw metadata remains in the existing merge.
+ * identifies a projection, never identity or price authority. Legacy ordering
+ * is unchanged, and complementary raw metadata remains in the existing merge.
  */
 export function sourceVisualDisplayGroups(data: any): any[][] {
   const array = (value: unknown): any[] => Array.isArray(value) ? value : [];
   const legacy = [array(data?.visualReviewListings), array(data?.listings), array(data?.sales),
     array(data?.visualFilter?.contextListings), array(data?.data?.items)];
-  const mapped = [array(data?.sales), array(data?.context)];
+  const mappedSales = dedupeCardsightProviderRows(array(data?.sales));
+  const mappedContext = removeOverlappingCardsightProviderRows(mappedSales, dedupeCardsightProviderRows(array(data?.context)));
+  const mapped = [mappedSales, mappedContext];
+  const cardsightMapped = mappedSales.some((row) => row?.sourceId === 'cardsight_ai' || row?.sourceAdapter === 'cardsight_ai');
+  const filteredLegacy = cardsightMapped
+    ? legacy.map((group) => removeOverlappingCardsightProviderRows(mappedSales, group))
+    : legacy;
   return mapped.some((group) => group.some((row) => row?.sourceEconomics?.policy === 'stage6-named-source-mapping-v1'))
-    ? [...mapped, ...legacy] : legacy;
+    ? [...mapped, ...filteredLegacy] : filteredLegacy;
 }
 
 /** Preserve the existing Goldin source-stage completed/eligible predicate, but

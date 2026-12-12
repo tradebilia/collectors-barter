@@ -39,6 +39,7 @@ import { attachCanonicalProvenance as attachCanonicalSourceProvenance, createSer
 import { auditItemValuation, itemAuditTargetSchema } from './testAiItemAudit';
 import { prepareSourceTransactionIdentity } from './testAiEconomicIntegrity';
 import { mapNamedSourceEconomics, mapNamedSourcePartitions } from './testAiSourceEconomics';
+import { dedupeCardsightProviderRows, removeOverlappingCardsightProviderRows } from '../shared/testAiSourceDisplay';
 import { numistaCoinGuideQuote, priceChartingCoinGuideQuote, priceChartingVideoGameGuideQuote } from './testAiGuideEvidence';
 import { ANALYZER_NARRATIVE_RESPONSE_FORMAT, buildDeterministicNarrativeFallback, parseAnalyzerResponse, parseEvidenceBoundNarrative } from './testAiResponse';
 import { fetchMarketNewsForItems, getMarketNewsFeedRegistry } from './marketNewsFeeds';
@@ -3456,12 +3457,13 @@ export const testAIRouter = router({
         targetMetadata,
         listings: [...result.sales, ...result.activeListings],
       });
-      const reviewedSales = visualFilter.listings.filter((row: any) => row.sourceEndpoint === 'pricing');
-      const reviewedContext = [
+      const reviewedSales = dedupeCardsightProviderRows(visualFilter.listings.filter((row: any) => row.sourceEndpoint === 'pricing'));
+      const reviewedContext = dedupeCardsightProviderRows([
         ...(visualFilter.contextListings ?? []),
         ...visualFilter.listings.filter((row: any) => row.sourceEndpoint === 'marketplace'),
-      ];
-      const mapped = mapNamedSourcePartitions('cardsight_ai', { listings: reviewedSales, contextListings: reviewedContext });
+      ]);
+      const nonOverlappingContext = removeOverlappingCardsightProviderRows(reviewedSales, reviewedContext);
+      const mapped = mapNamedSourcePartitions('cardsight_ai', { listings: reviewedSales, contextListings: nonOverlappingContext });
       const sealedSales = sealCardApiFinalVisualListings(mapped.sales, {
         target: { title: input.title, category: input.category, itemType: input.itemType ?? undefined, grade: input.grade ?? undefined, certificationCompany: input.certificationCompany ?? undefined, itemDetails: input.itemDetails ?? undefined },
         targetMetadata, targetImageReference: input.imageUrl ?? '', query: input.title, adapterId: 'cardsight_ai',
