@@ -1,3 +1,11 @@
+## 2026-12-12 13:51 EST — Cardsight raw marketplace grade recovery
+
+The user reported that exact-grade filtering caused Cardsight to show no results. The cause was that some live provider records carry grader/grade evidence inside the `raw` marketplace array rather than under the grouped `graded` response. The exact-grade route treated every raw-array row as ungraded and discarded raw-array PSA 10 listings from the primary PSA 10 display.
+
+The adapter now reads explicit grader/grade fields and narrowly recognized title evidence (`PSA`, `BGS`, `SGC`, `CGC`, `TAG`, or `ISA` with a numeric grade, including common PSA label wording) before assigning `exact`, `other_grade`, or `raw`. Thus raw-array PSA 10 listings can return to the exact primary display, PSA 9 remains secondary, and genuinely ungraded rows remain raw/context-only. No non-exact row can enter Current Market Context or valuation.
+
+Added regression coverage for raw-array PSA 10, PSA 9, and ungraded live records. Validation: Cardsight adapter, decision-card, and Current Market Context tests passed 143/143; `pnpm run check` passed; production build passed with the existing large-bundle warning; and `git diff --check` passed. No database writes, migrations, seeds, destructive operations, publication, auto-publish, or public GitHub push.
+
 ## 2026-12-12 13:45 EST — Cardsight exact-grade marketplace filtering
 
 The user clarified that Cardsight.ai’s website grade dropdown should match the sandbox behavior. The sandbox now sends only the exact selected grading-company and grade marketplace partition through the primary Cardsight route, visual-review, Current Market Context, and valuation pipeline. For a PSA 10 target, PSA 10 rows remain primary; PSA 9, BGS 10, raw, and other non-exact rows cannot enter primary source analysis. Broader rows are retained in `broaderActiveListings` and shown only in a clearly labeled expandable “Other grades / raw marketplace context” section for audit visibility.

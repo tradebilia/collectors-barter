@@ -220,6 +220,17 @@ function matchingGradeCompanyGroups(groups: JsonRecord[], targetCompany: string,
   });
 }
 
+function cardsightRawListingGrade(record: JsonRecord): { company: string; grade: string } {
+  const company = text(record.certification_company ?? record.certificationCompany ?? record.grading_company ?? record.gradingCompany ?? record.grader ?? record.company);
+  const explicitGrade = text(record.grade ?? record.grade_value ?? record.gradeValue);
+  const title = text(record.title);
+  const recognizedCompany = company || (title.match(/\b(PSA|BGS|SGC|CGC|TAG|ISA)\b/i)?.[1] ?? '');
+  const grade = explicitGrade || (recognizedCompany
+    ? title.match(new RegExp(`\\b${recognizedCompany}\\b(?:\\s+(?:GEM\\s+MT|GEM\\s+MINT|MINT|NM[- ]MT|EX[- ]MT))?\\s*(\\d+(?:\\.\\d+)?)\\b`, 'i'))?.[1] ?? ''
+    : '');
+  return { company: recognizedCompany, grade };
+}
+
 export function flattenCardsightPricing(payload: JsonRecord | null, input: Pick<CardsightLookupInput, 'grade' | 'certificationCompany'>) {
   const targetCompany = text(input.certificationCompany);
   const targetGrade = text(input.grade);
@@ -301,6 +312,9 @@ export function flattenCardsightMarketplace(payload: JsonRecord | null, input: P
       [{ company: '', grade: '', gradeId: null, records: asRecords(asRecord(payload?.raw).records), partition: 'raw' as const }]),
   ].filter((group) => group.partition === 'exact' || !exactKeys.has(`${normalize(group.company)}|${normalizeGrade(group.grade)}`));
   return groups.flatMap(({ company, grade, gradeId, records }) => records.map((record) => {
+    const rawListingGrade = company || grade ? { company, grade } : cardsightRawListingGrade(record);
+    const listingCompany = rawListingGrade.company;
+    const listingGrade = rawListingGrade.grade;
     const money = cardsightCurrency(record.currency);
     return ({
     ...record,
@@ -319,13 +333,13 @@ export function flattenCardsightMarketplace(payload: JsonRecord | null, input: P
     bidCount: Number.isFinite(Number(record.bid_count)) ? Number(record.bid_count) : null,
     parallelId: text(record.parallel_id) || null,
     parallelName: text(record.parallel_name) || null,
-    certificationCompany: company || null,
-    grade: grade || null,
+    certificationCompany: listingCompany || null,
+    grade: listingGrade || null,
     gradeId,
-    cardsightGradePartition: targetIsGraded && company && grade
-      ? (normalize(company) === normalize(targetCompany) && normalizeGrade(grade) === normalizeGrade(targetGrade) ? 'exact' : 'other_grade')
+    cardsightGradePartition: targetIsGraded && listingCompany && listingGrade
+      ? (normalize(listingCompany) === normalize(targetCompany) && normalizeGrade(listingGrade) === normalizeGrade(targetGrade) ? 'exact' : 'other_grade')
       : 'raw',
-    contextOnlyReason: targetIsGraded && !(normalize(company) === normalize(targetCompany) && normalizeGrade(grade) === normalizeGrade(targetGrade))
+    contextOnlyReason: targetIsGraded && !(normalize(listingCompany) === normalize(targetCompany) && normalizeGrade(listingGrade) === normalize(targetGrade))
       ? 'Cardsight.ai returned this live listing outside the target grading-company/grade partition; retained for market context only.'
       : null,
     completed: false,

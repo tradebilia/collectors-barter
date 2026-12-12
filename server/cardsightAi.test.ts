@@ -132,16 +132,22 @@ describe('Cardsight.ai Test AI adapter', () => {
 
   it('retains raw and other-grade live listings as visible context without confusing them with the exact target grade', () => {
     const listings = flattenCardsightMarketplace({
-      raw: { records: [{ title: 'Raw live listing', price: 40, currency: 'USD', listing_type: 'fixed' }] },
+      raw: { records: [
+        { title: 'Raw live listing', price: 40, currency: 'USD', listing_type: 'fixed' },
+        { title: '1985 Topps Mark McGwire PSA 10 live listing', price: 6500, currency: 'USD', listing_type: 'fixed' },
+        { title: '1985 Topps Mark McGwire PSA 9 live listing', price: 1200, currency: 'USD', listing_type: 'fixed' },
+      ] },
       graded: [{ company_name: 'PSA', grades: [
         { grade_value: '10', grade_id: 'psa-10', records: [{ title: 'PSA 10 live listing', price: 6500, currency: null, listing_type: 'fixed' }] },
         { grade_value: '9', grade_id: 'psa-9', records: [{ title: 'PSA 9 live listing', price: 1200, currency: 'USD', listing_type: 'auction' }] },
       ] }],
     }, gradedSportsCard);
 
-    expect(listings).toHaveLength(3);
+    expect(listings).toHaveLength(5);
     expect(listings.find((listing) => listing.title === 'PSA 10 live listing')).toMatchObject({ cardsightGradePartition: 'exact', contextOnlyReason: null, currency: 'USD', currencyBasis: 'provider_usd_default' });
-    expect(listings.filter((listing) => listing.cardsightGradePartition !== 'exact')).toHaveLength(2);
+    expect(listings.find((listing) => listing.title.includes('PSA 10 live listing') && listing.title.startsWith('1985'))).toMatchObject({ cardsightGradePartition: 'exact', certificationCompany: 'PSA', grade: '10' });
+    expect(listings.find((listing) => listing.title.includes('PSA 9 live listing') && listing.title.startsWith('1985'))).toMatchObject({ cardsightGradePartition: 'other_grade', certificationCompany: 'PSA', grade: '9' });
+    expect(listings.filter((listing) => listing.cardsightGradePartition !== 'exact')).toHaveLength(3);
     expect(listings.filter((listing) => listing.cardsightGradePartition !== 'exact').every((listing) => listing.contextOnlyReason)).toBe(true);
   });
 
