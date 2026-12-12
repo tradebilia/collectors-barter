@@ -1,0 +1,55 @@
+{
+  "card": {
+    "id": "47794976-a3f5-4f8f-a585-833f5fba60ea",
+    "name": "Mark McGwire",
+    "release_name": "Topps",
+    "release_year": "1985",
+    "number": "401"
+  },
+  "query": {
+    "grade_id": "4c004b81-2c7d-4d29-b69a-dc8d2f477aeb",
+    "period": "90d",
+    "listing_type": "both",
+    "limit": 500
+  },
+  "raw": { "records": [] },
+  "graded": [
+    {
+      "company_name": "PSA",
+      "grades": [
+        {
+          "grade_value": "10",
+          "grade_id": "4c004b81-2c7d-4d29-b69a-dc8d2f477aeb",
+          "count": 15,
+          "records": [
+            { "id": "mcgwire-psa10-01", "title": "1985 Topps Mark McGwire #401 PSA 10", "price": 5501, "date": "2026-12-03", "source": "ebay", "listing_type": "auction", "url": "https://showme.cards/listing/mcgwire-psa10-01" },
+            { "id": "mcgwire-psa10-02", "title": "1985 Topps Mark McGwire #401 PSA 10", "price": 31100, "date": "2026-11-24", "source": "ebay", "listing_type": "auction", "url": "https://showme.cards/listing/mcgwire-psa10-02" },
+            { "id": "mcgwire-psa10-03", "title": "1985 Topps Mark McGwire #401 PSA 10", "price": 4920, "date": "2026-11-14", "source": "ebay", "listing_type": "auction", "url": "https://showme.cards/listing/mcgwire-psa10-03" },
+            { "id": "mcgwire-psa10-04", "title": "1985 Topps Mark McGwire #401 PSA 10", "price": 5300, "date": "2026-10-31", "source": "ebay", "listing_type": "auction", "url": "https://showme.cards/listing/mcgwire-psa10-04" },
+            { "id": "mcgwire-psa10-05", "title": "1985 Topps Mark McGwire #401 PSA 10", "price": 5349, "date": "2026-10-20", "source": "ebay", "listing_type": "auction", "url": "https://showme.cards/listing/mcgwire-psa10-05" },
+            { "id": "mcgwire-psa10-06", "title": "1985 Topps Mark McGwire #401 PSA 10", "price": 6500, "date": "2026-09-15", "source": "fanatics", "listing_type": "auction", "url": "https://showme.cards/listing/mcgwire-psa10-06" },
+            { "id": "mcgwire-psa10-07", "title": "1985 Topps Mark McGwire #401 PSA 10", "price": 30000, "date": "2026-12-01", "source": "ebay", "listing_type": "fixed", "url": "https://showme.cards/listing/mcgwire-psa10-07" },
+            { "id": "mcgwire-psa10-08", "title": "1985 Topps Mark McGwire #401 PSA 10", "price": 6500, "date": "2026-11-29", "source": "fanatics", "listing_type": "fixed", "url": "https://showme.cards/listing/mcgwire-psa10-08" },
+            { "id": "mcgwire-psa10-09", "title": "1985 Topps Mark McGwire #401 PSA 10", "price": 31000, "date": "2026-11-21", "source": "ebay", "listing_type": "fixed", "url": "https://showme.cards/listing/mcgwire-psa10-09" },
+            { "id": "mcgwire-psa10-10", "title": "1985 Topps Mark McGwire #401 PSA 10", "price": 5775, "date": "2026-11-10", "source": "ebay", "listing_type": "fixed", "url": "https://showme.cards/listing/mcgwire-psa10-10" },
+            { "id": "mcgwire-psa10-11", "title": "1985 Topps Mark McGwire #401 PSA 10", "price": 5995, "date": "2026-10-29", "source": "ebay", "listing_type": "fixed", "url": "https://showme.cards/listing/mcgwire-psa10-11" },
+            { "id": "mcgwire-psa10-12", "title": "1985 Topps Mark McGwire #401 PSA 10", "price": 15000, "date": "2026-10-18", "source": "ebay", "listing_type": "fixed", "url": "https://showme.cards/listing/mcgwire-psa10-12" },
+            { "id": "mcgwire-psa10-13", "title": "1985 Topps Mark McGwire #401 PSA 10", "price": 7995, "date": "2026-10-06", "source": "ebay", "listing_type": "fixed", "url": "https://showme.cards/listing/mcgwire-psa10-13" },
+            { "id": "mcgwire-psa10-14", "title": "1985 Topps Mark McGwire #401 PSA 10", "price": 15000, "date": "2026-09-27", "source": "ebay", "listing_type": "fixed", "url": "https://showme.cards/listing/mcgwire-psa10-14" },
+            { "id": "mcgwire-psa10-15", "title": "1985 Topps Mark McGwire #401 PSA 10", "price": 6320, "date": "2026-09-21", "source": "ebay", "listing_type": "fixed", "url": "https://showme.cards/listing/mcgwire-psa10-15" }
+          ]
+        },
+        {
+          "grade_value": "9",
+          "grade_id": "sanitized-psa-9",
+          "records": [{ "id": "excluded-psa9", "title": "1985 Topps Mark McGwire #401 PSA 9", "price": 1200, "date": "2026-11-01", "source": "ebay", "listing_type": "auction", "url": "https://showme.cards/listing/excluded-psa9" }]
+        }
+      ]
+    },
+    {
+      "company_name": "BGS",
+      "grades": [{ "grade_value": "10", "grade_id": "sanitized-bgs-10", "records": [{ "id": "excluded-bgs10", "title": "1985 Topps Mark McGwire #401 BGS 10", "price": 2200, "date": "2026-11-01", "source": "ebay", "listing_type": "auction", "url": "https://showme.cards/listing/excluded-bgs10" }] }]
+    }
+  ],
+  "meta": { "total_records": 15 }
+}

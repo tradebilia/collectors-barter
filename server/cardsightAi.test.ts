@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   buildCardsightCatalogQuery,
+  buildCardsightMarketplaceParams,
+  buildCardsightPricingParams,
+  cardsightGradeIdForTarget,
   cardsightGradePartitionMessage,
   flattenCardsightMarketplace,
   flattenCardsightPricing,
@@ -9,6 +13,14 @@ import {
   selectCardsightParallel,
   splitCardsightMarketplacePartitions,
 } from './cardsightAi';
+
+const markMcgwirePsa10Pricing = JSON.parse(readFileSync(new URL('./fixtures/cardsight-mark-mcgwire-psa10-90d.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+const markMcgwirePsa10 = {
+  title: '1985 Topps Mark McGwire #401 PSA 10',
+  category: 'sports_cards',
+  grade: '10',
+  certificationCompany: 'PSA',
+};
 
 const gradedSportsCard = {
   title: '1989 Upper Deck Ken Griffey Jr. #1 PSA 10',
@@ -97,6 +109,31 @@ describe('Cardsight.ai Test AI adapter', () => {
 
     expect(sales).toHaveLength(1);
     expect(sales[0]).toMatchObject({ title: 'PSA 10 auction', certificationCompany: 'PSA', grade: '10', completed: true, saleStatus: 'completed', currency: 'USD', currencyBasis: 'provider_usd_default' });
+  });
+
+  it('resolves the provider grade UUID instead of inferring the grade from listing titles', () => {
+    expect(cardsightGradeIdForTarget(markMcgwirePsa10Pricing, markMcgwirePsa10)).toBe('4c004b81-2c7d-4d29-b69a-dc8d2f477aeb');
+  });
+
+  it('builds bounded exact-grade pricing and marketplace requests without silently broadening a graded lookup', () => {
+    const gradeId = '4c004b81-2c7d-4d29-b69a-dc8d2f477aeb';
+    const pricing = buildCardsightPricingParams(null, gradeId);
+    expect(Object.fromEntries(pricing)).toMatchObject({ period: '90d', listing_type: 'both', limit: '500', parallel_id: 'null', grade_id: gradeId });
+    const marketplace = buildCardsightMarketplaceParams(null, gradeId);
+    expect(Object.fromEntries(marketplace)).toMatchObject({ listing_type: 'both', limit: '500', parallel_id: 'null', grade_id: gradeId });
+    expect(buildCardsightPricingParams(null).has('grade_id')).toBe(false);
+  });
+
+  it('reproduces the Cardsight website PSA 10 90-day result set as 15 exact, deduplicated records', () => {
+    const sales = flattenCardsightPricing(markMcgwirePsa10Pricing, markMcgwirePsa10);
+    expect(sales).toHaveLength(15);
+    expect(new Set(sales.map((sale) => sale.url)).size).toBe(15);
+    expect(sales.every((sale) => sale.certificationCompany === 'PSA' && sale.grade === '10' && sale.gradeId === '4c004b81-2c7d-4d29-b69a-dc8d2f477aeb')).toBe(true);
+    expect(sales.filter((sale) => sale.completed)).toHaveLength(6);
+    expect(sales.filter((sale) => !sale.completed)).toHaveLength(9);
+    expect(sales.filter((sale) => sale.completed).every((sale) => sale.listingType === 'auction' && sale.priceBasis === 'realized')).toBe(true);
+    expect(sales.filter((sale) => !sale.completed).every((sale) => sale.listingType === 'fixed' && sale.priceSemantics.includes('never a deterministic valuation input'))).toBe(true);
+    expect(sales.some((sale) => sale.title.includes('PSA 9') || sale.title.includes('BGS'))).toBe(false);
   });
 
   it('treats numeric grade formatting such as 10.00 and 10 as equivalent', () => {
@@ -195,5 +232,9 @@ describe('Cardsight.ai Test AI adapter', () => {
     expect(source).toContain('pricingTimeseriesDetails: pricingTimeseries.payload');
     expect(source).toContain('marketplaceDetails: marketplace.payload');
     expect(source).toContain('populationDetails: population.payload');
+    expect(source).toContain("const PRICING_PERIOD = '90d'");
+    expect(source).toContain("parallelParams.set('grade_id', providerGradeId)");
+    expect(source).toContain("timeseriesParams.set('grade_id', providerGradeId)");
+    expect(source).toContain('const providerGradeId = cardsightGradeIdForTarget(marketplace.payload, input)');
   });
 });

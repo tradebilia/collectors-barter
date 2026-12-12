@@ -22,8 +22,9 @@ type CardsightIdentity = {
 
 const API_BASE = 'https://api.cardsight.ai/v1';
 const CATALOG_LIMIT = 5;
-const PRICING_LIMIT = 100;
-const MARKETPLACE_LIMIT = 100;
+const PRICING_LIMIT = 500;
+const MARKETPLACE_LIMIT = 500;
+const PRICING_PERIOD = '90d' as const;
 const PRICING_PERIODS = 12;
 const PRICING_TIMESERIES_INTERVAL = 'monthly' as const;
 
@@ -218,6 +219,29 @@ function matchingGradeCompanyGroups(groups: JsonRecord[], targetCompany: string,
       ? [{ company: text(group.company_name), grade: text(gradeGroup.grade_value), gradeId: text(gradeGroup.grade_id) || null, records: asRecords(gradeGroup.records) }]
       : []);
   });
+}
+
+export function cardsightGradeIdForTarget(
+  payload: JsonRecord | null,
+  input: Pick<CardsightLookupInput, 'grade' | 'certificationCompany'>,
+): string | null {
+  const targetCompany = text(input.certificationCompany);
+  const targetGrade = text(input.grade);
+  return matchingGradeCompanyGroups(asRecords(payload?.graded), targetCompany, targetGrade)[0]?.gradeId ?? null;
+}
+
+export function buildCardsightPricingParams(parallelId: string | null, gradeId?: string | null): URLSearchParams {
+  const params = new URLSearchParams({ period: PRICING_PERIOD, listing_type: 'both', limit: String(PRICING_LIMIT) });
+  params.set('parallel_id', parallelId ?? 'null');
+  if (gradeId) params.set('grade_id', gradeId);
+  return params;
+}
+
+export function buildCardsightMarketplaceParams(parallelId: string | null, gradeId?: string | null): URLSearchParams {
+  const params = new URLSearchParams({ listing_type: 'both', limit: String(MARKETPLACE_LIMIT) });
+  params.set('parallel_id', parallelId ?? 'null');
+  if (gradeId) params.set('grade_id', gradeId);
+  return params;
 }
 
 function cardsightRawListingGrade(record: JsonRecord): { company: string; grade: string } {
@@ -427,23 +451,36 @@ export async function lookupCardsightAi(input: CardsightLookupInput) {
     return { status: 'review_required' as LookupStatus, request, candidates, selected, detail: detail.payload, parallel, sales: [], activeListings: [], population: null, messages: [`The listing specifies variant / parallel “${request.identity.variant}”, but it did not resolve to a Cardsight.ai parallel. No price, active-market, or population data was requested.`], raw: { catalog: catalog.payload, detail: detail.payload, pricing: null, marketplace: null, population: null } };
   }
 
-  const parallelParams = new URLSearchParams({ period: '1y', listing_type: 'both', limit: String(PRICING_LIMIT) });
+  const parallelParams = buildCardsightPricingParams(null);
   const timeseriesParams = new URLSearchParams({ interval: PRICING_TIMESERIES_INTERVAL, periods: String(PRICING_PERIODS), listing_type: 'both' });
-  const marketplaceParams = new URLSearchParams({ listing_type: 'both', limit: String(MARKETPLACE_LIMIT) });
+  const marketplaceParams = buildCardsightMarketplaceParams(null);
   if (parallel.status === 'base') {
-    parallelParams.set('parallel_id', 'null');
     timeseriesParams.set('parallel_id', 'null');
-    marketplaceParams.set('parallel_id', 'null');
   } else if (parallel.id) {
     parallelParams.set('parallel_id', parallel.id);
     timeseriesParams.set('parallel_id', parallel.id);
     marketplaceParams.set('parallel_id', parallel.id);
   }
 
-  const [pricing, pricingTimeseries, marketplace, population] = await Promise.all([
+  // Cardsight's unfiltered pricing response can omit a populated grade group
+  // when the card has many rows. Resolve the provider grade UUID from the
+  // marketplace partition, then use the documented exact grade_id filter so
+  // pricing matches the provider website's grade dropdown.
+  const marketplace = await apiGet(`/marketplace/${encodeURIComponent(cardId)}?${marketplaceParams.toString()}`, apiKey);
+  const providerGradeId = cardsightGradeIdForTarget(marketplace.payload, input);
+  if (providerGradeId) {
+    parallelParams.set('grade_id', providerGradeId);
+    timeseriesParams.set('grade_id', providerGradeId);
+  }
+  // Keep the broad marketplace response for the existing raw/other-grade
+  // audit partitions, but also make the exact provider-grade request so the
+  // live endpoint follows the same dropdown contract as pricing.
+  const marketplaceExact = providerGradeId
+    ? await apiGet(`/marketplace/${encodeURIComponent(cardId)}?${buildCardsightMarketplaceParams(parallel.status === 'base' ? null : parallel.id, providerGradeId).toString()}`, apiKey)
+    : marketplace;
+  const [pricing, pricingTimeseries, population] = await Promise.all([
     apiGet(`/pricing/${encodeURIComponent(cardId)}?${parallelParams.toString()}`, apiKey),
     apiGet(`/pricing/${encodeURIComponent(cardId)}/timeseries?${timeseriesParams.toString()}`, apiKey),
-    apiGet(`/marketplace/${encodeURIComponent(cardId)}?${marketplaceParams.toString()}`, apiKey),
     apiGet(`/population/card/${encodeURIComponent(cardId)}`, apiKey),
   ]);
   const sales = flattenCardsightPricing(pricing.payload, input);
@@ -453,20 +490,23 @@ export async function lookupCardsightAi(input: CardsightLookupInput) {
     ...extractProviderMessages(pricing.payload),
     ...extractProviderMessages(pricingTimeseries.payload),
     ...extractProviderMessages(marketplace.payload),
+    ...extractProviderMessages(marketplaceExact.payload),
   ];
   const messages = [
     'Cardsight.ai pricing endpoint auction records are completed transactions reported as what buyers actually paid; after Tradebilia identity, grade/company, recency, duplicate, currency, financial, and visual safeguards they may support sandbox valuation. Pricing fixed / Buy-It-Now records and marketplace endpoint listings are asking-price context only.',
     parallel.status === 'base' ? 'The listing has no declared variant / parallel, so this lookup is limited to the provider base-card partition.' : `The lookup is limited to the exact provider parallel: ${parallel.name}.`,
+    providerGradeId ? `Pricing and time-series are filtered to the exact Cardsight.ai ${text(input.certificationCompany)} ${text(input.grade)} provider grade partition.` : null,
     pricing.error ? `Pricing request: ${pricing.error}` : null,
     gradePartitionMessage,
     pricingTimeseries.error ? `Pricing time-series request: ${pricingTimeseries.error}` : null,
     marketplace.error ? `Active-market request: ${marketplace.error}` : null,
+    marketplaceExact.error ? `Exact active-market grade request: ${marketplaceExact.error}` : null,
     population.error ? `Population request: ${population.error}` : null,
     ...providerMessages,
   ].filter((message): message is string => Boolean(message));
 
   return {
-    status: pricing.error && pricingTimeseries.error && marketplace.error && population.error ? 'partial' as LookupStatus : 'success' as LookupStatus,
+    status: pricing.error && pricingTimeseries.error && marketplace.error && marketplaceExact.error && population.error ? 'partial' as LookupStatus : 'success' as LookupStatus,
     request,
     candidates,
     selected,
@@ -478,9 +518,10 @@ export async function lookupCardsightAi(input: CardsightLookupInput) {
     pricingDetails: pricing.payload,
     pricingTimeseriesDetails: pricingTimeseries.payload,
     marketplaceDetails: marketplace.payload,
+    marketplaceExactDetails: marketplaceExact.payload,
     populationDetails: population.payload,
     messages,
-    raw: { catalog: catalog.payload, detail: detail.payload, pricing: pricing.payload, pricingTimeseries: pricingTimeseries.payload, marketplace: marketplace.payload, population: population.payload },
-    diagnostics: { pricingStatus: pricing.status, pricingTimeseriesStatus: pricingTimeseries.status, marketplaceStatus: marketplace.status, populationStatus: population.status, pricingLimit: PRICING_LIMIT, marketplaceLimit: MARKETPLACE_LIMIT, pricingPeriods: PRICING_PERIODS },
+    raw: { catalog: catalog.payload, detail: detail.payload, pricing: pricing.payload, pricingTimeseries: pricingTimeseries.payload, marketplace: marketplace.payload, marketplaceExact: marketplaceExact.payload, population: population.payload },
+    diagnostics: { pricingStatus: pricing.status, pricingTimeseriesStatus: pricingTimeseries.status, marketplaceStatus: marketplace.status, marketplaceExactStatus: marketplaceExact.status, populationStatus: population.status, pricingLimit: PRICING_LIMIT, marketplaceLimit: MARKETPLACE_LIMIT, pricingPeriods: PRICING_PERIODS },
   };
 }
