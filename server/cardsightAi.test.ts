@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildCardsightCatalogQuery,
   cardsightGradePartitionMessage,
+  flattenCardsightMarketplace,
   flattenCardsightPricing,
   getCardsightApiKey,
   rankCardsightCatalogCandidates,
@@ -111,6 +112,21 @@ describe('Cardsight.ai Test AI adapter', () => {
     }, {});
     expect(sales[0]).toMatchObject({ completed: false, saleStatus: 'active' });
     expect(sales[0]?.priceSemantics).toContain('context only');
+  });
+
+  it('retains raw and other-grade live listings as visible context without confusing them with the exact target grade', () => {
+    const listings = flattenCardsightMarketplace({
+      raw: { records: [{ title: 'Raw live listing', price: 40, currency: 'USD', listing_type: 'fixed' }] },
+      graded: [{ company_name: 'PSA', grades: [
+        { grade_value: '10', grade_id: 'psa-10', records: [{ title: 'PSA 10 live listing', price: 6500, currency: null, listing_type: 'fixed' }] },
+        { grade_value: '9', grade_id: 'psa-9', records: [{ title: 'PSA 9 live listing', price: 1200, currency: 'USD', listing_type: 'auction' }] },
+      ] }],
+    }, gradedSportsCard);
+
+    expect(listings).toHaveLength(3);
+    expect(listings.find((listing) => listing.title === 'PSA 10 live listing')).toMatchObject({ cardsightGradePartition: 'exact', contextOnlyReason: null });
+    expect(listings.filter((listing) => listing.cardsightGradePartition !== 'exact')).toHaveLength(2);
+    expect(listings.filter((listing) => listing.cardsightGradePartition !== 'exact').every((listing) => listing.contextOnlyReason)).toBe(true);
   });
 
   it('explains when the exact card has pricing data but no records in the requested grade partition', () => {

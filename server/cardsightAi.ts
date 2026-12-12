@@ -269,13 +269,28 @@ export function cardsightGradePartitionMessage(payload: JsonRecord | null, input
   return `Cardsight.ai grade partition: the exact catalog card was found and ${rawCount} pricing records were returned, but none matched ${targetCompany} ${targetGrade}. Available ${targetCompany} grades in this response: ${available}. Other grades and raw/fixed-price records were withheld.`;
 }
 
-function flattenCardsightMarketplace(payload: JsonRecord | null, input: Pick<CardsightLookupInput, 'grade' | 'certificationCompany'>) {
+export function flattenCardsightMarketplace(payload: JsonRecord | null, input: Pick<CardsightLookupInput, 'grade' | 'certificationCompany'>) {
   const targetCompany = text(input.certificationCompany);
   const targetGrade = text(input.grade);
   const targetIsGraded = Boolean(targetCompany && targetGrade);
-  const groups = targetIsGraded
+  // The marketplace endpoint is a source-visibility endpoint. Unlike completed
+  // sale admission, it should not hide the provider's raw and other-grade live
+  // listings merely because the target is graded. Keep the exact target grade
+  // identifiable, but retain the broader returned market as context-only data.
+  const exactGroups = targetIsGraded
     ? matchingGradeCompanyGroups(asRecords(payload?.graded), targetCompany, targetGrade)
-    : [{ company: '', grade: '', gradeId: null, records: asRecords(asRecord(payload?.raw).records) }];
+    : [];
+  const exactKeys = new Set(exactGroups.map((group) => `${normalize(group.company)}|${normalizeGrade(group.grade)}`));
+  const groups = [
+    ...exactGroups.map((group) => ({ ...group, partition: 'exact' as const })),
+    ...(targetIsGraded ? asRecords(payload?.graded).flatMap((companyGroup) =>
+      asRecords(companyGroup.grades).map((gradeGroup) => ({
+        company: text(companyGroup.company_name), grade: text(gradeGroup.grade_value), gradeId: text(gradeGroup.grade_id) || null,
+        records: asRecords(gradeGroup.records), partition: 'other_grade' as const,
+      }))) : []),
+    ...(targetIsGraded ? [{ company: '', grade: '', gradeId: null, records: asRecords(asRecord(payload?.raw).records), partition: 'raw' as const }] :
+      [{ company: '', grade: '', gradeId: null, records: asRecords(asRecord(payload?.raw).records), partition: 'raw' as const }]),
+  ].filter((group) => group.partition === 'exact' || !exactKeys.has(`${normalize(group.company)}|${normalizeGrade(group.grade)}`));
   return groups.flatMap(({ company, grade, gradeId, records }) => records.map((record) => ({
     ...record,
     sourceId: 'cardsight_ai',
@@ -295,6 +310,12 @@ function flattenCardsightMarketplace(payload: JsonRecord | null, input: Pick<Car
     certificationCompany: company || null,
     grade: grade || null,
     gradeId,
+    cardsightGradePartition: targetIsGraded && company && grade
+      ? (normalize(company) === normalize(targetCompany) && normalizeGrade(grade) === normalizeGrade(targetGrade) ? 'exact' : 'other_grade')
+      : 'raw',
+    contextOnlyReason: targetIsGraded && !(normalize(company) === normalize(targetCompany) && normalizeGrade(grade) === normalizeGrade(targetGrade))
+      ? 'Cardsight.ai returned this live listing outside the target grading-company/grade partition; retained for market context only.'
+      : null,
     completed: false,
     saleStatus: 'active' as const,
     priceBasis: 'unknown' as const,
