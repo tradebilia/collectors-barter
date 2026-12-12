@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildCardsightCatalogQuery,
+  cardsightGradePartitionMessage,
   flattenCardsightPricing,
   getCardsightApiKey,
   rankCardsightCatalogCandidates,
@@ -96,12 +97,35 @@ describe('Cardsight.ai Test AI adapter', () => {
     expect(sales[0]).toMatchObject({ title: 'PSA 10 auction', certificationCompany: 'PSA', grade: '10', completed: true, saleStatus: 'completed' });
   });
 
+  it('treats numeric grade formatting such as 10.00 and 10 as equivalent', () => {
+    const sales = flattenCardsightPricing({
+      graded: [{ company_name: 'PSA', grades: [{ grade_value: '10', grade_id: 'psa-10', records: [{ title: 'PSA 10 auction', listing_type: 'auction' }] }] }],
+    }, { grade: '10.00', certificationCompany: 'PSA' });
+    expect(sales).toHaveLength(1);
+    expect(sales[0]?.grade).toBe('10');
+  });
+
   it('labels fixed-price records as non-valuation asking-price context', () => {
     const sales = flattenCardsightPricing({
       raw: { records: [{ title: 'Buy it now', price: 100, date: '2026-09-01', source: 'ebay', listing_type: 'fixed' }] },
-    }, { title: 'Ungraded card', category: 'sports_cards' });
+    }, {});
     expect(sales[0]).toMatchObject({ completed: false, saleStatus: 'active' });
     expect(sales[0]?.priceSemantics).toContain('context only');
+  });
+
+  it('explains when the exact card has pricing data but no records in the requested grade partition', () => {
+    const message = cardsightGradePartitionMessage({
+      raw: { records: [{ title: 'Raw fixed-price record' }] },
+      graded: [{ company_name: 'PSA', grades: [
+        { grade_value: '6', records: [{}] },
+        { grade_value: '8', records: [{}] },
+        { grade_value: '9', records: [{}] },
+      ] }],
+    }, { grade: '10.00', certificationCompany: 'PSA' });
+    expect(message).toContain('exact catalog card was found');
+    expect(message).toContain('none matched PSA 10.00');
+    expect(message).toContain('Available PSA grades');
+    expect(cardsightGradePartitionMessage({ graded: [{ company_name: 'PSA', grades: [{ grade_value: '10', records: [{ title: 'PSA 10 sale' }] }] }] }, { grade: '10.00', certificationCompany: 'PSA' })).toBeNull();
   });
 
   it('only reads the configured Cardsight.ai key from server-side environment', () => {

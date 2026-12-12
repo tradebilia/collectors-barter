@@ -47,6 +47,7 @@ function extractCoverageRuntime(source: string) {
 
 describe('manual Test AI selector boundary', () => {
   const source = fs.readFileSync(path.resolve(import.meta.dirname, '../client/src/pages/TestAI.tsx'), 'utf8');
+  const evidenceReviewSource = fs.readFileSync(path.resolve(import.meta.dirname, '../client/src/components/test-ai/TestAiEvidenceReview.tsx'), 'utf8');
   const outcomeSource = fs.readFileSync(path.resolve(import.meta.dirname, '../client/src/components/test-ai/SourceRunOutcomeSummary.tsx'), 'utf8');
   const routerSource = fs.readFileSync(path.resolve(import.meta.dirname, './testAIRouter.ts'), 'utf8');
   const rankingDisplaySource = fs.readFileSync(path.resolve(import.meta.dirname, '../shared/testAiRankingDisplay.ts'), 'utf8');
@@ -751,6 +752,8 @@ describe('manual Test AI selector boundary', () => {
     expect(source).toContain('Full pricing details');
     expect(source).toContain("const contextPricing = (data?.context ?? []).filter((record: any) => record.sourceEndpoint === 'pricing');");
     expect(source).toContain('returned sale comps held as context pending visual or identity review');
+    expect(evidenceReviewSource).toContain('Exact catalog card found; no records matched the selected grade');
+    expect(evidenceReviewSource).toContain('Cardsight\\.ai grade partition:');
     expect(source).toContain('Pricing time series');
     expect(source).toContain('Full population details');
     expect(source).toContain('Full marketplace details');

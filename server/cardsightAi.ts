@@ -55,7 +55,9 @@ function normalizeCardNumber(value: unknown): string {
 }
 
 function normalizeGrade(value: unknown): string {
-  return normalize(value).replace(/\b(grade|gem|mint|near)\b/g, '').replace(/\s+/g, '');
+  const withoutGradeWords = text(value).toLowerCase().replace(/\b(grade|gem|mint|near)\b/g, '').trim();
+  if (/^\d+(?:\.\d+)?$/.test(withoutGradeWords)) return String(Number(withoutGradeWords));
+  return normalize(withoutGradeWords).replace(/\s+/g, '');
 }
 
 function parseDetails(itemDetails: string | null | undefined): JsonRecord {
@@ -253,6 +255,20 @@ export function flattenCardsightPricing(payload: JsonRecord | null, input: Pick<
   }));
 }
 
+export function cardsightGradePartitionMessage(payload: JsonRecord | null, input: Pick<CardsightLookupInput, 'grade' | 'certificationCompany'>): string | null {
+  const targetCompany = text(input.certificationCompany);
+  const targetGrade = text(input.grade);
+  if (!targetCompany || !targetGrade) return null;
+  const companyGroup = asRecords(payload?.graded).find((group) => normalize(group.company_name) === normalize(targetCompany));
+  if (!companyGroup) return `Cardsight.ai grade partition: the exact catalog card was found, but no ${targetCompany} graded pricing partition was returned for the selected ${targetGrade} grade. Other companies and raw records were withheld.`;
+  const availableGrades = asRecords(companyGroup.grades).map((gradeGroup) => text(gradeGroup.grade_value)).filter(Boolean);
+  const targetGradeHasRecords = asRecords(companyGroup.grades).some((gradeGroup) => normalizeGrade(text(gradeGroup.grade_value)) === normalizeGrade(targetGrade) && asRecords(gradeGroup.records).length > 0);
+  if (targetGradeHasRecords) return null;
+  const rawCount = asRecords(asRecord(payload?.raw).records).length;
+  const available = availableGrades.length ? availableGrades.join(', ') : 'none';
+  return `Cardsight.ai grade partition: the exact catalog card was found and ${rawCount} pricing records were returned, but none matched ${targetCompany} ${targetGrade}. Available ${targetCompany} grades in this response: ${available}. Other grades and raw/fixed-price records were withheld.`;
+}
+
 function flattenCardsightMarketplace(payload: JsonRecord | null, input: Pick<CardsightLookupInput, 'grade' | 'certificationCompany'>) {
   const targetCompany = text(input.certificationCompany);
   const targetGrade = text(input.grade);
@@ -367,6 +383,7 @@ export async function lookupCardsightAi(input: CardsightLookupInput) {
   ]);
   const sales = flattenCardsightPricing(pricing.payload, input);
   const activeListings = flattenCardsightMarketplace(marketplace.payload, input);
+  const gradePartitionMessage = cardsightGradePartitionMessage(pricing.payload, input);
   const providerMessages = [
     ...extractProviderMessages(pricing.payload),
     ...extractProviderMessages(pricingTimeseries.payload),
@@ -376,6 +393,7 @@ export async function lookupCardsightAi(input: CardsightLookupInput) {
     'Cardsight.ai pricing endpoint auction records are completed transactions reported as what buyers actually paid; after Tradebilia identity, grade/company, recency, duplicate, currency, financial, and visual safeguards they may support sandbox valuation. Pricing fixed / Buy-It-Now records and marketplace endpoint listings are asking-price context only.',
     parallel.status === 'base' ? 'The listing has no declared variant / parallel, so this lookup is limited to the provider base-card partition.' : `The lookup is limited to the exact provider parallel: ${parallel.name}.`,
     pricing.error ? `Pricing request: ${pricing.error}` : null,
+    gradePartitionMessage,
     pricingTimeseries.error ? `Pricing time-series request: ${pricingTimeseries.error}` : null,
     marketplace.error ? `Active-market request: ${marketplace.error}` : null,
     population.error ? `Population request: ${population.error}` : null,
