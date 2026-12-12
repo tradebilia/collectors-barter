@@ -94,8 +94,9 @@ export function isNonMaterialComicHolderLabelPresentationDifference(differences:
   if (!Array.isArray(differences) || differences.length === 0) return false;
   const records = differences.map(differenceRecord);
   const allReviewText = records.filter(Boolean).map((difference) => differenceText(difference!)).join(' ');
-  const aggregateIdentityEvidence = /(?:card|collectible|comic)\s+identity(?:\s+and\s+(?:grade|grader))?\s+(?:correspond|match|agree|is\s+unchanged)/i.test(allReviewText)
+  const aggregateIdentityEvidence = /(?:card|collectible|comic)\s+identity(?:\s+and\s+(?:grade|grader))?\s+(?:correspond|match|agree|is\s+unchanged|is\s+unaffected)/i.test(allReviewText)
     || /(?:same|matching|identical)\s+(?:year|player|card\s+number|details|information|label\s+(?:details|text)).{0,100}\bgrade\b/i.test(allReviewText)
+    || /(?:player|card\s+number|grade).{0,80}(?:consistent|match|agree|correspond)/i.test(allReviewText)
     || /(?:both|each|same).{0,60}(?:show|have|are|is).{0,40}(?:PSA|BGS|CGC|CBCS|SGC|graded|grade|grader)/i.test(allReviewText);
   let holderDifferenceFound = false;
   return records.every((difference) => {
@@ -107,8 +108,8 @@ export function isNonMaterialComicHolderLabelPresentationDifference(differences:
     if (!target || !candidate || !impact) return false;
     if (hasAffirmativeGradingConflict(target, candidate)) return false;
     const reviewText = differenceText(difference);
-    const presentationOnly = /(?:non[- ]material|soft|presentation|layout|appearance|framing|readab|design variation|minor label[- ](?:description|text|wording)|label\s+text\s+(?:differs?|difference)(?:\s+in\s+detail)?|(?:extra|additional)\s+descriptive\s+text)/i.test(reviewText);
-    const negatedIdentity = /(?:does\s+not\s+(?:affect|change|conflict\s+with)|(?:not|no)\s+(?:a\s+)?(?:collectible|comic|card)\s+identity\s+(?:difference|conflict)|no\s+(?:collectible|comic)\s+identity|no\s+(?:conflicting\s+)?(?:card|collectible|comic)\s+identity(?:\s+or\s+grade)?|no\s+conflict\s+with\s+(?:the\s+)?(?:visible\s+)?(?:card|collectible|comic)\s+identity|identity\s+(?:is\s+)?unchanged)/i.test(reviewText);
+    const presentationOnly = /(?:non[- ]material|soft|presentation|layout|appearance|framing|readab|design variation|minor label[- ](?:description|text|wording)|label\s+text\s+(?:differs?|difference)(?:\s+in\s+detail)?|(?:extra|additional)\s+descriptive\s+text|non[- ]conflicting\s+(?:descriptive\s+)?label\s+detail|additional\s+set\s+wording)/i.test(reviewText);
+    const negatedIdentity = /(?:does\s+not\s+(?:affect|change|conflict\s+with)|(?:not|no)\s+(?:a\s+)?(?:collectible|comic|card)\s+identity\s+(?:difference|conflict)|no\s+(?:collectible|comic)\s+identity|no\s+(?:conflicting\s+)?(?:card|collectible|comic)\s+identity(?:\s+or\s+grade)?|no\s+conflict\s+with\s+(?:the\s+)?(?:visible\s+)?(?:card|collectible|comic)\s+identity|identity\s+(?:is\s+)?(?:unchanged|unaffected))/i.test(reviewText);
     const identityCorresponds = /(?:card|collectible|comic)\s+identity(?:\s+and\s+(?:grade|grader))?\s+(?:correspond|match|agree|is\s+unchanged)/i.test(reviewText)
       || /(?:visible\s+)?(?:card|collectible|comic)(?:\s+and\s+its)?\s+identity\s+(?:correspond|match|agree|is\s+unchanged)/i.test(reviewText);
     const sportsCardCoreLabelMatch = /(?:grading\s+label|label\s+text|label\s+details?)/i.test(field)

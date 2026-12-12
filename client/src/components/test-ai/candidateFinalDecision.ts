@@ -419,10 +419,24 @@ function isAuthoritativeOriginalArtSoldValuation(row: CandidateDisplayRow, prici
     && !(row.valuationUse?.sourceAdmission?.blockerCodes ?? []).some((code: string) =>
       ['CATEGORY_IDENTITY_CONFLICT', 'UNIVERSAL_IDENTITY_CONFLICT', 'MATERIAL_IDENTITY_HOLD', 'VISUAL_MISMATCH'].includes(code));
 }
+function isStaleVisualOnlyHardHold(row: CandidateDisplayRow, visualOutcome: ReturnType<typeof adjudicateVisualDifferences>): boolean {
+  if (visualOutcome !== 'match') return false;
+  const reasonCodes = [
+    ...(row.valuationUse?.sourceAdmission?.blockerCodes ?? []),
+    ...(row.valuationUse?.use?.reasonCodes ?? []),
+  ];
+  const hasVisualBlocker = reasonCodes.some((code) => code === 'VISUAL_MISMATCH' || code === 'VISUAL_MATERIAL_CONFLICT')
+    || /visual (?:review|identity)|material .*visual .*conflict/i.test(hardExclusionReason(row));
+  const hasOtherBlocker = reasonCodes.some((code) => code !== 'VISUAL_MISMATCH' && code !== 'VISUAL_MATERIAL_CONFLICT');
+  return hasVisualBlocker && !hasOtherBlocker;
+}
 /** Presentation only. Call after the existing current-request ledger reconciliation. */
 export function candidateFinalDecision(row: CandidateDisplayRow): CandidateFinalDecision {
   const pricing = candidatePricingFact(row);
-  const visualOutcome = adjudicateVisualDifferences(row.visualDifferences);
+  const visualOutcome = row.visualReviewFinalDecision === 'match' || row.visualReviewFinalDecision === 'no_match' || row.visualReviewFinalDecision === 'inconclusive'
+    ? row.visualReviewFinalDecision
+    : adjudicateVisualDifferences(row.visualDifferences);
+  const staleVisualOnlyHardHold = isStaleVisualOnlyHardHold(row, visualOutcome);
   if (visualOutcome === 'no_match') {
     const difference = (Array.isArray(row.visualDifferences) ? row.visualDifferences : [])
       .find((entry: any) => entry && typeof entry === 'object' && adjudicateVisualDifferences([entry]) === 'no_match');
@@ -459,13 +473,19 @@ export function candidateFinalDecision(row: CandidateDisplayRow): CandidateFinal
     code: pricing.code,
     className: green,
   };
+  if (staleVisualOnlyHardHold && pricing.code === 'FINAL_HARD_EXCLUDED') return {
+    label: finalLabels.SOURCE_ELIGIBLE_NOT_SELECTED,
+    reason: 'The visual review is a match. The earlier visual-only hard-exclusion result was stale; this candidate remains available as confirmed matching evidence, subject to the separate valuation-selection rules.',
+    code: 'SOURCE_ELIGIBLE_NOT_SELECTED',
+    className: green,
+  };
   // A reconciled historic-market code must not hide a recorded hard exclusion.
   // This is especially important for title-inferred grading conflicts: they are
   // excluded before visual review and must never be presented as usable historic
   // context merely because an older-sale projection also exists on the row.
   const earlyReceipt = candidateExecutionReceipt(row);
-  const earlyHardHold = isHardCandidateDisplayException(row) || earlyReceipt?.hardExclusion === true
-    || row.evidenceDisposition === 'rejected_objective_conflict' || pricing.code === 'FINAL_HARD_EXCLUDED';
+  const earlyHardHold = !staleVisualOnlyHardHold && (isHardCandidateDisplayException(row) || earlyReceipt?.hardExclusion === true
+    || row.evidenceDisposition === 'rejected_objective_conflict' || pricing.code === 'FINAL_HARD_EXCLUDED');
   if (earlyHardHold) return { label: 'NOT USED — HARD EXCLUSION',
     reason: hardExclusionReason(row) || 'A recorded hard exclusion prevents this listing from entering valuation or market context.',
     code: pricing.code === 'FINAL_HARD_EXCLUDED' ? pricing.code : 'HARD_EXCLUDED', className: red };
@@ -486,8 +506,8 @@ export function candidateFinalDecision(row: CandidateDisplayRow): CandidateFinal
   const activeContext = isActiveMarketContext(row) && pricing.code !== 'CURRENT_SALES_PRIMARY';
   // The match branch must honor the same hard holds as the general context
   // branch, even when a final audit projection contains a stale visual match.
-  const activeHardHold = isHardCandidateDisplayException(row) || receipt?.hardExclusion === true
-    || row.evidenceDisposition === 'rejected_objective_conflict' || pricing.code === 'FINAL_HARD_EXCLUDED';
+  const activeHardHold = !staleVisualOnlyHardHold && (isHardCandidateDisplayException(row) || receipt?.hardExclusion === true
+    || row.evidenceDisposition === 'rejected_objective_conflict' || pricing.code === 'FINAL_HARD_EXCLUDED');
   if (activeContext && activeHardHold) return { label: 'NOT USED — HARD EXCLUSION',
     reason: hardExclusionReason(row) || 'A recorded hard exclusion prevents this listing from entering Current Market Context.',
     code: pricing.code === 'FINAL_HARD_EXCLUDED' ? pricing.code : 'HARD_EXCLUDED', className: red };

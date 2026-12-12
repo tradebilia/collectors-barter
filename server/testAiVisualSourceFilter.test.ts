@@ -2549,6 +2549,48 @@ describe("visual source filter", () => {
     expect(result.removedCount).toBe(0);
   });
 
+  it("uses the structured final decision as authoritative over presentation wording", () => {
+    const [match] = normalizeVisualSourceReviews({ reviews: [{
+      candidateIndex: 0,
+      finalDecision: "match",
+      verdict: "mismatch",
+      confidence: "high",
+      rationale: "Holder presentation differs; collectible identity is unaffected.",
+      visualDifferences: [{ field: "label", targetObservation: "standard label", candidateObservation: "additional set wording", impact: "presentation difference only" }],
+    }] }, 1);
+    expect(match).toMatchObject({ finalDecision: "match", verdict: "match" });
+
+    const [noMatch] = normalizeVisualSourceReviews({ reviews: [{
+      candidateIndex: 0,
+      finalDecision: "no_match",
+      verdict: "match",
+      confidence: "high",
+      rationale: "Presentation wording is similar, but the card number is different.",
+    }] }, 1);
+    expect(noMatch).toMatchObject({ finalDecision: "no_match", verdict: "mismatch" });
+
+    const [inconclusive] = normalizeVisualSourceReviews({ reviews: [{
+      candidateIndex: 0,
+      finalDecision: "inconclusive",
+      verdict: "match",
+      confidence: "low",
+      rationale: "The decisive identity evidence is obscured.",
+    }] }, 1);
+    expect(inconclusive).toMatchObject({ finalDecision: "inconclusive", verdict: "unreadable" });
+  });
+
+  it("fails closed when a live response contains a malformed final decision", () => {
+    const [review] = normalizeVisualSourceReviews({ reviews: [{
+      candidateIndex: 0,
+      finalDecision: "maybe",
+      verdict: "match",
+      confidence: "high",
+      rationale: "The response did not follow the final-decision contract.",
+    }] }, 1);
+    expect(review).toMatchObject({ verdict: "unreadable" });
+    expect(review.finalDecision).toBeUndefined();
+  });
+
   it("records that a graded-target mismatch requires a high-resolution retry", () => {
     expect(shouldReviewAdditionalVisualImages({
       imageCount: 1,

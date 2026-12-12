@@ -68,7 +68,7 @@ export function candidateDisplayKey(row: CandidateDisplayRow, scope: CandidateDi
   return JSON.stringify([identity.side, identity.sourceId, identity.runId, identity.occurrenceKey]);
 }
 
-const visualDecisionFields = ['visualExecution', 'visualReviewStatus', 'visualReviewRationale', 'visualReview', 'visualAudit', 'visualEvidence', 'visualDifferences', 'visualRequirement', 'evidenceDisposition', 'evidenceReasons'] as const;
+const visualDecisionFields = ['visualExecution', 'visualReviewStatus', 'visualReviewFinalDecision', 'visualReviewRationale', 'visualReview', 'visualAudit', 'visualEvidence', 'visualDifferences', 'visualRequirement', 'evidenceDisposition', 'evidenceReasons'] as const;
 function decisionOrder(row: CandidateDisplayRow): number[] {
   const receipt = row.visualExecution;
   const attempts = Array.isArray(receipt?.attempts) ? receipt.attempts : [];

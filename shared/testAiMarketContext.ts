@@ -27,6 +27,25 @@ export function isCurrentMarketContextSource(input: {
 type GradingContextHold = { kind: 'conflict' | 'review'; reason: string };
 const fieldKey = (value: unknown) => String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const bareValue = (value: unknown) => String(value ?? '').replace(/\s*\((?:detected|inferred)\s+(?:in|from)\s+title\)\s*$/i, '').trim();
+function authoritativeVisualDecision(row: CandidateDisplayRow): 'match' | 'no_match' | 'inconclusive' | null {
+  return row.visualReviewFinalDecision === 'match' || row.visualReviewFinalDecision === 'no_match' || row.visualReviewFinalDecision === 'inconclusive'
+    ? row.visualReviewFinalDecision
+    : null;
+}
+function hasStaleVisualOnlyHardHold(row: CandidateDisplayRow): boolean {
+  if (authoritativeVisualDecision(row) !== 'match' || row.valuationUse?.use?.code !== 'FINAL_HARD_EXCLUDED') return false;
+  const codes = [
+    ...(row.valuationUse?.sourceAdmission?.blockerCodes ?? []),
+    ...(row.valuationUse?.use?.reasonCodes ?? []),
+  ];
+  const nonVisualCodes = codes.filter((code) => !['VISUAL_MISMATCH', 'VISUAL_MATERIAL_CONFLICT'].includes(code));
+  const details = [
+    row.valuationUse?.sourceAdmission?.reason,
+    ...(row.valuationUse?.sourceAdmission?.reasonDetails ?? []),
+    ...(row.valuationUse?.use?.reasonDetails ?? []),
+  ].filter((value): value is string => typeof value === 'string');
+  return nonVisualCodes.length === 0 && /visual|material .*conflict/i.test(details.join(' '));
+}
 function gradingState(value: unknown): 'graded' | 'raw' | null {
   const text = bareValue(value);
   const boolean = metadataBooleanState(text);
@@ -90,7 +109,10 @@ export function currentMarketContextGradingHold(row: CandidateDisplayRow): Gradi
   const missing = requiredRows.some(comparison => comparison.status === 'unknown');
   const receipt = candidateExecutionReceipt(row);
   const audit = row.visualAudit;
-  const decidingVerdict = audit?.finalPass === 'high_resolution_retry' ? audit.retryVerdict
+  const decidingVerdict = authoritativeVisualDecision(row) === 'match' ? 'match'
+    : authoritativeVisualDecision(row) === 'no_match' ? 'mismatch'
+    : authoritativeVisualDecision(row) === 'inconclusive' ? 'unreadable'
+    : audit?.finalPass === 'high_resolution_retry' ? audit.retryVerdict
     : audit?.finalPass === 'initial' ? audit.initialVerdict : receipt?.identity?.reviewVerdict;
   const confirmed = hasActualVisualResponse(row) && receipt?.identity?.origin === 'visual'
     && receipt.identity.result === 'match' && decidingVerdict === 'match';
@@ -147,7 +169,9 @@ export function isConfirmedCurrentMarketVisualMatch(row: CandidateDisplayRow): b
     || receipt.identity.reviewVerdict !== 'match' || receipt.hardExclusion) return false;
   const last = receipt.attempts[receipt.attempts.length - 1];
   if (last?.outcome !== 'usable_review') return false;
-  if ([row.visualReviewStatus, row.visualIdentityResult].some(value => ['mismatch', 'rough_match', 'unreadable', 'manual_unknown'].includes(value))) return false;
+  const finalDecision = authoritativeVisualDecision(row);
+  if (finalDecision === 'no_match' || finalDecision === 'inconclusive') return false;
+  if (!finalDecision && [row.visualReviewStatus, row.visualIdentityResult].some(value => ['mismatch', 'rough_match', 'unreadable', 'manual_unknown'].includes(value))) return false;
   const audit = row.visualAudit;
   if (audit?.retryStatus === 'failed' || audit?.adjudicationStatus === 'unavailable') return false;
   if (audit?.finalPass === 'high_resolution_retry') {
@@ -187,9 +211,10 @@ export function isPositiveOriginalArtSoldContextPrice(row: CandidateDisplayRow):
     && /Original Art market-range context only/i.test(reasons);
 }
 function highScoreContextAdmission(row: CandidateDisplayRow) {
-  const hard = isHardCandidateDisplayException(row) || candidateExecutionReceipt(row)?.hardExclusion === true
+  const staleVisualOnlyHardHold = hasStaleVisualOnlyHardHold(row);
+  const hard = isHardCandidateDisplayException(row) || (candidateExecutionReceipt(row)?.hardExclusion === true && !staleVisualOnlyHardHold)
     || row.evidenceDisposition === 'rejected_objective_conflict'
-    || row.valuationUse?.use?.code === 'FINAL_HARD_EXCLUDED';
+    || (row.valuationUse?.use?.code === 'FINAL_HARD_EXCLUDED' && !staleVisualOnlyHardHold);
   const nonMaterialComicSignaturePresentation = fieldKey(row.category ?? row.identityApproval?.targetFields?.category) === 'comics'
     && isNonMaterialComicSignaturePresentationDifference(row.visualDifferences);
   const nonMaterialComicProtectiveSleeve = fieldKey(row.category ?? row.identityApproval?.targetFields?.category) === 'comics'
@@ -199,10 +224,13 @@ function highScoreContextAdmission(row: CandidateDisplayRow) {
   const nonMaterialGradedHolderPresentation = isNonMaterialGradedHolderPresentationDifference(row.visualDifferences);
   const nonMaterialComicPresentation = nonMaterialComicSignaturePresentation || nonMaterialComicProtectiveSleeve || nonMaterialComicUnlabeledClearHolder;
   const nonMaterialPresentation = nonMaterialComicPresentation || nonMaterialGradedHolderPresentation;
-  return highScoreVisualAdmission({ metadataMatchScore: row.metadataMatchScore, visualReviewStatus: nonMaterialPresentation ? 'unreadable' : row.visualReviewStatus,
-    strongVisualContradiction: (row.visualReviewStatus === 'mismatch' && !nonMaterialPresentation)
-      || (row.visualIdentityResult === 'mismatch' && !nonMaterialPresentation)
-      || hasStrongVisualContradiction(row.visualDifferences), existingHardSafeguard: hard });
+  const finalDecision = authoritativeVisualDecision(row);
+  return highScoreVisualAdmission({ metadataMatchScore: row.metadataMatchScore,
+    visualReviewStatus: finalDecision === 'match' ? 'match' : finalDecision === 'no_match' ? 'mismatch' : finalDecision === 'inconclusive' ? 'unreadable' : nonMaterialPresentation ? 'unreadable' : row.visualReviewStatus,
+    strongVisualContradiction: finalDecision === 'no_match'
+      || (!finalDecision && ((row.visualReviewStatus === 'mismatch' && !nonMaterialPresentation)
+        || (row.visualIdentityResult === 'mismatch' && !nonMaterialPresentation)
+        || hasStrongVisualContradiction(row.visualDifferences))), existingHardSafeguard: hard });
 }
 
 /** One cohort for cards, Run Summary and asking-price metrics. No image means
@@ -212,8 +240,9 @@ function highScoreContextAdmission(row: CandidateDisplayRow) {
 export function currentMarketContextAdmission(row: CandidateDisplayRow): CurrentMarketContextAdmission {
   const held: CurrentMarketContextAdmission = { eligible: false, basis: 'held' };
   if (!isCurrentMarketContextSource({ ...row, role: row.sourceRole ?? row.sourceRelevance?.role ?? row.role })
-    || ['CURRENT_SALES_PRIMARY', 'HISTORIC_MARKET_CONTEXT', 'FINAL_HARD_EXCLUDED'].includes(row.valuationUse?.use?.code)
-    || isHardCandidateDisplayException(row) || candidateExecutionReceipt(row)?.hardExclusion
+    || ['CURRENT_SALES_PRIMARY', 'HISTORIC_MARKET_CONTEXT'].includes(row.valuationUse?.use?.code)
+    || (row.valuationUse?.use?.code === 'FINAL_HARD_EXCLUDED' && !hasStaleVisualOnlyHardHold(row))
+    || isHardCandidateDisplayException(row) || (candidateExecutionReceipt(row)?.hardExclusion && !hasStaleVisualOnlyHardHold(row))
     || row.evidenceDisposition === 'rejected_objective_conflict'
     || row.evidenceDisposition === 'pre_vision_score_excluded') return held;
   const gradingHold = currentMarketContextGradingHold(row);

@@ -119,6 +119,8 @@ export type VisualEvidence = {
 };
 export type VisualSourceReview = {
   candidateIndex: number;
+  /** Authoritative identity decision; visualDifferences are evidence only. */
+  finalDecision?: "match" | "no_match" | "inconclusive";
   verdict: "match" | "rough_match" | "mismatch" | "unreadable";
   confidence: "high" | "medium" | "low";
   rationale: string;
@@ -701,6 +703,7 @@ export const VISUAL_REVIEW_PER_CANDIDATE_TIMEOUT_MS = 20_000;
 export const VISUAL_REVIEW_OVERALL_DEADLINE_MS = 120_000;
 
 const VERDICTS = new Set(["match", "rough_match", "mismatch", "unreadable"]);
+const FINAL_VISUAL_DECISIONS = new Set(["match", "no_match", "inconclusive"]);
 const CONFIDENCES = new Set(["high", "medium", "low"]);
 const RETRY_STATUSES = new Set(["not_needed", "performed", "failed"]);
 const ADJUDICATION_STATUSES = new Set(["confirmed", "unavailable"]);
@@ -1459,9 +1462,22 @@ export function normalizeVisualSourceReviews(
     ? (payload as any).reviews
     : [];
   return rows
-    .map((row: any) => ({
+    .map((row: any) => {
+      const hasFinalDecision = Object.prototype.hasOwnProperty.call(row ?? {}, "finalDecision");
+      const finalDecision = FINAL_VISUAL_DECISIONS.has(row?.finalDecision)
+        ? row.finalDecision as VisualSourceReview["finalDecision"]
+        : undefined;
+      // The live response schema requires finalDecision. The fallback keeps
+      // older deterministic fixtures readable, but an explicit malformed
+      // decision can never become a positive match.
+      const verdict = finalDecision === "match" ? "match"
+        : finalDecision === "no_match" ? "mismatch"
+        : finalDecision === "inconclusive" ? "unreadable"
+        : hasFinalDecision ? "unreadable" : row?.verdict;
+      return {
       candidateIndex: Number(row?.candidateIndex),
-      verdict: row?.verdict,
+      finalDecision,
+      verdict,
       confidence: row?.confidence,
       // Keep the complete model explanation for the review panel. The previous
       // 240-character cap cut rationales off mid-sentence before the UI could
@@ -1506,7 +1522,8 @@ export function normalizeVisualSourceReviews(
               : undefined,
           }
         : undefined,
-    }))
+      };
+    })
     .filter(
       (row: VisualSourceReview) =>
         Number.isInteger(row.candidateIndex) &&
@@ -2239,10 +2256,18 @@ export function applyVisualSourceReviews<T extends VisualSourceCandidate>(
       if (!suppliedReview) return { ...listing, visualExecution: options?.executionReceipts?.get(index)
         ?? { ...undispatchedVisualExecution("legacy_unknown"), state: "unknown" as const } } as T;
       const review = options?.targetMetadata ? enforceCoinMintMarkReview(suppliedReview, options.targetMetadata, listing) : suppliedReview;
+      // finalDecision is authoritative whenever present. Keep the legacy
+      // verdict synchronized for existing consumers and stored fixtures, but
+      // never let a stale mismatch/rough_match override an explicit match.
+      const decisionVerdict = review.finalDecision === "match" ? "match"
+        : review.finalDecision === "no_match" ? "mismatch"
+        : review.finalDecision === "inconclusive" ? "unreadable"
+        : review.verdict;
+      const decidingReview = decisionVerdict === review.verdict ? review : { ...review, verdict: decisionVerdict };
       // Once a Disney candidate has reached vision and received an explicit
       // match, the visual stage has already done its job. Do not require a
       // second redundant structured-evidence gate before valuation.
-      const confirmedDisneyMatch = options?.requireExactMatch === true && review.verdict === "match";
+      const confirmedDisneyMatch = options?.requireExactMatch === true && decidingReview.verdict === "match";
       const staleDisneyAdmissionReason = String((listing as any)?.visualAdmissionReason ?? '').trim()
         === "The independent Disney Pin image comparison did not complete; the initial AI result is retained for context only and cannot enter valuation.";
       const cleanConfirmedDisneyListing = confirmedDisneyMatch && staleDisneyAdmissionReason
@@ -2272,28 +2297,28 @@ export function applyVisualSourceReviews<T extends VisualSourceCandidate>(
         ? ` Differences found: ${allDifferences.map((difference) => `${difference.field}: target “${difference.targetObservation}” vs candidate “${difference.candidateObservation}” (${difference.impact})`).join("; ")}.`
         : "";
       // Evaluate the existing attachment predicate exactly once, preserving its short circuit.
-      const mintAssessment = options?.targetMetadata ? coinMintMarkVisualAssessment(options.targetMetadata, listing, decidingVisualEvidence(review), review.visualDifferences) : undefined;
+      const mintAssessment = options?.targetMetadata ? coinMintMarkVisualAssessment(options.targetMetadata, listing, decidingVisualEvidence(decidingReview), decidingReview.visualDifferences) : undefined;
       const hardCoinMintMarkConflict = mintAssessment?.state === "conflict";
       const unresolvedCoinMintMark = mintAssessment?.state === "unresolved";
-      const hardVisualConflict = options?.targetMetadata ? hasHardVisualIdentityConflict(review, options.targetMetadata) : false;
-      const warningReview = review.verdict === "mismatch" || hardVisualConflict || hardCoinMintMarkConflict || (options?.requireExactMatch && review.verdict !== "match") || (!options?.visualAcceptanceIsFinal && options?.requireCoinExactMatch && options.targetMetadata && !hasCompletedCoinAdjudication(review, options.targetMetadata, String(listing.title ?? "")));
+      const hardVisualConflict = options?.targetMetadata ? hasHardVisualIdentityConflict(decidingReview, options.targetMetadata) : false;
+      const warningReview = decidingReview.verdict === "mismatch" || hardVisualConflict || hardCoinMintMarkConflict || (options?.requireExactMatch && decidingReview.verdict !== "match") || (!options?.visualAcceptanceIsFinal && options?.requireCoinExactMatch && options.targetMetadata && !hasCompletedCoinAdjudication(decidingReview, options.targetMetadata, String(listing.title ?? "")));
       const executorReceipt = options?.executionReceipts?.get(index);
       const actualResponse = executorReceipt?.attempts.some((attempt) => attempt.outcome === "usable_review") === true;
       // A pre-visual hold can mark the shared receipt as hard before dispatch.
       // A later completed, non-conflicting visual match is the deciding result,
       // so it clears only that stale flag. Genuine mismatch, unreadable,
       // warning, and objective-conflict outcomes remain hard/held.
-      const confirmedVisualMatch = actualResponse && review.verdict === "match" && !warningReview;
+      const confirmedVisualMatch = actualResponse && decidingReview.verdict === "match" && !warningReview;
       const visualExecution: VisualExecution = {
         ...(executorReceipt ?? { ...undispatchedVisualExecution("legacy_unknown"), state: "unknown" as const }),
         ...(confirmedVisualMatch ? { hardExclusion: false } : {}),
         ...(hardVisualConflict || hardCoinMintMarkConflict ? { hardExclusion: true } : {}),
         identity: {
           result: !actualResponse && executorReceipt ? "manual_unknown"
-            : review.verdict === "mismatch" ? "mismatch"
-            : review.verdict === "match" && !warningReview ? "match" : "manual_unknown",
+            : decidingReview.verdict === "mismatch" ? "mismatch"
+            : decidingReview.verdict === "match" && !warningReview ? "match" : "manual_unknown",
           origin: actualResponse ? "visual" : "unknown",
-          reviewVerdict: review.verdict,
+          reviewVerdict: decidingReview.verdict,
         },
       };
       if (executorReceipt) {
@@ -2304,7 +2329,8 @@ export function applyVisualSourceReviews<T extends VisualSourceCandidate>(
       return {
         ...cleanConfirmedDisneyListing,
         visualExecution,
-        visualReviewStatus: review.verdict,
+        visualReviewStatus: decidingReview.verdict,
+        visualReviewFinalDecision: review.finalDecision ?? (decidingReview.verdict === "match" ? "match" : decidingReview.verdict === "mismatch" ? "no_match" : "inconclusive"),
         visualReviewRationale: `${review.rationale}${differenceText}`,
         ...(allDifferences.length > 0 ? { visualDifferences: allDifferences } : {}),
         ...(review.visualAudit ? { visualAudit: review.visualAudit } : {}),
@@ -12162,6 +12188,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
                 type: "object",
                 properties: {
                   candidateIndex: { type: "integer" },
+                  finalDecision: { type: "string", enum: ["match", "no_match", "inconclusive"] },
                   verdict: { type: "string", enum: ["match", "rough_match", "mismatch", "unreadable"] },
                   confidence: { type: "string", enum: ["high", "medium", "low"] },
                   rationale: { type: "string" },
@@ -12205,7 +12232,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
                     additionalProperties: false,
                   },
                 },
-                required: ["candidateIndex", "verdict", "confidence", "rationale", "visualDifferences", "visualEvidence"],
+                required: ["candidateIndex", "finalDecision", "verdict", "confidence", "rationale", "visualDifferences", "visualEvidence"],
                 additionalProperties: false,
               },
             },
@@ -12256,7 +12283,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
       const content: Array<TextContent | ImageContent> = [
         {
           type: "text",
-          text: `You are a strict visual identity reviewer for ${args.sourceLabel}. You are reviewing exactly one candidate. First classify the TARGET and CANDIDATE as graded/slabbed or raw/ungraded from the images. A visible slab, certification label, encapsulation, or grading holder means graded; an exposed item without a slab means raw/ungraded. Comics-specific rule: a clear or rigid plastic holder without a visible grader label at the top is only a protective enclosure/raw presentation, not proof of graded encapsulation. For comics, require visible grader-label evidence before classifying the comic as graded; when that label is absent, set gradingLabelVisible and graderVisible false, set rawOrLooseVisible true when the comic is otherwise loose/raw, and record the unlabeled-holder presentation difference. A grader label and supporting grade evidence must be visible to call a comic graded; if the holder is ambiguous and the label cannot be assessed, use unreadable/manual review rather than a hard mismatch. This Comics rule does not change grading rules for other categories. Graded-versus-raw status is a mandatory identity gate: if the target is graded and the candidate is visibly raw, mark mismatch with high confidence; if the target is raw and the candidate is visibly graded, mark mismatch with high confidence. Do not override this visual decision because the title, series, grade, or price looks similar. If either image is too obscured to determine graded/raw status, use unreadable or low-confidence manual review rather than accepting it. If the candidate title explicitly declares a grader or numeric grade but the primary image appears raw, loose, un-slabbed, or missing its label, this is a grading-evidence conflict: do not finalize a hard mismatch from the primary image alone. Use the additional gallery images and high-detail view to verify the slab, grader, and grade; if they remain unclear or contradictory, return unreadable/manual review. When the target is graded, the candidate numeric or descriptive grade is also mandatory: a holder or grader name alone is not enough. If the candidate grade is not clearly readable or cannot be confirmed to match the target, use unreadable/manual review and state that limitation in the rationale. Before the JSON, list every detected material difference in visualDifferences. Include image-observed differences such as artwork, silhouette, pose, color, packaging, grading holder, label, grade, item form, or readability; include an entry even when the difference is only a soft variant. Use exact observations from the target and candidate images, never vague phrases such as “looks different”. If no difference is detected, return an empty array. Return visualEvidence booleans based only on visible pixels, never on title claims: slabVisible, gradingLabelVisible, graderVisible, numericGradeVisible, gradeMatches, rawOrLooseVisible, characterMatches, artworkMatches, silhouetteMatches, backingCardMatches, setDesignMatches, identityMatches, dateMatches, varietyMatches, mintMarkMatches, and denominationMatches. A graded match requires the first five fields true and rawOrLooseVisible false; otherwise use unreadable/manual review rather than match. If structured target metadata names a grade qualifier, label designation, or comic certification label status, that is also a mandatory identity fact: confirm the same explicit label evidence in the candidate title or images, otherwise use unreadable/manual review rather than infer it. For Video Games, descriptive sealed-label suffixes such as A+, A++, and A+++ are never match criteria and must never cause mismatch or unreadable; ignore those suffixes while still enforcing numeric grade, grader/holder, game identity, platform, artwork, and sealed/CIB/loose form. After that gate, compare the TARGET cover/front image to the CANDIDATE cover/front image. For comics, the same series or character is not enough: the visible cover art, title treatment, issue number, language, edition, printing, and variant must correspond. If the candidate cover art is materially different from the target cover, mark mismatch with high confidence, even if the title, slab, grade, or series appears similar. Candidate title text is evidence: Mexican, foil, reprint, fifth printing, first appearance, variant, sketch, signed, edition, or a different issue are conflicts unless the target metadata explicitly supports them. Do not call a candidate a match merely because it is the same series, slab type, or grade. Use rough_match only when the cover is plausibly the same but cropped, obscured, or low quality. Use unreadable only when the image cannot be inspected.${gradedIdentifierInstruction()}${stampCertificateOnlyInstruction(targetMetadata)}${disneyPinsVisualInstruction(targetMetadata)}${explicitUngradedTargetInstruction(targetMetadata)}${gradedCoinInstruction(targetMetadata)}${coinVisualInstruction(targetMetadata)}${sportsCardSetInstruction(targetMetadata)}${vintageToyPackagingInstruction(targetMetadata)}${vintageToyVisualInstruction(targetMetadata)}${videoGameFormInstruction(targetMetadata)}${videoGameGraderEquivalenceInstruction(targetMetadata)} Return exactly one JSON review for candidate ${candidate.candidateIndex}: {"reviews":[{"candidateIndex":${candidate.candidateIndex},"verdict":"match|rough_match|mismatch|unreadable","confidence":"high|medium|low","rationale":"...","visualDifferences":[{"field":"artwork","targetObservation":"...","candidateObservation":"...","impact":"material identity difference"}],"visualEvidence":{"slabVisible":true,"gradingLabelVisible":true,"graderVisible":true,"numericGradeVisible":true,"gradeMatches":true,"rawOrLooseVisible":false,"characterMatches":true,"artworkMatches":true,"silhouetteMatches":true,"backingCardMatches":true,"setDesignMatches":true,"identityMatches":true,"dateMatches":true,"varietyMatches":true,"mintMarkMatches":true,"denominationMatches":true}}]}. Target metadata: ${targetMetadata}`,
+              text: `You are a strict visual identity reviewer for ${args.sourceLabel}. You are reviewing exactly one candidate. First classify the TARGET and CANDIDATE as graded/slabbed or raw/ungraded from the images. A visible slab, certification label, encapsulation, or grading holder means graded; an exposed item without a slab means raw/ungraded. Comics-specific rule: a clear or rigid plastic holder without a visible grader label at the top is only a protective enclosure/raw presentation, not proof of graded encapsulation. For comics, require visible grader-label evidence before classifying the comic as graded; when that label is absent, set gradingLabelVisible and graderVisible false, set rawOrLooseVisible true when the comic is otherwise loose/raw, and record the unlabeled-holder presentation difference. A grader label and supporting grade evidence must be visible to call a comic graded; if the holder is ambiguous and the label cannot be assessed, use unreadable/manual review rather than a hard mismatch. This Comics rule does not change grading rules for other categories. Graded-versus-raw status is a mandatory identity gate: if the target is graded and the candidate is visibly raw, mark mismatch with high confidence; if the target is raw and the candidate is visibly graded, mark mismatch with high confidence. Do not override this visual decision because the title, series, grade, or price looks similar. If either image is too obscured to determine graded/raw status, use unreadable or low-confidence manual review rather than accepting it. If the candidate title explicitly declares a grader or numeric grade but the primary image appears raw, loose, un-slabbed, or missing its label, this is a grading-evidence conflict: do not finalize a hard mismatch from the primary image alone. Use the additional gallery images and high-detail view to verify the slab, grader, and grade; if they remain unclear or contradictory, return unreadable/manual review. When the target is graded, the candidate numeric or descriptive grade is also mandatory: a holder or grader name alone is not enough. If the candidate grade is not clearly readable or cannot be confirmed to match the target, use unreadable/manual review and state that limitation in the rationale. Before the JSON, list every detected material difference in visualDifferences. Include image-observed differences such as artwork, silhouette, pose, color, packaging, grading holder, label, grade, item form, or readability; include an entry even when the difference is only a soft variant. Use exact observations from the target and candidate images, never vague phrases such as “looks different”. If no difference is detected, return an empty array. Return visualEvidence booleans based only on visible pixels, never on title claims: slabVisible, gradingLabelVisible, graderVisible, numericGradeVisible, gradeMatches, rawOrLooseVisible, characterMatches, artworkMatches, silhouetteMatches, backingCardMatches, setDesignMatches, identityMatches, dateMatches, varietyMatches, mintMarkMatches, and denominationMatches. A graded match requires the first five fields true and rawOrLooseVisible false; otherwise use unreadable/manual review rather than match. If structured target metadata names a grade qualifier, label designation, or comic certification label status, that is also a mandatory identity fact: confirm the same explicit label evidence in the candidate title or images, otherwise use unreadable/manual review rather than infer it. For Video Games, descriptive sealed-label suffixes such as A+, A++, and A+++ are never match criteria and must never cause mismatch or unreadable; ignore those suffixes while still enforcing numeric grade, grader/holder, game identity, platform, artwork, and sealed/CIB/loose form. After that gate, compare the TARGET cover/front image to the CANDIDATE cover/front image. For comics, the same series or character is not enough: the visible cover art, title treatment, issue number, language, edition, printing, and variant must correspond. If the candidate cover art is materially different from the target cover, mark mismatch with high confidence, even if the title, slab, grade, or series appears similar. Candidate title text is evidence: Mexican, foil, reprint, fifth printing, first appearance, variant, sketch, signed, edition, or a different issue are conflicts unless the target metadata explicitly supports them. Do not call a candidate a match merely because it is the same series, slab type, or grade. Use rough_match only when the cover is plausibly the same but cropped, obscured, or low quality. Use unreadable only when the image cannot be inspected. FINAL DECISION RULE: return finalDecision="match" when the same collectible identity and all mandatory material facts agree, even if visualDifferences contains holder, label-layout, framing, cropping, lighting, or extra descriptive-text presentation observations. Return finalDecision="no_match" only for a material identity conflict. Return finalDecision="inconclusive" when the required identity evidence cannot be confirmed or remains contradictory. The presence of any visualDifferences row does not itself imply no_match; the finalDecision is authoritative and must agree with the rationale.${gradedIdentifierInstruction()}${stampCertificateOnlyInstruction(targetMetadata)}${disneyPinsVisualInstruction(targetMetadata)}${explicitUngradedTargetInstruction(targetMetadata)}${gradedCoinInstruction(targetMetadata)}${coinVisualInstruction(targetMetadata)}${sportsCardSetInstruction(targetMetadata)}${vintageToyPackagingInstruction(targetMetadata)}${vintageToyVisualInstruction(targetMetadata)}${videoGameFormInstruction(targetMetadata)}${videoGameGraderEquivalenceInstruction(targetMetadata)} Return exactly one JSON review for candidate ${candidate.candidateIndex}: {"reviews":[{"candidateIndex":${candidate.candidateIndex},"finalDecision":"match|no_match|inconclusive","verdict":"match|rough_match|mismatch|unreadable","confidence":"high|medium|low","rationale":"...","visualDifferences":[{"field":"artwork","targetObservation":"...","candidateObservation":"...","impact":"material identity difference"}],"visualEvidence":{"slabVisible":true,"gradingLabelVisible":true,"graderVisible":true,"numericGradeVisible":true,"gradeMatches":true,"rawOrLooseVisible":false,"characterMatches":true,"artworkMatches":true,"silhouetteMatches":true,"backingCardMatches":true,"setDesignMatches":true,"identityMatches":true,"dateMatches":true,"varietyMatches":true,"mintMarkMatches":true,"denominationMatches":true}}]}. Target metadata: ${targetMetadata}`,
         },
         { type: "text", text: "TARGET LISTING IMAGE:" },
         { type: "image_url", image_url: { url: target, detail: "high" } },
