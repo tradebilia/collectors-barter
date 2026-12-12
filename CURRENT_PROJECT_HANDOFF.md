@@ -1,3 +1,11 @@
+## 2026-12-12 14:35 EST — Sports Card set-name suffix false exclusion
+
+The user reported two eBay Active factory-set candidates being hard-excluded for `Series differs`: target `Topps Traded Set`; candidates `1985 Topps Traded`. This was a false conflict. The existing Sports Card normalizer already removed a leading/trailing year, but it did not recognize that `Set` is a generic collection-type suffix when the target itself is a set. The visual comparison was never reached because the metadata pre-filter blocked the rows first.
+
+The shared Sports Card metadata comparator now applies a narrow rule only to `series`/`setName` comparisons where the target explicitly identifies a set (via set item type or a value ending in `Set`): it removes a generic trailing `Set` label in addition to the existing year-prefix/suffix normalization. `Topps Traded Set` therefore matches `1985 Topps Traded`, while genuine conflicts such as `Topps Traded Set` versus `1985 Fleer` remain hard exclusions. Added an exact positive/negative regression in `server/testAiApprovedIdentityFields.test.ts`.
+
+Validation: exact approved-identity regression passed; Sports Card/high-score/set-filter focus passed 34 selected tests with 471 unrelated tests skipped by name filter; `pnpm run check` passed; production build passed with the existing large-chunk warning; and `git diff --check` passed. No database writes, migrations, seeds, destructive operations, publication, auto-publish, or public GitHub push.
+
 ## 2026-12-12 14:01 EST — Cardsight exact PSA 10 pricing recovery
 
 The Cardsight website’s “PSA 10 — 15 listings” result is now reconciled. A read-only provider investigation resolved Mark McGwire, 1985 Topps #401 to catalog UUID `47794976-a3f5-4f8f-a585-833f5fba60ea` and found that the provider’s unfiltered pricing response omitted the PSA 10 group from its returned records even though its metadata/time series indicated PSA 10 activity. The provider’s documented exact `grade_id` filter, using PSA 10 UUID `4c004b81-2c7d-4d29-b69a-dc8d2f477aeb`, returns exactly 15 records for `period=90d`, matching the website. The 1-year exact result is 20 and the all-time result is 22, so the 15 count is specifically the website-equivalent 90-day population.

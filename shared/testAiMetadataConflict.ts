@@ -285,13 +285,14 @@ function fieldComparable(field: string, value: string): string {
  * Keep this normalization narrow: "Topps Stadium Club" remains distinct
  * from "Topps" and genuine manufacturer/set conflicts still fail closed.
  */
-function sportsCardSetComparable(value: string): string {
-  return compact(value).replace(/^(?:18|19|20)\d{2}/, '').replace(/(?:18|19|20)\d{2}$/, '');
+function sportsCardSetComparable(value: string, allowGenericSetSuffix = false): string {
+  const comparable = compact(value).replace(/^(?:18|19|20)\d{2}/, '').replace(/(?:18|19|20)\d{2}$/, '');
+  return allowGenericSetSuffix ? comparable.replace(/set$/, '') : comparable;
 }
 
-function sportsCardSetValuesEquivalent(left: string, right: string): boolean {
-  const normalizedLeft = sportsCardSetComparable(left);
-  const normalizedRight = sportsCardSetComparable(right);
+function sportsCardSetValuesEquivalent(left: string, right: string, allowGenericSetSuffix = false): boolean {
+  const normalizedLeft = sportsCardSetComparable(left, allowGenericSetSuffix);
+  const normalizedRight = sportsCardSetComparable(right, allowGenericSetSuffix);
   return Boolean(normalizedLeft && normalizedRight && normalizedLeft === normalizedRight);
 }
 
@@ -817,8 +818,12 @@ export function findMaterialMetadataConflicts(
     if (category === 'comics' && field === 'publisher'
       && comicPublisherComparable(targetValue) === comicPublisherComparable(directCandidateValue)) continue;
     const sportsCardSetAlias = category === 'sports_cards' && ['series', 'setName'].includes(field);
+    const sportsCardSetTarget = sportsCardSetAlias
+      && (normalizeCategory(String(target.itemType ?? '')) === 'set'
+        || /(?:^|\s)set$/i.test(targetValue)
+        || /(?:^|\s)set$/i.test(directCandidateValue));
     const valuesDiffer = sportsCardSetAlias
-      ? !sportsCardSetValuesEquivalent(targetValue, directCandidateValue)
+      ? !sportsCardSetValuesEquivalent(targetValue, directCandidateValue, sportsCardSetTarget)
       : fieldComparable(field, directCandidateValue) !== fieldComparable(field, targetValue);
     if (directCandidateValue && valuesDiffer) {
       // A candidate title such as "1976/1977" explicitly gives multiple

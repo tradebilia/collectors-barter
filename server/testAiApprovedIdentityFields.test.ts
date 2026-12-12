@@ -145,4 +145,20 @@ describe('approved Test AI identity fields', () => {
       itemDetails: JSON.stringify({ cardNumber: '2' }),
     })).toEqual(expect.arrayContaining([expect.objectContaining({ field: 'cardNumber' })]));
   });
+
+  it('treats a generic Set suffix and year prefix as equivalent for Sports Card set targets', () => {
+    const target = metadata('sports_cards', { itemType: 'set', series: 'Topps Traded Set', setName: 'Topps Traded Set', year: '1985' });
+    const candidate = {
+      title: '1985 Topps Traded Baseball Complete Factory Set: Worn Box',
+      category: 'sports_cards',
+      itemType: 'set',
+      series: '1985 Topps Traded',
+      setName: '1985 Topps Traded',
+    };
+    expect(findMaterialMetadataConflicts(target, candidate)).toEqual([]);
+    expect(findMaterialMetadataConflicts(target, { ...candidate, series: '1985 Fleer', setName: '1985 Fleer' })).toEqual(expect.arrayContaining([
+      expect.objectContaining({ field: 'series' }),
+      expect.objectContaining({ field: 'setName' }),
+    ]));
+  });
 });
