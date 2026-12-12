@@ -95,7 +95,7 @@ describe('Cardsight.ai Test AI adapter', () => {
     }, gradedSportsCard);
 
     expect(sales).toHaveLength(1);
-    expect(sales[0]).toMatchObject({ title: 'PSA 10 auction', certificationCompany: 'PSA', grade: '10', completed: true, saleStatus: 'completed' });
+    expect(sales[0]).toMatchObject({ title: 'PSA 10 auction', certificationCompany: 'PSA', grade: '10', completed: true, saleStatus: 'completed', currency: 'USD', currencyBasis: 'provider_usd_default' });
   });
 
   it('treats numeric grade formatting such as 10.00 and 10 as equivalent', () => {
@@ -104,6 +104,21 @@ describe('Cardsight.ai Test AI adapter', () => {
     }, { grade: '10.00', certificationCompany: 'PSA' });
     expect(sales).toHaveLength(1);
     expect(sales[0]?.grade).toBe('10');
+  });
+
+  it('preserves explicitly reported Cardsight currency while defaulting omitted currency to USD', () => {
+    const records = flattenCardsightPricing({
+      raw: { records: [
+        { title: 'Implicit USD sale', price: 100, listing_type: 'auction' },
+        { title: 'Explicit USD sale', price: 101, currency: 'USD', listing_type: 'auction' },
+        { title: 'Explicit EUR sale', price: 102, currency: 'EUR', listing_type: 'auction' },
+      ] },
+    }, {});
+    expect(records).toMatchObject([
+      { title: 'Implicit USD sale', currency: 'USD', currencyBasis: 'provider_usd_default' },
+      { title: 'Explicit USD sale', currency: 'USD', currencyBasis: 'provider_reported' },
+      { title: 'Explicit EUR sale', currency: 'EUR', currencyBasis: 'provider_reported' },
+    ]);
   });
 
   it('labels fixed-price records as non-valuation asking-price context', () => {
@@ -124,7 +139,7 @@ describe('Cardsight.ai Test AI adapter', () => {
     }, gradedSportsCard);
 
     expect(listings).toHaveLength(3);
-    expect(listings.find((listing) => listing.title === 'PSA 10 live listing')).toMatchObject({ cardsightGradePartition: 'exact', contextOnlyReason: null });
+    expect(listings.find((listing) => listing.title === 'PSA 10 live listing')).toMatchObject({ cardsightGradePartition: 'exact', contextOnlyReason: null, currency: 'USD', currencyBasis: 'provider_usd_default' });
     expect(listings.filter((listing) => listing.cardsightGradePartition !== 'exact')).toHaveLength(2);
     expect(listings.filter((listing) => listing.cardsightGradePartition !== 'exact').every((listing) => listing.contextOnlyReason)).toBe(true);
   });

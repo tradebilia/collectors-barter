@@ -3461,6 +3461,11 @@ export const testAIRouter = router({
       const reviewedSales = dedupeCardsightProviderRows(visualFilter.listings.filter((row: any) => row.sourceEndpoint === 'pricing'));
       const reviewedContext = dedupeCardsightProviderRows([
         ...(visualFilter.contextListings ?? []),
+        // Keep every provider pricing observation visible even when the visual
+        // candidate projection did not admit it to the main reviewed-sales
+        // partition. The overlap removal below prevents a row from rendering
+        // twice, while the context partition remains valuation-ineligible.
+        ...result.sales,
         ...visualFilter.listings.filter((row: any) => row.sourceEndpoint === 'marketplace'),
       ]);
       const nonOverlappingContext = removeOverlappingCardsightProviderRows(reviewedSales, reviewedContext);

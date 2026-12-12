@@ -60,6 +60,13 @@ function normalizeGrade(value: unknown): string {
   return normalize(withoutGradeWords).replace(/\s+/g, '');
 }
 
+function cardsightCurrency(value: unknown): { currency: string; currencyBasis: 'provider_reported' | 'provider_usd_default' } {
+  const reported = text(value).toUpperCase();
+  return reported
+    ? { currency: reported, currencyBasis: 'provider_reported' }
+    : { currency: 'USD', currencyBasis: 'provider_usd_default' };
+}
+
 function parseDetails(itemDetails: string | null | undefined): JsonRecord {
   if (!itemDetails?.trim()) return {};
   try { return asRecord(JSON.parse(itemDetails)); } catch { return {}; }
@@ -224,6 +231,7 @@ export function flattenCardsightPricing(payload: JsonRecord | null, input: Pick<
     const listingType = text(record.listing_type).toLowerCase();
     const isCompletedAuction = listingType === 'auction';
     const date = text(record.date) || null;
+    const money = cardsightCurrency(record.currency);
     return {
       ...record,
       saleId: null,
@@ -233,7 +241,8 @@ export function flattenCardsightPricing(payload: JsonRecord | null, input: Pick<
       marketplace: text(record.source) || null,
       title: text(record.title) || 'Untitled Cardsight.ai record',
       price: Number.isFinite(Number(record.price)) ? Number(record.price) : null,
-      currency: text(record.currency) || null,
+      currency: money.currency,
+      currencyBasis: money.currencyBasis,
       date,
       recency: recency(date ?? ''),
       saleStatus: isCompletedAuction ? 'completed' as const : 'active' as const,
@@ -291,7 +300,9 @@ export function flattenCardsightMarketplace(payload: JsonRecord | null, input: P
     ...(targetIsGraded ? [{ company: '', grade: '', gradeId: null, records: asRecords(asRecord(payload?.raw).records), partition: 'raw' as const }] :
       [{ company: '', grade: '', gradeId: null, records: asRecords(asRecord(payload?.raw).records), partition: 'raw' as const }]),
   ].filter((group) => group.partition === 'exact' || !exactKeys.has(`${normalize(group.company)}|${normalizeGrade(group.grade)}`));
-  return groups.flatMap(({ company, grade, gradeId, records }) => records.map((record) => ({
+  return groups.flatMap(({ company, grade, gradeId, records }) => records.map((record) => {
+    const money = cardsightCurrency(record.currency);
+    return ({
     ...record,
     sourceId: 'cardsight_ai',
     sourceEndpoint: 'marketplace' as const,
@@ -299,7 +310,8 @@ export function flattenCardsightMarketplace(payload: JsonRecord | null, input: P
     marketplace: text(record.source) || null,
     title: text(record.title) || 'Untitled current listing',
     price: Number.isFinite(Number(record.price)) ? Number(record.price) : null,
-    currency: text(record.currency) || null,
+    currency: money.currency,
+    currencyBasis: money.currencyBasis,
     listingType: text(record.listing_type) || null,
     url: text(record.url) || null,
     imageUrl: text(record.image_url) || null,
@@ -321,7 +333,8 @@ export function flattenCardsightMarketplace(payload: JsonRecord | null, input: P
     priceBasis: 'unknown' as const,
     buyerPremium: 'unknown' as const,
     priceSemantics: 'Live Cardsight.ai marketplace listing asking price; current-market context only and never completed-sale valuation evidence.',
-  })));
+  });
+  }));
 }
 
 function populationForTarget(payload: JsonRecord | null, parallel: { id: string | null; status: string }, certificationCompany: string | null | undefined) {
