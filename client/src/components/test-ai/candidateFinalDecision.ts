@@ -1,7 +1,7 @@
 import type { CandidateDisplayRow } from '../../../../shared/testAiCandidateLedger';
 import { candidateExecutionAttemptFacts, candidateExecutionFact, candidateExecutionReceipt, candidateHistoricSaleDate, candidateIdentityFact, candidatePricingFact, formatCandidateDisplayPrice, hasActualVisualDispatch, hasActualVisualResponse, isHardCandidateDisplayException } from '../../../../shared/testAiCandidateStatus';
 import { hasMercariUndatedSoldAdmission, mercariPriceContextLabel } from '../../../../shared/testAiMercariTransport';
-import { hasStrongVisualContradiction } from '../../../../shared/testAiHighScoreAdmission';
+import { adjudicateVisualDifferences } from '../../../../shared/testAiHighScoreAdmission';
 import { currentMarketContextAdmission, currentMarketContextGradingHold, isCurrentMarketContextSource } from '../../../../shared/testAiMarketContext';
 export type CandidateFinalDecision = { label: string; reason: string; code: string; className: string };
 const neutral = 'border-slate-600/60 bg-slate-900/60 text-slate-200';
@@ -422,9 +422,10 @@ function isAuthoritativeOriginalArtSoldValuation(row: CandidateDisplayRow, prici
 /** Presentation only. Call after the existing current-request ledger reconciliation. */
 export function candidateFinalDecision(row: CandidateDisplayRow): CandidateFinalDecision {
   const pricing = candidatePricingFact(row);
-  if (hasStrongVisualContradiction(row.visualDifferences)) {
+  const visualOutcome = adjudicateVisualDifferences(row.visualDifferences);
+  if (visualOutcome === 'no_match') {
     const difference = (Array.isArray(row.visualDifferences) ? row.visualDifferences : [])
-      .find((entry: any) => entry && typeof entry === 'object' && hasStrongVisualContradiction([entry]));
+      .find((entry: any) => entry && typeof entry === 'object' && adjudicateVisualDifferences([entry]) === 'no_match');
     const field = String(difference?.field ?? 'identity').trim();
     const target = String(difference?.targetObservation ?? 'target evidence').trim();
     const candidate = String(difference?.candidateObservation ?? 'candidate evidence').trim();

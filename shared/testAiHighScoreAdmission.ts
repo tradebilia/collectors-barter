@@ -15,6 +15,49 @@ export type HighScoreVisualAdmission = {
   hardBlockers: string[];
 };
 
+export type VisualDifferenceOutcome = 'match' | 'no_match' | 'inconclusive';
+
+function differenceRecord(entry: unknown): Record<string, unknown> | undefined {
+  return entry && typeof entry === 'object' ? entry as Record<string, unknown> : undefined;
+}
+
+function differenceText(difference: Record<string, unknown>): string {
+  return `${String(difference.field ?? '')} ${String(difference.targetObservation ?? '')} ${String(difference.candidateObservation ?? '')} ${String(difference.impact ?? '')}`;
+}
+
+/** Explicit observations outrank a matching claim elsewhere in the review. */
+function hasAffirmativeGradingConflict(target: string, candidate: string): boolean {
+  const raw = (value: string) => /\b(?:raw|ungraded|not\s+graded)\b/i.test(value);
+  const graded = (value: string) => /\b(?:graded|slab|PSA|BGS|CGC|CBCS|SGC|AFA|PGS)\b/i.test(value);
+  if ((raw(target) && graded(candidate) && !raw(candidate))
+    || (raw(candidate) && graded(target) && !raw(target))) return true;
+  const graders = (value: string) => new Set(value.toUpperCase().match(/\b(?:PSA|BGS|CGC|CBCS|SGC|AFA|PGS)\b/g) ?? []);
+  const targetGraders = graders(target);
+  const candidateGraders = graders(candidate);
+  if (targetGraders.size === 1 && candidateGraders.size === 1
+    && !candidateGraders.has([...targetGraders][0])) return true;
+  const numericGrade = (value: string) => {
+    const match = value.match(/\b(?:PSA|BGS|CGC|CBCS|SGC|AFA|PGS|grade|GEM\s*(?:MT|MINT))\s*(?:grade\s*)?[:=-]?\s*(\d{1,2}(?:\.\d+)?)\b/i);
+    return match ? Number(match[1]) : undefined;
+  };
+  const targetGrade = numericGrade(target);
+  const candidateGrade = numericGrade(candidate);
+  return targetGrade !== undefined && candidateGrade !== undefined && targetGrade !== candidateGrade;
+}
+
+/**
+ * Adjudicate all visual-difference rows together. A label row may establish
+ * collectible identity and grade agreement while a separate holder row only
+ * establishes that both photographs show encapsulated cards. The latter must
+ * not be treated as a standalone identity contradiction.
+ */
+export function adjudicateVisualDifferences(differences: unknown): VisualDifferenceOutcome {
+  if (!Array.isArray(differences) || differences.length === 0) return 'inconclusive';
+  if (isNonMaterialComicHolderLabelPresentationDifference(differences)) return 'match';
+  if (hasStrongVisualContradiction(differences)) return 'no_match';
+  return 'inconclusive';
+}
+
 /**
  * A signed comic can show the same autograph in a different location or with
  * different ink/appearance because the photos are of different copies. That
@@ -49,52 +92,55 @@ export function isNonMaterialComicSignaturePresentationDifference(differences: u
  */
 export function isNonMaterialComicHolderLabelPresentationDifference(differences: unknown): boolean {
   if (!Array.isArray(differences) || differences.length === 0) return false;
+  const records = differences.map(differenceRecord);
+  const allReviewText = records.filter(Boolean).map((difference) => differenceText(difference!)).join(' ');
+  const aggregateIdentityEvidence = /(?:card|collectible|comic)\s+identity(?:\s+and\s+(?:grade|grader))?\s+(?:correspond|match|agree|is\s+unchanged)/i.test(allReviewText)
+    || /(?:same|matching|identical)\s+(?:year|player|card\s+number|details|information|label\s+(?:details|text)).{0,100}\bgrade\b/i.test(allReviewText)
+    || /(?:both|each|same).{0,60}(?:show|have|are|is).{0,40}(?:PSA|BGS|CGC|CBCS|SGC|graded|grade|grader)/i.test(allReviewText);
   let holderDifferenceFound = false;
-  return differences.every((entry) => {
-    if (!entry || typeof entry !== 'object') return false;
-    const difference = entry as Record<string, unknown>;
+  return records.every((difference) => {
+    if (!difference) return false;
     const field = String(difference.field ?? '').trim().toLowerCase();
     const target = String(difference.targetObservation ?? '').trim();
     const candidate = String(difference.candidateObservation ?? '').trim();
     const impact = String(difference.impact ?? '').trim();
     if (!target || !candidate || !impact) return false;
-    const reviewText = `${field} ${target} ${candidate} ${impact}`;
+    if (hasAffirmativeGradingConflict(target, candidate)) return false;
+    const reviewText = differenceText(difference);
     const presentationOnly = /(?:non[- ]material|soft|presentation|layout|appearance|framing|readab|design variation|minor label[- ](?:description|text|wording)|label\s+text\s+(?:differs?|difference)(?:\s+in\s+detail)?|(?:extra|additional)\s+descriptive\s+text)/i.test(reviewText);
-    const negatedIdentity = /(?:does\s+not\s+(?:affect|change|conflict\s+with)|no\s+(?:collectible|comic)\s+identity|no\s+(?:conflicting\s+)?(?:card|collectible|comic)\s+identity(?:\s+or\s+grade)?|no\s+conflict\s+with\s+(?:the\s+)?(?:visible\s+)?(?:card|collectible|comic)\s+identity|identity\s+(?:is\s+)?unchanged)/i.test(reviewText);
+    const negatedIdentity = /(?:does\s+not\s+(?:affect|change|conflict\s+with)|(?:not|no)\s+(?:a\s+)?(?:collectible|comic|card)\s+identity\s+(?:difference|conflict)|no\s+(?:collectible|comic)\s+identity|no\s+(?:conflicting\s+)?(?:card|collectible|comic)\s+identity(?:\s+or\s+grade)?|no\s+conflict\s+with\s+(?:the\s+)?(?:visible\s+)?(?:card|collectible|comic)\s+identity|identity\s+(?:is\s+)?unchanged)/i.test(reviewText);
     const identityCorresponds = /(?:card|collectible|comic)\s+identity(?:\s+and\s+(?:grade|grader))?\s+(?:correspond|match|agree|is\s+unchanged)/i.test(reviewText)
       || /(?:visible\s+)?(?:card|collectible|comic)(?:\s+and\s+its)?\s+identity\s+(?:correspond|match|agree|is\s+unchanged)/i.test(reviewText);
     const sportsCardCoreLabelMatch = /(?:grading\s+label|label\s+text|label\s+details?)/i.test(field)
       && sameSportsCardCoreLabelIdentity(target, candidate);
-    const materialIdentityLanguage = !sportsCardCoreLabelMatch && (
-      /(?:designation|signature|autograph|signed|printing|edition|issue|different collectible|grade\s+(?:differs?|mismatch)|grader\s+(?:differs?|mismatch))/i.test(reviewText)
-      || (/material\s+identity/i.test(reviewText) && !negatedIdentity)
-    );
+    const materialIdentityLanguage = !sportsCardCoreLabelMatch && (/(?:designation|signature|autograph|signed|printing|edition|issue|different collectible|grade\s+(?:differs?|mismatch)|grader\s+(?:differs?|mismatch))/i.test(reviewText)
+      || (/material\s+identity/i.test(reviewText) && !negatedIdentity));
     const holderField = /(?:holder|label|slab|hologram|presentation|readability)/i.test(field);
-    // A visual review may include a second soft observation, such as a small
-    // cover-inset color variation, alongside the holder presentation change.
-    // It must not turn the entire review into a hard holder conflict unless it
-    // independently describes a material identity difference.
     if (!holderField) return presentationOnly && !materialIdentityLanguage;
     holderDifferenceFound = true;
-    const sameGradeAndGrader = /(?:grade|grader|grading company).{0,80}(?:match|same|consistent|identical|agree|correspond)/i.test(reviewText)
+    const sameGradeAndGrader = aggregateIdentityEvidence
+      || /(?:grade|grader|grading company).{0,80}(?:match|same|consistent|identical|agree|correspond)/i.test(reviewText)
       || /(?:both|each|same).{0,40}(?:show|have|are|is).{0,30}(?:visible|shown)?\s*(?:[A-Z]{2,8}\s+)?slabs?/i.test(reviewText)
       || /(?:both|each|same).{0,40}(?:show|have|are|is).{0,30}(?:graded|grade|grader)/i.test(reviewText);
-    const colors = (value: string) => new Set(value.toLowerCase().match(/\b(?:blue|yellow|purple|red|green|orange|pink|black|white)\b/g) ?? []);
+    const colors = (value: string) => {
+      const found = value.toLowerCase().match(/\b(?:blue|yellow|purple|red|green|orange|pink|black|white)\b/g) ?? [];
+      const chromatic = found.filter(color => color !== 'black' && color !== 'white');
+      return new Set(chromatic.length ? chromatic : found);
+    };
     const targetColors = colors(target);
     const candidateColors = colors(candidate);
     const sameLabelColorFamily = targetColors.size > 0 && candidateColors.size > 0
       && targetColors.size === candidateColors.size
       && [...targetColors].every((color) => candidateColors.has(color));
     const clearHolder = (value: string) => /\b(?:clear|transparent|colorless|uncolored)\b/i.test(value);
-    const clearVersusColorPresentation = (clearHolder(target) && candidateColors.size > 0)
-      || (clearHolder(candidate) && targetColors.size > 0);
+    // Clear plastic may change holder appearance, never a label designation.
+    const clearVersusColorPresentation = !/\blabel\b/i.test(reviewText)
+      && ((clearHolder(target) && candidateColors.size > 0) || (clearHolder(candidate) && targetColors.size > 0));
     const differentLabelColor = targetColors.size > 0 && candidateColors.size > 0 && !sameLabelColorFamily;
     const materialLabelColorDifference = differentLabelColor && !clearVersusColorPresentation;
-    const sameColorPresentation = (sameLabelColorFamily || clearVersusColorPresentation)
-      && /(?:holder|label|slab|presentation|layout|appearance)/i.test(reviewText);
+    const sameColorPresentation = (sameLabelColorFamily || clearVersusColorPresentation) && /(?:holder|label|slab|presentation|layout|appearance)/i.test(reviewText);
     return (presentationOnly || sportsCardCoreLabelMatch || sameColorPresentation) && (sameGradeAndGrader || identityCorresponds || negatedIdentity || sportsCardCoreLabelMatch || sameColorPresentation)
-      && !materialLabelColorDifference
-      && !materialIdentityLanguage;
+      && !materialLabelColorDifference && !materialIdentityLanguage;
   }) && holderDifferenceFound;
 }
 
@@ -112,10 +158,13 @@ function sameSportsCardCoreLabelIdentity(target: string, candidate: string): boo
     || /same\s+(?:(?:card|label)\s+)?details(?:\s+and\s+(?:the\s+)?)?grade/i.test(candidate)
     || /same\s+(?:(?:card|label)\s+)?details.{0,100}(?:also|additionally|plus)\s+(?:includes?|contains?)/i.test(candidate)
     || /same\s+(?:(?:card|label)\s+)?details\s+and\s+adds?\b/i.test(candidate)
-    || /same\s+year\s*,?\s*player\s*,?\s*card\s+number\s*,?\s*and\s+grade/i.test(candidate);
+    || /same\s+year\s*,?\s*player\s*,?\s*card\s+number\s*,?\s*and\s+grade/i.test(candidate)
+    || /(?:same|matching|identical)\s+(?:details|information|label\s+(?:details|text))\b.{0,80}\bgrade\b/i.test(candidate);
   const candidateAddsDescriptorLine = /(?:also|additionally|plus)\s+(?:includes?|contains?)\b/i.test(candidate)
     || /same\s+(?:(?:card|label)\s+)?details\s+and\s+adds?\b/i.test(candidate)
-    || /(?:also|additionally|plus|includes?).{0,100}(?:line|descriptor|text|wording|detail)/i.test(candidate);
+    || /(?:additional|extra|added|different|larger|smaller|new)\b.{0,100}(?:line|descriptor|text|wording|detail|label)/i.test(candidate)
+    || /(?:line|descriptor|text|wording|detail|label).{0,100}(?:additional|extra|added|different|larger|smaller|new)\b/i.test(candidate)
+    || /(?:also|additionally|plus|with)\b.{0,100}\b(?:line|descriptor|text|wording|detail|label)\b/i.test(candidate);
   if (!year || (candidateYear && year !== candidateYear && !(candidateClaimsSameIdentity && candidateAddsDescriptorLine))) return false;
   const cardNumber = target.match(/(?:#|card\s*(?:no\.?|number)?\s*)\d{1,5}\b/i)?.[0].match(/\d{1,5}/)?.[0];
   const candidateCardNumber = candidate.match(/(?:#|card\s*(?:no\.?|number)?\s*)\d{1,5}\b/i)?.[0].match(/\d{1,5}/)?.[0];
@@ -197,6 +246,7 @@ export function isNonMaterialComicUnlabeledClearHolderDifference(differences: un
  */
 export function hasStrongVisualContradiction(differences: unknown): boolean {
   if (!Array.isArray(differences)) return false;
+  if (isNonMaterialComicHolderLabelPresentationDifference(differences)) return false;
   return differences.some((entry) => {
     if (!entry || typeof entry !== 'object') return false;
     const difference = entry as Record<string, unknown>;
@@ -205,6 +255,7 @@ export function hasStrongVisualContradiction(differences: unknown): boolean {
     const candidate = String(difference.candidateObservation ?? '').trim();
     const impact = String(difference.impact ?? '');
     if (!target || !candidate || target.toLowerCase() === candidate.toLowerCase()) return false;
+    if (hasAffirmativeGradingConflict(target, candidate)) return true;
     if (isNonMaterialComicSignaturePresentationDifference([difference])) return false;
     if (isNonMaterialComicHolderLabelPresentationDifference([difference])) return false;
     if (isNonMaterialComicProtectiveSleeveDifference([difference])) return false;
