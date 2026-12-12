@@ -11,7 +11,8 @@ import {
 } from '../client/src/lib/fieldDefinitionsGenerated';
 import { buildStructuredItemQuery } from '../shared/testAiCriteria';
 import { findMaterialMetadataConflicts } from '../shared/testAiMetadataConflict';
-import { buildMetadataFieldComparisons, explicitGradingStateConflict, prepareUniversalVisualCandidates } from './testAiVisualSourceFilter';
+import { buildMetadataFieldComparisons, explicitGradingStateConflict, filterVisualSourceCandidates, prepareUniversalVisualCandidates } from './testAiVisualSourceFilter';
+import { candidateFinalDecision } from '../client/src/components/test-ai/candidateFinalDecision';
 
 function field(fields: Array<{ name: string }>, name: string) {
   return fields.find((entry) => entry.name === name);
@@ -163,7 +164,7 @@ describe('approved Test AI identity fields', () => {
     ]));
   });
 
-  it('hard-excludes contextual BBCE evidence for an Unknown or explicitly ungraded target, shows BBCE in the candidate row, and preserves set/raw controls', () => {
+  it('hard-excludes contextual BBCE evidence for an Unknown or explicitly ungraded target, shows BBCE in the candidate row, and preserves set/raw controls', async () => {
     const rawTarget = metadata('sports_cards', { itemType: 'set', isGraded: 'No', series: 'Topps Traded Set', year: '1985' });
     const unknownTarget = `title=1985 Topps Traded Factory Set; category=sports_cards; itemType=set; fullItemDetails=${JSON.stringify({ itemType: 'set', series: 'Topps Traded Set', year: '1985', isGraded: 'Unknown' })}`;
     const bbceCandidate = { title: '1985 Topps Traded Factory Set BBCE Type Intact', category: 'sports_cards', itemType: 'set' };
@@ -183,6 +184,16 @@ describe('approved Test AI identity fields', () => {
     const prepared = prepareUniversalVisualCandidates([bbceCandidate], unknownTarget);
     expect(prepared.contextReasons.get(0)).toMatch(/certification company differs/i);
     expect(prepared.listings).toHaveLength(1);
+    const filtered = await filterVisualSourceCandidates({
+      sourceRole: 'marketplace', sourceLabel: 'eBay Active', targetMetadata: unknownTarget,
+      targetImageUrl: null, listings: [{ ...bbceCandidate, imageUrl: 'https://example.com/bbce.jpg' }],
+    });
+    const renderedRow = filtered.contextListings?.[0] as any;
+    expect(renderedRow.visualExecution).toMatchObject({ reasonCode: 'universal_pre_visual_hold', hardExclusion: true });
+    expect(candidateFinalDecision(renderedRow)).toMatchObject({
+      label: 'NOT USED — HARD EXCLUSION', code: 'HARD_EXCLUDED',
+    });
+    expect(candidateFinalDecision(renderedRow).reason).toMatch(/Certification company differs/i);
     expect(findMaterialMetadataConflicts(metadata('sports_cards', { itemType: 'set', isGraded: 'Yes', gradingCompany: 'BBCE' }), bbceCandidate)).toEqual([]);
     expect(explicitGradingStateConflict(metadata('sports_cards', { itemType: 'set', isGraded: 'Yes', gradingCompany: 'BBCE' }), bbceCandidate)).toBeNull();
     expect(findMaterialMetadataConflicts(rawTarget, { title: '1985 Topps Traded Factory Set raw box', category: 'sports_cards', itemType: 'set' })).toEqual([]);
