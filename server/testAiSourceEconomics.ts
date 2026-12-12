@@ -145,9 +145,11 @@ export function mapNamedSourceEconomics<T extends SourceRow>(
       mapped.completedStatusBasis = row.confirmed === true ? 'The Card API provider-confirmed final sale' : null;
       if (origin?.toLowerCase() === 'goldin') {
         mapped.originMarketplace = 'goldin';
-        mapped.priceBasis = 'realized'; mapped.buyerPremium = 'excluded';
-        convention = 'hammer_excluded'; hold = true;
-        caveats.push('The Card API Goldin amount is hammer only; buyer premium excluded.');
+        mapped.priceBasis = 'realized'; mapped.buyerPremium = 'included';
+        convention = 'reported_included_total';
+        if (positiveScalar(row.price) === null) { hold = true; caveats.push('The Card API Goldin record did not provide a positive final-sale amount.'); }
+        if (String(row.currency ?? '').toUpperCase() !== 'USD') { hold = true; caveats.push('The Card API Goldin record did not report the final sale in USD.'); }
+        if (!text(row.date) || !Number.isFinite(Date.parse(text(row.date)!))) { hold = true; caveats.push('The Card API Goldin record did not provide a valid final-sale date.'); }
       } else if (origin?.toLowerCase() === 'ebay') {
         mapped.originMarketplace = 'ebay';
         mapped.priceBasis = 'sold'; mapped.buyerPremium = 'included';
@@ -330,17 +332,17 @@ export function mapNamedSourceEconomics<T extends SourceRow>(
     && row.evidenceDisposition === 'valuation_eligible'
     && row.visualReviewStatus === 'match'
     && row.visualExecution?.state === 'completed';
-  const cardApiEbayVisualApproval = adapterId === 'the_card_api'
-    && mapped.originMarketplace === 'ebay'
+  const cardApiFinalVisualApproval = adapterId === 'the_card_api'
+    && (mapped.originMarketplace === 'ebay' || mapped.originMarketplace === 'goldin')
     && mapped.saleStatus === 'completed'
-    && mapped.priceBasis === 'sold'
+    && (mapped.priceBasis === 'sold' || mapped.priceBasis === 'realized')
     && row.visualReviewStatus === 'match'
     && row.visualExecution?.state === 'completed';
-  if (row.visualRequirement === 'required' && !hakesVisualApproval && !goldinVisualApproval && !cardApiEbayVisualApproval) {
+  if (row.visualRequirement === 'required' && !hakesVisualApproval && !goldinVisualApproval && !cardApiFinalVisualApproval) {
     hold = true;
     caveats.push('Required final image approval is not issued by this source mapping.');
   }
-  if (!hold && (goldinAutographGateApproved || adapterId === 'hakes' || goldinVisualApproval || cardApiEbayVisualApproval)) {
+  if (!hold && (goldinAutographGateApproved || adapterId === 'hakes' || goldinVisualApproval || cardApiFinalVisualApproval)) {
     mapped.valuationEligible = true;
     mapped.exclusionReason = null;
   }

@@ -95,7 +95,8 @@ describe('Stage 6 economic boundaries — actual signed normalization and scorin
   it.each([
     ['sold_comps', 'eBay', 'sold', 'unknown', true, null],
     ['the_card_api', 'eBay', 'sold', 'unknown', true, null],
-    ['the_card_api', 'Goldin', 'sold', 'excluded', false, 'AUCTION_AMOUNT_UNRESOLVED'],
+    ['the_card_api', 'Goldin', 'realized', 'included', true, null],
+    ['the_card_api', 'Goldin', 'realized', 'excluded', false, 'AUCTION_AMOUNT_UNRESOLVED'],
     ['the_card_api', 'Goldin', 'closed', 'included', false, 'AUCTION_AMOUNT_UNRESOLVED'],
     ['the_card_api', 'Unknown', 'sold', 'unknown', false, 'AUCTION_AMOUNT_UNRESOLVED'],
     ['cardsight_ai', 'eBay', 'sold', 'unknown', false, 'AUCTION_AMOUNT_UNRESOLVED'],

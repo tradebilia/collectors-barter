@@ -171,19 +171,31 @@ describe('Stage 6 ACTUAL named source routes and restrictive source-fact sealing
     const goldin = sourceRows(source).find((sale) => sale.saleId === 'card-goldin')!;
     expect(verify(ebay)).toMatchObject({ originMarketplace: 'ebay', price: 120, priceBasis: 'sold', buyerPremium: 'included' });
     expect(ebay).toMatchObject({ original_price: 180, listing_type: 'best_offer' });
-    expect(verify(goldin)).toMatchObject({ originMarketplace: 'goldin', price: 120, priceBasis: 'realized', buyerPremium: 'excluded' });
+    expect(verify(goldin)).toMatchObject({ originMarketplace: 'goldin', price: 120, priceBasis: 'realized', buyerPremium: 'included' });
     const ebayDecision = normalizeAnalysisMarketSale(wire(ebay) as any, NOW, { signingKey: SIGNING_KEY, target: CARD, category: CARD.category });
     expect(ebayDecision).toMatchObject({ valuationEligible: true, sale: { evidenceDisposition: 'valuation_eligible', originMarketplace: 'ebay', priceBasis: 'sold' } });
     expect(getVerifiedIdentityApproval(verify(ebay), CARD, IMAGE)).not.toBeNull();
     const goldinDecision = normalizeAnalysisMarketSale(wire(goldin) as any, NOW, { signingKey: SIGNING_KEY, target: CARD, category: CARD.category });
-    expect(goldinDecision.valuationEligible).toBe(false);
-    expect(goldinDecision.sale.evidenceDisposition).not.toBe('valuation_eligible');
+    expect(goldinDecision).toMatchObject({ valuationEligible: true, sale: { evidenceDisposition: 'valuation_eligible', originMarketplace: 'goldin', priceBasis: 'realized' } });
+    expect(getVerifiedIdentityApproval(verify(goldin), CARD, IMAGE)).not.toBeNull();
     const html = renderToStaticMarkup(createElement(TestAiCandidateStatus, { listing: ebay }));
     expect(html).toContain('confirmed completed-sale evidence');
     expect(html).not.toContain('reported source context');
     expect(html).not.toContain('reported retail sale');
     expect(boundaries.llm).toHaveBeenCalled(); expect(boundaries.fetch).not.toHaveBeenCalled();
     expect(sourceRows(source).some((sale) => sale.visualRequirement === 'required')).toBe(true);
+  });
+  it('routes a confirmed recent Card API Goldin final sale to current valuation after signed visual approval', async () => {
+    boundaries.card.mockResolvedValue(result([row('card-goldin-current', { platform: 'Goldin' })]));
+    const source = await caller().getTheCardApiData(CARD) as Row;
+    expect(source.sales).toHaveLength(1);
+    const sale = source.sales[0];
+    expect(sale).toMatchObject({ originMarketplace: 'goldin', priceBasis: 'realized', buyerPremium: 'included', valuationEligible: true, evidenceDisposition: 'valuation_eligible' });
+    const verified = verify(sale);
+    expect(getVerifiedIdentityApproval(verified, CARD, IMAGE)).not.toBeNull();
+    const normalized = normalizeAnalysisMarketSale(wire(sale), NOW, { signingKey: SIGNING_KEY, target: CARD, category: CARD.category });
+    const profile = buildMarketProfile(CARD, [normalized.sale], null, NOW);
+    expect(profile.comparables[0]?.valuationUse?.use.code).toBe('CURRENT_SALES_PRIMARY');
   });
   it('routes a confirmed recent Card API eBay sale older than 365 days to Historic Market Context after signing and normalization', async () => {
     boundaries.card.mockResolvedValue(result([row('card-historic', { platform: 'eBay', date: '2024-01-15T00:00:00.000Z' })]));
@@ -206,6 +218,19 @@ describe('Stage 6 ACTUAL named source routes and restrictive source-fact sealing
     { name: 'invalid date', patch: { date: 'not-a-date' } },
   ])('keeps Card API $name rows out of valuation after the route and signed transport', async ({ patch }) => {
     boundaries.card.mockResolvedValue(result([row(`card-${patch && Object.keys(patch)[0]}`, { platform: 'eBay', ...patch })]));
+    const source = await caller().getTheCardApiData(CARD) as Row;
+    const sale = sourceRows(source)[0];
+    expect(verify(sale)).toBeTruthy();
+    const normalized = normalizeAnalysisMarketSale(wire(sale) as any, NOW, { signingKey: SIGNING_KEY, target: CARD, category: CARD.category });
+    expect(normalized.valuationEligible).toBe(false);
+    expect(normalized.sale.evidenceDisposition).not.toBe('valuation_eligible');
+  });
+  it.each([
+    { name: 'invalid price', patch: { price: 0 } },
+    { name: 'unsupported currency', patch: { currency: 'CAD' } },
+    { name: 'invalid date', patch: { date: 'not-a-date' } },
+  ])('keeps Card API Goldin $name rows out of valuation', async ({ patch }) => {
+    boundaries.card.mockResolvedValue(result([row(`card-goldin-${patch && Object.keys(patch)[0]}`, { platform: 'Goldin', ...patch })]));
     const source = await caller().getTheCardApiData(CARD) as Row;
     const sale = sourceRows(source)[0];
     expect(verify(sale)).toBeTruthy();

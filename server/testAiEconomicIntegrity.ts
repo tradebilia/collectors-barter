@@ -157,11 +157,12 @@ export function evaluateAdapterEconomicPolicy(sale: Pick<MarketSale, 'sourceAdap
       reason: sale.buyerPremium === 'included' ? null : 'PCGS reports this auction amount as realized; buyer-premium treatment is not disclosed and the amount is used as reported. Older sales are historical context, not current value.' };
   }
   if (adapter === 'cardsight_ai') return hold('AUCTION_AMOUNT_UNRESOLVED', 'Cardsight bid-side or ask-side amount is not an established completed buyer total; retained as context only');
-  if (adapter === 'weiss' || adapter === 'collect_auction' || adapter === 'the_card_api' && origin === 'goldin') {
+  if (adapter === 'weiss' || adapter === 'collect_auction') {
     return hold('AUCTION_AMOUNT_UNRESOLVED', 'selected adapter/origin reports hammer or unresolved auction amount; no buyer premium is invented and the amount remains context only');
   }
   if (adapter === 'the_card_api') {
-    return origin === 'ebay' && sale.priceBasis === 'sold' ? allow()
+    return (origin === 'ebay' && sale.priceBasis === 'sold')
+      || (origin === 'goldin' && sale.priceBasis === 'realized' && sale.buyerPremium === 'included') ? allow()
       : hold('AUCTION_AMOUNT_UNRESOLVED', 'The Card API origin has no established retail final-price convention; retained as context only');
   }
   // Preserve the named reported retail conventions. This does not imply that

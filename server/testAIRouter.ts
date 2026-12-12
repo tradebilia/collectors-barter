@@ -2360,8 +2360,8 @@ function sealGoldinFinalVisualListings<T extends MarketSale>(sales: T[], context
   });
 }
 
-/** The Card API completed eBay-sale issuer. Goldin-origin Card API rows never
- * enter this path because their hammer/premium economics remain restrictive. */
+/** The Card API completed-sale issuer. Origin is bound to the signed row and
+ * only confirmed eBay/Goldin final-sale economics reach this path. */
 function sealCardApiFinalVisualListings<T extends MarketSale>(sales: T[], context: {
   target: ComparableTarget;
   targetMetadata: string;
@@ -2390,7 +2390,8 @@ function sealCardApiFinalVisualListings<T extends MarketSale>(sales: T[], contex
     const securityReasons = reasons.filter((reason) =>
       /multi-item lot|high-value price safety gate|cancelled|invalid price|unsupported currency|unknown currency/i.test(reason));
     const finalVisualAcceptanceCandidate = sale.sourceId === 'the_card_api'
-      && sale.originMarketplace === 'ebay' && sale.saleStatus === 'completed' && sale.priceBasis === 'sold'
+      && (sale.originMarketplace === 'ebay' || sale.originMarketplace === 'goldin')
+      && sale.saleStatus === 'completed' && (sale.priceBasis === 'sold' || sale.priceBasis === 'realized')
       && sale.visualRequirement === 'required'
       && (review.finalDecision === undefined ? sale.visualReviewStatus === 'match' : review.finalDecision === 'match')
       && Boolean(audit)

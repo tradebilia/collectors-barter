@@ -84,14 +84,14 @@ describe('Stage 6 actual named source mapping and canonical economic handoff', (
     expect(originalArt.normalized.valuationEligible).toBe(false);
   });
 
-  it('preserves confirmed eBay negotiated amount and maps Goldin hammer without borrowing premium', () => {
+  it('preserves confirmed eBay negotiated amount and maps Card API Goldin as a final total', () => {
     const ebay = chain('the_card_api', row({ platform: 'eBay', listing_type: 'best_offer', original_price: 160, buyer_premium: 25 }));
     expect(ebay.mapped).toMatchObject({ price: 120, original_price: 160, listing_type: 'best_offer',
       originMarketplace: 'ebay', priceBasis: 'sold', buyerPremium: 'included' });
     expect(ebay.normalized.valuationEligible).toBe(true);
     const goldin = chain('the_card_api', row({ platform: 'Goldin', buyerPremiumPercentage: 25, buyerPremium: 'included' }));
-    expect(goldin.verification.sale).toMatchObject({ originMarketplace: 'goldin', price: 120, priceBasis: 'realized', buyerPremium: 'excluded' });
-    held(goldin);
+    expect(goldin.verification.sale).toMatchObject({ originMarketplace: 'goldin', price: 120, priceBasis: 'realized', buyerPremium: 'included' });
+    expect(goldin.normalized).toMatchObject({ valuationEligible: true, sale: { evidenceDisposition: 'valuation_eligible' } });
   });
   it.each(['unknown', 'OtherVenue', null])('holds unresolved The Card API origin %s', (platform) => {
     const result = chain('the_card_api', row({ platform, marketplace: null }));
@@ -241,8 +241,8 @@ describe('Stage 6 actual named source mapping and canonical economic handoff', (
     const forged = wire({ ...result.sealed, priceBasis: 'sold', buyerPremium: 'included', evidenceDisposition: 'valuation_eligible',
       sourceEconomics: { finalContextOnly: false, convention: 'reported_included_total' } });
     const normalized = normalizeAnalysisMarketSale(forged, NOW, { signingKey: KEY, target: TARGET });
-    expect(normalized.sale).toMatchObject({ priceBasis: 'realized', buyerPremium: 'excluded', evidenceDisposition: 'context_only' });
-    expect(normalized.valuationEligible).toBe(false);
+    expect(normalized.sale).toMatchObject({ priceBasis: 'realized', buyerPremium: 'included', evidenceDisposition: 'valuation_eligible' });
+    expect(normalized.valuationEligible).toBe(true);
   });
   it('fails closed for missing synthetic key, token tamper and expiry without renewing proof', () => {
     const mapped = mapNamedSourceEconomics('lelands', row({ buyersPremiumIncluded: true }));
