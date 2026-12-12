@@ -3166,6 +3166,7 @@ describe("visual source filter", () => {
     expect(source).toContain("A visible transparent slab plus a grading label and readable grade is graded—not raw");
     expect(source).toContain("For Comics only, a clear or rigid plastic holder without a visible grader label at the top is a protective/raw presentation");
     expect(source).toContain("This Comics rule does not change grading rules for other categories");
+    expect(source).toContain('${focusedVideoGameLabelInstruction(targetMetadata)}${videoGameGraderEquivalenceInstruction(targetMetadata)}${sportsCardSetInstruction(targetMetadata)} Then independently compare the actual product identity');
     expect(source).toContain('provider: args.visualProvider');
     expect(source).toContain('if (provider === "openai") return "gpt-6-luna"');
     expect(source).toContain('model: visualReviewModel(args.visualProvider, "initial")');
