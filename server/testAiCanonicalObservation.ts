@@ -1,3 +1,4 @@
+import { candidateVisualFinalDecision, type VisualFinalDecision } from '../shared/testAiVisualDecision';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { ENV } from './_core/env';
 import type { MarketSale } from './testAiComparableEngine';
@@ -11,7 +12,8 @@ import {
   buildVisualTargetMetadata, coinCandidateMintMark, coinCandidateMintYear, coinMintMarkVisualAssessment, isSingleCoinMintMetadata,
   type VisualEvidence, type VisualSourceReview,
 } from './testAiVisualSourceFilter';
-import { readServerNormalizationReport } from '../shared/testAiValuationUse';
+import { readServerNormalizationReport, boundedDiagnosticVisualExecution } from '../shared/testAiValuationUse';
+import type { VisualExecution } from '../shared/testAiVisualExecution';
 import { isCoinSetTarget } from '../shared/testAiItemType';
 import { compareCoinMintMarks, isUsCoinMintContext } from '../shared/testAiCoinMint';
 import { assessSingleCoinIdentity } from '../shared/testAiCoinIdentity';
@@ -179,6 +181,10 @@ export type CanonicalObservationFacts = {
   priceBasis: NonNullable<MarketSale['priceBasis']>;
   visualRequirement: VisualRequirement;
   visualReviewStatus: NonNullable<MarketSale['visualReviewStatus']>;
+  /** Signed when present; legacy payloads retain their original hashes. */
+  visualReviewFinalDecision?: VisualFinalDecision;
+  /** Actual bounded executor receipt, signed only for the new decision contract. */
+  finalVisualExecution?: VisualExecution;
   /** Hake's server-owned completed visual receipt state, when present. */
   visualExecutionState?: 'completed';
   visualReviewRationale: string | null;
@@ -389,6 +395,8 @@ function normalizedFacts(
   const rawSourceRecordId = clip(sale.saleId, 240);
   const sourceRecordId = rawSourceRecordId?.startsWith('server-row:') && options?.serverOwnedIdentity !== true
     ? null : rawSourceRecordId;
+  const finalDecision = candidateVisualFinalDecision(sale);
+  const finalExecution = finalDecision !== undefined ? boundedDiagnosticVisualExecution(sale.visualExecution) : undefined;
   const facts: CanonicalObservationFacts = {
     title,
     price,
@@ -409,6 +417,8 @@ function normalizedFacts(
         ? String(sale.visualRequirement) as VisualRequirement
         : 'not_required'),
     visualReviewStatus: normalizeVisualStatus(sale.visualReviewStatus),
+    ...(finalDecision !== undefined ? { visualReviewFinalDecision: finalDecision } : {}),
+    ...(finalExecution ? { finalVisualExecution: finalExecution } : {}),
     ...(adapter.id === 'hakes' && (sale as any).visualExecution?.state === 'completed'
       && (sale as any).visualExecution?.hardExclusion !== true
       && (sale as any).visualExecution?.identity?.result === 'match'
@@ -521,7 +531,9 @@ function approvalFactsAreEligible(facts: CanonicalObservationFacts, acquiredAt: 
     && transactionUsable && facts.currency === 'USD' && facts.price !== null && facts.price > 0
     && dateEligible && Number.isFinite(acquisition)
     && facts.saleStatus === 'completed' && priceBasisEligible
-    && facts.visualRequirement === 'required' && facts.visualReviewStatus === 'match' && facts.evidenceDisposition === 'valuation_eligible'
+    && facts.visualRequirement === 'required' && facts.visualReviewStatus === 'match'
+    && (facts.visualReviewFinalDecision === undefined || facts.visualReviewFinalDecision === 'match')
+    && facts.evidenceDisposition === 'valuation_eligible'
     && evidenceReasonsEligible && !approvalTransactionFormConflict(target, facts.lotQuantity, facts.saleForm);
 }
 function metadataTarget(metadata: string): IdentityApprovalTargetInput | null {
@@ -619,6 +631,9 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
         options.candidateIdentityFields] }, sale.title, canonical.fields.country);
     if (coinIdentity.conflict) return reject(`APPROVAL_COIN_CORE_IDENTITY_CONFLICT: ${coinIdentity.conflict.reason} (${coinIdentity.conflict.targetValue} versus ${coinIdentity.conflict.candidateValue}).`);
   }
+  if (review.finalDecision !== undefined && review.finalDecision !== 'match') {
+    return reject('APPROVAL_VISUAL_REVIEW_NOT_MATCH: the structured final visual decision is not match.');
+  }
   if (review.verdict !== 'match') {
     const audit = review.visualAudit;
     const rationale = audit?.decidingRationale
@@ -662,12 +677,13 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
     && hasCandidateDObservation(review.visualDifferences) ? coinCandidateMintYear(sale as any) : '';
   const candidateMintYear = mintYear && mintYear !== coinCandidateMintYear({ title: facts.title }) ? mintYear : '';
   const graded = canonical.fields.category !== 'disney_pins' && canonical.fields.gradedState === 'graded';
-  if (!visualIsFinal && graded && !gradedVisualEvidenceIsConfirmed(evidence)) return reject('APPROVAL_GRADED_EVIDENCE_INCOMPLETE: slab, label, grader, numeric grade and grade match were not all confirmed.');
+  if ((!visualIsFinal || review.finalDecision !== undefined && canonical.fields.category === 'sports_cards')
+    && graded && !gradedVisualEvidenceIsConfirmed(evidence)) return reject('APPROVAL_GRADED_EVIDENCE_INCOMPLETE: slab, label, grader, numeric grade and grade match were not all confirmed.');
   if (!visualIsFinal && canonical.fields.category !== 'disney_pins' && canonical.fields.gradedState === 'raw' && (evidence.rawOrLooseVisible !== true || evidence.slabVisible === true)) return reject('APPROVAL_UNGRADED_STATE_UNCONFIRMED: the target is ungraded, but deciding evidence did not confirm rawOrLooseVisible=true with no visible slab.');
   if (!visualIsFinal && canonical.fields.category !== 'disney_pins' && evidence.identityMatches !== true) return reject('APPROVAL_IDENTITY_NOT_CONFIRMED: deciding visual evidence did not confirm identityMatches=true.');
   if (!visualIsFinal && canonical.fields.category === 'disney_pins' && !disneyPinsEvidenceIsExact(evidence, targetMetadata)) return reject('APPROVAL_PIN_IDENTITY_INCOMPLETE: required exact pin identity evidence was not confirmed.');
   const visualIdentityConflicts = conflictingVisualIdentityFields(canonical.fields.category, evidence);
-  if (!visualIsFinal && visualIdentityConflicts.length) {
+  if ((!visualIsFinal || review.finalDecision !== undefined) && visualIdentityConflicts.length) {
     return reject(`APPROVAL_VISUAL_IDENTITY_CONFLICT: deciding evidence reports false for ${visualIdentityConflicts.join(', ')}.`);
   }
   const decidingRationale = audit.decidingRationale ?? (isRetry ? audit.retryRationale : audit.initialRationale) ?? review.rationale;
@@ -710,6 +726,8 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
 function conflictingVisualIdentityFields(category: string, evidence: VisualEvidence): string[] {
   const keys = category === 'coins'
     ? ['identityMatches', 'artworkMatches', 'dateMatches', 'varietyMatches', 'mintMarkMatches', 'denominationMatches']
+    : category === 'sports_cards'
+    ? ['identityMatches', 'artworkMatches', 'dateMatches', 'varietyMatches']
     : ['identityMatches', 'artworkMatches'];
   return keys.filter(key => evidence[key as keyof VisualEvidence] === false);
 }
@@ -789,7 +807,11 @@ function validApproval(approval: IdentityApprovalV1, facts: CanonicalObservation
     || fields.gradedState === 'raw' && (evidence.rawOrLooseVisible !== true || evidence.slabVisible === true))) return false;
   if (!visualIsFinal && (fields.category !== 'disney_pins' && evidence.identityMatches !== true
     || fields.category === 'disney_pins' && !disneyPinsEvidenceIsExact(evidence))) return false;
-  if (!visualIsFinal && conflictingVisualIdentityFields(fields.category, evidence).length) return false;
+  if ((!visualIsFinal || facts.visualReviewFinalDecision !== undefined)
+    && conflictingVisualIdentityFields(fields.category, evidence).length) return false;
+  if (facts.visualReviewFinalDecision !== undefined && facts.visualReviewFinalDecision !== 'match') return false;
+  if (facts.visualReviewFinalDecision === 'match' && fields.category === 'sports_cards'
+    && fields.gradedState === 'graded' && !gradedVisualEvidenceIsConfirmed(evidence)) return false;
   if (typeof approval.decidingRationale !== 'string' || approval.decidingRationale.length > 600
     || !Array.isArray(approval.visualDifferences) || approval.visualDifferences.length > 30) return false;
   return approval.visualDifferences.every((difference) => difference && typeof difference === 'object'
@@ -936,6 +958,7 @@ function asMarketSale(facts: CanonicalObservationFacts, provenance: CanonicalObs
     priceBasis: facts.priceBasis,
     visualRequirement: facts.visualRequirement,
     visualReviewStatus: facts.visualReviewStatus,
+    ...(facts.visualReviewFinalDecision !== undefined ? { visualReviewFinalDecision: facts.visualReviewFinalDecision } : {}),
     ...(facts.visualExecutionState === 'completed' ? { visualExecutionState: 'completed' as const } : {}),
     ...(facts.visualExecutionState === 'completed' ? {
       visualExecution: {
@@ -944,6 +967,7 @@ function asMarketSale(facts: CanonicalObservationFacts, provenance: CanonicalObs
         attempts: [{ ordinal: 1, stage: 'initial', format: 'json_schema', outcome: 'usable_review' }],
       },
     } : {}),
+    ...(facts.finalVisualExecution ? { visualExecution: immutableCopy(facts.finalVisualExecution) } : {}),
     visualReviewRationale: facts.visualReviewRationale,
     evidenceDisposition: facts.evidenceDisposition,
     evidenceReasons: reasons,

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { createHash, randomUUID } from 'node:crypto';
 import { currentMarketContextAdmission } from '../shared/testAiMarketContext';
+import { candidateVisualFinalDecision, visualDecisionLegacyStatus } from '../shared/testAiVisualDecision';
 import { protectedProcedure, router } from "./_core/trpc";
 import { stampCertificateMetadataText } from '../shared/testAiStampCertificateDate';
 import { requireDb } from "./db";
@@ -931,6 +932,8 @@ function usableMercariProviderId(value: unknown): string | number | null {
 }
 
 function mercariVisualMatch(row: any): boolean {
+  const decision = candidateVisualFinalDecision(row);
+  if (decision !== undefined) return decision === 'match';
   return row?.visualReviewStatus === 'match'
     || row?.visualExecution?.identity?.result === 'match'
     || row?.visualIdentityResult === 'match';
@@ -1105,7 +1108,7 @@ function sealMercariFinalVisualListing(row: any, original: AdditionalSoldCompsLi
     targetImageReference: imageReference, expectedImageReference: context.approvalImageReference,
     targetMetadata: context.targetMetadata, acquiredAt, visualAcceptanceIsFinal: true,
     onRejected: reason => approvalFailures.push(reason),
-    review: { candidateIndex: 0, verdict: 'match', confidence: confidence === 'high' || confidence === 'medium' ? confidence : 'low',
+    review: { candidateIndex: 0, finalDecision: candidateVisualFinalDecision(row), verdict: 'match', confidence: confidence === 'high' || confidence === 'medium' ? confidence : 'low',
       rationale: String(row.visualReviewRationale ?? ''), visualEvidence: row.visualEvidence,
       visualAudit: row.visualAudit, visualDifferences: row.visualDifferences } }) : null;
   if (!approval) return blocked(!imageReference ? ['APPROVAL_TARGET_IMAGE_MISSING: no target image reference was supplied.']
@@ -1812,10 +1815,13 @@ export function annotateSoldComparableCandidate(
   // image decision after conflict rows have been removed.
   const recordHasBoundReview = item?.visualReviewStatus != null;
   const carriedVisualStatus = item?.visualReviewStatus ?? context.visualReview?.verdict ?? 'not_reviewed';
+  const carriedVisualFinalDecision = recordHasBoundReview ? candidateVisualFinalDecision(item) : context.visualReview?.finalDecision;
+  const carriedDecisionFields = carriedVisualFinalDecision !== undefined ? { visualReviewFinalDecision: carriedVisualFinalDecision } : {};
   const carriedVisualRationale = recordHasBoundReview ? item?.visualReviewRationale ?? null : context.visualReview?.rationale ?? null;
   const carriedVisualAudit = recordHasBoundReview ? item?.visualAudit ?? null : context.visualReview?.visualAudit ?? null;
   const reviewEvidenceItem = {
     ...item,
+    ...carriedDecisionFields,
     visualReviewRationale: carriedVisualRationale,
     visualAudit: carriedVisualAudit,
     visualEvidence: recordHasBoundReview ? item?.visualEvidence : context.visualReview?.visualEvidence,
@@ -1823,7 +1829,7 @@ export function annotateSoldComparableCandidate(
   };
   const mint = coinMintMarkVisualAssessment(context.targetMetadata ?? '', item, decidingVisualEvidence(reviewEvidenceItem), reviewEvidenceItem.visualDifferences);
   if (mint.state === 'conflict' || mint.state === 'unresolved') return {
-    ...item, visualReviewStatus: mint.state === 'conflict' ? 'mismatch' : 'unreadable',
+    ...item, ...carriedDecisionFields, visualReviewStatus: mint.state === 'conflict' ? 'mismatch' : 'unreadable',
     visualReviewRationale: carriedVisualRationale, visualAudit: carriedVisualAudit,
     ...(decidingVisualEvidence(reviewEvidenceItem) ? { visualEvidence: decidingVisualEvidence(reviewEvidenceItem) } : {}),
     valuationEligible: false, visualAdmissionReason: mint.reason, evidenceReasons: [mint.reason],
@@ -1889,7 +1895,7 @@ export function annotateSoldComparableCandidate(
     const { visualAdmissionReason: _superseded, ...acceptedRow } = item ?? {};
     return { ...acceptedRow, evidenceDisposition: securityReasons.length ? 'warning_review' : 'valuation_eligible',
       evidenceReasons: securityReasons, lotQuantity: item?.lotQuantity ?? lotQuantity,
-      visualReviewStatus: 'match', visualReviewRationale: carriedVisualRationale, visualAudit: carriedVisualAudit,
+      ...carriedDecisionFields, visualReviewStatus: 'match', visualReviewRationale: carriedVisualRationale, visualAudit: carriedVisualAudit,
       ...(decidingVisualEvidence(reviewEvidenceItem) ? { visualEvidence: decidingVisualEvidence(reviewEvidenceItem) } : {}) };
   }
   const carriedDisposition = item?.evidenceDisposition as SoldComparableDisposition | undefined;
@@ -1947,6 +1953,7 @@ export function annotateSoldComparableCandidate(
     evidenceReasons: effectiveReasons,
     lotQuantity: item?.lotQuantity ?? lotQuantity,
     visualReviewStatus: carriedVisualStatus,
+    ...carriedDecisionFields,
     visualReviewRationale: carriedVisualRationale,
     ...(effectiveVisualAdmissionReason ? { visualAdmissionReason: effectiveVisualAdmissionReason } : {}),
     // Preserve first-pass/retry provenance for the Evidence Review UI. The
@@ -2125,7 +2132,7 @@ export const testAiEvidenceSummarySchema = z.object({
 
 /** Lossless diagnostic transport; browser fields never establish approval or sale authority. */
 export const analysisMarketSaleTransportSchema = z.object({
-        title: z.string().nullable().optional(), price: z.union([z.number(), z.string()]).nullable().optional(), currency: z.string().nullable().optional(), date: z.string().nullable().optional(), saleDatePolicy: z.literal('mercari_undated_sold_v1').nullable().optional(), marketplace: z.string().nullable().optional(), originMarketplace: z.string().nullable().optional(), sourceLabel: z.string().nullable().optional(), sourceAdapter: z.string().nullable().optional(), recency: z.enum(['recent', 'extended', 'historical', 'undated']).nullable().optional(), sourceId: z.string().nullable().optional(), saleId: z.string().nullable().optional(), url: z.string().nullable().optional(), saleStatus: z.enum(['completed', 'closed', 'active', 'unknown']).nullable().optional(), completedStatusBasis: z.string().nullable().optional(), priceBasis: z.enum(['realized', 'sold', 'closed', 'unknown']).nullable().optional(), visualRequirement: z.union([z.enum(['not_required', 'required']), z.string().regex(/^not_required_/)]).nullable().optional(), visualReviewStatus: z.enum(['match', 'rough_match', 'mismatch', 'unreadable', 'not_reviewed']).nullable().optional(), visualReviewRationale: z.string().nullable().optional(), visualDifferences: z.array(z.object({ field: z.string(), targetObservation: z.string(), candidateObservation: z.string(), impact: z.string() }).passthrough()).max(30).nullable().optional(), metadataFieldComparisons: z.array(z.object({ targetField: z.string(), targetValue: z.string(), candidateField: z.string(), candidateValue: z.string(), status: z.enum(['match', 'different', 'soft_difference', 'unknown']), titleDerivedField: z.string().optional(), titleDerivedValue: z.string().optional(), titleDerivedStatus: z.enum(['match', 'different', 'soft_difference', 'unknown']).optional(), rankingContribution: z.unknown().optional() }).passthrough()).max(40).nullable().optional(), evidenceDisposition: z.enum(['valuation_eligible', 'warning_review', 'context_only', 'rejected_objective_conflict', 'omitted_by_cap', 'not_visually_reviewed_window']).nullable().optional(), evidenceReasons: z.array(z.string()).max(20).nullable().optional(), buyerPremium: z.enum(['included', 'excluded', 'unknown']).nullable().optional(), shipping: z.enum(['included', 'excluded', 'unknown']).nullable().optional(), tax: z.enum(['included', 'excluded', 'unknown']).nullable().optional(), saleForm: z.string().nullable().optional(), lotQuantity: z.number().int().positive().nullable().optional(), provenanceToken: z.string().max(16_000).nullable().optional(),
+        title: z.string().nullable().optional(), price: z.union([z.number(), z.string()]).nullable().optional(), currency: z.string().nullable().optional(), date: z.string().nullable().optional(), saleDatePolicy: z.literal('mercari_undated_sold_v1').nullable().optional(), marketplace: z.string().nullable().optional(), originMarketplace: z.string().nullable().optional(), sourceLabel: z.string().nullable().optional(), sourceAdapter: z.string().nullable().optional(), recency: z.enum(['recent', 'extended', 'historical', 'undated']).nullable().optional(), sourceId: z.string().nullable().optional(), saleId: z.string().nullable().optional(), url: z.string().nullable().optional(), saleStatus: z.enum(['completed', 'closed', 'active', 'unknown']).nullable().optional(), completedStatusBasis: z.string().nullable().optional(), priceBasis: z.enum(['realized', 'sold', 'closed', 'unknown']).nullable().optional(), visualRequirement: z.union([z.enum(['not_required', 'required']), z.string().regex(/^not_required_/)]).nullable().optional(), visualReviewStatus: z.enum(['match', 'rough_match', 'mismatch', 'unreadable', 'not_reviewed']).nullable().optional(), visualReviewFinalDecision: z.enum(['match', 'no_match', 'inconclusive']).nullable().optional(), visualReviewRationale: z.string().nullable().optional(), visualDifferences: z.array(z.object({ field: z.string(), targetObservation: z.string(), candidateObservation: z.string(), impact: z.string() }).passthrough()).max(30).nullable().optional(), metadataFieldComparisons: z.array(z.object({ targetField: z.string(), targetValue: z.string(), candidateField: z.string(), candidateValue: z.string(), status: z.enum(['match', 'different', 'soft_difference', 'unknown']), titleDerivedField: z.string().optional(), titleDerivedValue: z.string().optional(), titleDerivedStatus: z.enum(['match', 'different', 'soft_difference', 'unknown']).optional(), rankingContribution: z.unknown().optional() }).passthrough()).max(40).nullable().optional(), evidenceDisposition: z.enum(['valuation_eligible', 'warning_review', 'context_only', 'rejected_objective_conflict', 'omitted_by_cap', 'not_visually_reviewed_window']).nullable().optional(), evidenceReasons: z.array(z.string()).max(20).nullable().optional(), buyerPremium: z.enum(['included', 'excluded', 'unknown']).nullable().optional(), shipping: z.enum(['included', 'excluded', 'unknown']).nullable().optional(), tax: z.enum(['included', 'excluded', 'unknown']).nullable().optional(), saleForm: z.string().nullable().optional(), lotQuantity: z.number().int().positive().nullable().optional(), provenanceToken: z.string().max(16_000).nullable().optional(),
         approvalFailure: z.object({ boundary: z.literal('server_final_approval'), code: z.string().max(240), plainEnglish: z.string().max(1_000), detail: z.string().max(16_000).optional() }).passthrough().optional(),
         displayCorrelation: z.object({
     version: z.literal('stage5-display-v1'), side: z.enum(['item_a', 'item_b']),
@@ -2230,6 +2237,7 @@ export function sealSoldCompsFinalVisualListings<T extends MarketSale>(sales: T[
     const confidence = audit?.finalPass === 'high_resolution_retry' ? audit.retryConfidence : audit?.initialConfidence;
     const review: VisualSourceReview = {
       candidateIndex: 0,
+      finalDecision: candidateVisualFinalDecision(sale as any),
       verdict: sale.visualReviewStatus === 'match' || sale.visualReviewStatus === 'rough_match' || sale.visualReviewStatus === 'mismatch'
         ? sale.visualReviewStatus : 'unreadable',
       confidence: confidence === 'high' || confidence === 'medium' ? confidence : 'low',
@@ -2252,7 +2260,7 @@ export function sealSoldCompsFinalVisualListings<T extends MarketSale>(sales: T[
     const restrictiveDisposition = sale.evidenceDisposition === 'omitted_by_cap'
       || sale.evidenceDisposition === 'not_visually_reviewed_window';
     const finalVisualAcceptanceCandidate = sale.visualRequirement === 'required'
-      && sale.visualReviewStatus === 'match'
+      && (review.finalDecision === undefined ? sale.visualReviewStatus === 'match' : review.finalDecision === 'match')
       && Boolean(audit)
       && !restrictiveDisposition
       && (sale.visualExecution as { hardExclusion?: boolean } | undefined)?.hardExclusion !== true;
@@ -2308,6 +2316,7 @@ function sealGoldinFinalVisualListings<T extends MarketSale>(sales: T[], context
     const confidence = audit?.finalPass === 'high_resolution_retry' ? audit.retryConfidence : audit?.initialConfidence;
     const review: VisualSourceReview = {
       candidateIndex: 0,
+      finalDecision: candidateVisualFinalDecision(sale as any),
       verdict: sale.visualReviewStatus === 'match' || sale.visualReviewStatus === 'rough_match' || sale.visualReviewStatus === 'mismatch'
         ? sale.visualReviewStatus : 'unreadable',
       confidence: confidence === 'high' || confidence === 'medium' ? confidence : 'low',
@@ -2322,7 +2331,7 @@ function sealGoldinFinalVisualListings<T extends MarketSale>(sales: T[], context
       || sale.evidenceDisposition === 'not_visually_reviewed_window';
     const finalVisualAcceptanceCandidate = sale.sourceId === 'goldin'
       && sale.saleStatus === 'completed' && sale.visualRequirement === 'required'
-      && sale.visualReviewStatus === 'match' && Boolean(audit)
+      && (review.finalDecision === undefined ? sale.visualReviewStatus === 'match' : review.finalDecision === 'match') && Boolean(audit)
       && !restrictiveDisposition
       && sale.evidenceDisposition !== 'rejected_objective_conflict'
       && (sale.visualExecution as { hardExclusion?: boolean } | undefined)?.hardExclusion !== true;
@@ -3099,6 +3108,7 @@ export const testAIRouter = router({
             // do nothing even when the server had flagged a listing.
             visualRequirement: s.visualRequirement ?? null,
             visualReviewStatus: s.visualReviewStatus ?? null,
+            ...(candidateVisualFinalDecision(s) !== undefined ? { visualReviewFinalDecision: candidateVisualFinalDecision(s) } : {}),
             visualReviewRationale: s.visualReviewRationale ?? null,
             visualExecution: s.visualExecution,
             visualAudit: s.visualAudit,
@@ -3136,6 +3146,7 @@ export const testAIRouter = router({
             metadataFieldComparisons: s.metadataFieldComparisons ?? buildMetadataFieldComparisons(targetMetadata, s),
             visualRequirement: s.visualRequirement ?? null,
             visualReviewStatus: s.visualReviewStatus ?? null,
+            ...(candidateVisualFinalDecision(s) !== undefined ? { visualReviewFinalDecision: candidateVisualFinalDecision(s) } : {}),
             visualReviewRationale: s.visualReviewRationale ?? null,
             visualExecution: s.visualExecution,
             visualAudit: s.visualAudit,
@@ -3167,6 +3178,7 @@ export const testAIRouter = router({
               metadataMatchLabel: s.metadataMatchLabel,
               metadataFieldComparisons: s.metadataFieldComparisons ?? buildMetadataFieldComparisons(targetMetadata, s),
               visualReviewStatus: s.visualReviewStatus,
+              ...(candidateVisualFinalDecision(s) !== undefined ? { visualReviewFinalDecision: candidateVisualFinalDecision(s) } : {}),
               visualReviewRationale: s.visualReviewRationale,
               visualExecution: s.visualExecution,
               evidenceDisposition: s.evidenceDisposition,
@@ -3576,6 +3588,7 @@ export const testAIRouter = router({
       certificationCompany: z.string().nullish(), itemDetails: z.string().nullish(), itemType: z.string().nullish(), imageUrl: z.string().url().nullish(), sourceUrl: z.string().url().nullish(),
       historyWindow: z.enum(['recent_12_months', 'historical', 'all']).optional(),
       visualProvider: z.enum(['manus_forge', 'openai']).optional(),
+      visualReviewVersion: z.string().max(80).optional(),
     }))
     .query(async ({ ctx, input }) => {
       if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
@@ -3833,17 +3846,26 @@ export const testAIRouter = router({
       const context = visualFilter.contextListings ?? [];
       const allReviewed = [...metadataOnlyGoldin, ...visible, ...context].map((record: any) => {
         if (record.visualRequirement !== 'required') return record;
-        const visualMatch = String(record.visualReviewStatus ?? '').toLowerCase() === 'match'
-          && record.visualExecution?.state === 'completed';
-        const holderLabelPresentationOnly = input.category.trim().toLowerCase().replace(/[\s-]+/g, '_') === 'comics'
+        const finalDecision = candidateVisualFinalDecision(record);
+        const structuredMatch = finalDecision === 'match';
+        const visualMatch = (finalDecision === undefined
+          ? String(record.visualReviewStatus ?? '').toLowerCase() === 'match'
+          : structuredMatch) && record.visualExecution?.state === 'completed'
+          && record.visualExecution?.hardExclusion !== true;
+        // Keep legacy Comics reconciliation scoped; completed structured
+        // identity decisions never depend on explanatory difference wording.
+        const holderLabelPresentationOnly = finalDecision === undefined
+          && input.category.trim().toLowerCase().replace(/[\s-]+/g, '_') === 'comics'
           && isNonMaterialComicHolderLabelPresentationDifference(record.visualDifferences);
-        const providerIdentityApproved = record.identityMatched === true || holderLabelPresentationOnly;
+        const providerIdentityApproved = structuredMatch || record.identityMatched === true || holderLabelPresentationOnly;
         const eligible = record.completed === true && providerIdentityApproved
-          && visualMatch
-          && (record.evidenceDisposition !== 'rejected_objective_conflict' || holderLabelPresentationOnly);
+          && visualMatch && !explicitGradingStateConflict(targetMetadata, record)
+          && (record.evidenceDisposition !== 'rejected_objective_conflict' || structuredMatch || holderLabelPresentationOnly);
         if (eligible) {
           return {
             ...record,
+            ...(finalDecision !== undefined ? { visualReviewFinalDecision: finalDecision,
+              visualReviewStatus: visualDecisionLegacyStatus(finalDecision) } : {}),
             ...(holderLabelPresentationOnly ? {
               visualExecution: {
                 ...record.visualExecution,
@@ -3854,16 +3876,21 @@ export const testAIRouter = router({
             evidenceDisposition: 'valuation_eligible',
             valuationEligible: true,
             evidenceReasons: [
-              ...(Array.isArray(record.evidenceReasons) ? record.evidenceReasons : []),
+              ...(!structuredMatch && Array.isArray(record.evidenceReasons) ? record.evidenceReasons : []),
               holderLabelPresentationOnly
                 ? 'Verified Goldin completed USD sale with completed visual match; non-material comic holder-label presentation difference reconciled by visual evidence.'
-                : 'Verified Goldin completed USD sale with metadata identity match and completed visual match.',
+                : structuredMatch
+                  ? 'Verified Goldin completed USD sale with completed structured visual identity match.'
+                  : 'Verified Goldin completed USD sale with metadata identity match and completed visual match.',
             ],
           };
         }
         return {
           ...record,
-          evidenceDisposition: 'context_only',
+          ...(finalDecision !== undefined ? { visualReviewFinalDecision: finalDecision,
+            visualReviewStatus: visualDecisionLegacyStatus(finalDecision) } : {}),
+          evidenceDisposition: record.evidenceDisposition === 'rejected_objective_conflict'
+            ? 'rejected_objective_conflict' : 'context_only',
           valuationEligible: false,
           evidenceReasons: [
             ...(Array.isArray(record.evidenceReasons) ? record.evidenceReasons : []),
@@ -4582,6 +4609,7 @@ export const testAIRouter = router({
           evidenceDisposition: item.evidenceDisposition ?? 'context_only',
           evidenceReasons: item.evidenceReasons ?? [item.visualReviewRationale ?? 'Retained as context-only before visual review.'],
           visualReviewStatus: item.visualReviewStatus ?? 'not_reviewed',
+          ...(candidateVisualFinalDecision(item) !== undefined ? { visualReviewFinalDecision: candidateVisualFinalDecision(item) } : {}),
           visualReviewRationale: item.visualReviewRationale ?? 'Retained as context-only before visual review.',
         }));
 
@@ -4689,6 +4717,7 @@ export const testAIRouter = router({
             metadataFieldComparisons: i.metadataFieldComparisons,
             soldCompsMetadata: i.soldCompsMetadata,
             visualReviewStatus: i.visualReviewStatus,
+            ...(candidateVisualFinalDecision(i) !== undefined ? { visualReviewFinalDecision: candidateVisualFinalDecision(i) } : {}),
             visualReviewRationale: i.visualReviewRationale,
             visualDifferences: i.visualDifferences,
             visualAdmissionReason: i.visualAdmissionReason,
@@ -5044,6 +5073,7 @@ export const testAIRouter = router({
           valuationEligible: false, identityApproval: undefined, provenanceToken: undefined,
           visualRequirement: listing.visualRequirement ?? 'not_required_pre_visual',
           visualReviewStatus: listing.visualReviewStatus ?? 'not_reviewed',
+          ...(candidateVisualFinalDecision(listing) !== undefined ? { visualReviewFinalDecision: candidateVisualFinalDecision(listing) } : {}),
           visualReviewRationale: listing.visualReviewRationale ?? reason,
           evidenceReasons: [...(listing.evidenceReasons ?? []), reason],
           visualExecution: listing.visualExecution ?? (!visualDispatchStarted

@@ -89,6 +89,7 @@ beforeEach(() => {
     }
     return { choices: [{ message: { content: JSON.stringify({ reviews: [{
       candidateIndex: Number(index), verdict: 'match', confidence: 'high',
+      finalDecision: 'match',
       rationale: 'Synthetic pixels confirm the exact 1985 Topps Mark McGwire #401 artwork, visible PSA slab, label and numeric grade 10. Centering notation describes this one card.',
       visualDifferences: [], visualEvidence: { ...MATCH_EVIDENCE },
     }] }) } }] };

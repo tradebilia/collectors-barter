@@ -10,17 +10,18 @@ import { TestAiCandidateStatus, TestAiSourceRelevanceSummary } from '../client/s
 // Router, mapping, visual policy, signer, verifier, normalizer and scorer are real.
 const boundaries = vi.hoisted(() => ({
   card: vi.fn(), cardsight: vi.fn(), lelands: vi.fn(), pristine: vi.fn(), comic: vi.fn(), specialist: vi.fn(),
-  fetch: vi.fn(), llm: vi.fn(), denied: [] as string[],
+  fetch: vi.fn(), llm: vi.fn(), db: vi.fn(() => { throw new Error('Goldin route regression forbids DB access'); }), denied: [] as string[],
 }));
 vi.mock('./_core/env', () => ({ ENV: { jwtSecret: 'stage6-named-route-synthetic-signing-key-not-a-service-credential', appId: 'stage6-source-route-test' } }));
 vi.mock('./_core/llm', () => ({ invokeLLM: boundaries.llm }));
+vi.mock('./db', () => ({ getDb: boundaries.db, requireDb: boundaries.db }));
 vi.mock('./theCardApi', () => ({ lookupTheCardApi: boundaries.card }));
 vi.mock('./cardsightAi', () => ({ lookupCardsightAi: boundaries.cardsight }));
 vi.mock('./parseAuctionMarketData', () => ({ lookupLelandsAuctions: boundaries.lelands, lookupPristineAuctions: boundaries.pristine,
   lookupCollectAuctions: () => { throw new Error('Unconfigured Collect acquisition forbidden'); } }));
 vi.mock('./comicConnectMarketData', () => ({ lookupComicConnectSold: boundaries.comic }));
 vi.mock('./specialistMarketplaceMarketData', () => ({ lookupSpecialistMarketplace: boundaries.specialist }));
-import { testAIRouter } from './testAIRouter';
+import { analysisMarketSaleTransportSchema, testAIRouter } from './testAIRouter';
 import { verifyCanonicalObservation, getVerifiedIdentityApproval } from './testAiCanonicalObservation';
 import { normalizeAnalysisMarketSale } from './testAiMarketEvidence';
 import { buildMarketProfile } from './testAiComparableEngine';
@@ -143,18 +144,18 @@ beforeEach(() => {
   boundaries.llm.mockImplementation(async (request: Row) => {
     const system = request.messages?.[0]?.content;
     const text = Array.isArray(system) ? system.filter((part: Row) => part.type === 'text').map((part: Row) => part.text).join('\n') : '';
-    const index = text.match(/CANDIDATE (\d+): title=/)?.[1];
-    if (!text.includes('strict visual identity reviewer') || index === undefined) {
+    const index = text.match(/CANDIDATE (\d+)/)?.[1];
+    if ((!text.includes('strict visual identity reviewer') && !text.includes('INDEPENDENT HIGH-RESOLUTION GRADING ADJUDICATION:')) || index === undefined) {
       boundaries.denied.push('unconfigured model request'); throw new Error('Only configured synthetic final image result permitted');
     }
-    return { choices: [{ message: { content: JSON.stringify({ reviews: [{ candidateIndex: Number(index), verdict: 'match', confidence: 'high',
+    return { choices: [{ message: { content: JSON.stringify({ reviews: [{ candidateIndex: Number(index), finalDecision: 'match', verdict: 'match', confidence: 'high',
       rationale: 'Synthetic deciding pixels confirm card identity and grading label.', visualDifferences: [],
       visualEvidence: { slabVisible: true, gradingLabelVisible: true, graderVisible: true, numericGradeVisible: true,
         gradeMatches: true, rawOrLooseVisible: false, identityMatches: true, artworkMatches: true } }] }) } }] };
   });
 });
 afterEach(() => {
-  try { expect(boundaries.denied).toEqual([]); }
+  try { expect(boundaries.denied).toEqual([]); expect(boundaries.db).not.toHaveBeenCalled(); }
   finally { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.useRealTimers(); }
 });
 
@@ -514,8 +515,8 @@ describe('Stage 6 ACTUAL named source routes and restrictive source-fact sealing
       sourceId: 'goldin', title: COMIC.title, identityMatched: false, priceBasis: 'closed',
       buyerPremiumIncluded: true, winningBid: 2500, buyerPremiumPercentage: 20,
     })]));
-    boundaries.llm.mockResolvedValueOnce({ choices: [{ message: { content: JSON.stringify({ reviews: [{
-      candidateIndex: 0, verdict: 'match', confidence: 'high',
+    boundaries.llm.mockResolvedValue({ choices: [{ message: { content: JSON.stringify({ reviews: [{
+      candidateIndex: 0, finalDecision: 'match', verdict: 'match', confidence: 'high',
       rationale: 'The same CGC grader and numeric grade are visible; only the holder-label presentation differs.',
       visualDifferences: [{ field: 'grading holder-label presentation',
         targetObservation: 'CGC grader and numeric grade 9.8 match; label layout differs.',
@@ -529,7 +530,7 @@ describe('Stage 6 ACTUAL named source routes and restrictive source-fact sealing
     expect(source.context).toHaveLength(0);
     expect(source.sales[0]).toMatchObject({ evidenceDisposition: 'valuation_eligible', valuationEligible: true,
       visualReviewStatus: 'match', visualExecution: { state: 'completed' } });
-    expect(source.sales[0].evidenceReasons.join(' ')).toContain('non-material comic holder-label presentation difference');
+    expect(source.sales[0].evidenceReasons.join(' ')).toContain('completed structured visual identity match');
   });
   it('retains an older approved Goldin comic in Historic Market Context, not current valuation', async () => {
     boundaries.specialist.mockResolvedValue(result([row('goldin-comic-historic', {
@@ -537,8 +538,8 @@ describe('Stage 6 ACTUAL named source routes and restrictive source-fact sealing
       buyerPremiumIncluded: true, winningBid: 2500, buyerPremiumPercentage: 20,
       date: '2024-01-15T00:00:00.000Z',
     })]));
-    boundaries.llm.mockResolvedValueOnce({ choices: [{ message: { content: JSON.stringify({ reviews: [{
-      candidateIndex: 0, verdict: 'match', confidence: 'high',
+    boundaries.llm.mockResolvedValue({ choices: [{ message: { content: JSON.stringify({ reviews: [{
+      candidateIndex: 0, finalDecision: 'match', verdict: 'match', confidence: 'high',
       rationale: 'The same CGC grader and numeric grade are visible; only the holder-label presentation differs.',
       visualDifferences: [{ field: 'grading holder-label presentation', targetObservation: 'CGC grader and numeric grade 9.8 match; label layout differs.', candidateObservation: 'CGC grader and numeric grade 9.8 match; alternate label layout.', impact: 'Non-material holder-label presentation variation; grader and numeric grade match.' }],
       visualEvidence: { slabVisible: true, gradingLabelVisible: true, graderVisible: true, numericGradeVisible: true,
@@ -563,8 +564,8 @@ describe('Stage 6 ACTUAL named source routes and restrictive source-fact sealing
       sourceId: 'goldin', title: COMIC.title, identityMatched: false, priceBasis: 'closed',
       buyerPremiumIncluded: true, winningBid: 2500, buyerPremiumPercentage: 20,
     })]));
-    boundaries.llm.mockResolvedValueOnce({ choices: [{ message: { content: JSON.stringify({ reviews: [{
-      candidateIndex: 0, verdict: 'match', confidence: 'high', rationale: 'Synthetic material designation conflict.',
+    boundaries.llm.mockResolvedValue({ choices: [{ message: { content: JSON.stringify({ reviews: [{
+      candidateIndex: 0, finalDecision: 'no_match', verdict: 'mismatch', confidence: 'high', rationale: 'Synthetic material designation conflict.',
       visualDifferences: [{ field: 'grading label designation', targetObservation: 'CGC yellow Signature Series designation.',
         candidateObservation: 'CGC blue Universal designation.', impact: 'Material designation conflict.' }],
       visualEvidence: { slabVisible: true, gradingLabelVisible: true, graderVisible: true, numericGradeVisible: true,
@@ -618,5 +619,157 @@ describe('Stage 6 ACTUAL named source routes and restrictive source-fact sealing
     await expect(caller('user').getSpecialistMarketplaceData({ ...CARD, sourceId: 'weiss' })).rejects.toThrow();
     expect(boundaries.card).not.toHaveBeenCalled(); expect(boundaries.specialist).not.toHaveBeenCalled();
     expect(boundaries.llm).not.toHaveBeenCalled(); expect(boundaries.fetch).not.toHaveBeenCalled();
+  });
+});
+
+
+const MCGWIRE = {
+  title: '1985 Topps Mark McGwire Rookie #401 PSA 10', category: 'sports_cards', itemType: 'single_card',
+  grade: '10', certificationCompany: 'PSA', imageUrl: IMAGE,
+  itemDetails: JSON.stringify({ player: 'Mark McGwire', year: '1985', manufacturer: 'Topps', setName: 'Topps',
+    cardNumber: '401', sport: 'Baseball', isGraded: 'Yes', quantity: '1', autograph: 'No',
+    serialNumbered: 'No', relicMemorabilia: 'No', rookieCard: 'Yes' }),
+};
+const MCGWIRE_EVIDENCE = { slabVisible: true, gradingLabelVisible: true, graderVisible: true,
+  numericGradeVisible: true, gradeMatches: true, rawOrLooseVisible: false, identityMatches: true, artworkMatches: true };
+// Deliberately not an allowlisted prose sentence. Identity comes from the enum,
+// not recognition of a particular label/holder description.
+const MCGWIRE_PRESENTATION = [{ field: 'grading label typography',
+  targetObservation: 'PSA 10 header above the 1985 Topps Mark McGwire #401 card.',
+  candidateObservation: 'PSA 10 header with a second USA TEAM descriptor above the 1985 Topps Mark McGwire #401 card.',
+  impact: 'High: header typography and descriptor line differ.' },
+{ field: 'holder framing', targetObservation: 'Narrow surrounding border.',
+  candidateObservation: 'Wide surrounding border.', impact: 'Different photographic scale.' }];
+function mcgwireGoldin(patch: Row = {}) {
+  return row('goldin-mcgwire-401', { sourceId: 'goldin', title: MCGWIRE.title,
+    url: 'https://goldin.co/item/synthetic-mcgwire-401', priceBasis: 'closed', buyerPremiumIncluded: true,
+    winningBid: 100, buyerPremiumPercentage: 20, certificationCompany: 'PSA', grade: '10',
+    ...patch });
+}
+function mcgwireModel(decision: unknown, patch: Row = {}) {
+  boundaries.llm.mockImplementation(async (request: Row) => {
+    const content = request.messages?.[0]?.content;
+    const text = Array.isArray(content) ? content.filter((part: Row) => part.type === 'text').map((part: Row) => part.text).join('\n') : '';
+    const index = text.match(/CANDIDATE (\d+)/)?.[1];
+    if (index === undefined) { boundaries.denied.push('unbound McGwire model request'); throw new Error('Synthetic candidate binding required'); }
+    return { choices: [{ message: { content: JSON.stringify({ reviews: [{ candidateIndex: Number(index),
+      ...(decision === undefined ? {} : { finalDecision: decision }),
+      verdict: 'match', confidence: 'high', rationale: 'Review note R7: header treatment changes; the shown object remains the PSA ten McGwire card.',
+      visualDifferences: wire(MCGWIRE_PRESENTATION), visualEvidence: { ...MCGWIRE_EVIDENCE }, ...patch }] }) } }] };
+  });
+}
+async function runMcgwire(patch: Row = {}) {
+  boundaries.specialist.mockResolvedValue(result([], [mcgwireGoldin(patch)]));
+  return wire(await caller().getSpecialistMarketplaceData({ ...MCGWIRE, sourceId: 'goldin',
+    visualProvider: 'manus_forge', visualReviewVersion: 'visual-final-decision-v2' })) as Row;
+}
+function mcgwireProfile(sale: Row) {
+  const target = { ...MCGWIRE, approvalTargetImageReference: IMAGE };
+  const transported = analysisMarketSaleTransportSchema.parse(wire(sale));
+  const verified = verifyCanonicalObservation(transported, { now: NOW, signingKey: SIGNING_KEY });
+  expect(verified.verified).toBe(true);
+  const normalized = normalizeAnalysisMarketSale(transported, NOW, { signingKey: SIGNING_KEY, target, category: 'sports_cards' });
+  const profile = buildMarketProfile(target, [normalized.sale], null, NOW);
+  return { transported, verified, normalized, profile, comparable: profile.comparables[0] };
+}
+
+describe('Goldin McGwire #401 PSA 10 structured final-decision route contract (offline)', () => {
+  it.each([
+    { name: 'recent', date: '2026-11-01T00:00:00.000Z', expected: 'CURRENT_SALES_PRIMARY' },
+    { name: 'historic', date: '2024-01-15T00:00:00.000Z', expected: 'HISTORIC_MARKET_CONTEXT' },
+  ])('preserves a $name match through source, signed JSON, normalization and final decision despite arbitrary prose', async ({ date, expected }) => {
+    mcgwireModel('match', { verdict: 'mismatch' });
+    const source = await runMcgwire({ date, identityMatched: false, valuationEligible: false,
+      exclusionReason: 'Broad provider title threshold did not establish identity.',
+      evidenceDisposition: 'rejected_objective_conflict', hardException: true,
+      evidenceReasons: ['An earlier visual label description was treated as a hard conflict.'],
+      visualAdmissionReason: 'An earlier visual label description was treated as a hard conflict.' });
+    expect(source.sales).toHaveLength(1); expect(source.context).toHaveLength(0);
+    const sale = source.sales[0];
+    expect(sale).toMatchObject({ visualReviewFinalDecision: 'match', visualReviewStatus: 'match',
+      valuationEligible: true, evidenceDisposition: 'valuation_eligible', visualExecution: { hardExclusion: false } });
+    expect(sale.visualDifferences).toEqual(MCGWIRE_PRESENTATION);
+    const { transported, verified, normalized, profile, comparable } = mcgwireProfile(sale);
+    expect(transported.visualReviewFinalDecision).toBe('match');
+    expect((verified.sale as Row).visualReviewFinalDecision).toBe('match');
+    expect((normalized.sale as Row).visualReviewFinalDecision).toBe('match');
+    expect((comparable as Row).visualReviewFinalDecision).toBe('match');
+    expect(comparable.valuationUse?.use.code).toBe(expected);
+    expect(candidateFinalDecision(comparable as any).code).toBe(expected);
+    expect(profile.authoritativeSaleCount).toBe(expected === 'CURRENT_SALES_PRIMARY' ? 1 : 0);
+    expect(boundaries.llm).toHaveBeenCalled(); expect(boundaries.fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { name: 'no_match', value: 'no_match', expected: 'no_match' },
+    { name: 'inconclusive', value: 'inconclusive', expected: 'inconclusive' },
+    { name: 'malformed live decision', value: 'maybe', expected: 'inconclusive' },
+    { name: 'absent live decision', value: undefined, expected: 'inconclusive' },
+  ])('preserves $name rather than recovering a match from presentation prose or 100-point metadata', async ({ value, expected }) => {
+    mcgwireModel(value);
+    const source = await runMcgwire();
+    expect(source.sales).toHaveLength(0); expect(source.context).toHaveLength(1);
+    const sale = source.context[0];
+    expect(sale.visualReviewFinalDecision).toBe(expected);
+    expect(sale.valuationEligible).toBe(false); expect(sale.identityApproval).toBeUndefined();
+    const { verified, normalized, profile, comparable } = mcgwireProfile(sale);
+    expect((verified.sale as Row).visualReviewFinalDecision).toBe(expected);
+    expect((normalized.sale as Row).visualReviewFinalDecision).toBe(expected);
+    expect((comparable as Row).visualReviewFinalDecision).toBe(expected);
+    expect(profile.authoritativeSaleCount).toBe(0); expect(profile.primaryValue).toBeNull();
+    expect(candidateFinalDecision(comparable as any).code).not.toBe('CURRENT_SALES_PRIMARY');
+    expect(candidateFinalDecision(comparable as any).code).not.toBe('HISTORIC_MARKET_CONTEXT');
+  });
+
+  it.each([
+    ['dateMatches', '2026-11-01T00:00:00.000Z'],
+    ['varietyMatches', '2026-11-01T00:00:00.000Z'],
+    ['dateMatches', '2024-01-15T00:00:00.000Z'],
+    ['varietyMatches', '2024-01-15T00:00:00.000Z'],
+  ] as const)('blocks contradictory high-confidence %s match dated %s through the actual route', async (field, date) => {
+    mcgwireModel('match', { visualEvidence: { ...MCGWIRE_EVIDENCE, [field]: false } });
+    const source = await runMcgwire({ date });
+    expect(boundaries.llm).toHaveBeenCalled(); expect(boundaries.fetch).not.toHaveBeenCalled();
+    expect(source.sales).toHaveLength(0); expect(source.context).toHaveLength(1);
+    const sale = source.context[0];
+    expect(sale).toMatchObject({ visualReviewFinalDecision: 'inconclusive', visualReviewStatus: 'unreadable', valuationEligible: false });
+    expect(sale.identityApproval).toBeUndefined();
+    const { verified, normalized, profile, comparable } = mcgwireProfile(sale);
+    expect((verified.sale as Row).visualReviewFinalDecision).toBe('inconclusive');
+    expect(getVerifiedIdentityApproval(verified.sale, { ...MCGWIRE, approvalTargetImageReference: IMAGE }, IMAGE)).toBeNull();
+    expect((normalized.sale as Row).visualReviewFinalDecision).toBe('inconclusive');
+    expect(normalized.valuationEligible).toBe(false);
+    expect((comparable as Row).visualReviewFinalDecision).toBe('inconclusive');
+    expect(profile.authoritativeSaleCount).toBe(0); expect(profile.primaryValue).toBeNull();
+    for (const blocked of ['CURRENT_SALES_PRIMARY', 'HISTORIC_MARKET_CONTEXT']) {
+      expect(comparable.valuationUse?.use.code).not.toBe(blocked);
+      expect(candidateFinalDecision(comparable as any).code).not.toBe(blocked);
+    }
+  });
+
+  it('does not let an unsigned browser match replace a signed no_match or create approval', async () => {
+    mcgwireModel('no_match');
+    const source = await runMcgwire(); const original = source.context[0];
+    const forged = wire({ ...original, visualReviewFinalDecision: 'match', visualReviewStatus: 'match',
+      evidenceDisposition: 'valuation_eligible', valuationEligible: true,
+      visualExecution: { ...original.visualExecution, hardExclusion: false,
+        identity: { result: 'match', origin: 'visual', reviewVerdict: 'match', finalDecision: 'match' } } });
+    const { verified, normalized, profile } = mcgwireProfile(forged);
+    expect((verified.sale as Row).visualReviewFinalDecision).toBe('no_match');
+    expect((normalized.sale as Row).visualReviewFinalDecision).toBe('no_match');
+    expect(getVerifiedIdentityApproval(verified.sale, { ...MCGWIRE, approvalTargetImageReference: IMAGE }, IMAGE)).toBeNull();
+    expect(profile.authoritativeSaleCount).toBe(0); expect(profile.primaryValue).toBeNull();
+  });
+
+  it.each([
+    { name: 'wrong grade', patch: { title: '1985 Topps Mark McGwire Rookie #401 PSA 9', grade: '9' } },
+    { name: 'wrong grader', patch: { title: '1985 Topps Mark McGwire Rookie #401 SGC 10', certificationCompany: 'SGC' } },
+    { name: 'real multi-card lot', patch: { title: '1985 Topps Mark McGwire #401 PSA 10 Lot of 2 Cards', lotQuantity: 2 } },
+  ])('preserves deterministic $name guards despite a structured visual match', async ({ patch }) => {
+    mcgwireModel('match'); const source = await runMcgwire(patch);
+    expect(source.sales).toHaveLength(0); expect(source.context).toHaveLength(1);
+    expect(source.context[0].valuationEligible).toBe(false);
+    const { profile } = mcgwireProfile(source.context[0]);
+    expect(profile.authoritativeSaleCount).toBe(0); expect(profile.primaryValue).toBeNull();
   });
 });

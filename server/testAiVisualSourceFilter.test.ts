@@ -2588,7 +2588,7 @@ describe("visual source filter", () => {
       rationale: "The response did not follow the final-decision contract.",
     }] }, 1);
     expect(review).toMatchObject({ verdict: "unreadable" });
-    expect(review.finalDecision).toBeUndefined();
+    expect(review.finalDecision).toBe("inconclusive");
   });
 
   it("records that a graded-target mismatch requires a high-resolution retry", () => {

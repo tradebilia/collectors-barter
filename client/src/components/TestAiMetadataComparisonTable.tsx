@@ -1,5 +1,7 @@
 import React from 'react';
-import { candidateExecutionReceipt, candidateExecutionFact, hasActualVisualResponse } from '../../../shared/testAiCandidateStatus';
+import { candidateExecutionReceipt, candidateExecutionFact } from '../../../shared/testAiCandidateStatus';
+import { candidateVisualFinalDecision } from '../../../shared/testAiVisualDecision';
+import { hasCompletedUsableVisualResponse } from '../../../shared/testAiMarketContext';
 
 type ScoringEvidence = {
   awardField: string;
@@ -141,11 +143,24 @@ export function MetadataComparisonTable({ listing }: { listing: any }) {
 /** Visual observations only. Never manufactures a mismatch from metadata or a missing call. */
 export function TestAiVisualComparison({ listing }: { listing: any }) {
   const receipt = candidateExecutionReceipt(listing);
-  const reviewed = hasActualVisualResponse(listing);
+  const reviewed = hasCompletedUsableVisualResponse(listing);
+  const explicitDecision = candidateVisualFinalDecision(listing);
+  const legacyDecision = receipt?.identity?.reviewVerdict === 'rough_match' || receipt?.identity?.reviewVerdict === 'unreadable'
+    ? 'inconclusive' : receipt?.identity?.result === 'match' ? 'match'
+      : receipt?.identity?.result === 'mismatch' ? 'no_match' : 'inconclusive';
+  const decision = reviewed ? explicitDecision ?? legacyDecision : undefined;
+  const label = decision === 'match' ? 'MATCH' : decision === 'no_match' ? 'NO MATCH'
+    : decision === 'inconclusive' ? 'INCONCLUSIVE' : 'NOT AVAILABLE';
+  const decisionClass = decision === 'match' ? 'text-emerald-200' : decision === 'no_match' ? 'text-red-200'
+    : decision === 'inconclusive' ? 'text-amber-200' : 'text-slate-300';
   const differences = reviewed && Array.isArray(listing.visualDifferences) ? listing.visualDifferences.filter((difference: any) => difference && typeof difference === 'object') : [];
   const execution = candidateExecutionFact(listing);
-  return <details className="mt-2 rounded border border-slate-700/60 bg-slate-950/40 p-2" aria-label="Candidate visual comparison">
-    <summary className="cursor-pointer text-[12px] font-semibold text-cyan-200">Visual comparison</summary>
+  return <section className="mt-2 rounded border border-slate-700/60 bg-slate-950/40 p-2" aria-label="Candidate visual comparison">
+    <p className={`text-[12px] font-bold ${decisionClass}`} data-visual-decision={decision ?? 'not_available'}>Visual decision: {label}</p>
+    {reviewed && explicitDecision !== undefined && typeof listing.visualReviewRationale === 'string' && listing.visualReviewRationale.trim()
+      && <p className="mt-1 text-[12px] text-slate-300" data-visual-rationale>{listing.visualReviewRationale}</p>}
+    <details className="mt-2">
+    <summary className="cursor-pointer text-[12px] font-semibold text-cyan-200">Visual comparison — observed differences</summary>
     <div className="mt-2 space-y-2 text-[12px] text-slate-300">
       {differences.length > 0 ? <ul className="space-y-2">{differences.map((difference: any, index: number) => <li key={index} className="rounded bg-slate-900/60 p-2">
         <p className="font-semibold text-slate-100">{difference.field || 'Visual detail'}</p>
@@ -153,10 +168,11 @@ export function TestAiVisualComparison({ listing }: { listing: any }) {
         <p><span className="text-emerald-200">Candidate:</span> {difference.candidateObservation || 'Observation not recorded'}</p>
         {difference.impact && <p className="mt-1 text-amber-200">{difference.impact}</p>}
       </li>)}</ul> : <p>{!reviewed ? `No completed visual comparison. ${execution.label}${execution.reason ? ` — ${execution.reason}` : ''}.`
-        : receipt?.identity?.reviewVerdict === 'rough_match' || receipt?.identity?.reviewVerdict === 'unreadable'
+        : decision === 'inconclusive'
           ? 'Visual identity was not confirmed; no specific visual differences were recorded.'
-          : receipt?.identity?.result === 'mismatch' ? 'The reviewer reported a mismatch but did not record specific visual differences.'
-            : receipt?.identity?.result === 'match' ? 'No specific visual differences were recorded.' : 'No visual differences were recorded; identity remains unconfirmed.'}</p>}
+          : decision === 'no_match' ? 'The reviewer reported a mismatch but did not record specific visual differences.'
+            : decision === 'match' ? 'No specific visual differences were recorded.' : 'No visual differences were recorded; identity remains unconfirmed.'}</p>}
     </div>
-  </details>;
+    </details>
+  </section>;
 }

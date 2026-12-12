@@ -37,6 +37,8 @@ export type VisualExecutionIdentity = {
   origin: "visual" | "deterministic" | "none" | "unknown";
   /** Preserves rough/unreadable as distinct unconfirmed observations. */
   reviewVerdict?: "match" | "rough_match" | "mismatch" | "unreadable";
+  finalDecision?: import("./testAiVisualDecision").VisualFinalDecision;
+  decidingAttemptOrdinal?: number;
 };
 export type VisualExecution = {
   version: 1;

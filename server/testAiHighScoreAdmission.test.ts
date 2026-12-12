@@ -239,41 +239,42 @@ describe('high metadata score visual admission policy', () => {
     } as any)).not.toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
   });
 
-  it('uses the authoritative visual final decision instead of reinterpreting difference wording', () => {
+  it('uses an executed authoritative visual final decision without waiving a separately recorded hard hold', () => {
     const presentationDifferences = [{
-      field: 'label',
-      targetObservation: 'Standard label layout.',
+      field: 'label', targetObservation: 'Standard label layout.',
       candidateObservation: 'Additional set wording on the label.',
       impact: 'Label presentation differs; collectible identity is unaffected.',
     }];
-    const matched = candidateFinalDecision({
+    const execution = (decision: 'match' | 'no_match' | 'inconclusive') => ({
+      version: 1, state: 'completed', reasonCode: 'review_returned', selectedForReview: true, hardExclusion: false,
+      identity: { origin: 'visual', result: decision === 'match' ? 'match' : decision === 'no_match' ? 'mismatch' : 'manual_unknown',
+        reviewVerdict: decision === 'match' ? 'match' : decision === 'no_match' ? 'mismatch' : 'unreadable',
+        finalDecision: decision, decidingAttemptOrdinal: 1 },
+      attempts: [{ ordinal: 1, stage: 'initial', format: 'json_object', outcome: 'usable_review' }],
+    });
+    const matching = {
       ...baseSale, sourceId: 'goldin', saleStatus: 'completed', priceBasis: 'sold', metadataMatchScore: 96,
       category: 'sports_cards', itemType: 'single_card', visualReviewStatus: 'mismatch',
-      visualReviewFinalDecision: 'match', visualDifferences: presentationDifferences,
-      valuationUse: { use: { code: 'FINAL_HARD_EXCLUDED', reasonCodes: ['VISUAL_MISMATCH'] } },
-    } as any);
-    expect(matched).not.toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
-    expect(currentMarketContextAdmission({
-      ...baseSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 96,
-      category: 'sports_cards', itemType: 'single_card', visualReviewStatus: 'mismatch',
-      visualReviewFinalDecision: 'match', visualDifferences: presentationDifferences,
-      valuationUse: {
-        use: { code: 'FINAL_HARD_EXCLUDED', reasonCodes: ['VISUAL_MISMATCH'] },
-        sourceAdmission: { reasonDetails: ['Visual review recorded a material grading holder conflict.'] },
-      },
-    } as any)).not.toEqual({ eligible: false, basis: 'held' });
+      visualReviewFinalDecision: 'match', visualExecution: execution('match'), visualDifferences: presentationDifferences,
+    };
+    expect(candidateFinalDecision(matching as any)).not.toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
+    expect(currentMarketContextAdmission({ ...matching, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking' } as any))
+      .toEqual({ eligible: true, basis: 'visual_match' });
 
-    const noMatch = candidateFinalDecision({
-      ...baseSale, sourceId: 'goldin', category: 'sports_cards', itemType: 'single_card',
-      visualReviewStatus: 'match', visualReviewFinalDecision: 'no_match', visualDifferences: presentationDifferences,
-    } as any);
+    // A row-only match is not execution proof or permission to erase a final
+    // server exclusion. The previous narrow fixture incorrectly expected that.
+    const held = { ...matching, visualExecution: undefined,
+      valuationUse: { use: { code: 'FINAL_HARD_EXCLUDED', reasonCodes: ['VISUAL_MISMATCH'] } } };
+    expect(candidateFinalDecision(held as any)).toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
+    expect(currentMarketContextAdmission({ ...held, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking' } as any))
+      .toEqual({ eligible: false, basis: 'held' });
+
+    const noMatch = candidateFinalDecision({ ...matching, visualReviewStatus: 'match',
+      visualReviewFinalDecision: 'no_match', visualExecution: execution('no_match') } as any);
     expect(noMatch).toMatchObject({ label: 'NOT USED — HARD EXCLUSION', code: 'VISUAL_MATERIAL_CONFLICT' });
-
-    const inconclusive = candidateFinalDecision({
-      ...baseSale, sourceId: 'goldin', category: 'sports_cards', itemType: 'single_card',
-      visualReviewStatus: 'match', visualReviewFinalDecision: 'inconclusive', visualDifferences: [],
-    } as any);
-    expect(inconclusive).not.toMatchObject({ code: 'VISUAL_MATERIAL_CONFLICT' });
+    const inconclusive = candidateFinalDecision({ ...matching, visualReviewStatus: 'match',
+      visualReviewFinalDecision: 'inconclusive', visualExecution: execution('inconclusive'), visualDifferences: [] } as any);
+    expect(inconclusive).toMatchObject({ code: 'VISUAL_INCONCLUSIVE' });
   });
 
   it('accepts the exact PSA holder and label-detail wording from the review card', () => {

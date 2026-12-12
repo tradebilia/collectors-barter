@@ -25,6 +25,7 @@ import { testAiAnalysisLifecycleKey, isCurrentTestAiFinalRequest } from '@shared
 import { sourceRetainedDisplayGroups, sourceRetainedEmptyMessage, sourceEvidenceStatus, sourceEvidenceMessage, sourceVisualDisplayGroups, sourceReviewedGoldinSales, sourceRecordBucketLabel, sourceMetricDisplay, sourceRetrievalRows } from '@shared/testAiSourceDisplay';
 import { hasActualVisualResponse, formatCandidateDisplayPrice } from '@shared/testAiCandidateStatus';
 import { currentMarketContextAdmission, isPositiveOriginalArtSoldContextPrice } from '@shared/testAiMarketContext';
+import { candidateVisualFinalDecision, VISUAL_DECISION_CONTRACT_VERSION } from '@shared/testAiVisualDecision';
 import { numistaRawConditionReference } from '@/lib/numistaRawConditionReference';
 import { toast } from 'sonner';
 import { buildComicsOriginalArtQueries, buildPriceChartingVideoGameSearchInput, buildStructuredItemQuery, isComicsOriginalArt, normalizeTestAiGrade, parseTestAiDetails, resolveTestAiGradingCompany, resolveTestAiManufacturer } from '@shared/testAiCriteria';
@@ -1271,8 +1272,8 @@ const VISUAL_REVIEW_CLIENT_MAX_BATCHES = 5;
 const VISUAL_REVIEW_CLIENT_TARGET_MATCHES = 3;
 // Bump when a server/client admission or final-display contract changes. These
 // fields are query-key discriminators only; they do not alter provider search.
-const EBAY_VISUAL_REVIEW_VERSION = 'ebay-v4-exact-centering-and-receipt';
-const SOLD_COMPS_VISUAL_REVIEW_VERSION = 'sold-comps-v4-exact-centering-and-receipt';
+const EBAY_VISUAL_REVIEW_VERSION = `ebay-${VISUAL_DECISION_CONTRACT_VERSION}`;
+const SOLD_COMPS_VISUAL_REVIEW_VERSION = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}`;
 
 function countAcceptedVisualMatches(data: any): number {
   // Operational legacy batch stop only, not Current Market Context admission.
@@ -2967,7 +2968,7 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
   const sgcQuery = trpc.testAI.getSgcData.useQuery({ certNumber }, { enabled: enabledSources.has('sgc') && !!certNumber });
   const cgcQuery = trpc.testAI.getCgcComicsData.useQuery({ certNumber }, { enabled: enabledSources.has('cgc') && item.category === 'comics' && isCgcCompany(item.gradingCompany) && !!certNumber });
   const pcgsQuery = trpc.testAI.getPcgsData.useQuery({ certNumber }, { enabled: enabledSources.has('pcgs') && item.gradingCompany === 'PCGS' && !!certNumber });
-  const comicBookRealmQuery = trpc.testAI.getSpecialistMarketplaceData.useQuery({ sourceId: 'comic_book_realm', title: item.title, category: item.category, grade: item.grade ?? undefined, condition: item.condition ?? undefined, certificationCompany: item.certificationCompany ?? item.gradingCompany ?? undefined, itemDetails: item.itemDetails ?? undefined, sourceUrl: undefined }, { enabled: enabledSources.has('comic_book_realm') && item.category === 'comics' && !!item.title, retry: false });
+  const comicBookRealmQuery = trpc.testAI.getSpecialistMarketplaceData.useQuery({ sourceId: 'comic_book_realm', title: item.title, category: item.category, grade: item.grade ?? undefined, condition: item.condition ?? undefined, certificationCompany: item.certificationCompany ?? item.gradingCompany ?? undefined, itemDetails: item.itemDetails ?? undefined, sourceUrl: undefined, visualReviewVersion: VISUAL_DECISION_CONTRACT_VERSION }, { enabled: enabledSources.has('comic_book_realm') && item.category === 'comics' && !!item.title, retry: false });
   const pwccQuery = trpc.testAI.getPwccSales.useQuery({ query: marketItem.title, title: marketItem.title, category: marketItem.category, grade: marketItem.grade, certificationCompany: marketItem.certificationCompany ?? marketItem.gradingCompany ?? '', itemType: marketItem.itemType, itemDetails: marketItem.itemDetails, imageUrl: marketItem.primaryPhotoUrl }, { enabled: enabledSources.has('pwcc') && !!marketItem.title });
   const pwccEvidenceData = useSourceOutcomeData(pwccQuery).data;
   const comicBookRealmEvidenceData = useSourceOutcomeData(comicBookRealmQuery).data;
@@ -3475,6 +3476,7 @@ function ComicBookRealmSection({
         item.certificationCompany ?? item.gradingCompany ?? undefined,
       itemDetails: item.itemDetails ?? undefined,
       sourceUrl: undefined,
+      visualReviewVersion: VISUAL_DECISION_CONTRACT_VERSION,
     },
     { enabled: true, retry: false }
   );
@@ -3624,6 +3626,7 @@ function SandboxSpecialistSection({ source, item, side, visualProvider, onEviden
       sourceUrl: normalizedSourceUrl || undefined,
       historyWindow: source.id.endsWith('_reef') ? historyWindow : undefined,
       visualProvider,
+      visualReviewVersion: VISUAL_DECISION_CONTRACT_VERSION,
     },
     { enabled: enabled && !blocked, retry: false, ...(refreshOnMount ? { staleTime: 0, refetchOnMount: 'always' as const } : {}) },
   );
@@ -4035,6 +4038,8 @@ function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysi
     priceBasis: sale?.priceBasis ?? defaults.priceBasis ?? 'unknown',
     visualRequirement: sale?.visualRequirement ?? 'not_required',
     visualReviewStatus: sale?.visualReviewStatus ?? sale?.visualReview?.verdict ?? 'not_reviewed',
+    ...(candidateVisualFinalDecision(sale) !== undefined ? { visualReviewFinalDecision: candidateVisualFinalDecision(sale) }
+      : sale?.visualReview?.finalDecision !== undefined ? { visualReviewFinalDecision: sale.visualReview.finalDecision } : {}),
     visualReviewRationale: sale?.visualReviewRationale ?? sale?.visualReview?.rationale ?? null,
     evidenceDisposition: sale?.evidenceDisposition ?? sale?.evidence?.disposition ?? null,
     evidenceReasons: Array.isArray(sale?.evidenceReasons) ? sale.evidenceReasons.slice(0, 20) : Array.isArray(sale?.evidence?.reasons) ? sale.evidence.reasons.slice(0, 20) : null,

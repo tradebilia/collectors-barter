@@ -211,6 +211,9 @@ beforeEach(() => {
     const review = candidate.__syntheticReview ?? {};
     return { choices: [{ message: { content: JSON.stringify({ reviews: [{
       candidateIndex: Number(index), verdict: 'match', confidence: 'high',
+      finalDecision: review.verdict === 'mismatch' || review.visualEvidence?.identityMatches === false
+        || review.visualEvidence?.gradeMatches === false || review.visualEvidence?.rawOrLooseVisible === true ? 'no_match'
+        : review.verdict === 'unreadable' || review.verdict === 'rough_match' ? 'inconclusive' : 'match',
       rationale: 'Synthetic pixels confirm the same 1985 Topps Mark McGwire #401 card, artwork, PSA grader and grade 10. Label description and framing are presentation only.',
       visualDifferences: candidate.title === PRESENTATION_TITLE ? structuredClone(PRESENTATION_DIFFERENCES) : [],
       visualEvidence: { ...GRADED_MATCH_EVIDENCE }, ...review,

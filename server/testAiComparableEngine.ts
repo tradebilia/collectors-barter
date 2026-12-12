@@ -1,3 +1,4 @@
+import { candidateVisualFinalDecision, type VisualFinalDecision } from '../shared/testAiVisualDecision';
 import { buildTestAiP0Identity } from '../shared/testAiP0Evidence';
 import { classifyStampFormat, stampFormatsCompatible } from './stampFormat';
 import { extractIdentityState, identityStateConflicts } from './testAiIdentityState';
@@ -83,6 +84,7 @@ export interface MarketSale {
   /** Visual candidate review is a matching aid only, never authentication. */
   visualReviewStatus?: 'match' | 'rough_match' | 'mismatch' | 'unreadable' | 'not_reviewed' | null;
   visualReviewRationale?: string | null;
+  visualReviewFinalDecision?: VisualFinalDecision;
   /** Source-level disposition preserves uncertainty without admitting it to value. */
   evidenceDisposition?: 'valuation_eligible' | 'warning_review' | 'context_only' | 'rejected_objective_conflict' | 'omitted_by_cap' | 'not_visually_reviewed_window' | null;
   evidenceReasons?: string[] | null;
@@ -184,6 +186,7 @@ export interface ComparableMatch {
   duplicateStatus?: MarketSale['duplicateStatus'];
   provenance?: unknown;
   visualReviewStatus?: string | null;
+  visualReviewFinalDecision?: VisualFinalDecision;
   visualReviewRationale?: string | null;
   evidenceDisposition?: string | null;
   evidenceReasons?: string[] | null;
@@ -2139,8 +2142,11 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   const nonMaterialComicUnlabeledClearHolder = categoryKey === 'comics'
     && isNonMaterialComicUnlabeledClearHolderDifference(sale.visualDifferences);
   const nonMaterialComicPresentation = nonMaterialComicSignaturePresentation || nonMaterialComicProtectiveSleeve || nonMaterialComicUnlabeledClearHolder;
-  const visualMismatch = (sale.visualReviewStatus === 'mismatch' && !nonMaterialComicPresentation)
-    || hasStrongVisualContradiction(sale.visualDifferences);
+  const finalVisualDecision = candidateVisualFinalDecision(sale);
+  const visualInconclusive = finalVisualDecision === 'inconclusive';
+  const visualMismatch = finalVisualDecision !== undefined ? finalVisualDecision === 'no_match'
+    : (sale.visualReviewStatus === 'mismatch' && !nonMaterialComicPresentation)
+      || hasStrongVisualContradiction(sale.visualDifferences);
   if (visualMismatch) {
     score -= 18;
     reasons.push('visual comparison flagged a mismatch; manual review required');
@@ -2244,12 +2250,12 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   // security/economic guards that still make the record incomparable: missing
   // approval, unusable price, explicit lot/bundle, or visual mismatch.
   const approvedIdentity = Boolean(identityApproval || specialistVisualApproval)
-    && !transactionLotConflict && !visualMismatch && !comicSignatureConflict;
+    && !transactionLotConflict && !visualMismatch && !visualInconclusive && !comicSignatureConflict;
   const highScoreAdmission = highScoreVisualAdmission({
     metadataMatchScore: sale.metadataMatchScore,
     visualReviewStatus: sale.visualReviewStatus,
     strongVisualContradiction: visualMismatch,
-    existingHardSafeguard: transactionLotConflict || unsignedMetadataConflict || materialVariantConflict || materialNumberConflict
+    existingHardSafeguard: visualInconclusive || transactionLotConflict || unsignedMetadataConflict || materialVariantConflict || materialNumberConflict
       || categoryHardConflict || universalHardConflict || approvalHardStateConflict || signedFormConflicts.length > 0
       || (restrictiveSourceDisposition && sale.evidenceDisposition !== 'warning_review')
       || categoryNeedsReview || universalNeedsReview || (identity.readiness !== 'ready' && !originalArtIdentityReady) || !priceIsUsable,
@@ -2298,6 +2304,8 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   const adjacentState = materialGradeConflict || materialCompanyConflict;
   const classification: ComparableClassification = !priceIsUsable || transactionLotConflict || visualMismatch || unsignedMetadataConflict || comicSignatureConflict
     ? 'rejected'
+    : visualInconclusive
+      ? 'contextual'
     : approvedIdentity
       ? 'exact'
     : materialVariantConflict
@@ -2358,6 +2366,8 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
                 ? 'sale declares a variant or release detail that requires review'
             : highScoreAdmission.eligible
               ? highScoreAdmission.reason
+            : visualInconclusive
+              ? 'final visual decision is inconclusive; identity confirmation is required'
             : visualMismatch
               ? 'visual comparison flagged the record for manual review'
             : identity.readiness !== 'ready'
@@ -2388,6 +2398,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   if (categoryNeedsReview && !approvedIdentity) identityBlockerCodes.push('CATEGORY_REVIEW_REQUIRED');
   if (universalNeedsReview && !approvedIdentity) identityBlockerCodes.push('UNIVERSAL_REVIEW_REQUIRED');
   if (visualMismatch) identityBlockerCodes.push('VISUAL_MISMATCH');
+  if (visualInconclusive) identityBlockerCodes.push('REQUIRED_APPROVAL_MISSING');
   if (materialVariantReview && !approvedIdentity) identityBlockerCodes.push('VARIANT_REVIEW_REQUIRED');
   if (identityApproval && signedFormConflicts.length && !approvedIdentity) identityBlockerCodes.push('SIGNED_FORM_CONFLICT');
   if (transactionLotConflict) identityBlockerCodes.push('TRANSACTION_LOT_CONFLICT');
@@ -2407,7 +2418,8 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
     serverFinalApprovalVerified: Boolean(identityApproval || specialistVisualApproval),
     basis: accepted ? approvedIdentity ? 'server_final_visual' : highScoreAdmission.eligible ? 'high_score_visual_uncertainty' : autographMarketPolicy?.eligible ? 'server_autograph_market_relevance' : originalArtMarketPolicy?.eligible ? 'server_original_art_market_relevance' : 'title_evidence' : 'not_admitted',
     reasonDetails: [...blockingUniversalConflicts, ...(highScoreAdmission.eligible ? [highScoreAdmission.reason] : []), ...(autographMarketPolicy?.eligible === false ? autographMarketPolicy.reasons : []), ...(originalArtMarketPolicy?.eligible === false ? originalArtMarketPolicy.reasons : [])].slice(0, 20),
-    visualReviewStatus: sale.visualReviewStatus ?? 'not_reviewed', blockerCodes: identityBlockerCodes,
+    visualReviewStatus: sale.visualReviewStatus ?? 'not_reviewed',
+    ...(finalVisualDecision !== undefined ? { visualReviewFinalDecision: finalVisualDecision } : {}), blockerCodes: identityBlockerCodes,
   };
   return {
     title: originalTitle || 'Untitled comparable',
@@ -2446,6 +2458,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
     duplicateStatus: sale.duplicateStatus ?? 'unique',
     provenance: sale.provenance ?? null,
     visualReviewStatus: sale.visualReviewStatus ?? 'not_reviewed',
+    ...(finalVisualDecision !== undefined ? { visualReviewFinalDecision: finalVisualDecision } : {}),
     visualReviewRationale: sale.visualReviewRationale ?? null,
     visualEvidence: identityApproval?.decidingEvidence ?? sale.visualEvidence,
     visualAudit: sale.visualAudit,
@@ -2460,6 +2473,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
     metadataUnknownFields: sale.metadataUnknownFields,
     metadataScoreAwards: sale.metadataScoreAwards,
     metadataMatchLabel: sale.metadataMatchLabel,
+    ...(finalVisualDecision !== undefined ? { visualExecution: boundedDiagnosticVisualExecution(sale.visualExecution) } : {}),
     reportedVisualExecution: boundedDiagnosticVisualExecution(sale.reportedVisualExecution ?? sale.visualExecution),
     evidenceDisposition: sale.evidenceDisposition ?? 'valuation_eligible',
     evidenceReasons: sale.evidenceReasons ?? null,

@@ -1,3 +1,4 @@
+import { normalizeVisualFinalDecision, visualDecisionLegacyStatus } from "../shared/testAiVisualDecision";
 import { invokeLLM, type ImageContent, type TextContent, type LlmProvider } from "./_core/llm";
 import { parseAnalyzerResponse } from "./testAiResponse";
 import { diagnoseVisualResponse } from "../shared/testAiVisualFailure";
@@ -1456,7 +1457,8 @@ export function shouldReviewAdditionalVisualImages(args: GradingConflictArgs): b
 
 export function normalizeVisualSourceReviews(
   payload: unknown,
-  length: number
+  length: number,
+  requireFinalDecision = false,
 ): VisualSourceReview[] {
   const rows = Array.isArray((payload as any)?.reviews)
     ? (payload as any).reviews
@@ -1464,9 +1466,8 @@ export function normalizeVisualSourceReviews(
   return rows
     .map((row: any) => {
       const hasFinalDecision = Object.prototype.hasOwnProperty.call(row ?? {}, "finalDecision");
-      const finalDecision = FINAL_VISUAL_DECISIONS.has(row?.finalDecision)
-        ? row.finalDecision as VisualSourceReview["finalDecision"]
-        : undefined;
+      const finalDecision = hasFinalDecision || requireFinalDecision
+        ? normalizeVisualFinalDecision(row?.finalDecision) : undefined;
       // The live response schema requires finalDecision. The fallback keeps
       // older deterministic fixtures readable, but an explicit malformed
       // decision can never become a positive match.
@@ -1549,6 +1550,7 @@ export function normalizeSingleCandidateVisualReview(
   payload: unknown,
   listingCount: number,
   expectedCandidateIndex: number,
+  requireFinalDecision = false,
 ): VisualSourceReview[] {
   const payloadRecord = payload && typeof payload === "object" && !Array.isArray(payload)
     ? payload as Record<string, unknown>
@@ -1573,6 +1575,7 @@ export function normalizeSingleCandidateVisualReview(
   const reviews = normalizeVisualSourceReviews(
     { reviews: rawRows.map((row) => ({ ...(row as Record<string, unknown>), candidateIndex: expectedCandidateIndex })) },
     listingCount,
+    requireFinalDecision,
   );
   return reviews.slice(0, 1);
 }
@@ -2013,6 +2016,10 @@ function hasExplicitGraderConflict(rationale: string, targetMetadata: string): b
 }
 
 export function hasHardVisualIdentityConflict(review: VisualSourceReview, targetMetadata: string): boolean {
+  // A structured decision is identity authority, not the vocabulary in an
+  // explanatory difference row. Contradictory structured facts are held by
+  // reconcileStructuredVisualReview before this gate.
+  if (review.finalDecision !== undefined) return review.finalDecision === "no_match";
   const evidence = decidingVisualEvidence(review);
   if (evidence?.identityMatches === false || evidence?.artworkMatches === false) return true;
   const targetIsGraded = !hasExplicitlyUngradedTarget(targetMetadata)
@@ -2223,17 +2230,49 @@ export function normalizeExplicitUngradedVisualReviews(
   });
 }
 
+/** Preserve the model's final enum; contradictory structured evidence fails closed.
+ * Never attempt to decide a new-contract review by parsing its explanation. */
+export function reconcileStructuredVisualReview(review: VisualSourceReview, targetMetadata: string): VisualSourceReview {
+  if (review.finalDecision === undefined) return review;
+  let decision = normalizeVisualFinalDecision(review.finalDecision);
+  const evidence = decidingVisualEvidence(review);
+  const sports = normalizedChoice(metadataValue(targetMetadata, "category")) === "sports_cards";
+  const graded = sports && !hasExplicitlyUngradedTarget(targetMetadata)
+    && Boolean(metadataValue(targetMetadata, "grade") || metadataValue(targetMetadata, "certificationCompany"));
+  const explicitlyRaw = sports && hasExplicitlyUngradedTarget(targetMetadata);
+  const conflictingFacts = evidence?.identityMatches === false || evidence?.artworkMatches === false
+    // These are collectible issue-year/variant facts, not extra descriptive
+    // years or non-material label presentation. Explicit contradictions hold.
+    || (sports && (evidence?.dateMatches === false || evidence?.varietyMatches === false))
+    || (graded && (evidence?.gradeMatches === false || evidence?.rawOrLooseVisible === true))
+    || (explicitlyRaw && (evidence?.slabVisible === true || evidence?.gradingLabelVisible === true));
+  const missingRequiredFacts = sports && (evidence?.identityMatches !== true
+    || (graded && !gradedVisualEvidenceIsConfirmed(evidence))
+    || (explicitlyRaw && evidence?.rawOrLooseVisible !== true));
+  const failedDecidingPass = review.visualAudit?.retryStatus === "failed";
+  if (decision === "match" && (review.confidence === "low" || conflictingFacts || missingRequiredFacts || failedDecidingPass)) {
+    decision = "inconclusive";
+    return { ...review, finalDecision: decision, verdict: "unreadable",
+      rationale: `${review.rationale} Final visual decision is inconclusive: required structured identity/grading evidence is missing, contradictory, or the deciding pass failed.` };
+  }
+  return { ...review, finalDecision: decision, verdict: visualDecisionLegacyStatus(decision) };
+}
+
+const FINAL_VISUAL_DECISION_INSTRUCTION = 'FINAL DECISION CONTRACT: Return exactly one review with finalDecision set to match, no_match, or inconclusive. This is the authoritative final identity decision, not a preliminary verdict. Matching collectible identity, card number, issue year, grader, grade, designation, signature, printing, edition, and set are material facts; genuine conflicts mean no_match. Holder style, label layout, extra non-conflicting descriptive label text, framing, cropping, and lighting alone do not mean no_match. Unknown or contradictory required facts mean inconclusive. visualDifferences is explanation only and must be consistent with finalDecision. Include finalDecision in every initial, retry, and independent review response.';
+
 function finalizeVisualIdentityReviews(reviews: VisualSourceReview[], listings: VisualSourceCandidate[], targetMetadata: string): VisualSourceReview[] {
   const accepted = (review: VisualSourceReview) => review.verdict === 'match' && (review.confidence === 'high' || review.confidence === 'medium');
   // Only unresolved reviews may enter legacy recovery normalizers. Successful
   // responses are final and never run through a second metadata/evidence parser.
-  const unresolved = reviews.filter(review => !accepted(review));
+  const unresolved = reviews.filter(review => review.finalDecision === undefined && !accepted(review));
   const recovered = normalizeExplicitUngradedVisualReviews(conservativeCoinVisualReviews(
     conservativeGradedVisualReviews(conservativeComicVisualReviews(unresolved, listings, targetMetadata), listings, targetMetadata),
     listings, targetMetadata), targetMetadata);
-  return reviews.map(review => enforceCoinMintMarkReview(accepted(review) ? review
-    : recovered.find(other => other.candidateIndex === review.candidateIndex) ?? review,
-    targetMetadata, listings[review.candidateIndex] ?? ""));
+  return reviews.map(review => review.finalDecision !== undefined
+    ? reconcileStructuredVisualReview(review, targetMetadata)
+    : enforceCoinMintMarkReview(accepted(review) ? review
+      : recovered.find(other => other.candidateIndex === review.candidateIndex) ?? review,
+      targetMetadata, listings[review.candidateIndex] ?? ""));
 }
 
 export function applyVisualSourceReviews<T extends VisualSourceCandidate>(
@@ -2253,9 +2292,17 @@ export function applyVisualSourceReviews<T extends VisualSourceCandidate>(
     // conflict may exclude the candidate from deterministic valuation.
     listings: listings.map((listing, index) => {
       const suppliedReview = reviewsByIndex.get(index);
-      if (!suppliedReview) return { ...listing, visualExecution: options?.executionReceipts?.get(index)
-        ?? { ...undispatchedVisualExecution("legacy_unknown"), state: "unknown" as const } } as T;
-      const review = options?.targetMetadata ? enforceCoinMintMarkReview(suppliedReview, options.targetMetadata, listing) : suppliedReview;
+      if (!suppliedReview) return { ...listing,
+        ...(options?.visualAcceptanceIsFinal && options.targetMetadata
+          && normalizedChoice(metadataValue(options.targetMetadata, "category")) === "sports_cards"
+          && listing.visualRequirement === "required" ? { visualReviewFinalDecision: "inconclusive" } : {}),
+        visualExecution: options?.executionReceipts?.get(index)
+          ?? { ...undispatchedVisualExecution("legacy_unknown"), state: "unknown" as const } } as T;
+      const review = options?.targetMetadata
+        ? suppliedReview.finalDecision !== undefined
+          ? reconcileStructuredVisualReview(suppliedReview, options.targetMetadata)
+          : enforceCoinMintMarkReview(suppliedReview, options.targetMetadata, listing)
+        : suppliedReview;
       // finalDecision is authoritative whenever present. Keep the legacy
       // verdict synchronized for existing consumers and stored fixtures, but
       // never let a stale mismatch/rough_match override an explicit match.
@@ -2301,9 +2348,10 @@ export function applyVisualSourceReviews<T extends VisualSourceCandidate>(
       const hardCoinMintMarkConflict = mintAssessment?.state === "conflict";
       const unresolvedCoinMintMark = mintAssessment?.state === "unresolved";
       const hardVisualConflict = options?.targetMetadata ? hasHardVisualIdentityConflict(decidingReview, options.targetMetadata) : false;
-      const warningReview = decidingReview.verdict === "mismatch" || hardVisualConflict || hardCoinMintMarkConflict || (options?.requireExactMatch && decidingReview.verdict !== "match") || (!options?.visualAcceptanceIsFinal && options?.requireCoinExactMatch && options.targetMetadata && !hasCompletedCoinAdjudication(decidingReview, options.targetMetadata, String(listing.title ?? "")));
+      const warningReview = decidingReview.finalDecision === "inconclusive" || decidingReview.verdict === "mismatch" || hardVisualConflict || hardCoinMintMarkConflict || (options?.requireExactMatch && decidingReview.verdict !== "match") || (!options?.visualAcceptanceIsFinal && options?.requireCoinExactMatch && options.targetMetadata && !hasCompletedCoinAdjudication(decidingReview, options.targetMetadata, String(listing.title ?? "")));
       const executorReceipt = options?.executionReceipts?.get(index);
-      const actualResponse = executorReceipt?.attempts.some((attempt) => attempt.outcome === "usable_review") === true;
+      const decidingAttempt = executorReceipt?.attempts.at(-1);
+      const actualResponse = decidingAttempt?.outcome === "usable_review";
       // A pre-visual hold can mark the shared receipt as hard before dispatch.
       // A later completed, non-conflicting visual match is the deciding result,
       // so it clears only that stale flag. Genuine mismatch, unreadable,
@@ -2319,6 +2367,8 @@ export function applyVisualSourceReviews<T extends VisualSourceCandidate>(
             : decidingReview.verdict === "match" && !warningReview ? "match" : "manual_unknown",
           origin: actualResponse ? "visual" : "unknown",
           reviewVerdict: decidingReview.verdict,
+          ...(review.finalDecision !== undefined ? { finalDecision: review.finalDecision,
+            ...(decidingAttempt ? { decidingAttemptOrdinal: decidingAttempt.ordinal } : {}) } : {}),
         },
       };
       if (executorReceipt) {
@@ -2330,7 +2380,7 @@ export function applyVisualSourceReviews<T extends VisualSourceCandidate>(
         ...cleanConfirmedDisneyListing,
         visualExecution,
         visualReviewStatus: decidingReview.verdict,
-        visualReviewFinalDecision: review.finalDecision ?? (decidingReview.verdict === "match" ? "match" : decidingReview.verdict === "mismatch" ? "no_match" : "inconclusive"),
+        ...(review.finalDecision !== undefined ? { visualReviewFinalDecision: review.finalDecision } : {}),
         visualReviewRationale: `${review.rationale}${differenceText}`,
         ...(allDifferences.length > 0 ? { visualDifferences: allDifferences } : {}),
         ...(review.visualAudit ? { visualAudit: review.visualAudit } : {}),
@@ -11870,6 +11920,7 @@ export async function filterVisualSourceCandidates<T extends VisualSourceCandida
       ...(listing.visualExecution ? { visualExecution: listing.visualExecution } : {}),
       ...(listing.visualAudit ? { visualAudit: listing.visualAudit } : {}),
       ...(listing.visualReviewStatus ? { visualReviewStatus: listing.visualReviewStatus } : {}),
+      ...(listing.visualReviewFinalDecision ? { visualReviewFinalDecision: listing.visualReviewFinalDecision } : {}),
       ...(listing.visualRequirement ? { visualRequirement: listing.visualRequirement } : {}),
       ...(listing.visualReviewRationale ? { visualReviewRationale: listing.visualReviewRationale } : {}),
       ...(listing.visualDifferences ? { visualDifferences: listing.visualDifferences } : {}),
@@ -12288,6 +12339,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
         { type: "text", text: "TARGET LISTING IMAGE:" },
         { type: "image_url", image_url: { url: target, detail: "high" } },
       ];
+      content.push({ type: "text", text: FINAL_VISUAL_DECISION_INSTRUCTION });
       const moviesInstruction = moviesVisualInstruction(targetMetadata);
       if (moviesInstruction) content.splice(1, 0, { type: "text", text: moviesInstruction });
       content.push({ type: "text", text: `CANDIDATE ${candidate.candidateIndex}: title=${candidate.item.title ?? "unknown"}` });
@@ -12323,7 +12375,8 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
       if (!text.trim() && !initialProviderFailure) return { reviews: [] as VisualSourceReview[], error: candidateError };
       const primaryPayload = text.trim() ? parseAnalyzerResponse(text) : {};
       const primaryReviews = text.trim()
-        ? normalizeSingleCandidateVisualReview(primaryPayload, preparedListings.length, candidate.candidateIndex)
+        ? normalizeSingleCandidateVisualReview(primaryPayload, preparedListings.length, candidate.candidateIndex,
+          normalizedChoice(metadataValue(targetMetadata, "category")) === "sports_cards")
         : [];
       if (initialResponseAttempt) {
         initialResponseAttempt.outcome = primaryReviews.length ? "usable_review" : "no_decision";
@@ -12437,6 +12490,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
             { type: "text", text: `HIGH-RESOLUTION ESCALATION: Reassess the candidate using the promoted high-resolution primary image${candidate.imageUrls.length > 1 ? " and the additional gallery images" : ""} before finalizing the decision. This second pass is mandatory when the title or metadata indicates a grade but the first image was interpreted as raw, loose, un-slabbed, or missing a visible label/grade. Verify whether a slab/holder, grader, and numeric grade are actually visible before calling graded-versus-raw mismatch. Use the clearest image as the deciding evidence. Do not ignore a clear contradiction; if the high-resolution review remains conflicting or insufficient, return unreadable/manual review and explain the conflict.` },
             ...candidate.imageUrls.slice(1).map((url) => ({ type: "image_url" as const, image_url: { url: promoteEbayImageUrl(url) ?? url, detail: "high" as const }, })),
           ];
+      galleryContent.push({ type: "text", text: FINAL_VISUAL_DECISION_INSTRUCTION });
       // Ordinary gallery escalation inherits content (and the Movies policy).
       // The independent grading branch rebuilds its prompt, so retain it there too.
       if (moviesInstruction && needsFocusedGradeEscalation && !needsDisneyAdjudication && !needsCoinAdjudication) {
@@ -12466,6 +12520,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
             galleryPayload,
             preparedListings.length,
             candidate.candidateIndex,
+            normalizedChoice(metadataValue(targetMetadata, "category")) === "sports_cards",
           );
           if (!galleryReviews.length && needsCoinAdjudication) {
             galleryReviews = normalizeCompactCoinAdjudicationReview(
@@ -12521,6 +12576,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
             thirdPayload,
             preparedListings.length,
             candidate.candidateIndex,
+            normalizedChoice(metadataValue(targetMetadata, "category")) === "sports_cards",
           );
           attempt.outcome = galleryReviews.length ? "usable_review" : "no_decision";
           Object.assign(attempt, diagnoseVisualResponse({ response, content: thirdText,
@@ -12540,6 +12596,9 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
           reviews: reconciledPrimaryReviews.map((review) => review.candidateIndex === candidate.candidateIndex
             ? {
                 ...enforceCoinExactEvidence(review, targetMetadata, String(candidate.item.title ?? "")),
+                ...(review.finalDecision !== undefined || normalizedChoice(metadataValue(targetMetadata, "category")) === "sports_cards"
+                  ? { finalDecision: "inconclusive" as const, verdict: "unreadable" as const,
+                    rationale: "The deciding high-resolution comparison failed; no final identity match was established." } : {}),
                 visualAudit: {
                 ...initialAudit,
                 finalModel: visualReviewModel(args.visualProvider, "retry", needsFocusedGradeEscalation),
@@ -12622,6 +12681,8 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
       if (!reviewByIndex.has(candidate.candidateIndex)) {
         const fallback: VisualSourceReview = {
           candidateIndex: candidate.candidateIndex,
+          ...(normalizedChoice(metadataValue(targetMetadata, "category")) === "sports_cards"
+            ? { finalDecision: "inconclusive" as const } : {}),
           verdict: "unreadable",
           confidence: "low",
           rationale: reviewedQueueIndexes.has(candidate.candidateIndex)
@@ -12777,6 +12838,8 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
             ...(rankedItems.get(index) ?? {}),
             visualRequirement: "required",
             visualReviewStatus: "not_reviewed",
+            ...(normalizedChoice(metadataValue(targetMetadata, "category")) === "sports_cards"
+              ? { visualReviewFinalDecision: "inconclusive" as const } : {}),
             visualReviewRationale: "The visual provider was unavailable; manual image review is required.",
             evidenceDisposition: "warning_review",
           } as T

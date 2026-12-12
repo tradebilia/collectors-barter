@@ -1,0 +1,34 @@
+/** One identity decision. Explanatory observations never override this enum. */
+export type VisualFinalDecision = 'match' | 'no_match' | 'inconclusive';
+export const VISUAL_DECISION_CONTRACT_VERSION = 'visual-final-decision-v2';
+
+export function normalizeVisualFinalDecision(value: unknown): VisualFinalDecision {
+  return value === 'match' || value === 'no_match' ? value : 'inconclusive';
+}
+
+/** Absence means legacy. Invalid explicit fields fail closed, never fall back to prose.
+ * Signed canonical facts may carry only the row field. New receipts bind the
+ * decision to their latest actual attempt, never an earlier successful pass.
+ */
+export function candidateVisualFinalDecision(row: {
+  visualReviewFinalDecision?: unknown;
+  visualExecution?: unknown;
+}): VisualFinalDecision | undefined {
+  const execution = row.visualExecution && typeof row.visualExecution === 'object'
+    ? row.visualExecution as { state?: unknown; identity?: { finalDecision?: unknown; decidingAttemptOrdinal?: unknown };
+      attempts?: Array<{ ordinal?: unknown; outcome?: unknown }> } : undefined;
+  const identity = execution?.identity;
+  if (identity && Object.prototype.hasOwnProperty.call(identity, 'finalDecision')) {
+    const last = Array.isArray(execution?.attempts) ? execution.attempts.at(-1) : undefined;
+    if (identity.decidingAttemptOrdinal !== undefined
+      && (last?.ordinal !== identity.decidingAttemptOrdinal || last?.outcome !== 'usable_review'
+        || execution?.state !== 'completed')) return 'inconclusive';
+    return normalizeVisualFinalDecision(identity.finalDecision);
+  }
+  return Object.prototype.hasOwnProperty.call(row, 'visualReviewFinalDecision')
+    ? normalizeVisualFinalDecision(row.visualReviewFinalDecision) : undefined;
+}
+
+export function visualDecisionLegacyStatus(decision: VisualFinalDecision): 'match' | 'mismatch' | 'unreadable' {
+  return decision === 'match' ? 'match' : decision === 'no_match' ? 'mismatch' : 'unreadable';
+}

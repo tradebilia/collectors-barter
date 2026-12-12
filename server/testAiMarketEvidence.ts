@@ -1,3 +1,4 @@
+import { candidateVisualFinalDecision } from '../shared/testAiVisualDecision';
 import type { ComparableTarget, MarketSale } from './testAiComparableEngine';
 import { isCompletedSaleCandidate, scoreComparable } from './testAiComparableEngine';
 import { evaluateAdapterEconomicPolicy, hasMeaningfulTransactionIdentity, signedTransactionLotConflict, transactionIdentity } from './testAiEconomicIntegrity';
@@ -188,7 +189,10 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
   const nonMaterialComicUnlabeledClearHolder = sourceKey(options?.target?.category) === 'comics'
     && isNonMaterialComicUnlabeledClearHolderDifference(input.visualDifferences);
   const nonMaterialComicPresentation = nonMaterialComicSignaturePresentation || nonMaterialComicProtectiveSleeve || nonMaterialComicUnlabeledClearHolder;
-  const visualMismatch = visualReviewStatus === 'mismatch' && !nonMaterialComicPresentation;
+  const finalVisualDecision = candidateVisualFinalDecision(trustedInput);
+  const visualInconclusive = finalVisualDecision === 'inconclusive';
+  const visualMismatch = finalVisualDecision !== undefined ? finalVisualDecision === 'no_match'
+    : visualReviewStatus === 'mismatch' && !nonMaterialComicPresentation;
   // Preserve the trusted-row identity path for normal signed visual approvals.
   // A separate transported-row probe is used only to carry the explicit,
   // non-authoritative metadata score into the bounded unresolved-visual rule.
@@ -197,7 +201,8 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
   const highScoreVisualUncertaintyAdmission = Boolean((identityProbe?.basis === 'high_score_visual_uncertainty'
     || transportedIdentityProbe?.basis === 'high_score_visual_uncertainty')
     && highScoreVisualAdmission({ metadataMatchScore: input.metadataMatchScore, visualReviewStatus: nonMaterialComicPresentation ? 'unreadable' : input.visualReviewStatus ?? visualReviewStatus,
-      strongVisualContradiction: visualMismatch || hasStrongVisualContradiction(input.visualDifferences) }).eligible
+      strongVisualContradiction: finalVisualDecision !== undefined ? finalVisualDecision !== 'match'
+        : visualMismatch || hasStrongVisualContradiction(input.visualDifferences) }).eligible
     && !visualMismatch
     && !['rejected_objective_conflict', 'omitted_by_cap', 'not_visually_reviewed_window'].includes(String(trustedInput.evidenceDisposition)));
   // A signed visual approval proves that the reviewed images matched, but it
@@ -276,6 +281,7 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
   if (dateInfo.recency === 'undated' && !mercariUndated && !mercariAutographUndated) reasons.push('sale date is missing, invalid, or future-dated');
   if (dateInfo.recency === 'historical') reasons.push('sale date is older than one year');
   if (dateInfo.recency === 'extended') reasons.push('sale date is older than one year and is admitted only under the labeled illiquid-market extension policy');
+  if (visualInconclusive) reasons.push('final visual decision is inconclusive; retained for review and not admitted to current or historic value');
   if (visualMismatch) reasons.push(`visual comparison requires review${trustedInput.visualReviewRationale ? `: ${safeText(trustedInput.visualReviewRationale, 300)}` : ''}`);
   if (requiresFinalVisual && (visualReviewStatus !== 'match' || !finalVisualApproval) && !highScoreVisualUncertaintyAdmission) reasons.push('a required visual identity review has no valid server-final target/source/image-bound approval; retained for review');
   if (transactionLotConflict) reasons.push('signed transaction quantity or explicit lot/bundle sale form is not a single retail product; no guessed unit price is used');
@@ -298,6 +304,7 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
     && transactionIdentityPresent
     && !highValuePriceConflict
     && !visualMismatch
+    && !visualInconclusive
     && !transactionLotConflict
     && !mercariUndatedIdentityConflict
     && (!requiresFinalVisual || (visualReviewStatus === 'match' && finalVisualApproval || highScoreVisualUncertaintyAdmission));
@@ -322,6 +329,7 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
   if (dateInfo.recency === 'undated' && !mercariUndated && !mercariAutographUndated) blockerCodes.push('INVALID_DATE');
   if (dateInfo.recency === 'historical') blockerCodes.push('HISTORICAL_DATE');
   if (visualMismatch) blockerCodes.push('VISUAL_MISMATCH');
+  if (visualInconclusive && !blockerCodes.includes('REQUIRED_APPROVAL_MISSING')) blockerCodes.push('REQUIRED_APPROVAL_MISSING');
   if (transactionLotConflict) blockerCodes.push('TRANSACTION_LOT_CONFLICT');
   if (transactionLotConflict && identityApproval) blockerCodes.push('APPROVED_LOT_CONFLICT');
   if (requiresFinalVisual && (visualReviewStatus !== 'match' || !finalVisualApproval) && !highScoreVisualUncertaintyAdmission) blockerCodes.push('REQUIRED_APPROVAL_MISSING');
@@ -392,6 +400,7 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
     priceBasis: resolvedPriceBasis,
     visualRequirement,
     visualReviewStatus,
+    ...(finalVisualDecision !== undefined ? { visualReviewFinalDecision: finalVisualDecision } : {}),
     // Verified source text is already signed and bounded. Re-trimming a
     // truncated trailing space changes its facts and loses approval transfer.
     visualReviewRationale: identityApproval
@@ -427,7 +436,8 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
     metadataUnknownFields: Array.isArray(input.metadataUnknownFields) ? input.metadataUnknownFields.slice(0, 40) : null,
     metadataScoreAwards: Array.isArray(input.metadataScoreAwards) ? input.metadataScoreAwards.slice(0, 40) : null,
     metadataMatchLabel: safeText(input.metadataMatchLabel, 160),
-    visualExecution: boundedDiagnosticVisualExecution(input.visualExecution),
+    visualExecution: verification.verified && finalVisualDecision !== undefined
+      ? trustedInput.visualExecution : boundedDiagnosticVisualExecution(input.visualExecution),
     reportedVisualExecution: boundedDiagnosticVisualExecution(input.visualExecution),
     displayCorrelation: analysisIntake.auditRef.displayCorrelation,
     analysisIntake,

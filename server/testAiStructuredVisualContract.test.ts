@@ -1,0 +1,359 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createHash, createHmac } from 'node:crypto';
+
+// Only external boundaries are mocked: no provider, image fetch, or DB access.
+const offline = vi.hoisted(() => ({ model: vi.fn(), fetch: vi.fn(), db: vi.fn() }));
+vi.mock('./_core/llm', () => ({ invokeLLM: offline.model }));
+vi.mock('./_core/env', () => ({ ENV: { jwtSecret: 'structured-visual-contract-test-key' } }));
+vi.mock('./db', () => ({ getDb: offline.db, requireDb: offline.db }));
+
+import {
+  applyVisualSourceReviews, buildVisualTargetMetadata, filterVisualSourceCandidates,
+  normalizeSingleCandidateVisualReview, reconcileStructuredVisualReview,
+  type VisualSourceReview,
+} from './testAiVisualSourceFilter';
+import { loadRegressionFixtures } from './testAiRegressionFixtures';
+import {
+  createServerFinalIdentityApproval, getVerifiedIdentityApproval,
+  sealCanonicalObservation, verifyCanonicalObservation,
+} from './testAiCanonicalObservation';
+import { normalizeAnalysisMarketSale } from './testAiMarketEvidence';
+import { scoreComparable, type MarketSale } from './testAiComparableEngine';
+import { candidateVisualFinalDecision } from '../shared/testAiVisualDecision';
+import { currentMarketContextAdmission, isConfirmedCurrentMarketVisualMatch } from '../shared/testAiMarketContext';
+import type { VisualExecution } from '../shared/testAiVisualExecution';
+
+const fixture = loadRegressionFixtures().find(row => row.id === 'sports-cards-ebay-active-mcgwire-centering')!;
+const targetImage = 'https://example.test/structured-contract/target.jpg';
+const image = 'https://example.test/structured-contract/candidate.jpg';
+const target = { ...fixture.target, category: fixture.category, itemType: fixture.itemType,
+  grade: String(fixture.target.grade ?? ''), certificationCompany: fixture.target.certificationCompany ?? undefined,
+  itemDetails: JSON.stringify(fixture.target.itemDetails), approvalTargetImageReference: targetImage };
+const metadata = buildVisualTargetMetadata(target);
+const facts = { ...fixture.candidate.itemDetails, grade: fixture.candidate.grade,
+  certificationCompany: fixture.candidate.certificationCompany,
+  gradingCompany: fixture.candidate.certificationCompany };
+const evidence = {
+  slabVisible: true, gradingLabelVisible: true, graderVisible: true, numericGradeVisible: true,
+  gradeMatches: true, rawOrLooseVisible: false, identityMatches: true, artworkMatches: true,
+  dateMatches: true, varietyMatches: true, mintMarkMatches: true, denominationMatches: true,
+};
+const difference = { field: 'arbitrary descriptive observation', targetObservation: 'first presentation',
+  candidateObservation: 'second presentation', impact: 'material' };
+function review(patch: Partial<VisualSourceReview> = {}): VisualSourceReview {
+  return { candidateIndex: 0, finalDecision: 'match', verdict: 'match', confidence: 'high',
+    rationale: 'Same card, PSA grader and numeric grade confirmed.', visualEvidence: { ...evidence },
+    visualDifferences: [], ...patch };
+}
+function candidate(patch: Record<string, unknown> = {}): Record<string, any> {
+  return { title: fixture.candidate.title, saleId: 'structured-contract-sale', imageUrl: image,
+    sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', price: 125,
+    itemDetails: { ...facts }, itemSpecifics: { ...facts }, ...patch };
+}
+const reply = (value: unknown) => ({ choices: [{ message: { content: JSON.stringify(value) } }] });
+async function live(value: unknown, candidatePatch: Record<string, unknown> = {}) {
+  offline.model.mockResolvedValue(reply({ reviews: [value] }));
+  const result = await filterVisualSourceCandidates({ sourceRole: 'marketplace', sourceLabel: 'Synthetic Sports Card Active',
+    targetImageUrl: targetImage, targetMetadata: metadata,
+    listings: [candidate(candidatePatch)] });
+  const rows = [...result.listings, ...(result.contextListings ?? [])];
+  expect(rows).toHaveLength(1);
+  return { result, row: rows[0] };
+}
+function receipt(patch: Partial<VisualExecution> = {}): VisualExecution {
+  return { version: 1, state: 'completed', reasonCode: 'review_returned', selectedForReview: true,
+    hardExclusion: false, identity: { result: 'match', origin: 'visual', reviewVerdict: 'match',
+      finalDecision: 'match', decidingAttemptOrdinal: 1 },
+    attempts: [{ ordinal: 1, stage: 'initial', format: 'json_object', outcome: 'usable_review' }], ...patch };
+}
+function activeRow(execution = receipt()) {
+  return { ...candidate(), category: 'sports_cards', visualReviewStatus: 'match',
+    visualReviewFinalDecision: 'match', visualExecution: execution, visualEvidence: { ...evidence }, metadataMatchScore: 100 };
+}
+const signingKey = 'structured-visual-contract-test-key';
+const acquiredAt = new Date('2026-12-01T12:00:00Z');
+function completed(decision: 'match' | 'no_match' | 'inconclusive'): MarketSale {
+  return { title: '1985 Topps Mark McGwire #401 PSA 10', sourceId: 'sold_comps', saleId: 'structured-contract-sale',
+    url: 'https://www.ebay.com/itm/176198504001', price: 125, currency: 'USD', date: '2026-11-30',
+    saleStatus: 'completed', priceBasis: 'sold', visualRequirement: 'required',
+    visualReviewStatus: decision === 'match' ? 'match' : decision === 'no_match' ? 'mismatch' : 'unreadable',
+    visualReviewFinalDecision: decision, evidenceDisposition: decision === 'match' ? 'valuation_eligible' : 'warning_review',
+    visualReviewRationale: 'The server-owned final visual decision.', visualDifferences: [difference] };
+}
+function auditedReview(patch: Partial<VisualSourceReview> = {}): VisualSourceReview {
+  return review({ visualDifferences: [difference], visualAudit: { imageCount: 1, initialVerdict: 'match',
+    initialConfidence: 'high', initialRationale: 'Same card and PSA 10 confirmed.', retryStatus: 'not_needed',
+    finalPass: 'initial', initialEvidence: { ...evidence }, finalEvidence: { ...evidence } }, ...patch });
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  offline.model.mockReset();
+  offline.db.mockImplementation(() => { throw new Error('Contract tests forbid database access'); });
+  offline.fetch.mockImplementation(() => { throw new Error('Contract tests forbid external network'); });
+  vi.stubGlobal('fetch', offline.fetch);
+});
+afterEach(() => {
+  expect(offline.db).not.toHaveBeenCalled();
+  expect(offline.fetch).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
+});
+
+describe('Sports Card authoritative structured visual contract', () => {
+  it.each([
+    { name: 'missing', value: undefined }, { name: 'null', value: null },
+    { name: 'uppercase', value: 'MATCH' }, { name: 'unknown enum', value: 'rough_match' },
+    { name: 'object', value: { match: true } }, { name: 'boolean', value: true },
+  ])('fails closed on a live $name finalDecision even with a legacy match and perfect booleans', async ({ value }) => {
+    const raw: Record<string, unknown> = { ...review() };
+    if (value === undefined) delete raw.finalDecision; else raw.finalDecision = value;
+    const parsed = normalizeSingleCandidateVisualReview({ reviews: [raw] }, 1, 0, true);
+    expect(parsed[0]).toMatchObject({ finalDecision: 'inconclusive', verdict: 'unreadable' });
+    const { row } = await live(raw);
+    expect(offline.model).toHaveBeenCalled();
+    expect(row).toMatchObject({ visualReviewFinalDecision: 'inconclusive', visualReviewStatus: 'unreadable' });
+    expect(candidateVisualFinalDecision(row)).toBe('inconclusive');
+    expect(currentMarketContextAdmission(row).eligible).toBe(false);
+  });
+
+  it.each(['empty reviews', 'provider error'] as const)('makes live %s explicitly inconclusive rather than legacy match', async failure => {
+    if (failure === 'empty reviews') offline.model.mockResolvedValue(reply({ reviews: [] }));
+    else offline.model.mockRejectedValue(new Error('Synthetic provider failure'));
+    const result = await filterVisualSourceCandidates({ sourceRole: 'marketplace', sourceLabel: 'Synthetic Sports Card Active',
+      targetImageUrl: targetImage, targetMetadata: metadata, listings: [candidate()] });
+    const row = [...result.listings, ...(result.contextListings ?? [])][0];
+    expect(offline.model).toHaveBeenCalled();
+    expect(row.visualReviewFinalDecision).toBe('inconclusive');
+    expect(candidateVisualFinalDecision(row)).toBe('inconclusive');
+    expect(row.visualExecution?.identity.result).not.toBe('match');
+    expect(currentMarketContextAdmission(row).eligible).toBe(false);
+  });
+
+  it('requires finalDecision on the actual high-resolution deciding response too', async () => {
+    const retry: Record<string, unknown> = { ...review() };
+    delete retry.finalDecision;
+    offline.model.mockResolvedValueOnce(reply({ reviews: [review({ finalDecision: 'no_match' })] }))
+      .mockResolvedValue(reply({ reviews: [retry] }));
+    const result = await filterVisualSourceCandidates({ sourceRole: 'marketplace', sourceLabel: 'Synthetic Sports Card Active',
+      targetImageUrl: targetImage, targetMetadata: metadata, listings: [candidate()] });
+    const row = [...result.listings, ...(result.contextListings ?? [])][0];
+    expect(offline.model.mock.calls.length).toBeGreaterThan(1);
+    expect(row.visualAudit?.finalPass).toBe('high_resolution_retry');
+    expect(row.visualReviewFinalDecision).toBe('inconclusive');
+    expect(candidateVisualFinalDecision(row)).toBe('inconclusive');
+    expect(currentMarketContextAdmission(row).eligible).toBe(false);
+  });
+
+  it.each(['no_match', 'inconclusive'] as const)('never upgrades final %s through legacy recovery despite perfect grade evidence', async finalDecision => {
+    const { result, row } = await live(review({ finalDecision, verdict: 'match',
+      rationale: 'The PSA 10 numeric grade is clearly readable and matches; holder differences are only presentation.',
+      visualDifferences: [difference] }));
+    expect(result.reviews[0].finalDecision).toBe(finalDecision);
+    expect(row.visualReviewStatus).toBe(finalDecision === 'no_match' ? 'mismatch' : 'unreadable');
+    expect(candidateVisualFinalDecision(row)).toBe(finalDecision);
+    expect(currentMarketContextAdmission(row).eligible).toBe(false);
+  });
+
+  it.each([
+    { name: 'the word material', rationale: 'material', differences: [difference] },
+    { name: 'arbitrary difference prose', rationale: 'The label is different; material contradiction; candidate is raw and grade differs.',
+      differences: [{ field: 'grade', targetObservation: '10', candidateObservation: '9', impact: 'hard material conflict' }] },
+    { name: 'empty difference array', rationale: 'Same card identity confirmed.', differences: [] },
+  ])('preserves final match despite $name when structured facts agree', async ({ rationale, differences }) => {
+    const { row } = await live(review({ verdict: 'mismatch', rationale, visualDifferences: differences }));
+    expect(row).toMatchObject({ visualReviewFinalDecision: 'match', visualReviewStatus: 'match' });
+    expect(candidateVisualFinalDecision(row)).toBe('match');
+    expect(row.visualDifferences ?? []).toEqual(differences);
+    expect(isConfirmedCurrentMarketVisualMatch(row)).toBe(true);
+    expect(currentMarketContextAdmission(row).eligible).toBe(true);
+  });
+
+  it.each([
+    { name: 'identity contradiction', patch: { identityMatches: false } },
+    { name: 'artwork contradiction', patch: { artworkMatches: false } },
+    { name: 'date contradiction', patch: { dateMatches: false } },
+    { name: 'variety contradiction', patch: { varietyMatches: false } },
+    { name: 'grade contradiction', patch: { gradeMatches: false } },
+    { name: 'visibly raw contradiction', patch: { rawOrLooseVisible: true } },
+    { name: 'missing numeric grade evidence', patch: { numericGradeVisible: undefined } },
+    { name: 'missing identity evidence', patch: { identityMatches: undefined } },
+  ])('makes a claimed match inconclusive for $name', async ({ patch }) => {
+    const input = review({ visualEvidence: { ...evidence, ...patch } });
+    expect(reconcileStructuredVisualReview(input, metadata)).toMatchObject({ finalDecision: 'inconclusive', verdict: 'unreadable' });
+    const { row } = await live(input);
+    expect(candidateVisualFinalDecision(row)).toBe('inconclusive');
+    expect(row.visualReviewStatus).toBe('unreadable');
+    expect(currentMarketContextAdmission(row).eligible).toBe(false);
+  });
+
+  it('fails closed when an explicitly raw target receives a claimed match with a visibly graded candidate', () => {
+    const rawMetadata = buildVisualTargetMetadata({ ...target, grade: undefined, certificationCompany: undefined,
+      itemDetails: JSON.stringify({ ...fixture.target.itemDetails, isGraded: 'No' }) });
+    const result = reconcileStructuredVisualReview(review({ visualEvidence: { ...evidence,
+      slabVisible: true, gradingLabelVisible: true, rawOrLooseVisible: false } }), rawMetadata);
+    expect(result).toMatchObject({ finalDecision: 'inconclusive', verdict: 'unreadable' });
+  });
+
+  it('does not reuse a retained initial match after a failed deciding retry', () => {
+    const input = auditedReview();
+    input.visualAudit = { ...input.visualAudit!, retryStatus: 'failed', adjudicationStatus: 'unavailable', finalPass: 'initial' };
+    const execution = receipt({ state: 'dispatched_inconclusive', attempts: [
+      ...receipt().attempts, { ordinal: 2, stage: 'high_resolution_retry', format: 'json_object', outcome: 'error' },
+    ] });
+    const result = applyVisualSourceReviews([candidate()], [input], 1, { targetMetadata: metadata,
+      visualAcceptanceIsFinal: true, executionReceipts: new Map([[0, execution]]) });
+    const row = result.listings[0];
+    expect(row).toMatchObject({ visualReviewFinalDecision: 'inconclusive', visualReviewStatus: 'unreadable' });
+    expect(candidateVisualFinalDecision(row)).toBe('inconclusive');
+    expect(row.visualExecution.identity.result).not.toBe('match');
+    expect(isConfirmedCurrentMarketVisualMatch(row)).toBe(false);
+    expect(currentMarketContextAdmission(row).eligible).toBe(false);
+  });
+
+  it('records an actual failed high-resolution deciding call without recycling its initial positive evidence', async () => {
+    offline.model.mockResolvedValueOnce(reply({ reviews: [review({ finalDecision: 'no_match' })] }))
+      .mockRejectedValue(new Error('Synthetic retry unavailable'));
+    const result = await filterVisualSourceCandidates({ sourceRole: 'marketplace', sourceLabel: 'Synthetic Sports Card Active',
+      targetImageUrl: targetImage, targetMetadata: metadata, reviewAllImageBearingCandidates: true,
+      listings: [candidate()] });
+    const row = [...result.listings, ...(result.contextListings ?? [])][0];
+    expect(offline.model.mock.calls.length).toBeGreaterThan(1);
+    expect(row.visualExecution?.attempts.at(-1)).toMatchObject({ stage: 'high_resolution_retry', outcome: 'error' });
+    expect(row.visualAudit).toMatchObject({ retryStatus: 'failed', initialEvidence: evidence });
+    expect(row.visualReviewFinalDecision).toBe('inconclusive');
+    expect(candidateVisualFinalDecision(row)).toBe('inconclusive');
+    expect(currentMarketContextAdmission(row).eligible).toBe(false);
+  });
+
+  it.each([
+    { name: 'grade', patch: { title: '1985 Topps Mark McGwire #401 PSA 9',
+      itemDetails: { ...facts, grade: '9' }, itemSpecifics: { ...facts, grade: '9' } } },
+    { name: 'grader', patch: { title: '1985 Topps Mark McGwire #401 SGC 10',
+      itemDetails: { ...facts, gradingCompany: 'SGC', certificationCompany: 'SGC' },
+      itemSpecifics: { ...facts, gradingCompany: 'SGC', certificationCompany: 'SGC' } } },
+    { name: 'signature', patch: { title: '1985 Topps Mark McGwire #401 PSA 10 Signed Autograph',
+      itemDetails: { ...facts, autograph: 'Yes' }, itemSpecifics: { ...facts, autograph: 'Yes' } } },
+  ])('keeps true material $name metadata conflicts hard-excluded even when the model would match', async ({ patch }) => {
+    const { row } = await live(review(), patch);
+    expect(offline.model).not.toHaveBeenCalled();
+    expect(row.visualExecution).toMatchObject({ state: 'not_dispatched', hardExclusion: true });
+    expect(currentMarketContextAdmission(row).eligible).toBe(false);
+  });
+});
+
+describe('shared authoritative decision receipt binding', () => {
+  it('uses a completed latest usable deciding receipt rather than a forged row overlay', () => {
+    const row = { ...activeRow(), visualReviewFinalDecision: 'no_match' };
+    expect(candidateVisualFinalDecision(row)).toBe('match');
+    expect(isConfirmedCurrentMarketVisualMatch(row)).toBe(true);
+  });
+  it.each(['error', 'no_decision', 'timed_out', 'started'] as const)('does not borrow initial match when the latest actual attempt is %s', outcome => {
+    const execution = receipt({ attempts: [...receipt().attempts,
+      { ordinal: 2, stage: 'high_resolution_retry', format: 'json_object', outcome }] });
+    expect(candidateVisualFinalDecision(activeRow(execution))).toBe('inconclusive');
+    expect(isConfirmedCurrentMarketVisualMatch(activeRow(execution))).toBe(false);
+  });
+  it('requires the deciding ordinal to identify the latest usable attempt and completed state', () => {
+    const attempts = [...receipt().attempts,
+      { ordinal: 2, stage: 'high_resolution_retry' as const, format: 'json_object' as const, outcome: 'usable_review' as const }];
+    expect(candidateVisualFinalDecision(activeRow(receipt({ attempts })))).toBe('inconclusive');
+    const bound = receipt({ attempts, identity: { ...receipt().identity, decidingAttemptOrdinal: 2 } });
+    expect(candidateVisualFinalDecision(activeRow(bound))).toBe('match');
+    expect(candidateVisualFinalDecision(activeRow({ ...bound, state: 'selected_pending' }))).toBe('inconclusive');
+  });
+  it('fails closed on malformed explicit receipt decisions instead of falling back to row match', () => {
+    const execution = receipt();
+    (execution.identity as Record<string, unknown>).finalDecision = 'MATCH';
+    expect(candidateVisualFinalDecision(activeRow(execution))).toBe('inconclusive');
+    expect(candidateVisualFinalDecision({})).toBeUndefined();
+    expect(candidateVisualFinalDecision({ visualReviewFinalDecision: null })).toBe('inconclusive');
+  });
+});
+
+describe('signed canonical visual decision and forged browser overlays', () => {
+  it.each(['dateMatches', 'varietyMatches'] as const)('refuses direct approval signing when deciding %s is false', field => {
+    const sale = { ...completed('match'), visualExecution: receipt() };
+    const contradictoryEvidence = { ...evidence, [field]: false };
+    const input = auditedReview({ visualEvidence: contradictoryEvidence });
+    input.visualAudit = { ...input.visualAudit!, initialEvidence: contradictoryEvidence, finalEvidence: contradictoryEvidence };
+    const rejected = vi.fn();
+    const handle = createServerFinalIdentityApproval({ sale, target, reviewedTarget: target,
+      targetImageReference: targetImage, expectedImageReference: targetImage, targetMetadata: metadata,
+      review: input, acquiredAt, visualAcceptanceIsFinal: true, onRejected: rejected });
+    expect(handle).toBeNull();
+    expect(rejected).toHaveBeenCalledWith(expect.stringContaining(`APPROVAL_VISUAL_IDENTITY_CONFLICT: deciding evidence reports false for ${field}`));
+    const sealed = sealCanonicalObservation('sold_comps', sale, { signingKey, acquiredAt, identityApproval: handle });
+    expect(sealed.identityApproval).toBeUndefined();
+    const normalized = normalizeAnalysisMarketSale({ ...sale, provenanceToken: sealed.provenanceToken }, acquiredAt, { signingKey, target });
+    expect(normalized.valuationEligible).toBe(false);
+  });
+
+  it.each(['dateMatches', 'varietyMatches'] as const)('rejects a correctly re-signed approval with contradictory deciding %s despite positive browser overlays', field => {
+    const sale = { ...completed('match'), visualExecution: receipt() };
+    const handle = createServerFinalIdentityApproval({ sale, target, reviewedTarget: target,
+      targetImageReference: targetImage, expectedImageReference: targetImage, targetMetadata: metadata,
+      review: auditedReview(), acquiredAt, visualAcceptanceIsFinal: true });
+    expect(handle).not.toBeNull();
+    const sealed = sealCanonicalObservation('sold_comps', sale, { signingKey, acquiredAt, identityApproval: handle });
+    expect(verifyCanonicalObservation({ ...sale, provenanceToken: sealed.provenanceToken }, { signingKey, now: acquiredAt }).verified).toBe(true);
+    const payload = JSON.parse(Buffer.from(sealed.provenanceToken!.split('.')[0], 'base64url').toString('utf8'));
+    payload.identityApproval.decidingEvidence[field] = false;
+    // Recompute both authentication layers so this tests policy, not a bad signature/hash.
+    payload.provenance.payloadHash = createHash('sha256').update(JSON.stringify({
+      adapterId: payload.provenance.adapterId, facts: payload.facts, acquiredAt: payload.provenance.acquiredAt,
+      identityApproval: payload.identityApproval,
+    })).digest('hex');
+    const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
+    const signature = createHmac('sha256', signingKey).update(encoded).digest('base64url');
+    const forged = { ...sale, provenanceToken: `${encoded}.${signature}`, visualEvidence: { ...evidence },
+      identityApproval: sealed.identityApproval, valuationEligible: true };
+    const verified = verifyCanonicalObservation(forged, { signingKey, now: acquiredAt });
+    expect(verified.verified).toBe(false);
+    expect(verified.reasons).toContain('server identity approval contract or binding is invalid');
+    expect(getVerifiedIdentityApproval(verified.sale, target, targetImage)).toBeNull();
+    expect(normalizeAnalysisMarketSale(forged, acquiredAt, { signingKey, target }).valuationEligible).toBe(false);
+  });
+
+  it.each(['match', 'no_match', 'inconclusive'] as const)('preserves signed %s across verification and normalization despite a forged opposite overlay', decision => {
+    const sale = completed(decision);
+    const sealed = sealCanonicalObservation('sold_comps', sale, { signingKey, acquiredAt });
+    const forged = { ...sale, provenanceToken: sealed.provenanceToken,
+      visualReviewFinalDecision: decision === 'match' ? 'no_match' : 'match', visualReviewStatus: 'match',
+      visualExecution: receipt(), visualDifferences: [] } as MarketSale;
+    const verified = verifyCanonicalObservation(forged, { signingKey, now: acquiredAt });
+    expect(verified.verified).toBe(true);
+    expect(candidateVisualFinalDecision(verified.sale)).toBe(decision);
+    expect(verified.sale.visualReviewFinalDecision).toBe(decision);
+    const normalized = normalizeAnalysisMarketSale(forged, acquiredAt, { signingKey, target });
+    expect(normalized.sale.visualReviewFinalDecision).toBe(decision);
+    // A generic source-only token cannot invent a server visual approval.
+    expect(normalized.valuationEligible).toBe(false);
+    if (decision !== 'match') expect(scoreComparable(target, normalized.sale).accepted).toBe(false);
+  });
+
+  it('retains a real signed match approval and valuation despite forged material difference prose and decision overlay', () => {
+    const sale = { ...completed('match'), visualExecution: receipt() };
+    const handle = createServerFinalIdentityApproval({ sale, target, reviewedTarget: target,
+      targetImageReference: targetImage, expectedImageReference: targetImage, targetMetadata: metadata,
+      review: auditedReview(), acquiredAt, visualAcceptanceIsFinal: true });
+    expect(handle).not.toBeNull();
+    const sealed = sealCanonicalObservation('sold_comps', sale, { signingKey, acquiredAt, identityApproval: handle });
+    const forged = { ...sale, provenanceToken: sealed.provenanceToken, visualReviewFinalDecision: 'no_match',
+      visualReviewStatus: 'mismatch', visualExecution: receipt({ identity: { result: 'mismatch', origin: 'visual',
+        finalDecision: 'no_match', decidingAttemptOrdinal: 1 } }),
+      visualDifferences: [{ field: 'grade', targetObservation: '10', candidateObservation: '9', impact: 'material' }] } as MarketSale;
+    const verified = verifyCanonicalObservation(forged, { signingKey, now: acquiredAt });
+    expect(verified.verified).toBe(true);
+    expect(candidateVisualFinalDecision(verified.sale)).toBe('match');
+    expect(verified.sale.visualExecution).toEqual(receipt());
+    expect(getVerifiedIdentityApproval(verified.sale, target, targetImage)).not.toBeNull();
+    const normalized = normalizeAnalysisMarketSale(forged, acquiredAt, { signingKey, target });
+    expect(normalized.sale.visualReviewFinalDecision).toBe('match');
+    expect(normalized.sale.visualExecution).toEqual(receipt());
+    expect(normalized.valuationEligible).toBe(true);
+    const comparable = scoreComparable(target, normalized.sale);
+    expect(comparable.accepted).toBe(true);
+    expect(comparable.visualExecution).toEqual(receipt());
+    expect(candidateVisualFinalDecision(comparable)).toBe('match');
+  });
+});

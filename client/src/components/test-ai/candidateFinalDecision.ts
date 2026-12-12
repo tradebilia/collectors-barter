@@ -2,7 +2,8 @@ import type { CandidateDisplayRow } from '../../../../shared/testAiCandidateLedg
 import { candidateExecutionAttemptFacts, candidateExecutionFact, candidateExecutionReceipt, candidateHistoricSaleDate, candidateIdentityFact, candidatePricingFact, formatCandidateDisplayPrice, hasActualVisualDispatch, hasActualVisualResponse, isHardCandidateDisplayException } from '../../../../shared/testAiCandidateStatus';
 import { hasMercariUndatedSoldAdmission, mercariPriceContextLabel } from '../../../../shared/testAiMercariTransport';
 import { adjudicateVisualDifferences } from '../../../../shared/testAiHighScoreAdmission';
-import { currentMarketContextAdmission, currentMarketContextGradingHold, isCurrentMarketContextSource } from '../../../../shared/testAiMarketContext';
+import { currentMarketContextAdmission, currentMarketContextGradingHold, hasCompletedUsableVisualResponse, isCurrentMarketContextSource } from '../../../../shared/testAiMarketContext';
+import { candidateVisualFinalDecision } from '../../../../shared/testAiVisualDecision';
 export type CandidateFinalDecision = { label: string; reason: string; code: string; className: string };
 const neutral = 'border-slate-600/60 bg-slate-900/60 text-slate-200';
 const amber = 'border-amber-600/50 bg-amber-950/30 text-amber-200';
@@ -419,24 +420,41 @@ function isAuthoritativeOriginalArtSoldValuation(row: CandidateDisplayRow, prici
     && !(row.valuationUse?.sourceAdmission?.blockerCodes ?? []).some((code: string) =>
       ['CATEGORY_IDENTITY_CONFLICT', 'UNIVERSAL_IDENTITY_CONFLICT', 'MATERIAL_IDENTITY_HOLD', 'VISUAL_MISMATCH'].includes(code));
 }
-function isStaleVisualOnlyHardHold(row: CandidateDisplayRow, visualOutcome: ReturnType<typeof adjudicateVisualDifferences>): boolean {
-  if (visualOutcome !== 'match') return false;
+function isLegacyVisualOnlyHardHold(row: CandidateDisplayRow, visualOutcome: ReturnType<typeof adjudicateVisualDifferences>): boolean {
+  if (candidateVisualFinalDecision(row) !== undefined || visualOutcome !== 'match') return false;
   const reasonCodes = [
     ...(row.valuationUse?.sourceAdmission?.blockerCodes ?? []),
     ...(row.valuationUse?.use?.reasonCodes ?? []),
   ];
   const hasVisualBlocker = reasonCodes.some((code) => code === 'VISUAL_MISMATCH' || code === 'VISUAL_MATERIAL_CONFLICT')
     || /visual (?:review|identity)|material .*visual .*conflict/i.test(hardExclusionReason(row));
-  const hasOtherBlocker = reasonCodes.some((code) => code !== 'VISUAL_MISMATCH' && code !== 'VISUAL_MATERIAL_CONFLICT');
-  return hasVisualBlocker && !hasOtherBlocker;
+  return hasVisualBlocker && !reasonCodes.some((code) => code !== 'VISUAL_MISMATCH' && code !== 'VISUAL_MATERIAL_CONFLICT');
 }
 /** Presentation only. Call after the existing current-request ledger reconciliation. */
 export function candidateFinalDecision(row: CandidateDisplayRow): CandidateFinalDecision {
   const pricing = candidatePricingFact(row);
-  const visualOutcome = row.visualReviewFinalDecision === 'match' || row.visualReviewFinalDecision === 'no_match' || row.visualReviewFinalDecision === 'inconclusive'
-    ? row.visualReviewFinalDecision
-    : adjudicateVisualDifferences(row.visualDifferences);
-  const staleVisualOnlyHardHold = isStaleVisualOnlyHardHold(row, visualOutcome);
+  const finalDecision = candidateVisualFinalDecision(row);
+  const completedVisual = hasCompletedUsableVisualResponse(row);
+  // New enums, including invalid values normalized to inconclusive, never fall
+  // back to classifying observation wording. Unexecuted enums are not results.
+  const visualOutcome = finalDecision === undefined ? adjudicateVisualDifferences(row.visualDifferences)
+    : completedVisual ? finalDecision : undefined;
+  const legacyVisualOnlyHardHold = finalDecision === undefined && isLegacyVisualOnlyHardHold(row, visualOutcome ?? 'inconclusive');
+  if (finalDecision !== undefined && visualOutcome === 'no_match') return {
+    label: 'NOT USED — HARD EXCLUSION',
+    reason: typeof row.visualReviewRationale === 'string' && row.visualReviewRationale.trim()
+      ? `Hard exclusion: ${row.visualReviewRationale.trim()}`
+      : 'Hard exclusion: the completed visual review returned NO MATCH.',
+    code: 'VISUAL_MATERIAL_CONFLICT', className: red,
+  };
+  if (finalDecision !== undefined && (isHardCandidateDisplayException(row)
+    || candidateExecutionReceipt(row)?.hardExclusion === true
+    || candidateExecutionReceipt(row)?.identity?.origin === 'deterministic' && candidateExecutionReceipt(row)?.identity?.result === 'mismatch'
+    || row.evidenceDisposition === 'rejected_objective_conflict' || pricing.code === 'FINAL_HARD_EXCLUDED')) return {
+    label: 'NOT USED — HARD EXCLUSION',
+    reason: hardExclusionReason(row) || 'A recorded hard exclusion prevents this listing from entering valuation or market context.',
+    code: pricing.code === 'FINAL_HARD_EXCLUDED' ? pricing.code : 'HARD_EXCLUDED', className: red,
+  };
   if (visualOutcome === 'no_match') {
     const difference = (Array.isArray(row.visualDifferences) ? row.visualDifferences : [])
       .find((entry: any) => entry && typeof entry === 'object' && adjudicateVisualDifferences([entry]) === 'no_match');
@@ -450,45 +468,81 @@ export function candidateFinalDecision(row: CandidateDisplayRow): CandidateFinal
       className: red,
     };
   }
+  // Explicit uncertainty or an unavailable deciding response must not inherit
+  // a high-score, current-sale, or historic-market admission from an older row.
+  if (finalDecision !== undefined && (!completedVisual || finalDecision === 'inconclusive')) return {
+    label: 'NOT USED — REVIEW REQUIRED',
+    reason: completedVisual
+      ? `Visual decision: INCONCLUSIVE. ${typeof row.visualReviewRationale === 'string' && row.visualReviewRationale.trim() ? row.visualReviewRationale.trim() : 'The review did not establish visual identity.'} This candidate is held; a metadata score or earlier final-use code cannot confirm a match.`
+      : 'Visual decision is not available: no completed usable deciding visual response is recorded. This candidate remains on hold.',
+    code: completedVisual ? 'VISUAL_INCONCLUSIVE' : 'VISUAL_DECISION_UNAVAILABLE', className: amber,
+  };
+  const structuredGradingHold = finalDecision !== undefined ? currentMarketContextGradingHold(row) : null;
+  if (structuredGradingHold) return {
+    label: structuredGradingHold.kind === 'conflict' ? 'NOT USED — HARD EXCLUSION' : 'NOT USED — REVIEW REQUIRED',
+    reason: `${structuredGradingHold.kind === 'conflict' ? 'Hard exclusion: ' : ''}${structuredGradingHold.reason}`,
+    code: structuredGradingHold.kind === 'conflict' ? 'ACTIVE_GRADING_CONFLICT' : 'ACTIVE_GRADING_REVIEW_REQUIRED',
+    className: structuredGradingHold.kind === 'conflict' ? red : amber,
+  };
   // Sale age changes the destination, not the identity. Some older display
   // projections arrive with FINAL_HARD_EXCLUDED because the date blocker was
   // copied before final historic classification. If age is the only blocker,
   // correct the presentation here without weakening any identity hold.
-  if (isDateOnlyHistoricHold(row)) return {
+  if (finalDecision === undefined && isDateOnlyHistoricHold(row)) return {
     label: finalLabels.HISTORIC_MARKET_CONTEXT,
     reason: 'This completed auction sale is older than 365 days. It is retained in Historic Market Context and excluded from the current valuation.',
     code: 'HISTORIC_MARKET_CONTEXT',
     className: historic,
   };
-  if (isOriginalArtSoldContextMatch(row)) return {
+  if (finalDecision === undefined && isOriginalArtSoldContextMatch(row)) return {
     label: 'MATCH — ORIGINAL ART MARKET CONTEXT',
     reason: 'Positive Original Art evidence was found. This sold listing is retained as broad Original Art market-range context, not as an exact comparable or direct valuation input.',
     code: 'ORIGINAL_ART_MARKET_CONTEXT',
     className: amber,
   };
-  if (isAuthoritativeOriginalArtSoldValuation(row, pricing)) return {
+  if (finalDecision === undefined && isAuthoritativeOriginalArtSoldValuation(row, pricing)) return {
     label: 'USED IN VALUATION',
     reason: plainFinalReason(row, pricing.code, [])
       ?? 'This completed Sold-Comps price was used as direct Comics / Original Art valuation evidence. Positive physical-original evidence was verified, and visual comparison is not required for this 1-of-1 market.',
     code: pricing.code,
     className: green,
   };
-  if (staleVisualOnlyHardHold && pricing.code === 'FINAL_HARD_EXCLUDED') return {
-    label: finalLabels.SOURCE_ELIGIBLE_NOT_SELECTED,
-    reason: 'The visual review is a match. The earlier visual-only hard-exclusion result was stale; this candidate remains available as confirmed matching evidence, subject to the separate valuation-selection rules.',
-    code: 'SOURCE_ELIGIBLE_NOT_SELECTED',
-    className: green,
-  };
   // A reconciled historic-market code must not hide a recorded hard exclusion.
   // This is especially important for title-inferred grading conflicts: they are
   // excluded before visual review and must never be presented as usable historic
   // context merely because an older-sale projection also exists on the row.
+  if (legacyVisualOnlyHardHold && pricing.code === 'FINAL_HARD_EXCLUDED') return {
+    label: finalLabels.SOURCE_ELIGIBLE_NOT_SELECTED,
+    reason: 'The visual review is a match. The earlier visual-only hard-exclusion result was stale; this candidate remains available as confirmed matching evidence, subject to the separate valuation-selection rules.',
+    code: 'SOURCE_ELIGIBLE_NOT_SELECTED', className: green,
+  };
   const earlyReceipt = candidateExecutionReceipt(row);
-  const earlyHardHold = !staleVisualOnlyHardHold && (isHardCandidateDisplayException(row) || earlyReceipt?.hardExclusion === true
+  const earlyHardHold = !legacyVisualOnlyHardHold && (isHardCandidateDisplayException(row) || earlyReceipt?.hardExclusion === true
     || row.evidenceDisposition === 'rejected_objective_conflict' || pricing.code === 'FINAL_HARD_EXCLUDED');
   if (earlyHardHold) return { label: 'NOT USED — HARD EXCLUSION',
     reason: hardExclusionReason(row) || 'A recorded hard exclusion prevents this listing from entering valuation or market context.',
     code: pricing.code === 'FINAL_HARD_EXCLUDED' ? pricing.code : 'HARD_EXCLUDED', className: red };
+  // Historic normalization is intentionally ineligible for current sales. The
+  // age code describes that destination, not an economic or security failure.
+  const verifiedHistoricDestination = pricing.code === 'HISTORIC_MARKET_CONTEXT'
+    && row.valuationUse?.sourceAdmission?.verification === 'verified'
+    && row.valuationUse?.sourceAdmission?.historicMarketContextEligible === true
+    && row.valuationUse?.identityAdmission?.accepted === true;
+  const sourceAdmissionBlocked = (row.valuationUse?.sourceAdmission?.blockerCodes ?? [])
+    .some((code: string) => !verifiedHistoricDestination || code !== 'HISTORICAL_DATE');
+  if (finalDecision !== undefined && (row.valuationUse?.sourceAdmission?.approvalFailure
+    || sourceAdmissionBlocked
+    || row.valuationUse?.identityAdmission?.accepted === false
+    || row.valuationUse?.identityAdmission?.blockerCodes?.length
+    || row.valuationUse?.identityAdmission?.categoryIdentity?.conflicts?.length
+    || terminalFinalBlocker(row, new Set(row.valuationUse?.use?.reasonCodes ?? [])))) {
+    const exactReasons = finalAnalysisReasons(row);
+    const details = structuredFinalBlockerExplanation(row);
+    return { label: 'NOT USED — REVIEW REQUIRED',
+      reason: details.join(' · ') || plainFinalReason(row, 'REVIEW_REQUIRED', exactReasons)
+        || 'A recorded final source, economic, or identity-admission blocker remains unresolved. A visual match does not waive final admission checks.',
+      code: 'FINAL_ADMISSION_HELD', className: amber };
+  }
   // Only the reconciled final code authorizes this display group. Date, source
   // eligibility, and stale asking-price fields cannot promote or demote a row.
   if (row.valuationUse?.use?.code === 'HISTORIC_MARKET_CONTEXT') {
@@ -506,7 +560,7 @@ export function candidateFinalDecision(row: CandidateDisplayRow): CandidateFinal
   const activeContext = isActiveMarketContext(row) && pricing.code !== 'CURRENT_SALES_PRIMARY';
   // The match branch must honor the same hard holds as the general context
   // branch, even when a final audit projection contains a stale visual match.
-  const activeHardHold = !staleVisualOnlyHardHold && (isHardCandidateDisplayException(row) || receipt?.hardExclusion === true
+  const activeHardHold = !legacyVisualOnlyHardHold && (isHardCandidateDisplayException(row) || receipt?.hardExclusion === true
     || row.evidenceDisposition === 'rejected_objective_conflict' || pricing.code === 'FINAL_HARD_EXCLUDED');
   if (activeContext && activeHardHold) return { label: 'NOT USED — HARD EXCLUSION',
     reason: hardExclusionReason(row) || 'A recorded hard exclusion prevents this listing from entering Current Market Context.',
@@ -598,19 +652,19 @@ export function candidateFinalDecision(row: CandidateDisplayRow): CandidateFinal
     reason: `${pricing.label}; no verified final valuation-use decision is available for this occurrence.`, code: pricing.code, className: amber };
   if (pricing.code === 'NOT_SUBMITTED_NOT_ASSESSED') return { label: 'NOT USED — NOT ASSESSED',
     reason: 'Not submitted / not assessed by the final valuation analysis.', code: pricing.code, className: neutral };
-  if (hasActualVisualResponse(row) && ['mismatch', 'deterministic_conflict'].includes(identity.code)) {
+  if (finalDecision === undefined && hasActualVisualResponse(row) && ['mismatch', 'deterministic_conflict'].includes(identity.code)) {
     return { label: 'NOT USED — IDENTITY MISMATCH', reason: evidence || row.visualReviewRationale || identity.label,
       code: identity.code, className: red };
   }
   if (!hasActualVisualResponse(row) && hasActualVisualDispatch(row)) return { label: 'NOT USED — REVIEW UNRESOLVED',
     reason: `${execution.label}${execution.reason ? ` · ${execution.reason}` : ''}; no usable identity decision is recorded.`, code: execution.code, className: amber };
-  if (hasActualVisualResponse(row) && ['rough_match', 'unreadable', 'manual_unknown'].includes(identity.code)) return {
+  if (finalDecision === undefined && hasActualVisualResponse(row) && ['rough_match', 'unreadable', 'manual_unknown'].includes(identity.code)) return {
     label: 'NOT USED — REVIEW UNRESOLVED', reason: `${identity.label}; identity is not confirmed and final valuation has not run.`, code: identity.code, className: amber };
   if (contextReason) return { label: 'VALUATION NOT RUN', reason: `${contextReason} No final valuation-use decision is recorded.`, code: 'CONTEXT_BEFORE_ANALYSIS', className: neutral };
   if (hasMercariUndatedSoldAdmission(row)) return { label: 'VALUATION NOT RUN',
     reason: `Image-confirmed, source-eligible Mercari sold comp under the date exception. ${mercariPriceContextLabel(row)}. Final valuation analysis has not run; source eligibility is not a final valuation-use decision.`,
     code: 'MERCARI_DATE_EXCEPTION_BEFORE_ANALYSIS', className: neutral };
-  if (hasActualVisualResponse(row) && identity.code === 'match') return { label: 'VALUATION NOT RUN',
+  if (finalDecision === 'match' || hasActualVisualResponse(row) && identity.code === 'match') return { label: 'VALUATION NOT RUN',
     reason: 'Image match recorded; final valuation analysis has not run. Matching and source eligibility do not mean used in valuation.', code: 'MATCH_BEFORE_ANALYSIS', className: neutral };
   if (row.evidenceDisposition === 'valuation_eligible') return { label: 'VALUATION NOT RUN',
     reason: 'Source eligible — final analysis not run. Eligibility is not a final valuation-use decision.', code: pricing.code, className: neutral };

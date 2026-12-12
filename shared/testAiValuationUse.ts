@@ -246,7 +246,12 @@ export function boundedDiagnosticVisualExecution(input: unknown): VisualExecutio
   const reviewVerdict = identity.reviewVerdict as VisualExecution['identity']['reviewVerdict'];
   return { version: 1, state, reasonCode: row.reasonCode as VisualExecutionReasonCode,
     selectedForReview: row.selectedForReview === true, hardExclusion: row.hardExclusion === true,
-    identity: { result, origin, ...(['match', 'rough_match', 'mismatch', 'unreadable'].includes(reviewVerdict ?? '') ? { reviewVerdict } : {}) }, attempts };
+    identity: { result, origin, ...(['match', 'rough_match', 'mismatch', 'unreadable'].includes(reviewVerdict ?? '') ? { reviewVerdict } : {}),
+      ...(identity.finalDecision === 'match' || identity.finalDecision === 'no_match' || identity.finalDecision === 'inconclusive'
+        ? { finalDecision: identity.finalDecision } : {}),
+      ...(typeof identity.decidingAttemptOrdinal === 'number' && Number.isInteger(identity.decidingAttemptOrdinal)
+        && identity.decidingAttemptOrdinal > 0 ? { decidingAttemptOrdinal: identity.decidingAttemptOrdinal } : {}),
+    }, attempts };
 }
 export function boundedFinalDisplayCorrelation(input: unknown): FinalDisplayCorrelation | null {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
