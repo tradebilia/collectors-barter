@@ -749,6 +749,8 @@ describe('manual Test AI selector boundary', () => {
 
   it('exposes full Cardsight pricing, population, marketplace, and time-series details for review', () => {
     expect(source).toContain('Full pricing details');
+    expect(source).toContain("const contextPricing = (data?.context ?? []).filter((record: any) => record.sourceEndpoint === 'pricing');");
+    expect(source).toContain('returned sale comps held as context pending visual or identity review');
     expect(source).toContain('Pricing time series');
     expect(source).toContain('Full population details');
     expect(source).toContain('Full marketplace details');

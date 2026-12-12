@@ -2355,6 +2355,7 @@ function CardsightAiSection({ item, side, data, isLoading }: { item: SelectedIte
   const detail = data?.detail ?? null;
   const parallel = data?.parallel ?? null;
   const sales = data?.sales ?? [];
+  const contextPricing = (data?.context ?? []).filter((record: any) => record.sourceEndpoint === 'pricing');
   const completedAuctions = sales.filter((sale: any) => sale.completed);
   const askingPrices = sales.filter((sale: any) => !sale.completed);
   const activeListings = data?.activeListings ?? [];
@@ -2405,8 +2406,9 @@ function CardsightAiSection({ item, side, data, isLoading }: { item: SelectedIte
 
     {completedAuctions.length > 0 && <div><p className="mb-1 text-[10px] font-semibold uppercase text-emerald-300">Sold endpoint — completed auction sales; valuation/historic eligibility subject to safeguards</p><RecordRows rows={completedAuctions} /></div>}
     {askingPrices.length > 0 && <div><p className="mb-1 text-[10px] font-semibold uppercase text-amber-300">Sold endpoint — fixed / Buy-It-Now asking prices; context only, never completed-sale evidence</p><RecordRows rows={askingPrices} /></div>}
+    {contextPricing.length > 0 && <div><p className="mb-1 text-[10px] font-semibold uppercase text-violet-300">Sold endpoint — returned sale comps held as context pending visual or identity review</p><RecordRows rows={contextPricing} /></div>}
     {activeListings.length > 0 && <div><p className="mb-1 text-[10px] font-semibold uppercase text-cyan-300">Live endpoint — active listings; current market asking-price context only</p><RecordRows rows={activeListings} active /></div>}
-    {selected && !completedAuctions.length && !askingPrices.length && !activeListings.length && <p className="text-[10px] text-gray-500">The exact provider partition returned no price or active-market records within the bounded request window.</p>}
+    {selected && !completedAuctions.length && !askingPrices.length && !contextPricing.length && !activeListings.length && <p className="text-[10px] text-gray-500">The exact provider partition returned no price or active-market records within the bounded request window.</p>}
     {data?.diagnostics && <p className="text-[9px] text-gray-500">Bounded lookup: up to {data.diagnostics.pricingLimit} historical records, {data.diagnostics.pricingPeriods ?? 12} monthly pricing periods, and {data.diagnostics.marketplaceLimit} active records per provider response. HTTP: pricing {data.diagnostics.pricingStatus ?? 'n/a'} · time series {data.diagnostics.pricingTimeseriesStatus ?? 'n/a'} · marketplace {data.diagnostics.marketplaceStatus ?? 'n/a'} · population {data.diagnostics.populationStatus ?? 'n/a'}.</p>}
     <details className="rounded border border-gray-700/30 bg-gray-950/40 p-2"><summary className="cursor-pointer text-[10px] font-semibold text-gray-300">Full provider payload — all returned fields</summary><pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words text-[9px] text-gray-400">{JSON.stringify(data?.raw, null, 2)}</pre></details>
   </div>;
