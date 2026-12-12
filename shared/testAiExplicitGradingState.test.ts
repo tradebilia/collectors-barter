@@ -90,6 +90,8 @@ describe('determineExplicitGradingState', () => {
   it('recognizes contextual BBCE certification evidence but not arbitrary BBCE text', () => {
     expect(titleCertificationCompany('1985 Topps Traded Factory Set BBCE Type Intact')).toBe('BBCE');
     expect(determineExplicitGradingState({ title: '1985 Topps Traded Factory Set BBCE Type Intact' }).state).toBe('graded');
+    expect(titleCertificationCompany('1985 Topps Traded Factory Set BBCE Tape Intact')).toBe('BBCE');
+    expect(determineExplicitGradingState({ title: '1985 Topps Traded Factory Set BBCE Tape Intact' }).state).toBe('graded');
     expect(titleCertificationCompany('1985 Topps Traded Factory Set, raw box')).toBe('');
     expect(determineExplicitGradingState({ title: '1985 Topps Traded Factory Set, raw box' }).state).toBe('raw');
     expect(titleCertificationCompany('1985 Topps Traded Factory Set BBCE tape')).toBe('');

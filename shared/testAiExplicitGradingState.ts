@@ -24,11 +24,13 @@ const UNCERTAIN_TITLE_SUFFIX = /^\s*(?:style|like|candidate|ready|possible|maybe
 /**
  * Title-only certification evidence must be contextual. A bare BBCE mention
  * can describe tape/packaging, while these forms identify Baseball Card
- * Exchange as the certification/company evidence for the listing.
+ * Exchange as the certification/company evidence for the listing. `Tape
+ * Intact` is a factory-seal statement when it is explicitly attached to the
+ * BBCE certification wording; ordinary `BBCE tape` remains packaging-only.
  */
 export function titleCertificationCompany(title: unknown): string {
   const text = typeof title === 'string' ? title : '';
-  return /\bBBCE\b\s+(?:type\s+intact|certified?)\b|\bBaseball\s+Card\s+Exchange\b/i.test(text)
+  return /\bBBCE\b\s+(?:type\s+intact|certified?|tape\s+intact)\b|\bBaseball\s+Card\s+Exchange\b/i.test(text)
     ? 'BBCE' : '';
 }
 

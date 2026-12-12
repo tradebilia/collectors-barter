@@ -3037,6 +3037,13 @@ function titleGradeEvidence(title: string, category = ""): { grader: string; gra
   const grade = `${comparable.designation ?? ""}${comparable.numeric}${comparable.plus ? "+" : ""}${comparable.qualifiers.length ? ` ${comparable.qualifiers.join(" ")}` : ""}${comparable.qualifierUncertain ? " (unknown)" : ""}`;
   return { grader: observed.grader ?? "", grade };
 }
+function sportsCardTitleSetType(title: string): string {
+  return /\bfactory\s+set\b/i.test(title) ? 'Factory Set' : '';
+}
+function sportsCardTitleFactorySealed(title: string): 'yes' | 'no' | '' {
+  if (/\b(?:opened|unsealed|tape\s+removed|broken\s+seal)\b/i.test(title)) return 'no';
+  return /\b(?:factory\s+sealed|sealed|unopened|tape\s+intact)\b/i.test(title) ? 'yes' : '';
+}
 const DISNEY_PINS_CHARACTER_STOP_WORDS = /^(?:disney|parks|easter|christmas|halloween|holiday|limited|exclusive|open|edition|single|trading|pin|pins|set|collection|series|portrait|portraits|black|white|red|blue|green|yellow|pink|purple|orange|\d{4})$/i;
 /** Extract a character pair from the candidate title without borrowing target metadata. */
 export function disneyPinsCharactersFromTitle(title: string): string | null {
@@ -3282,10 +3289,11 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
 				return boxIncluded === "yes" ? "Yes (inferred from title)" : "Unknown";
 			}
 			if (/^(?:sealed|factorySealed|sealedStatus|unopened|unopenedProduct)$/i.test(key)) {
-		if (/\b(?:unsealed|opened|open\s+box)\b/i.test(title)) return "No (inferred from title)";
-			if (/\b(?:factory\s+sealed|sealed|unopened)\b/i.test(title) && !/\bunsealed\b/i.test(title)) return "Yes (inferred from title)";
-		return "Unknown";
-	}
+				if (/\b(?:unsealed|opened|open\s+box)\b/i.test(title)) return "No (inferred from title)";
+				if (/\b(?:factory\s+sealed|sealed|unopened)\b/i.test(title) && !/\bunsealed\b/i.test(title)) return "Yes (inferred from title)";
+				if (category === 'sports_cards' && sportsCardTitleFactorySealed(title) === 'yes') return "Yes (inferred from title)";
+				return "Unknown";
+			}
 		if (category !== "pokemon" && /^(?:packagingType|packaging|form|saleForm)$/i.test(key)) {
 				if (category === "vintage_toys" && /\b(?:NRFB|NIB|new\s+in\s+box)\b/i.test(title)
 					&& !/\b(?:opened|loose|unboxed|boxless|no\s+(?:original\s+)?box|no\s+longer\s+boxed)\b/i.test(title)) return "Boxed (inferred from title)";
@@ -3300,8 +3308,12 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
       const cardNumber = sportsCardTitleNumber(title);
       return cardNumber ? `${cardNumber} (detected in title)` : "Unknown";
     }
-    if (category === "sports_cards") {
-      if (/^(?:productName|productTitle)$/i.test(key)) {
+			if (category === "sports_cards") {
+			if (/^(?:setType|setForm)$/i.test(key)) {
+				const setType = sportsCardTitleSetType(title);
+				return setType ? `${setType} (detected in title)` : "Unknown";
+			}
+				if (/^(?:productName|productTitle)$/i.test(key)) {
         return titleContainsValue(title, comparisonValue(targetValue)) ? `${comparisonValue(targetValue)} (detected in title)` : "Unknown";
       }
       if (/^(?:productFormat|format)$/i.test(key)) {
@@ -4657,12 +4669,22 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
           const titleCertificationCompanyEvidence = category === 'sports_cards'
             && /^(?:certificationCompany|gradingCompany|grader)$/i.test(key)
             ? titleCertificationCompany(canonicalCandidateTitle(listing)) : null;
-          if (titleCertificationCompanyEvidence && /^unknown$/i.test(candidateValue.trim())) {
+		  if (titleCertificationCompanyEvidence && /^unknown$/i.test(candidateValue.trim())) {
             // Title-derived BBCE is an explicit candidate company claim, not
             // merely hidden comparison evidence. Keep Factory Set/set wording
             // independent; only the certification-company fact is promoted.
-            candidateValue = titleCertificationCompanyEvidence;
-          }
+		    candidateValue = titleCertificationCompanyEvidence;
+		  }
+		  if (category === 'sports_cards' && /^(?:setType|setForm)$/i.test(key)
+		    && /^unknown$/i.test(candidateValue.trim())) {
+		    const titleSetType = sportsCardTitleSetType(canonicalCandidateTitle(listing));
+		    if (titleSetType) candidateValue = titleSetType;
+		  }
+		  if (category === 'sports_cards' && /^(?:factorySealed|sealedStatus|sealed|unopened)$/i.test(key)
+		    && /^unknown$/i.test(candidateValue.trim())) {
+		    const titleSealState = sportsCardTitleFactorySealed(canonicalCandidateTitle(listing));
+		    if (titleSealState) candidateValue = titleSealState === 'yes' ? 'Yes' : 'No';
+		  }
           const comicSignatureTitle = category === 'comics' && /^signatures?$/i.test(key)
             ? comicSignatureTitleEvidence(canonicalCandidateTitle(listing), targetValue) : null;
           if (comicSignatureTitle) {
