@@ -4654,6 +4654,15 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
               ? titleDerivedValue
               : '1st printing (assumed)';
           }
+          const titleCertificationCompanyEvidence = category === 'sports_cards'
+            && /^(?:certificationCompany|gradingCompany|grader)$/i.test(key)
+            ? titleCertificationCompany(canonicalCandidateTitle(listing)) : null;
+          if (titleCertificationCompanyEvidence && /^unknown$/i.test(candidateValue.trim())) {
+            // Title-derived BBCE is an explicit candidate company claim, not
+            // merely hidden comparison evidence. Keep Factory Set/set wording
+            // independent; only the certification-company fact is promoted.
+            candidateValue = titleCertificationCompanyEvidence;
+          }
           const comicSignatureTitle = category === 'comics' && /^signatures?$/i.test(key)
             ? comicSignatureTitleEvidence(canonicalCandidateTitle(listing), targetValue) : null;
           if (comicSignatureTitle) {
@@ -4692,7 +4701,9 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
                   ? { ...fieldContribution, structured: false, titleDerived: false } : fieldContribution;
           const originalArtSignedTitle = originalArtContext && /^(?:signedByArtist|signed|isSigned)$/i.test(key)
             ? originalArtSignedByArtistTitleEvidence(canonicalCandidateTitle(listing)) : null;
-          const titleDerivedStatus = originalArtSignedTitle ? originalArtSignedTitle.status
+          let titleDerivedStatus = titleCertificationCompanyEvidence
+            ? /^bbce$/i.test(String(targetValue).trim()) ? 'match' : 'different'
+            : originalArtSignedTitle ? originalArtSignedTitle.status
             : comicSignatureTitle ? comicSignatureTitle.status
             : states?.candidate.state === 'conflicted' || states?.target.state === 'conflicted'
 	            ? 'unknown' : toyAssessment ? toyAssessment.titleStatus : singleCoinComponent?.fieldKey === 'coinTitleSeriesType' && coreIdentity ? coreIdentity.titleStatus
@@ -4759,9 +4770,10 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
               && meaningfulMetadataText(targetValue) && meaningfulMetadataText(candidateValue)
               && stampScoreText(targetValue) === stampScoreText(candidateValue)
               && titleDerivedStatus !== 'different') finalStatus = 'match';
-	            if (category === 'sports_cards'
+            if (category === 'sports_cards'
 	              && structuredStatus !== 'different'
 	              && ((rankingContribution?.awardedPoints ?? 0) > 0 || (fieldContribution?.awardedPoints ?? 0) > 0)) finalStatus = 'match';
+            if (titleCertificationCompanyEvidence) finalStatus = titleDerivedStatus;
             if (category === 'stamps' && stampPair.targetPair && !stampPair.conflict && stampPair.compatible
               && (stampPair.titleEvidence.pair || structuredStampPair) && /^format$/i.test(key)) finalStatus = 'match';
             if (category === 'stamps' && /^mintOrUsed$/i.test(key)
@@ -5237,6 +5249,14 @@ function candidateExplicitGradingState(listing: VisualSourceCandidate): Explicit
 
 export function explicitGradingStateConflict(targetMetadata: string, listing: VisualSourceCandidate): string | null {
   if (isDisneyPinsMetadata(targetMetadata)) return null;
+  const category = normalizedChoice(metadataValue(targetMetadata, "category"));
+  if (category === 'sports_cards') {
+    const targetCompany = targetGrader(targetMetadata);
+    const candidateCompany = candidateGrader(normalizeVisualSourceCandidate(listing), category);
+    if (/^bbce$/i.test(candidateCompany) && !/^bbce$/i.test(targetCompany)) {
+      return `Certification company differs: target is ${targetCompany || 'not BBCE-certified'}, but the candidate explicitly declares BBCE.`;
+    }
+  }
   const targetState = targetExplicitGradingState(targetMetadata);
   const candidateState = candidateExplicitGradingState(listing);
   if (!targetState || !candidateState || targetState === candidateState) return null;

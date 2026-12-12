@@ -614,10 +614,7 @@ export function findMaterialMetadataConflicts(
   if (category === 'sports_cards') {
     const targetCompany = firstValue(target, 'gradingCompany');
     const candidateCompany = firstValue(candidateRecord, 'gradingCompany') || titleCertificationCompany(candidateTitle);
-    const targetUngraded = /^(?:no|false|raw|ungraded|not[\s-]*graded)$/i.test(
-      firstValue(target, 'isGraded') || firstValue(target, 'gradingStatus'),
-    );
-    if (candidateCompany && (!targetCompany || !/^(?:bbce)$/i.test(targetCompany)) && targetUngraded) {
+    if (/^bbce$/i.test(candidateCompany) && (!targetCompany || !/^(?:bbce)$/i.test(targetCompany))) {
       conflicts.push({ field: 'certificationCompany', targetValue: targetCompany || 'None / ungraded', candidateValue: candidateCompany,
         reason: 'candidate explicitly declares BBCE certification/company evidence while the target is ungraded or not BBCE-certified' });
     }
