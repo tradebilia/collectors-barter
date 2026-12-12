@@ -93,6 +93,8 @@ export function isExplicitMultiItemListing(listing: unknown, targetMetadata = ""
   const context = parseTargetMetadata(targetMetadata);
   const disneyIndividualPin = context.category === "disney_pins"
     && /(?:individual_pin|single_pin)/.test(context.itemType);
+  const sportsCardSetTarget = context.category === "sports_cards"
+    && /(?:^|_)set(?:$|_)/.test(context.itemType);
   const sportsCardSerialOrParallelNotation = isSportsCardSerialOrParallelNotation(title, targetMetadata);
   // Count aliases can be availability for this notation case. Explicit physical
   // lots, sets, bundles and multiple item records still override that exception.
@@ -168,7 +170,7 @@ export function isExplicitMultiItemListing(listing: unknown, targetMetadata = ""
     && /\b(?:action|deluxe|starter|control\s+deck)\s+set\b/i.test(title);
   const legoProductTarget = context.category === "vintage_toys" && context.itemType === "lego";
   const unitAwareTitle = stampPair.compatible ? title.replace(/\bpair\b/gi, 'attached stamp unit') : title;
-  if (/\b(?:set|pair|duo|trio)\b/i.test(unitAwareTitle) && !videoGameAccessory && !legoProductTarget && !legitimateConsoleSet) return true;
+  if (/\b(?:set|pair|duo|trio)\b/i.test(unitAwareTitle) && !sportsCardSetTarget && !videoGameAccessory && !legoProductTarget && !legitimateConsoleSet) return true;
   if (disneyIndividualPin) return false;
   return /\b(?:collection|lot)\b/i.test(title) || /\b(?:collection|lot)\b/i.test(structuredType);
 }

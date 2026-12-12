@@ -1,3 +1,11 @@
+## 2026-12-12 14:43 EST — Sports Card factory-set lot false exclusion
+
+The follow-up screenshot exposed a second independent false exclusion after the Series fix. The target item type is a Sports Card set and the candidates are individual factory-set products, but the generic marketplace predicate treated the standalone word `Set` in `Complete Factory Set` / `Factory Set BCE Type Intact` as proof of a multi-item lot. This happened before visual review and produced `candidate is an explicit lot, bundle, multipack, or collection`.
+
+The lot predicate is now target-aware: for Sports Card set targets, a standalone product/set label is not a lot by itself. Explicit `Set of 2`, `Lot of 2`, bundle, collection, multipack, structured quantity greater than one, and structured lot evidence remain hard exclusions. Added exact regressions for both reported candidate titles plus negative controls for true multi-item set listings.
+
+Validation: set-aware lot/admission focus passed 35/35 selected tests; `pnpm run check` passed; production build passed with the existing large-chunk warning; and `git diff --check` passed. No database writes, migrations, seeds, destructive operations, publication, auto-publish, or public GitHub push.
+
 ## 2026-12-12 14:35 EST — Sports Card set-name suffix false exclusion
 
 The user reported two eBay Active factory-set candidates being hard-excluded for `Series differs`: target `Topps Traded Set`; candidates `1985 Topps Traded`. This was a false conflict. The existing Sports Card normalizer already removed a leading/trailing year, but it did not recognize that `Set` is a generic collection-type suffix when the target itself is a set. The visual comparison was never reached because the metadata pre-filter blocked the rows first.

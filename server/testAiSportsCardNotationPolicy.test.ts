@@ -51,6 +51,13 @@ describe('Sports Card notation and presentation cross-gate policy', () => {
     expect(isSportsCardSerialOrParallelNotation(title, target)).toBe(false);
     expect(isExplicitMultiItemListing({ title, quantity: 2 }, target)).toBe(true);
   });
+  it('does not treat a factory-set product as a lot when the target is also a Sports Card set', () => {
+    const target = metadata.replace('itemType=single_card', 'itemType=card_set');
+    expect(isExplicitMultiItemListing({ title: '1985 Topps Traded Baseball Complete Factory Set: Worn Box' }, target)).toBe(false);
+    expect(isExplicitMultiItemListing({ title: '1985 Topps Traded Factory Set BCE Type Intact' }, target)).toBe(false);
+    expect(isExplicitMultiItemListing({ title: '1985 Topps Traded Set of 2' }, target)).toBe(true);
+    expect(isExplicitMultiItemListing({ title: 'Lot of 2 1985 Topps Traded Sets' }, target)).toBe(true);
+  });
   it('keeps a non-material label harmless beside an unrelated specimen number', () => {
     const differences = [presentation, specimen];
     expect(hasStrongVisualContradiction(differences)).toBe(false);
