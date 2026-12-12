@@ -2241,7 +2241,7 @@ export function reconcileStructuredVisualReview(review: VisualSourceReview, targ
   const sports = normalizedChoice(metadataValue(targetMetadata, "category")) === "sports_cards";
   const sportsCardSet = sports && sportsCardSetTarget(targetMetadata);
   const graded = sports && !hasExplicitlyUngradedTarget(targetMetadata)
-    && Boolean(metadataValue(targetMetadata, "grade") || metadataValue(targetMetadata, "certificationCompany"));
+    && Boolean(meaningfulMetadataText(metadataValue(targetMetadata, "grade")) || meaningfulMetadataText(metadataValue(targetMetadata, "certificationCompany")));
   const explicitlyRaw = sports && hasExplicitlyUngradedTarget(targetMetadata);
   const setDesignConfirmsIdentity = sportsCardSet && evidence?.setDesignMatches === true;
   const setIdentityConfirmsIdentity = sportsCardSet && evidence?.setIdentityMatches === true;
@@ -10456,6 +10456,19 @@ function sportsCardSetTarget(targetMetadata: string): boolean {
   return category === 'sports_cards' && itemType.includes('set') && !itemType.includes('collection') && !itemType.includes('lot');
 }
 
+/**
+ * A preliminary Sports Card set match is not admissible when the provider
+ * omitted every structured set-identity anchor. A Forge json_object response
+ * can claim a match in prose while dropping the setIdentityMatches field;
+ * that review must enter the existing high-resolution retry instead of being
+ * accepted as primary evidence and downgraded later to INCONCLUSIVE.
+ */
+function sportsCardSetIdentityEvidenceConfirmed(evidence: VisualEvidence | undefined): boolean {
+  return evidence?.identityMatches === true
+    || evidence?.setDesignMatches === true
+    || evidence?.setIdentityMatches === true;
+}
+
 function sportsCardSetSignal(value: unknown, candidateText: string, patterns: RegExp[]): boolean | null {
   const normalized = normalizedChoice(meaningfulMetadataText(value));
   if (!normalized) return null;
@@ -12442,8 +12455,11 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
       // Reconcile a holder-cropped coin result with an exact completed-sale
       // title before calculating the retry. The reconciliation only unlocks
       // the independent second visual pass; it does not itself admit a sale.
+      const sportsCardSetNeedsStructuredRetry = sportsCardSetTarget(targetMetadata)
+        && !sportsCardSetIdentityEvidenceConfirmed(primaryReviews.find((review) => review.candidateIndex === candidate.candidateIndex)?.visualEvidence);
       const primaryAccepted = primaryReviews.some(review => review.candidateIndex === candidate.candidateIndex
-        && review.verdict === 'match' && (review.confidence === 'high' || review.confidence === 'medium'));
+        && review.verdict === 'match' && (review.confidence === 'high' || review.confidence === 'medium')
+        && !sportsCardSetNeedsStructuredRetry);
       const reconciledPrimaryReviews = primaryReviews.map((review) => !primaryAccepted && review.candidateIndex === candidate.candidateIndex
         ? reconcileCoinPrimaryReviewForAdjudication(review, targetMetadata, String(candidate.item.title ?? ""))
         : review);
@@ -12461,7 +12477,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
         review: primaryReview,
         title: String(candidate.item.title ?? ""),
         targetMetadata: targetMetadata,
-      }) || needsDisneyAdjudication || needsCoinAdjudication || initialProviderFailure);
+      }) || needsDisneyAdjudication || needsCoinAdjudication || sportsCardSetNeedsStructuredRetry || initialProviderFailure);
       const needsFocusedGradeEscalation = hasTitleDeclaredGradeVisualRawConflict({
         review: primaryReview,
         title: String(candidate.item.title ?? ""),
@@ -12487,6 +12503,8 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
             ? "Disney Pins require an independent second visual adjudication for every apparent match before analyzer admission."
             : needsCoinAdjudication
             ? "Coins require an independent second visual adjudication of date, variety, identity, and raw/graded state before analyzer admission."
+            : sportsCardSetNeedsStructuredRetry
+            ? "The preliminary Sports Card set response did not provide a structured set-identity anchor, so an independent visual retry is required before finalizing the match."
             : needsFocusedGradeEscalation
             ? `The preliminary mismatch involved a graded target, so an independent high-resolution grader check was performed before finalizing the decision${embeddedFocusedCandidateImage ? " using the exact promoted eBay image bytes" : " using the promoted provider image URL"}.`
             : "The first pass found an image-evidence uncertainty or a title/visual grading conflict."

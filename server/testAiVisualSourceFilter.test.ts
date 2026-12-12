@@ -6347,6 +6347,62 @@ describe("visual source filter", () => {
     expect(sportsCardSetInstruction("title=1985 Topps #401; category=sports_cards; itemType=single_card")).toBe("");
   });
 
+  it("retries a preliminary factory-set match when structured set identity evidence is missing", async () => {
+    const metadata = buildVisualTargetMetadata({
+      title: "1985 Topps Traded Baseball Factory Sealed Set 1-T through 132-T",
+      category: "sports_cards",
+      itemType: "card_set",
+      fullItemDetails: { setName: "Topps Traded", setType: "Factory Set", year: "1985", missingCards: "No" },
+    });
+    mockedInvokeLLM
+      .mockResolvedValueOnce(structuredVisualResponse({
+        reviews: [{
+          candidateIndex: 0,
+          finalDecision: "match",
+          verdict: "match",
+          confidence: "high",
+          rationale: "Both images show the same 1985 Topps Traded factory-set box; the angle, tape, and wear are presentation differences.",
+          visualEvidence: { rawOrLooseVisible: true, artworkMatches: true },
+        }],
+      }) as any)
+      .mockResolvedValueOnce(structuredVisualResponse({
+        reviews: [{
+          candidateIndex: 0,
+          finalDecision: "match",
+          verdict: "match",
+          confidence: "high",
+          rationale: "Both images show the same 1985 Topps Traded factory set and the same 1-T through 132-T card-number range; tape, angle, and wear are non-material.",
+          visualEvidence: {
+            rawOrLooseVisible: true,
+            artworkMatches: true,
+            setDesignMatches: true,
+            setIdentityMatches: true,
+            identityMatches: true,
+            dateMatches: true,
+            varietyMatches: true,
+          },
+        }],
+      }) as any);
+
+    const result = await filterVisualSourceCandidates({
+      sourceRole: "marketplace",
+      sourceLabel: "eBay Sold-Comps",
+      targetImageUrl: "https://example.com/target-factory-set.jpg",
+      targetMetadata: metadata,
+      listings: [{
+        title: "1985 Topps Traded Baseball Factory Sealed Set 1-T through 132-T Unopened",
+        imageUrl: "https://example.com/candidate-factory-set.jpg",
+        imageUrls: ["https://example.com/candidate-factory-set.jpg"],
+      }],
+    });
+
+    expect(mockedInvokeLLM).toHaveBeenCalledTimes(2);
+    expect(result.listings[0]).toMatchObject({
+      visualReviewStatus: "match",
+      visualAudit: { retryStatus: "performed", finalPass: "high_resolution_retry", finalEvidence: { setIdentityMatches: true } },
+    });
+  });
+
   it("pre-excludes an individual card from a Sports Cards / Set target", () => {
     const target = buildVisualTargetMetadata({
       title: "1985 Topps Complete Set",
