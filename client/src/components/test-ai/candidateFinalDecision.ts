@@ -2,7 +2,7 @@ import type { CandidateDisplayRow } from '../../../../shared/testAiCandidateLedg
 import { candidateExecutionAttemptFacts, candidateExecutionFact, candidateExecutionReceipt, candidateHistoricSaleDate, candidateIdentityFact, candidatePricingFact, formatCandidateDisplayPrice, hasActualVisualDispatch, hasActualVisualResponse, isHardCandidateDisplayException } from '../../../../shared/testAiCandidateStatus';
 import { hasMercariUndatedSoldAdmission, mercariPriceContextLabel } from '../../../../shared/testAiMercariTransport';
 import { adjudicateVisualDifferences } from '../../../../shared/testAiHighScoreAdmission';
-import { currentMarketContextAdmission, currentMarketContextGradingHold, hasCompletedUsableVisualResponse, isCurrentMarketContextSource } from '../../../../shared/testAiMarketContext';
+import { cardsightLiveContextHasBlockingCode, currentMarketContextAdmission, currentMarketContextGradingHold, hasCompletedUsableVisualResponse, isCurrentMarketContextSource } from '../../../../shared/testAiMarketContext';
 import { candidateVisualFinalDecision } from '../../../../shared/testAiVisualDecision';
 export type CandidateFinalDecision = { label: string; reason: string; code: string; className: string };
 const neutral = 'border-slate-600/60 bg-slate-900/60 text-slate-200';
@@ -529,7 +529,8 @@ export function candidateFinalDecision(row: CandidateDisplayRow): CandidateFinal
     && row.valuationUse?.sourceAdmission?.historicMarketContextEligible === true
     && row.valuationUse?.identityAdmission?.accepted === true;
   const sourceAdmissionBlocked = (row.valuationUse?.sourceAdmission?.blockerCodes ?? [])
-    .some((code: string) => !verifiedHistoricDestination || code !== 'HISTORICAL_DATE');
+    .some((code: string) => !verifiedHistoricDestination || code !== 'HISTORICAL_DATE')
+    && cardsightLiveContextHasBlockingCode(row, row.valuationUse?.sourceAdmission?.blockerCodes);
   if (finalDecision !== undefined && (row.valuationUse?.sourceAdmission?.approvalFailure
     || sourceAdmissionBlocked
     || row.valuationUse?.identityAdmission?.accepted === false

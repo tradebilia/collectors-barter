@@ -313,6 +313,20 @@ describe('candidate final decision presentation (no filtering or pricing authori
     expect(active.reason).not.toContain('PROVENANCE_UNVERIFIED');
     expect(active.reason).not.toContain('INVALID_DATE');
   });
+  it('labels a confirmed Cardsight live listing as current-market context while keeping valuation blockers', () => {
+    const active = candidateFinalDecision({
+      sourceId: 'cardsight_ai', sourceEndpoint: 'marketplace', saleStatus: 'active', price: 6500, currency: 'USD',
+      sourceEconomics: { convention: 'active_ask', finalContextOnly: true }, visualExecution: receipt(),
+      valuationUse: {
+        sourceAdmission: { verification: 'verified', blockerCodes: ['SOURCE_DISPOSITION_RESTRICTIVE', 'NOT_COMPLETED', 'UNKNOWN_PRICE_BASIS'] },
+        identityAdmission: { accepted: true }, use: { code: 'REVIEW_REQUIRED', reasonCodes: ['NOT_COMPLETED', 'UNKNOWN_PRICE_BASIS'] },
+      },
+    });
+    expect(active.label).toBe('MATCH CONFIRMED — CURRENT MARKET CONTEXT');
+    expect(active.reason).toContain('current asking-price activity at USD 6,500');
+    expect(active.reason).toContain('not a completed sale');
+    expect(active.reason).toContain('does not set the primary sold-price value');
+  });
   it('keeps a genuinely image-less active listing as explicitly labeled context only', () => {
     const active = candidateFinalDecision({
       sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', price: 200, currency: 'USD',

@@ -25,6 +25,26 @@ export function isCurrentMarketContextSource(input: {
     || input.priceBasis === 'asking';
 }
 
+/** Cardsight live listings are valid current-market asking context, but their
+ * non-sale economics must never authorize completed-sale valuation. */
+export function isCardsightLiveAskingContext(row: CandidateDisplayRow): boolean {
+  const sourceEconomics = (row as any).sourceEconomics;
+  return row.sourceId === 'cardsight_ai'
+    && (row.saleStatus === 'active'
+      || (row as any).sourceEndpoint === 'marketplace'
+      || sourceEconomics?.convention === 'active_ask');
+}
+
+const CARDSIGHT_LIVE_CONTEXT_ALLOWED_BLOCKERS = new Set([
+  'SOURCE_DISPOSITION_RESTRICTIVE', 'NOT_COMPLETED', 'UNKNOWN_PRICE_BASIS',
+]);
+
+export function cardsightLiveContextHasBlockingCode(row: CandidateDisplayRow, codes: readonly string[] | undefined): boolean {
+  if (!codes?.length) return false;
+  if (!isCardsightLiveAskingContext(row)) return true;
+  return codes.some((code) => !CARDSIGHT_LIVE_CONTEXT_ALLOWED_BLOCKERS.has(code));
+}
+
 type GradingContextHold = { kind: 'conflict' | 'review'; reason: string };
 const fieldKey = (value: unknown) => String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const bareValue = (value: unknown) => String(value ?? '').replace(/\s*\((?:detected|inferred)\s+(?:in|from)\s+title\)\s*$/i, '').trim();
@@ -233,15 +253,17 @@ function highScoreContextAdmission(row: CandidateDisplayRow) {
 export function currentMarketContextAdmission(row: CandidateDisplayRow): CurrentMarketContextAdmission {
   const held: CurrentMarketContextAdmission = { eligible: false, basis: 'held' };
   const finalDecision = candidateVisualFinalDecision(row);
+  const sourceAdmissionCodes = row.valuationUse?.sourceAdmission?.blockerCodes;
+  const useReasonCodes = row.valuationUse?.use?.reasonCodes;
   // New decisions only classify visual identity. They never clear final source,
   // signed approval, economic or deterministic identity holds.
   if (finalDecision !== undefined && (finalDecision !== 'match' || !hasCompletedUsableVisualResponse(row)
     || row.valuationUse?.sourceAdmission?.approvalFailure
-    || row.valuationUse?.sourceAdmission?.blockerCodes?.length
+    || cardsightLiveContextHasBlockingCode(row, sourceAdmissionCodes)
     || row.valuationUse?.identityAdmission?.accepted === false
     || row.valuationUse?.identityAdmission?.blockerCodes?.length
     || row.valuationUse?.identityAdmission?.categoryIdentity?.conflicts?.length
-    || row.valuationUse?.use?.reasonCodes?.length)) return held;
+    || cardsightLiveContextHasBlockingCode(row, useReasonCodes))) return held;
   if (!isCurrentMarketContextSource({ ...row, role: row.sourceRole ?? row.sourceRelevance?.role ?? row.role })
     || ['CURRENT_SALES_PRIMARY', 'HISTORIC_MARKET_CONTEXT'].includes(row.valuationUse?.use?.code)
     || row.valuationUse?.use?.code === 'FINAL_HARD_EXCLUDED'
