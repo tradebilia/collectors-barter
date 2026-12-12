@@ -2360,6 +2360,70 @@ function sealGoldinFinalVisualListings<T extends MarketSale>(sales: T[], context
   });
 }
 
+/** The Card API completed eBay-sale issuer. Goldin-origin Card API rows never
+ * enter this path because their hammer/premium economics remain restrictive. */
+function sealCardApiFinalVisualListings<T extends MarketSale>(sales: T[], context: {
+  target: ComparableTarget;
+  targetMetadata: string;
+  targetImageReference: string;
+  query: string;
+}) {
+  const acquiredAt = new Date();
+  return sales.map((original) => {
+    const sale = prepareSourceTransactionIdentity(original);
+    const row = sale as T & Pick<VisualSourceReview, 'visualEvidence' | 'visualAudit' | 'visualDifferences'>;
+    const audit = row.visualAudit;
+    const confidence = audit?.finalPass === 'high_resolution_retry' ? audit.retryConfidence : audit?.initialConfidence;
+    const review: VisualSourceReview = {
+      candidateIndex: 0,
+      finalDecision: candidateVisualFinalDecision(sale as any),
+      verdict: sale.visualReviewStatus === 'match' || sale.visualReviewStatus === 'rough_match' || sale.visualReviewStatus === 'mismatch'
+        ? sale.visualReviewStatus : 'unreadable',
+      confidence: confidence === 'high' || confidence === 'medium' ? confidence : 'low',
+      rationale: String(sale.visualReviewRationale ?? ''),
+      visualEvidence: row.visualEvidence,
+      visualAudit: audit,
+      visualDifferences: row.visualDifferences,
+    };
+    const reasons = Array.isArray(sale.evidenceReasons)
+      ? sale.evidenceReasons.map((reason) => String(reason ?? '').trim()).filter(Boolean) : [];
+    const securityReasons = reasons.filter((reason) =>
+      /multi-item lot|high-value price safety gate|cancelled|invalid price|unsupported currency|unknown currency/i.test(reason));
+    const finalVisualAcceptanceCandidate = sale.sourceId === 'the_card_api'
+      && sale.originMarketplace === 'ebay' && sale.saleStatus === 'completed' && sale.priceBasis === 'sold'
+      && sale.visualRequirement === 'required'
+      && (review.finalDecision === undefined ? sale.visualReviewStatus === 'match' : review.finalDecision === 'match')
+      && Boolean(audit)
+      && sale.evidenceDisposition !== 'omitted_by_cap'
+      && sale.evidenceDisposition !== 'not_visually_reviewed_window'
+      && sale.evidenceDisposition !== 'rejected_objective_conflict'
+      && (sale.visualExecution as { hardExclusion?: boolean } | undefined)?.hardExclusion !== true;
+    const approvalSale = finalVisualAcceptanceCandidate && securityReasons.length === 0
+      ? { ...sale, evidenceDisposition: 'valuation_eligible' as const, evidenceReasons: [] }
+      : sale;
+    const approvalFailures: string[] = [];
+    const approval = finalVisualAcceptanceCandidate
+      ? createServerFinalIdentityApproval({ sale: approvalSale, target: context.target, reviewedTarget: context.target,
+          targetImageReference: context.targetImageReference, expectedImageReference: context.targetImageReference,
+          targetMetadata: context.targetMetadata, review, acquiredAt, visualAcceptanceIsFinal: true,
+          serverOwnedIdentity: typeof sale.saleId === 'string' && sale.saleId.startsWith('server-row:'),
+          onRejected: reason => approvalFailures.push(reason) })
+      : null;
+    const finalApprovalReason = approvalFailures.length
+      ? `Final approval rejected: ${approvalFailures.join('; ')}`
+      : 'Final approval was not issued because the completed visual/economic acceptance conditions were not met.';
+    const sealedSale = sale.visualRequirement === 'required' && !approval
+      ? { ...sale, evidenceReasons: [...new Set([...reasons, finalApprovalReason])],
+          ...(sale.evidenceDisposition === 'valuation_eligible' ? { evidenceDisposition: 'context_only' as const } : {}) }
+      : approval ? approvalSale : sale;
+    const sealed = sealCanonicalObservation('the_card_api', sealedSale, {
+      acquiredAt, query: context.query, identityApproval: approval ?? undefined,
+      serverOwnedIdentity: typeof sale.saleId === 'string' && sale.saleId.startsWith('server-row:'),
+    });
+    return { ...sealedSale, ...sealed };
+  });
+}
+
 // ─── Router ─────────────────────────────────────────────────────────────────
 export const testAIRouter = router({
   startPayPalComparisonInspection: protectedProcedure
@@ -3323,16 +3387,35 @@ export const testAIRouter = router({
       if (!result.sales.length) return result;
       const visualFilter = await filterVisualSourceCandidates({
         visualProvider: input.visualProvider,
-              sourceRole: 'marketplace',
+        sourceRole: 'marketplace',
         sourceLabel: 'The Card API completed sales',
         targetImageUrl: input.imageUrl,
         targetMetadata: buildVisualTargetMetadata({ title: input.title, category: input.category, itemType: input.itemType, grade: input.grade, certificationCompany: input.certificationCompany, itemDetails: input.itemDetails }),
         listings: result.sales,
       });
+      const mapped = mapNamedSourcePartitions('the_card_api', visualFilter);
+      const target: ComparableTarget = {
+        title: input.title,
+        category: input.category,
+        ...(input.itemType ? { itemType: input.itemType } : {}),
+        ...(input.grade ? { grade: input.grade } : {}),
+        ...(input.condition ? { condition: input.condition } : {}),
+        ...(input.certificationCompany ? { certificationCompany: input.certificationCompany } : {}),
+        ...(input.itemDetails ? { itemDetails: input.itemDetails } : {}),
+        ...(input.imageUrl ? { approvalTargetImageReference: input.imageUrl } : {}),
+      };
+      const sealedSales = input.imageUrl
+        ? sealCardApiFinalVisualListings(mapped.sales, {
+            target,
+            targetMetadata: buildVisualTargetMetadata({ title: input.title, category: input.category, itemType: input.itemType, grade: input.grade, certificationCompany: input.certificationCompany, itemDetails: input.itemDetails }),
+            targetImageReference: input.imageUrl,
+            query: input.title,
+          })
+        : attachCanonicalProvenance('the_card_api', mapped.sales, { query: input.title });
       return {
         ...result,
-        sales: attachCanonicalProvenance('the_card_api', mapNamedSourcePartitions('the_card_api', visualFilter).sales, { query: input.title }),
-        context: attachCanonicalProvenance('the_card_api', mapNamedSourcePartitions('the_card_api', visualFilter).context, { query: input.title }),
+        sales: sealedSales,
+        context: attachCanonicalProvenance('the_card_api', mapped.context, { query: input.title }),
         visualFilter,
       };
     }),

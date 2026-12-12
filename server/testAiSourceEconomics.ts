@@ -138,6 +138,8 @@ export function mapNamedSourceEconomics<T extends SourceRow>(
       break;
     case 'the_card_api': {
       const origin = text(row.platform) ?? text(row.originMarketplace) ?? text(row.marketplace);
+      mapped.sourceId = 'the_card_api';
+      mapped.sourceAdapter = 'the_card_api';
       mapped.originMarketplace = origin ?? 'unknown_marketplace';
       mapped.saleStatus = row.confirmed === true ? 'completed' : 'unknown';
       mapped.completedStatusBasis = row.confirmed === true ? 'The Card API provider-confirmed final sale' : null;
@@ -328,11 +330,17 @@ export function mapNamedSourceEconomics<T extends SourceRow>(
     && row.evidenceDisposition === 'valuation_eligible'
     && row.visualReviewStatus === 'match'
     && row.visualExecution?.state === 'completed';
-  if (row.visualRequirement === 'required' && !hakesVisualApproval && !goldinVisualApproval) {
+  const cardApiEbayVisualApproval = adapterId === 'the_card_api'
+    && mapped.originMarketplace === 'ebay'
+    && mapped.saleStatus === 'completed'
+    && mapped.priceBasis === 'sold'
+    && row.visualReviewStatus === 'match'
+    && row.visualExecution?.state === 'completed';
+  if (row.visualRequirement === 'required' && !hakesVisualApproval && !goldinVisualApproval && !cardApiEbayVisualApproval) {
     hold = true;
     caveats.push('Required final image approval is not issued by this source mapping.');
   }
-  if (!hold && (goldinAutographGateApproved || adapterId === 'hakes' || goldinVisualApproval)) {
+  if (!hold && (goldinAutographGateApproved || adapterId === 'hakes' || goldinVisualApproval || cardApiEbayVisualApproval)) {
     mapped.valuationEligible = true;
     mapped.exclusionReason = null;
   }

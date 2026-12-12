@@ -34,7 +34,7 @@ export const OBSERVATION_TOKEN_MAX_AGE_MS = 20 * 60 * 1_000;
 
 export const MERCARI_UNDATED_SALE_POLICY = 'mercari_undated_sold_v1' as const;
 export const MERCARI_REPORTED_SOLD_PRICE_BASIS = 'Sold-Comps Mercari sold=true reported sold price' as const;
-type FinalIdentityAdapterId = 'sold_comps' | 'goldin' | 'mercari_sold_comps';
+type FinalIdentityAdapterId = 'sold_comps' | 'goldin' | 'mercari_sold_comps' | 'the_card_api';
 type AdapterId =
   | 'sold_comps'
   | 'mercari_sold_comps'
@@ -603,9 +603,10 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
   const { sale, target, reviewedTarget, review, targetMetadata } = options;
   const visualIsFinal = options.visualAcceptanceIsFinal === true;
   const reject = (reason: string): null => { options.onRejected?.(reason); return null; };
-  if (sale.sourceId !== 'sold_comps' && sale.sourceId !== 'goldin' && sale.sourceId !== 'mercari_sold_comps') return reject('APPROVAL_SOURCE_UNSUPPORTED: source adapter cannot issue this visual approval.');
+  if (sale.sourceId !== 'sold_comps' && sale.sourceId !== 'goldin' && sale.sourceId !== 'mercari_sold_comps' && sale.sourceId !== 'the_card_api') return reject('APPROVAL_SOURCE_UNSUPPORTED: source adapter cannot issue this visual approval.');
   const adapterId = sale.sourceId;
   if (sale.sourceAdapter && sale.sourceAdapter !== adapterId) return reject('APPROVAL_ADAPTER_CONFLICT: source ID and adapter disagree.');
+  if (adapterId === 'the_card_api' && (sale.originMarketplace !== 'ebay' || sale.saleStatus !== 'completed' || sale.priceBasis !== 'sold')) return reject('CARD_API_POLICY_BINDING_INVALID: only confirmed completed eBay final-sale economics can issue this approval.');
   if (adapterId === 'mercari_sold_comps' && (sale.originMarketplace !== 'mercari' || sale.recency !== 'undated'
     || sale.completedStatusBasis !== MERCARI_REPORTED_SOLD_PRICE_BASIS)) return reject('MERCARI_POLICY_BINDING_INVALID: marketplace, undated classification or sold=true basis does not match the approved exception.');
   const canonical = canonicalizeIdentityApprovalTarget(target);
@@ -748,7 +749,7 @@ function validApproval(approval: IdentityApprovalV1, facts: CanonicalObservation
     || !['high', 'medium'].includes(approval.confidence) || !['initial', 'high_resolution_retry'].includes(approval.decidingPass)
     || typeof approval.requiredAdjudication !== 'boolean' || approval.adjudicationCompleted !== true
     || approval.targetVersion !== IDENTITY_APPROVAL_TARGET_VERSION) return false;
-  if (!['sold_comps', 'goldin', 'mercari_sold_comps'].includes(provenance.adapterId) || approval.adapterId !== provenance.adapterId
+  if (!['sold_comps', 'goldin', 'mercari_sold_comps', 'the_card_api'].includes(provenance.adapterId) || approval.adapterId !== provenance.adapterId
     || approval.adapterVersion !== provenance.adapterVersion || approval.originMarketplace !== (provenance.adapterId === 'mercari_sold_comps' ? 'mercari' : provenance.adapterId === 'goldin' ? 'goldin' : 'ebay')
     || provenance.originMarketplace !== facts.originMarketplace || approval.originMarketplace !== facts.originMarketplace
     || approval.sourceRecordId !== facts.sourceRecordId || approval.acquiredAt !== provenance.acquiredAt

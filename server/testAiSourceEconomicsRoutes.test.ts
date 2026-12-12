@@ -48,6 +48,7 @@ const caller = (role = 'admin') => testAIRouter.createCaller({ user: { id: 1, ro
 let providerRows: Row[] = [];
 let laterEbayFailure = false;
 let ebayCalls = 0;
+let cardVisualDecision: 'match' | 'no_match' = 'match';
 function row(id: string, patch: Row = {}): Row {
   return { title: CARD.title, saleId: id, lotId: id, id, price: 120, currency: 'USD', date: '2026-11-01T00:00:00.000Z',
     url: `https://synthetic.invalid/lot/${id}`, imageUrl: `https://example.test/stage6/${id}.jpg`,
@@ -102,7 +103,7 @@ function verify(sale: Row) {
   const verified = verifyCanonicalObservation(wire(sale), { now: NOW, signingKey: SIGNING_KEY });
   expect(verified.verified).toBe(true);
   expect(sale.provenance).toMatchObject({ version: '2.9.0', policyVersion: '2.9.0' });
-  if (sale.sourceId !== 'goldin') {
+  if (sale.sourceId !== 'goldin' && sale.sourceId !== 'the_card_api') {
     expect(sale.identityApproval).toBeUndefined();
     expect(getVerifiedIdentityApproval(verified.sale, CARD)).toBeNull();
   }
@@ -122,7 +123,7 @@ function expectHeld(sales: Row[], target: ComparableTarget = CARD) {
 function sourceRows(source: Row) { return [...(source.sales ?? []), ...(source.context ?? [])]; }
 
 beforeEach(() => {
-  vi.clearAllMocks(); boundaries.denied.length = 0; providerRows = []; laterEbayFailure = false; ebayCalls = 0;
+  vi.clearAllMocks(); boundaries.denied.length = 0; providerRows = []; laterEbayFailure = false; ebayCalls = 0; cardVisualDecision = 'match';
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW);
   vi.stubEnv('SOLD_COMPS_API_KEY', PROVIDER_KEY); vi.stubEnv('SOLID_COMPS_API_KEY', '');
   vi.stubEnv('EBAY_PROD_CLIENT_ID', ''); vi.stubEnv('EBAY_PROD_CLIENT_SECRET', '');
@@ -148,7 +149,7 @@ beforeEach(() => {
     if ((!text.includes('strict visual identity reviewer') && !text.includes('INDEPENDENT HIGH-RESOLUTION GRADING ADJUDICATION:')) || index === undefined) {
       boundaries.denied.push('unconfigured model request'); throw new Error('Only configured synthetic final image result permitted');
     }
-    return { choices: [{ message: { content: JSON.stringify({ reviews: [{ candidateIndex: Number(index), finalDecision: 'match', verdict: 'match', confidence: 'high',
+    return { choices: [{ message: { content: JSON.stringify({ reviews: [{ candidateIndex: Number(index), finalDecision: cardVisualDecision, verdict: cardVisualDecision === 'match' ? 'match' : 'mismatch', confidence: 'high',
       rationale: 'Synthetic deciding pixels confirm card identity and grading label.', visualDifferences: [],
       visualEvidence: { slabVisible: true, gradingLabelVisible: true, graderVisible: true, numericGradeVisible: true,
         gradeMatches: true, rawOrLooseVisible: false, identityMatches: true, artworkMatches: true } }] }) } }] };
@@ -171,9 +172,56 @@ describe('Stage 6 ACTUAL named source routes and restrictive source-fact sealing
     expect(verify(ebay)).toMatchObject({ originMarketplace: 'ebay', price: 120, priceBasis: 'sold', buyerPremium: 'included' });
     expect(ebay).toMatchObject({ original_price: 180, listing_type: 'best_offer' });
     expect(verify(goldin)).toMatchObject({ originMarketplace: 'goldin', price: 120, priceBasis: 'realized', buyerPremium: 'excluded' });
-    expectHeld(sourceRows(source));
+    const ebayDecision = normalizeAnalysisMarketSale(wire(ebay) as any, NOW, { signingKey: SIGNING_KEY, target: CARD, category: CARD.category });
+    expect(ebayDecision).toMatchObject({ valuationEligible: true, sale: { evidenceDisposition: 'valuation_eligible', originMarketplace: 'ebay', priceBasis: 'sold' } });
+    expect(getVerifiedIdentityApproval(verify(ebay), CARD, IMAGE)).not.toBeNull();
+    const goldinDecision = normalizeAnalysisMarketSale(wire(goldin) as any, NOW, { signingKey: SIGNING_KEY, target: CARD, category: CARD.category });
+    expect(goldinDecision.valuationEligible).toBe(false);
+    expect(goldinDecision.sale.evidenceDisposition).not.toBe('valuation_eligible');
+    const html = renderToStaticMarkup(createElement(TestAiCandidateStatus, { listing: ebay }));
+    expect(html).toContain('confirmed completed-sale evidence');
+    expect(html).not.toContain('reported source context');
+    expect(html).not.toContain('reported retail sale');
     expect(boundaries.llm).toHaveBeenCalled(); expect(boundaries.fetch).not.toHaveBeenCalled();
     expect(sourceRows(source).some((sale) => sale.visualRequirement === 'required')).toBe(true);
+  });
+  it('routes a confirmed recent Card API eBay sale older than 365 days to Historic Market Context after signing and normalization', async () => {
+    boundaries.card.mockResolvedValue(result([row('card-historic', { platform: 'eBay', date: '2024-01-15T00:00:00.000Z' })]));
+    const source = await caller().getTheCardApiData(CARD) as Row;
+    expect(source.sales).toHaveLength(1); expect(source.context).toHaveLength(0);
+    const sale = source.sales[0];
+    const verified = verify(sale);
+    expect(getVerifiedIdentityApproval(verified, CARD, IMAGE)).not.toBeNull();
+    const normalized = normalizeAnalysisMarketSale(wire(sale) as any, NOW, { signingKey: SIGNING_KEY, target: CARD, category: CARD.category });
+    expect(normalized.valuationEligible).toBe(false);
+    expect(normalized.sale.evidenceDisposition).toBe('context_only');
+    const profile = buildMarketProfile(CARD, [normalized.sale], null, NOW);
+    expect(profile.comparables[0]?.valuationUse?.use.code).toBe('HISTORIC_MARKET_CONTEXT');
+    expect(candidateFinalDecision(profile.comparables[0] as any).code).toBe('HISTORIC_MARKET_CONTEXT');
+  });
+  it.each([
+    { name: 'unconfirmed', patch: { confirmed: false, price_confirmed: false } },
+    { name: 'invalid price', patch: { price: 0 } },
+    { name: 'unsupported currency', patch: { currency: 'CAD' } },
+    { name: 'invalid date', patch: { date: 'not-a-date' } },
+  ])('keeps Card API $name rows out of valuation after the route and signed transport', async ({ patch }) => {
+    boundaries.card.mockResolvedValue(result([row(`card-${patch && Object.keys(patch)[0]}`, { platform: 'eBay', ...patch })]));
+    const source = await caller().getTheCardApiData(CARD) as Row;
+    const sale = sourceRows(source)[0];
+    expect(verify(sale)).toBeTruthy();
+    const normalized = normalizeAnalysisMarketSale(wire(sale) as any, NOW, { signingKey: SIGNING_KEY, target: CARD, category: CARD.category });
+    expect(normalized.valuationEligible).toBe(false);
+    expect(normalized.sale.evidenceDisposition).not.toBe('valuation_eligible');
+  });
+  it('keeps a Card API material visual no-match held even when the sale is confirmed and recent', async () => {
+    cardVisualDecision = 'no_match';
+    boundaries.card.mockResolvedValue(result([row('card-no-match', { platform: 'eBay' })]));
+    const source = await caller().getTheCardApiData(CARD) as Row;
+    expect(source.sales).toHaveLength(0); expect(source.context).toHaveLength(1);
+    const sale = source.context[0];
+    expect(sale.visualReviewFinalDecision).toBe('no_match');
+    expect(sale.identityApproval).toBeUndefined();
+    expectHeld([sale]);
   });
   it('retains The Card API partial source status/raw/messages and both actual no-image partitions', async () => {
     boundaries.card.mockResolvedValue(result([row('partial-good', { platform: 'eBay' }), row('partial-conflict', { platform: 'Goldin', title: '1996 Topps Kobe Bryant #139 PSA 10' })], [],
@@ -666,9 +714,9 @@ async function runMcgwire(patch: Row = {}) {
 function mcgwireProfile(sale: Row) {
   const target = { ...MCGWIRE, approvalTargetImageReference: IMAGE };
   const transported = analysisMarketSaleTransportSchema.parse(wire(sale));
-  const verified = verifyCanonicalObservation(transported, { now: NOW, signingKey: SIGNING_KEY });
+  const verified = verifyCanonicalObservation(transported as any, { now: NOW, signingKey: SIGNING_KEY });
   expect(verified.verified).toBe(true);
-  const normalized = normalizeAnalysisMarketSale(transported, NOW, { signingKey: SIGNING_KEY, target, category: 'sports_cards' });
+  const normalized = normalizeAnalysisMarketSale(transported as any, NOW, { signingKey: SIGNING_KEY, target, category: 'sports_cards' });
   const profile = buildMarketProfile(target, [normalized.sale], null, NOW);
   return { transported, verified, normalized, profile, comparable: profile.comparables[0] };
 }

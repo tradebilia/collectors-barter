@@ -28,7 +28,7 @@ export function TestAiCandidateStatus({ listing, scope: suppliedScope, reconcile
     </div>}
     {isHardCandidateDisplayException(row) && <p className="w-full text-red-300"><strong>Hard exclusion:</strong> {(row.evidenceReasons ?? []).join('; ') || candidateExecutionFact(row).reason || 'Producer-coded objective conflict'}</p>}
     {row.sourceRelevance?.role && row.sourceRelevance.role !== 'source_observation' && <p className="w-full text-gray-400"><strong>Source relevance diagnostic:</strong> {String(row.sourceRelevance.role).replace(/_/g, ' ')} · {row.sourceRelevance.disposition ?? 'not reported'} · not exact image identity or final pricing use.</p>}
-    {row.sourceEconomics?.convention && <p className="w-full text-amber-200"><strong>Source amount convention:</strong> {String(row.sourceEconomics.convention).replace(/_/g, ' ')} · reported source context, not new pricing authority{Array.isArray(row.sourceEconomics.caveats) && row.sourceEconomics.caveats.length ? ` · ${row.sourceEconomics.caveats.join('; ')}` : ''}</p>}
+    {row.sourceEconomics?.convention && <p className="w-full text-amber-200"><strong>Source amount convention:</strong> {row.sourceEconomics.finalContextOnly === true || row.sourceEconomics.convention !== 'reported_retail_sale' ? String(row.sourceEconomics.convention).replace(/_/g, ' ') : 'completed sale'} · {row.sourceEconomics.finalContextOnly === true ? 'reported source context, not new pricing authority' : 'confirmed completed-sale evidence'}{Array.isArray(row.sourceEconomics.caveats) && row.sourceEconomics.caveats.length ? ` · ${row.sourceEconomics.caveats.join('; ')}` : ''}</p>}
   </div>;
 }
 export function TestAiVisualDifferenceList({ listing }: { listing: CandidateDisplayRow }) {
