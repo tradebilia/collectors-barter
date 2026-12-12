@@ -28,8 +28,22 @@ describe('Cardsight.ai Test AI adapter', () => {
     expect(query.catalogLimit).toBe(5);
     expect(query.path).toContain('name=Ken+Griffey+Jr.');
     expect(query.path).toContain('number=1');
-    expect(query.path).toContain('releaseName=1989+Upper+Deck');
+    expect(query.path).toContain('releaseName=Upper+Deck');
     expect(query.path).toContain('year=1989');
+  });
+
+  it('uses Cardsight release identity for a year-prefixed sports-card set so pricing can use the returned catalog UUID', () => {
+    const query = buildCardsightCatalogQuery(gradedSportsCard);
+    expect(query.identity.setName).toBe('Upper Deck');
+    const ranked = rankCardsightCatalogCandidates(gradedSportsCard, [{
+      id: 'd77ec206-d5e5-4f86-95c7-60a1b1cdc3ae',
+      name: 'Ken Griffey Jr.',
+      setName: 'Base Set',
+      releaseName: 'Upper Deck',
+      releaseYear: '1989',
+      number: '1',
+    }]);
+    expect(ranked[0]).toMatchObject({ card: { id: 'd77ec206-d5e5-4f86-95c7-60a1b1cdc3ae' }, exactIdentity: true });
   });
 
   it('requires strict subject, set, and card-number alignment before selecting a catalog card', () => {

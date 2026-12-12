@@ -91,6 +91,13 @@ function cardsightPokemonReleaseName(setName: string): string {
   return setName;
 }
 
+function cardsightSportsReleaseName(setName: string): string {
+  // Tradebilia commonly stores sports-card identity as “1989 Upper Deck”,
+  // while Cardsight catalogs the year separately and expects releaseName to be
+  // “Upper Deck”. Keep the year in the separate year filter below.
+  return setName.replace(/^\s*\d{4}\s+/, '').trim();
+}
+
 function identityFromInput(input: CardsightLookupInput): CardsightIdentity {
   const details = parseDetails(input.itemDetails);
   const isPokemon = normalize(input.category).replace(/ /g, '_') === 'pokemon';
@@ -100,7 +107,7 @@ function identityFromInput(input: CardsightLookupInput): CardsightIdentity {
   const rawSetName = firstText(details, ['setName', 'cardSet', 'set', 'series', 'productName', 'releaseName']);
   return {
     subject,
-    setName: isPokemon ? cardsightPokemonReleaseName(rawSetName) : rawSetName,
+    setName: isPokemon ? cardsightPokemonReleaseName(rawSetName) : cardsightSportsReleaseName(rawSetName),
     cardNumber: firstText(details, ['cardNumber', 'cardNo', 'number']),
     year: firstYear(details),
     manufacturer: firstText(details, ['manufacturer', 'brand']),
