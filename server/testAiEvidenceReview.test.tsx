@@ -58,6 +58,19 @@ describe('Evidence Review is the complete candidate decision view', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ id: 'cardsight-record-1', visualReviewStatus: 'match', evidenceDisposition: 'valuation_eligible' });
   });
+  it('shows one Cardsight row when an active listing is repeated in mapped, visual, and active-listing channels', () => {
+    const active = { sourceId: 'cardsight_ai', id: 'cardsight-active-1', url: 'https://showme.cards/jeogFW2O',
+      title: '1985 Topps Mark McGwire ROOKIE #401 PSA 10 GEM MINT', price: 6500, currency: null,
+      sourceEndpoint: 'marketplace', listingType: 'fixed', completed: false, saleStatus: 'active',
+      visualReviewStatus: 'match', visualReviewFinalDecision: 'match', visualExecution: { state: 'completed' } };
+    const stale = { ...active, visualReviewStatus: 'not_reviewed', visualReviewFinalDecision: undefined, visualExecution: undefined };
+    const rows = evidenceReviewCandidates({ id: 'cardsight_ai', label: 'Cardsight.ai', packet: {
+      sales: [], context: [active], activeListings: [stale],
+      visualReviewListings: [stale], visualFilter: { listings: [active], contextListings: [stale] },
+    } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: 'cardsight-active-1', url: 'https://showme.cards/jeogFW2O', visualReviewStatus: 'match' });
+  });
   it('preserves Hake’s completed visual receipt on the context-only final card path', () => {
     const reviewed = {
       sourceId: 'hakes', sourceLabel: 'Hake’s Auctions',

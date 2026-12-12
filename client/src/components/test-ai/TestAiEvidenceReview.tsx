@@ -1,7 +1,7 @@
 import React from 'react';
 import { excludeRetiredTestAiEvidence, type NormalizedEvidenceSummary } from '../../../../shared/testAiEvidenceNormalization';
 import { collectEbayCandidateDisplayOccurrences, mergeCandidateDisplayGroups, reconcileCandidateFinalUse } from '../../../../shared/testAiCandidateLedger';
-import { sourceVisualDisplayGroups, sourceRetainedDisplayGroups } from '../../../../shared/testAiSourceDisplay';
+import { dedupeCardsightProviderRows, sourceVisualDisplayGroups, sourceRetainedDisplayGroups } from '../../../../shared/testAiSourceDisplay';
 import { currentMarketContextAdmission, isConfirmedCurrentMarketVisualMatch } from '../../../../shared/testAiMarketContext';
 import { isRetiredTestAiObservation, isRetiredTestAiSource } from '../../../../shared/testAiRetiredSources';
 import { candidateHistoricPrice, candidateHistoricSaleDate } from '../../../../shared/testAiCandidateStatus';
@@ -88,6 +88,22 @@ export function evidenceReviewCandidates(source: EvidenceReviewSource): any[] {
       dedupeHakesSales(array(packet?.sales)),
       array(packet?.context),
     ], { sourceId: source.id });
+  }
+  // Cardsight returns the same provider observation through more than one
+  // display channel: the mapped sales/context partition, activeListings, and
+  // the visual-filter legacy projections. Build one source population first so
+  // an active or unpriced row cannot appear again beside its mapped copy. The
+  // helper joins only explicit provider IDs/URLs; title, price, and date remain
+  // non-identity fields, so genuinely distinct records are preserved.
+  if (source.id === 'cardsight_ai') {
+    const cardsightGroups = [
+      ...sourceRetainedDisplayGroups(packet),
+      ...sourceVisualDisplayGroups(packet),
+      array(packet?.activeListings), array(packet?.data?.items), array(packet?.data?.records),
+    ];
+    return dedupeCardsightProviderRows(cardsightGroups.flatMap(array).map((row) => ({
+      ...row, sourceId: row.sourceId ?? source.id,
+    })));
   }
   const groups = source.id === 'ebay_active' ? [collectEbayCandidateDisplayOccurrences(packet)] : [
     ...sourceRetainedDisplayGroups(packet), ...sourceVisualDisplayGroups(packet),

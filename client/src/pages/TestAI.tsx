@@ -4947,11 +4947,11 @@ export default function TestAI() {
     { enabled: !rightIsCollectionLot && !!rightSearchItem && rightSourcesEnabled.has('the_card_api') }
   );
   const leftCardsightAiQuery = trpc.testAI.getCardsightAiData.useQuery(
-    leftSearchItem ? { title: leftSearchItem.title, category: leftItem?.category ?? leftSearchItem.category, itemType: leftSearchItem.itemType ?? undefined, grade: leftSearchItem.grade ?? undefined, condition: leftSearchItem.condition ?? undefined, certificationCompany: leftSearchItem.certificationCompany ?? undefined, itemDetails: leftSearchItem.itemDetails ?? undefined, imageUrl: leftItem?.primaryPhotoUrl, visualProvider } : { title: '', category: 'unknown' },
+    leftSearchItem ? { title: leftSearchItem.title, category: leftItem?.category ?? leftSearchItem.category, itemType: leftSearchItem.itemType ?? undefined, grade: leftSearchItem.grade ?? undefined, condition: leftSearchItem.condition ?? undefined, certificationCompany: leftSearchItem.certificationCompany ?? undefined, itemDetails: leftSearchItem.itemDetails ?? undefined, imageUrl: leftItem?.primaryPhotoUrl, visualProvider, displayProtocolVersion: 'cardsight-provider-dedupe-v2' as const } : { title: '', category: 'unknown' },
     { enabled: !leftIsCollectionLot && !!leftSearchItem && leftSourcesEnabled.has('cardsight_ai') }
   );
   const rightCardsightAiQuery = trpc.testAI.getCardsightAiData.useQuery(
-    rightSearchItem ? { title: rightSearchItem.title, category: rightItem?.category ?? rightSearchItem.category, itemType: rightSearchItem.itemType ?? undefined, grade: rightSearchItem.grade ?? undefined, condition: rightSearchItem.condition ?? undefined, certificationCompany: rightSearchItem.certificationCompany ?? undefined, itemDetails: rightSearchItem.itemDetails ?? undefined, imageUrl: rightItem?.primaryPhotoUrl, visualProvider } : { title: '', category: 'unknown' },
+    rightSearchItem ? { title: rightSearchItem.title, category: rightItem?.category ?? rightSearchItem.category, itemType: rightSearchItem.itemType ?? undefined, grade: rightSearchItem.grade ?? undefined, condition: rightSearchItem.condition ?? undefined, certificationCompany: rightSearchItem.certificationCompany ?? undefined, itemDetails: rightSearchItem.itemDetails ?? undefined, imageUrl: rightItem?.primaryPhotoUrl, visualProvider, displayProtocolVersion: 'cardsight-provider-dedupe-v2' as const } : { title: '', category: 'unknown' },
     { enabled: !rightIsCollectionLot && !!rightSearchItem && rightSourcesEnabled.has('cardsight_ai') }
   );
   const leftComcQuery = trpc.testAI.getComcData.useQuery(

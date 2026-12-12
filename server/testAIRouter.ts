@@ -3441,6 +3441,7 @@ export const testAIRouter = router({
       itemType: z.string().nullish(),
       imageUrl: z.string().url().optional(),
       visualProvider: z.enum(['manus_forge', 'openai']).optional(),
+      displayProtocolVersion: z.literal('cardsight-provider-dedupe-v2').optional(),
     }))
     .query(async ({ ctx, input }) => {
       if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
