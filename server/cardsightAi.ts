@@ -25,6 +25,7 @@ const CATALOG_LIMIT = 5;
 const PRICING_LIMIT = 100;
 const MARKETPLACE_LIMIT = 100;
 const PRICING_PERIODS = 12;
+const PRICING_TIMESERIES_INTERVAL = 'monthly' as const;
 
 function asRecord(value: unknown): JsonRecord {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as JsonRecord : {};
@@ -330,7 +331,7 @@ export async function lookupCardsightAi(input: CardsightLookupInput) {
   }
 
   const parallelParams = new URLSearchParams({ period: '1y', listing_type: 'both', limit: String(PRICING_LIMIT) });
-  const timeseriesParams = new URLSearchParams({ interval: 'month', periods: String(PRICING_PERIODS), listing_type: 'both' });
+  const timeseriesParams = new URLSearchParams({ interval: PRICING_TIMESERIES_INTERVAL, periods: String(PRICING_PERIODS), listing_type: 'both' });
   const marketplaceParams = new URLSearchParams({ listing_type: 'both', limit: String(MARKETPLACE_LIMIT) });
   if (parallel.status === 'base') {
     parallelParams.set('parallel_id', 'null');

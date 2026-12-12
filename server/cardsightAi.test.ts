@@ -99,6 +99,8 @@ describe('Cardsight.ai Test AI adapter', () => {
     const source = await import('node:fs').then((fs) => fs.readFileSync(new URL('./cardsightAi.ts', import.meta.url), 'utf8'));
     expect(source).toContain('/pricing/${encodeURIComponent(cardId)}?');
     expect(source).toContain('/pricing/${encodeURIComponent(cardId)}/timeseries?');
+    expect(source).toContain("const PRICING_TIMESERIES_INTERVAL = 'monthly'");
+    expect(source).toContain('interval: PRICING_TIMESERIES_INTERVAL');
     expect(source).toContain('/marketplace/${encodeURIComponent(cardId)}?');
     expect(source).toContain('/population/card/${encodeURIComponent(cardId)}');
     expect(source).toContain('pricingDetails: pricing.payload');
