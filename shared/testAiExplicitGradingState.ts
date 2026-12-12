@@ -15,11 +15,22 @@ const GRADES = new Set(STRUCTURED_GRADE_ALIASES.map(key));
 const GRADERS = new Set(['certificationcompany', 'gradingcompany', 'grader']);
 const WRAPPERS = ['normalizedStructuredMetadata', 'structuredMetadata', 'soldCompsMetadata', 'fullItemDetails',
   'itemDetails', 'item_details', 'details', 'itemSpecifics', 'item_specifics', 'specifics', 'aspects', 'metadata', 'rawMetadata'].map(key);
-const RECOGNIZED_GRADER = /^(?:PSA|AFA|CGC|CBCS|PGX|BGS|BVG|BCCG|SGC|PCGS|NGC|WATA|VGA|HGA|CSG|ISA|GMA|PSE|ASG|PMG|ICG|ANACS|Beckett(?:\s+Grading\s+Services)?|Certified\s+Guaranty\s+Company|Professional\s+Sports\s+Authenticator|Numismatic\s+Guaranty\s+(?:Company|Corporation))$/i;
+const RECOGNIZED_GRADER = /^(?:PSA|AFA|CGC|CBCS|PGX|BGS|BVG|BCCG|SGC|PCGS|NGC|WATA|VGA|HGA|CSG|ISA|GMA|PSE|ASG|PMG|ICG|ANACS|BBCE|Beckett(?:\s+Grading\s+Services)?|Certified\s+Guaranty\s+Company|Professional\s+Sports\s+Authenticator|Numismatic\s+Guaranty\s+(?:Company|Corporation))$/i;
 const RAW_TITLE = /\b(?:raw|ungraded|not[\s-]*(?:professionally[\s-]+)?graded)\b/gi;
 const POSITIVE_TITLE = /\b(?:graded|slabbed|encapsulated)\b/gi;
 const NEGATED = /\b(?:not|no|non|never|without|fake|faux|replica|reproduction|un)(?:[-\s]+(?:a|an|is|yet|professionally|being|been|by|for))*[-\s]*$/i;
 const UNCERTAIN_TITLE_SUFFIX = /^\s*(?:style|like|candidate|ready|possible|maybe|\?)/i;
+
+/**
+ * Title-only certification evidence must be contextual. A bare BBCE mention
+ * can describe tape/packaging, while these forms identify Baseball Card
+ * Exchange as the certification/company evidence for the listing.
+ */
+export function titleCertificationCompany(title: unknown): string {
+  const text = typeof title === 'string' ? title : '';
+  return /\bBBCE\b\s+(?:type\s+intact|certified?)\b|\bBaseball\s+Card\s+Exchange\b/i.test(text)
+    ? 'BBCE' : '';
+}
 
 /** Facts only, not scoring or stale-field cleanup. Callers own category policy (including Disney Pins). */
 export function determineExplicitGradingState(
@@ -144,6 +155,8 @@ export function determineExplicitGradingState(
       observations.push({ field: 'title', source: 'title',
         value: claim.grader ? `${claim.grader} ${claim.grade}` : claim.grade, state: 'graded', kind: 'grade' });
     }
+    const titleCompany = titleCertificationCompany(title);
+    if (titleCompany) observations.push({ field: 'title', source: 'title', value: titleCompany, state: 'graded', kind: 'grader' });
     // CAS and UKG already exist in the toy form. Their affirmative title
     // claims must veto a raw bonus without extending any other category.
     if (vintageToys) for (const match of gradeTitle.matchAll(/\b(?:CAS|UKG)\b/gi)) {

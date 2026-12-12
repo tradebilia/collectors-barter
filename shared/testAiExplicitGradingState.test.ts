@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { determineExplicitGradingState, type ExplicitGradingState } from './testAiExplicitGradingState';
+import { determineExplicitGradingState, titleCertificationCompany, type ExplicitGradingState } from './testAiExplicitGradingState';
 
 type Fixture = [string, unknown, ExplicitGradingState['state'], { title?: unknown; category?: string; identityValues?: readonly unknown[] }?];
 const fixtures: Fixture[] = [
@@ -86,6 +86,14 @@ describe('determineExplicitGradingState', () => {
   it('keeps raw/raw known, but never turns unknown/factual No into a match', () => {
     expect([determineExplicitGradingState({ isGraded: false }).state, determineExplicitGradingState({ graded: 'No' }).state]).toEqual(['raw', 'raw']);
     expect([determineExplicitGradingState({}).state, determineExplicitGradingState({ isGraded: 'No' }).state]).toEqual(['unknown', 'raw']);
+  });
+  it('recognizes contextual BBCE certification evidence but not arbitrary BBCE text', () => {
+    expect(titleCertificationCompany('1985 Topps Traded Factory Set BBCE Type Intact')).toBe('BBCE');
+    expect(determineExplicitGradingState({ title: '1985 Topps Traded Factory Set BBCE Type Intact' }).state).toBe('graded');
+    expect(titleCertificationCompany('1985 Topps Traded Factory Set, raw box')).toBe('');
+    expect(determineExplicitGradingState({ title: '1985 Topps Traded Factory Set, raw box' }).state).toBe('raw');
+    expect(titleCertificationCompany('1985 Topps Traded Factory Set BBCE tape')).toBe('');
+    expect(determineExplicitGradingState({ title: '1985 Topps Traded Factory Set BBCE tape' }).state).toBe('unknown');
   });
   it('selects the actual structured alias before a title witness', () => {
     expect(determineExplicitGradingState({ graded: false, isGraded: 'Unknown', title: 'Raw Card' }).witness)

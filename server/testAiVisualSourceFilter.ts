@@ -36,7 +36,7 @@ import { randomUUID } from "node:crypto";
 import { freezeMetadataRankingPopulation, bindMetadataRankingPopulation, overlayMetadataRankingPopulation, type MetadataRankingPopulation, type MetadataRankingBinding } from "../shared/testAiRankingPopulation";
 import { parsePokemonCardNumber, comparePokemonCardNumbers, readPokemonCardNumbersFromTitle } from "../shared/testAiPokemonCardNumber";
 import { parseToyNumericValue, readToyNumericTitleEvidence, extractToyNumericTitleEvidence, type ToyNumericField } from "../shared/testAiToyNumericEvidence";
-import { determineExplicitGradingState, type ExplicitGradingState as ObservedExplicitGradingState } from "../shared/testAiExplicitGradingState";
+import { determineExplicitGradingState, titleCertificationCompany, type ExplicitGradingState as ObservedExplicitGradingState } from "../shared/testAiExplicitGradingState";
 import { compareComparableGrades, parseComparableGrade, parseSourceGradeFromTitle, readSourceGradeClaimsFromTitle, findStructuredGradeConflict, type ComparableGrade, type ComparableGradeOptions } from "../shared/testAiGradeComparison";
 import { summarizeVisualExecutionOccurrences, type VisualExecution, type VisualExecutionAttempt, type VisualExecutionCounts, type VisualExecutionReasonCode, type VisualExecutionStage, type VisualExecutionFormat } from "../shared/testAiVisualExecution";
 import { normalizeStampDenomination, stampDenominationEvidenceFromTitle, stampDenominationsEquivalent } from "../shared/testAiStampDenomination";
@@ -3029,7 +3029,10 @@ function movieTitleDerivedValue(title: string, key: string): string {
 }
 function titleGradeEvidence(title: string, category = ""): { grader: string; grade: string } | null {
   const observed = parseSourceGradeFromTitle(title, { category });
-  if (!observed) return null;
+  if (!observed) {
+    const company = titleCertificationCompany(title);
+    return company ? { grader: company, grade: "" } : null;
+  }
   const comparable = observed.comparable;
   const grade = `${comparable.designation ?? ""}${comparable.numeric}${comparable.plus ? "+" : ""}${comparable.qualifiers.length ? ` ${comparable.qualifiers.join(" ")}` : ""}${comparable.qualifierUncertain ? " (unknown)" : ""}`;
   return { grader: observed.grader ?? "", grade };
@@ -5086,6 +5089,8 @@ function candidateGrader(candidate: NormalizedVisualSourceCandidate, category = 
   if (structured) return structured;
   const title = candidate.title;
   const match = title.match(/\b(PSA|AFA|CGC|CBCS|BGS|SGC|PCGS|NGC|WATA|VGA|HGA|CSG|ISA|GMA|PSE|ASG|AMG)\b/i);
+  const contextualBbce = titleCertificationCompany(title);
+  if (!match && contextualBbce) return contextualBbce;
   if (!match) return "";
   const preceding = title.slice(Math.max(0, (match.index ?? 0) - 48), match.index ?? 0);
   return /\b(?:not|no|without|non)\b[^.!?;]{0,48}$/i.test(preceding) ? "" : match[1].toUpperCase();
@@ -5225,7 +5230,7 @@ function candidateExplicitGradingState(listing: VisualSourceCandidate): Explicit
   // grader-plus-numeric syntax as AFA (for example, "CAS 80+"). Keep this
   // bounded to an actual grader/grade claim so unrelated numbers in a title
   // do not become grading evidence.
-  if (/\b(?:PSA|AFA|CGC|CBCS|BGS|SGC|PCGS|NGC|WATA|VGA|CAS|UKG)\s*(?:graded\s*)?(?:[A-Z]{1,3}\s*)?\d{1,3}(?:\.\d+)?\+?\b|\b(?:graded|slabbed|encapsulated)\b/i.test(title)) return "graded";
+  if (/\b(?:PSA|AFA|CGC|CBCS|BGS|SGC|PCGS|NGC|WATA|VGA|CAS|UKG)\s*(?:graded\s*)?(?:[A-Z]{1,3}\s*)?\d{1,3}(?:\.\d+)?\+?\b|\b(?:graded|slabbed|encapsulated)\b|\bBBCE\b\s+(?:type\s+intact|certified?)\b|\bBaseball\s+Card\s+Exchange\b/i.test(title)) return "graded";
   if (/\b(?:raw|ungraded|un[- ]slabbed|no\s+(?:slab|holder))\b/i.test(title)) return "raw";
   return null;
 }

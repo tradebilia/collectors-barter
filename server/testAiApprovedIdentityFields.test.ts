@@ -11,6 +11,7 @@ import {
 } from '../client/src/lib/fieldDefinitionsGenerated';
 import { buildStructuredItemQuery } from '../shared/testAiCriteria';
 import { findMaterialMetadataConflicts } from '../shared/testAiMetadataConflict';
+import { explicitGradingStateConflict } from './testAiVisualSourceFilter';
 
 function field(fields: Array<{ name: string }>, name: string) {
   return fields.find((entry) => entry.name === name);
@@ -160,5 +161,16 @@ describe('approved Test AI identity fields', () => {
       expect.objectContaining({ field: 'series' }),
       expect.objectContaining({ field: 'setName' }),
     ]));
+  });
+
+  it('hard-excludes contextual BBCE evidence for an explicitly ungraded target, but preserves matching certification and raw controls', () => {
+    const rawTarget = metadata('sports_cards', { itemType: 'set', isGraded: 'No', series: 'Topps Traded Set', year: '1985' });
+    const bbceCandidate = { title: '1985 Topps Traded Factory Set BBCE Type Intact', category: 'sports_cards', itemType: 'set' };
+    expect(findMaterialMetadataConflicts(rawTarget, bbceCandidate)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ field: 'certificationCompany', candidateValue: 'BBCE' }),
+    ]));
+    expect(explicitGradingStateConflict(rawTarget, bbceCandidate)).toMatch(/Grading state differs/i);
+    expect(findMaterialMetadataConflicts(metadata('sports_cards', { itemType: 'set', isGraded: 'Yes', gradingCompany: 'BBCE' }), bbceCandidate)).toEqual([]);
+    expect(findMaterialMetadataConflicts(rawTarget, { title: '1985 Topps Traded Factory Set raw box', category: 'sports_cards', itemType: 'set' })).toEqual([]);
   });
 });

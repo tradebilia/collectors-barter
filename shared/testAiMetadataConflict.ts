@@ -14,6 +14,7 @@ import { coinDenominationObservations, isUsCoinHalfDollarDenomination, isUsCoinO
 import { assessSingleCoinIdentity, parseCoinCoreIdentities, coinSubtypeValues, COIN_IDENTITY_ALIASES } from './testAiCoinIdentity';
 import { assessVintageToyFieldEvidence, VINTAGE_TOY_FIELD_ALIASES, type VintageToyEvidenceField } from './testAiVintageToyFieldEvidence';
 import { isExplicitMultiItemListing, isSportsCardSerialOrParallelNotation } from './testAiMarketplaceCandidate';
+import { titleCertificationCompany } from './testAiExplicitGradingState';
 export type MetadataConflict = {
   field: string;
   targetValue: string;
@@ -610,6 +611,17 @@ export function findMaterialMetadataConflicts(
   const sportsCardNotationSingle = isSportsCardSerialOrParallelNotation(originalCandidateTitle, targetMetadata)
     && !isExplicitMultiItemListing(candidate, targetMetadata);
   const conflicts: MetadataConflict[] = [];
+  if (category === 'sports_cards') {
+    const targetCompany = firstValue(target, 'gradingCompany');
+    const candidateCompany = firstValue(candidateRecord, 'gradingCompany') || titleCertificationCompany(candidateTitle);
+    const targetUngraded = /^(?:no|false|raw|ungraded|not[\s-]*graded)$/i.test(
+      firstValue(target, 'isGraded') || firstValue(target, 'gradingStatus'),
+    );
+    if (candidateCompany && (!targetCompany || !/^(?:bbce)$/i.test(targetCompany)) && targetUngraded) {
+      conflicts.push({ field: 'certificationCompany', targetValue: targetCompany || 'None / ungraded', candidateValue: candidateCompany,
+        reason: 'candidate explicitly declares BBCE certification/company evidence while the target is ungraded or not BBCE-certified' });
+    }
+  }
   const centCountry = readMetadataValue(target, ['country', 'issuingCountry']);
   const centTarget = readMetadataValue(target, ['denomination', 'coinDenomination']);
   const singleCoin = category === 'coins' && (!normalizeCategory(String(target.itemType ?? '')) || normalizeCategory(String(target.itemType ?? '')) === 'single_coin');
