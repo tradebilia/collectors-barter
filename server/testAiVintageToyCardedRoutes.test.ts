@@ -13,7 +13,7 @@ vi.mock('./_core/env', () => ({ ENV: {
 } }));
 vi.mock('./_core/llm', () => ({ invokeLLM: boundaries.llm }));
 vi.mock('./theCardApi', () => ({ lookupTheCardApi: boundaries.card }));
-vi.mock('./cardsightAi', () => ({ lookupCardsightAi: boundaries.cardsight }));
+vi.mock('./cardsightAi', () => ({ lookupCardsightAi: boundaries.cardsight, splitCardsightMarketplacePartitions: (listings: any[]) => ({ primary: listings, secondary: [] }) }));
 vi.mock('./parseAuctionMarketData', () => ({
   lookupLelandsAuctions: boundaries.lelands, lookupPristineAuctions: boundaries.pristine,
   lookupCollectAuctions: () => { throw new Error('Collect acquisition forbidden in toy route test'); },

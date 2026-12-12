@@ -337,6 +337,23 @@ export function flattenCardsightMarketplace(payload: JsonRecord | null, input: P
   }));
 }
 
+export function splitCardsightMarketplacePartitions(
+  listings: JsonRecord[],
+  input: Pick<CardsightLookupInput, 'grade' | 'certificationCompany'>,
+): { primary: JsonRecord[]; secondary: JsonRecord[] } {
+  const targetIsGraded = Boolean(text(input.grade) && text(input.certificationCompany));
+  if (!targetIsGraded) {
+    return {
+      primary: listings.filter((listing) => listing.cardsightGradePartition === 'raw'),
+      secondary: listings.filter((listing) => listing.cardsightGradePartition !== 'raw'),
+    };
+  }
+  return {
+    primary: listings.filter((listing) => listing.cardsightGradePartition === 'exact'),
+    secondary: listings.filter((listing) => listing.cardsightGradePartition !== 'exact'),
+  };
+}
+
 function populationForTarget(payload: JsonRecord | null, parallel: { id: string | null; status: string }, certificationCompany: string | null | undefined) {
   if (!payload) return null;
   const variant = parallel.status === 'base'

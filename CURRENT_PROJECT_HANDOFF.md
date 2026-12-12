@@ -1,3 +1,11 @@
+## 2026-12-12 13:45 EST — Cardsight exact-grade marketplace filtering
+
+The user clarified that Cardsight.ai’s website grade dropdown should match the sandbox behavior. The sandbox now sends only the exact selected grading-company and grade marketplace partition through the primary Cardsight route, visual-review, Current Market Context, and valuation pipeline. For a PSA 10 target, PSA 10 rows remain primary; PSA 9, BGS 10, raw, and other non-exact rows cannot enter primary source analysis. Broader rows are retained in `broaderActiveListings` and shown only in a clearly labeled expandable “Other grades / raw marketplace context” section for audit visibility.
+
+Completed pricing remains exact-grade filtered. Live exact-grade rows remain eligible for Current Market Context after the existing identity, provenance, visual, and economics safeguards, but live rows remain valuation-ineligible. Provider observations remain deduplicated by the existing explicit identifier/canonical URL rules. Added adapter coverage proving exact PSA 10 is primary and PSA 9, BGS 10, and raw rows are secondary. Updated existing route-test mocks for the new helper.
+
+Validation: Cardsight adapter, decision-card, current-market, and route tests passed for the changed behavior; the broader source-economics run remains 212/214 because of the same two unrelated pre-existing Autographs `marketContextOnly` and Weiss ranking-diagnostics baseline expectations. `pnpm run check` passed, production build passed with the existing large-bundle warning, and `git diff --check` passed. No database writes, migrations, seeds, destructive operations, publication, auto-publish, or public GitHub push.
+
 ## 2026-12-12 11:06 EST — Cardsight live listings enter Current Market Context
 
 The user clarified that live Cardsight listings should enter Current Market Context. The shared current-market policy now recognizes Cardsight marketplace/active-ask rows as valid asking-price context while preserving the non-sale economic blockers that prevent valuation. Expected Cardsight live blockers such as `SOURCE_DISPOSITION_RESTRICTIVE`, `NOT_COMPLETED`, and `UNKNOWN_PRICE_BASIS` no longer incorrectly force a confirmed live match into final review-required status; material identity, provenance, visual, grading, lot, and hard-exclusion safeguards remain blocking.

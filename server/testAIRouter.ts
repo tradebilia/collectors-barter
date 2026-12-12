@@ -60,7 +60,7 @@ import { mercariObservedCurrency, type MercariObservationReport } from '../share
 import { structuredApprovalRejection } from '../shared/testAiValuationUse';
 import { lookupPokemonPriceTracker } from './pokemonPriceTracker';
 import { lookupTheCardApi } from './theCardApi';
-import { lookupCardsightAi } from './cardsightAi';
+import { lookupCardsightAi, splitCardsightMarketplacePartitions } from './cardsightAi';
 import { evaluateSoldCompPriceSafety, HIGH_VALUE_SOLD_COMP_MAX_RATIO, HIGH_VALUE_SOLD_COMP_MIN_RATIO, HIGH_VALUE_SOLD_COMP_TRADE_VALUE_THRESHOLD } from '../shared/testAiSoldCompSafety';
 import { normalizeEbayMarketplaceCandidate } from './ebayMarketplaceCandidate';
 import { toEbayActiveVisualFilterResponse } from './ebayActiveResponseDto';
@@ -3449,6 +3449,7 @@ export const testAIRouter = router({
       if (collectionLotBlock) return collectionLotBlock;
       const result = await lookupCardsightAi(input);
       if (!(result.sales?.length ?? 0) && !(result.activeListings?.length ?? 0)) return { ...result, visualFilter: null };
+      const marketplacePartitions = splitCardsightMarketplacePartitions(result.activeListings ?? [], input);
       const targetMetadata = buildVisualTargetMetadata({ title: input.title, category: input.category, itemType: input.itemType, grade: input.grade, certificationCompany: input.certificationCompany, itemDetails: input.itemDetails });
       const visualFilter = await filterVisualSourceCandidates({
         visualProvider: input.visualProvider,
@@ -3456,7 +3457,10 @@ export const testAIRouter = router({
         sourceLabel: 'Cardsight.ai pricing sales and live marketplace listings',
         targetImageUrl: input.imageUrl,
         targetMetadata,
-        listings: [...result.sales, ...result.activeListings],
+        // Only the selected grading-company/grade partition is eligible for the
+        // primary source pipeline. Other grades and raw rows remain visible in
+        // the response but cannot reach Current Market Context or valuation.
+        listings: [...result.sales, ...marketplacePartitions.primary],
       });
       const reviewedSales = dedupeCardsightProviderRows(visualFilter.listings.filter((row: any) => row.sourceEndpoint === 'pricing'));
       const reviewedContext = dedupeCardsightProviderRows([
@@ -3476,6 +3480,8 @@ export const testAIRouter = router({
       });
       return {
         ...result,
+        activeListings: marketplacePartitions.primary,
+        broaderActiveListings: marketplacePartitions.secondary,
         sales: attachCanonicalProvenance('cardsight_ai', sealedSales, { query: input.title }),
         context: attachCanonicalProvenance('cardsight_ai', mapped.context, { query: input.title }),
         visualFilter,

@@ -16,7 +16,7 @@ vi.mock('./_core/env', () => ({ ENV: { jwtSecret: 'stage6-named-route-synthetic-
 vi.mock('./_core/llm', () => ({ invokeLLM: boundaries.llm }));
 vi.mock('./db', () => ({ getDb: boundaries.db, requireDb: boundaries.db }));
 vi.mock('./theCardApi', () => ({ lookupTheCardApi: boundaries.card }));
-vi.mock('./cardsightAi', () => ({ lookupCardsightAi: boundaries.cardsight }));
+vi.mock('./cardsightAi', () => ({ lookupCardsightAi: boundaries.cardsight, splitCardsightMarketplacePartitions: (listings: any[]) => ({ primary: listings, secondary: [] }) }));
 vi.mock('./parseAuctionMarketData', () => ({ lookupLelandsAuctions: boundaries.lelands, lookupPristineAuctions: boundaries.pristine,
   lookupCollectAuctions: () => { throw new Error('Unconfigured Collect acquisition forbidden'); } }));
 vi.mock('./comicConnectMarketData', () => ({ lookupComicConnectSold: boundaries.comic }));

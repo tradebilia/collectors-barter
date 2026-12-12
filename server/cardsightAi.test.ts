@@ -7,6 +7,7 @@ import {
   getCardsightApiKey,
   rankCardsightCatalogCandidates,
   selectCardsightParallel,
+  splitCardsightMarketplacePartitions,
 } from './cardsightAi';
 
 const gradedSportsCard = {
@@ -142,6 +143,18 @@ describe('Cardsight.ai Test AI adapter', () => {
     expect(listings.find((listing) => listing.title === 'PSA 10 live listing')).toMatchObject({ cardsightGradePartition: 'exact', contextOnlyReason: null, currency: 'USD', currencyBasis: 'provider_usd_default' });
     expect(listings.filter((listing) => listing.cardsightGradePartition !== 'exact')).toHaveLength(2);
     expect(listings.filter((listing) => listing.cardsightGradePartition !== 'exact').every((listing) => listing.contextOnlyReason)).toBe(true);
+  });
+
+  it('uses only the exact grading-company and grade for the primary marketplace display', () => {
+    const listings = [
+      { title: 'PSA 10 live listing', cardsightGradePartition: 'exact' },
+      { title: 'PSA 9 live listing', cardsightGradePartition: 'other_grade' },
+      { title: 'BGS 10 live listing', cardsightGradePartition: 'other_grade' },
+      { title: 'Raw live listing', cardsightGradePartition: 'raw' },
+    ];
+    const partitions = splitCardsightMarketplacePartitions(listings, gradedSportsCard);
+    expect(partitions.primary.map((listing) => listing.title)).toEqual(['PSA 10 live listing']);
+    expect(partitions.secondary.map((listing) => listing.title)).toEqual(['PSA 9 live listing', 'BGS 10 live listing', 'Raw live listing']);
   });
 
   it('explains when the exact card has pricing data but no records in the requested grade partition', () => {
