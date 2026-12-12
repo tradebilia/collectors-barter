@@ -6340,8 +6340,9 @@ describe("visual source filter", () => {
     expect(instruction).toContain("item form is a mandatory identity gate");
     expect(instruction).toContain("one individual card");
     expect(instruction).toContain("mark mismatch with high confidence");
-    expect(instruction).toContain("setDesignMatches is the primary visual identity anchor");
-    expect(instruction).toContain("generic identityMatches boolean is omitted");
+    expect(instruction).toContain("setIdentityMatches is the explicit set-identity anchor");
+    expect(instruction).toContain("card-number range");
+    expect(instruction).toContain("generic identityMatches or setDesignMatches boolean is omitted");
     expect(sportsCardSetInstruction("title=1985 Topps #401; category=sports_cards; itemType=single_card")).toBe("");
   });
 
