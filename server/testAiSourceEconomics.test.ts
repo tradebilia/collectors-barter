@@ -101,13 +101,21 @@ describe('Stage 6 actual named source mapping and canonical economic handoff', (
     const result = chain('the_card_api', row({ platform: 'eBay', confirmed: false, price_confirmed: false }));
     expect(result.verification.sale.saleStatus).toBe('unknown'); held(result);
   });
+  it('admits a dated Cardsight pricing auction as a realized buyer-paid sale after final signing', () => {
+    const result = chain('cardsight_ai', row({ sourceEndpoint: 'pricing', listingType: 'auction', completed: true,
+      saleStatus: 'completed', priceBasis: 'realized', buyerPremium: 'included', visualRequirement: 'not_required' }));
+    expect(result.verification.sale).toMatchObject({ sourceEndpoint: 'pricing', saleStatus: 'completed', priceBasis: 'realized', buyerPremium: 'included' });
+    expect(result.mapped.sourceEconomics).toMatchObject({ convention: 'cardsight_sold_buyer_paid', finalContextOnly: false });
+    expect(result.normalized.valuationEligible).toBe(true);
+  });
   it.each([
-    ['auction', true, 'completed', 'realized', 'bid_side_unresolved'],
-    ['fixed', false, 'active', 'unknown', 'active_ask'],
-    ['bin', false, 'active', 'unknown', 'active_ask'],
-  ])('keeps Cardsight %s economics unresolved instead of laundering sold', (listingType, completed, status, basis, convention) => {
-    const result = chain('cardsight_ai', row({ listingType, completed, saleStatus: status, buyerPremium: 'included' }));
-    expect(result.verification.sale).toMatchObject({ saleStatus: status, priceBasis: basis, buyerPremium: 'unknown' });
+    ['fixed', 'pricing', 'pricing_fixed_ask'],
+    ['bin', 'pricing', 'pricing_fixed_ask'],
+    ['auction', 'marketplace', 'active_ask'],
+    ['bin', 'marketplace', 'active_ask'],
+  ])('keeps Cardsight %s from %s as asking-price context', (listingType, sourceEndpoint, convention) => {
+    const result = chain('cardsight_ai', row({ sourceEndpoint, listingType, completed: false, saleStatus: 'active', buyerPremium: 'unknown' }));
+    expect(result.verification.sale).toMatchObject({ sourceEndpoint, saleStatus: 'active', priceBasis: 'unknown', buyerPremium: 'unknown' });
     expect(result.mapped.sourceEconomics.convention).toBe(convention); held(result);
   });
   it.each([true, false, null, undefined, 'true', 1])('requires actual Lelands inclusion Boolean %s', (buyersPremiumIncluded) => {

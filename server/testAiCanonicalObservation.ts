@@ -34,7 +34,7 @@ export const OBSERVATION_TOKEN_MAX_AGE_MS = 20 * 60 * 1_000;
 
 export const MERCARI_UNDATED_SALE_POLICY = 'mercari_undated_sold_v1' as const;
 export const MERCARI_REPORTED_SOLD_PRICE_BASIS = 'Sold-Comps Mercari sold=true reported sold price' as const;
-type FinalIdentityAdapterId = 'sold_comps' | 'goldin' | 'mercari_sold_comps' | 'the_card_api';
+type FinalIdentityAdapterId = 'sold_comps' | 'goldin' | 'mercari_sold_comps' | 'the_card_api' | 'cardsight_ai';
 type AdapterId =
   | 'sold_comps'
   | 'mercari_sold_comps'
@@ -178,6 +178,8 @@ export type CanonicalObservationFacts = {
   originMarketplace: string;
   saleStatus: NonNullable<MarketSale['saleStatus']>;
   completedStatusBasis: string | null;
+  sourceEndpoint?: 'pricing' | 'marketplace';
+  listingType?: string | null;
   priceBasis: NonNullable<MarketSale['priceBasis']>;
   visualRequirement: VisualRequirement;
   visualReviewStatus: NonNullable<MarketSale['visualReviewStatus']>;
@@ -236,7 +238,7 @@ export type IdentityApprovalV1 = {
   targetImageReferenceFingerprint: string;
   adapterId: FinalIdentityAdapterId;
   adapterVersion: string;
-  originMarketplace: 'ebay' | 'goldin' | 'mercari';
+  originMarketplace: 'ebay' | 'goldin' | 'mercari' | 'cardsight_ai';
   sourceRecordId: string | null;
   canonicalTransactionId: string;
   sourceFactsHash: string;
@@ -407,6 +409,8 @@ function normalizedFacts(
     originMarketplace: normalizeMarketplace(sale.originMarketplace ?? sale.marketplace, adapter.defaultOriginMarketplace),
     saleStatus: normalizeSaleStatus(sale.saleStatus),
     completedStatusBasis: clip(sale.completedStatusBasis, 240) ?? adapter.completedStatusBasis,
+    ...(sale.sourceEndpoint ? { sourceEndpoint: sale.sourceEndpoint } : {}),
+    ...(sale.listingType ? { listingType: clip(sale.listingType, 80) } : {}),
     // Each adapter route must state the observed price basis explicitly. Do
     // not turn a missing provider field into a usable sale by applying a
     // registry default at the seal boundary.
@@ -518,7 +522,7 @@ function approvalFactsAreEligible(facts: CanonicalObservationFacts, acquiredAt: 
   const date = facts.date ? Date.parse(facts.date) : NaN, acquisition = Date.parse(acquiredAt);
   const mercari = adapterId === 'mercari_sold_comps';
   const expectedOrigin = mercari ? 'mercari' : adapterId === 'goldin' ? 'goldin'
-    : adapterId === 'the_card_api' ? facts.originMarketplace : 'ebay';
+    : adapterId === 'the_card_api' || adapterId === 'cardsight_ai' ? facts.originMarketplace : 'ebay';
   const transactionUsable = mercari ? hasMeaningfulTransactionIdentity({ title: facts.title, price: facts.price, saleId: facts.sourceRecordId })
     || Boolean(facts.canonicalUrl && /^mercari\.com\/us\/item\/m\d+(?:\?|$)/i.test(facts.canonicalUrl)) : usableTransaction(facts);
   const dateEligible = mercari ? facts.date === null && facts.saleDatePolicy === MERCARI_UNDATED_SALE_POLICY
@@ -526,14 +530,17 @@ function approvalFactsAreEligible(facts: CanonicalObservationFacts, acquiredAt: 
     : facts.saleDatePolicy === undefined && Number.isFinite(date) && date <= acquisition;
   const priceBasisEligible = adapterId === 'goldin' ? facts.priceBasis === 'closed' || facts.priceBasis === 'realized'
     : adapterId === 'the_card_api' ? (facts.originMarketplace === 'goldin' ? facts.priceBasis === 'realized' && facts.buyerPremium === 'included' : facts.priceBasis === 'sold')
+    : adapterId === 'cardsight_ai' ? facts.priceBasis === 'realized' && facts.buyerPremium === 'included' && facts.originMarketplace !== 'unknown_marketplace'
     : facts.priceBasis === 'sold';
+  const cardsightEndpointEligible = adapterId !== 'cardsight_ai'
+    || facts.sourceEndpoint === 'pricing' && String(facts.listingType ?? '').toLowerCase() === 'auction';
   const evidenceReasonsEligible = adapterId === 'goldin'
     ? facts.evidenceReasons.every((reason) => /^Verified Goldin completed USD sale with /.test(reason))
     : facts.evidenceReasons.length === 0;
   return facts.validationErrors.length === 0 && facts.originMarketplace === expectedOrigin
     && transactionUsable && facts.currency === 'USD' && facts.price !== null && facts.price > 0
     && dateEligible && Number.isFinite(acquisition)
-    && facts.saleStatus === 'completed' && priceBasisEligible
+    && facts.saleStatus === 'completed' && priceBasisEligible && cardsightEndpointEligible
     && facts.visualRequirement === 'required' && facts.visualReviewStatus === 'match'
     && (facts.visualReviewFinalDecision === undefined || facts.visualReviewFinalDecision === 'match')
     && facts.evidenceDisposition === 'valuation_eligible'
@@ -606,11 +613,15 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
   const { sale, target, reviewedTarget, review, targetMetadata } = options;
   const visualIsFinal = options.visualAcceptanceIsFinal === true;
   const reject = (reason: string): null => { options.onRejected?.(reason); return null; };
-  if (sale.sourceId !== 'sold_comps' && sale.sourceId !== 'goldin' && sale.sourceId !== 'mercari_sold_comps' && sale.sourceId !== 'the_card_api') return reject('APPROVAL_SOURCE_UNSUPPORTED: source adapter cannot issue this visual approval.');
+  if (sale.sourceId !== 'sold_comps' && sale.sourceId !== 'goldin' && sale.sourceId !== 'mercari_sold_comps' && sale.sourceId !== 'the_card_api' && sale.sourceId !== 'cardsight_ai') return reject('APPROVAL_SOURCE_UNSUPPORTED: source adapter cannot issue this visual approval.');
   const adapterId = sale.sourceId;
   if (sale.sourceAdapter && sale.sourceAdapter !== adapterId) return reject('APPROVAL_ADAPTER_CONFLICT: source ID and adapter disagree.');
   if (adapterId === 'the_card_api' && ((!['ebay', 'goldin'].includes(sale.originMarketplace ?? '') || sale.saleStatus !== 'completed'
     || !['sold', 'realized'].includes(sale.priceBasis ?? '')))) return reject('CARD_API_POLICY_BINDING_INVALID: only confirmed completed eBay or Goldin final-sale economics can issue this approval.');
+  if (adapterId === 'cardsight_ai' && (sale.sourceEndpoint !== 'pricing'
+    || String(sale.listingType ?? '').toLowerCase() !== 'auction'
+    || sale.originMarketplace === 'unknown_marketplace'
+    || sale.saleStatus !== 'completed' || sale.priceBasis !== 'realized' || sale.buyerPremium !== 'included')) return reject('CARDSIGHT_POLICY_BINDING_INVALID: only resolved pricing-endpoint completed auctions reported as buyer-paid realized amounts can issue this approval.');
   if (adapterId === 'mercari_sold_comps' && (sale.originMarketplace !== 'mercari' || sale.recency !== 'undated'
     || sale.completedStatusBasis !== MERCARI_REPORTED_SOLD_PRICE_BASIS)) return reject('MERCARI_POLICY_BINDING_INVALID: marketplace, undated classification or sold=true basis does not match the approved exception.');
   const canonical = canonicalizeIdentityApprovalTarget(target);
@@ -956,6 +967,8 @@ function asMarketSale(facts: CanonicalObservationFacts, provenance: CanonicalObs
     originMarketplace: facts.originMarketplace,
     sourceId: provenance.adapterId,
     sourceAdapter: provenance.adapterId,
+    ...(facts.sourceEndpoint ? { sourceEndpoint: facts.sourceEndpoint } : {}),
+    ...(facts.listingType ? { listingType: facts.listingType } : {}),
     sourceLabel: CANONICAL_ADAPTER_REGISTRY[provenance.adapterId].label,
     saleId: facts.sourceRecordId,
     url: facts.canonicalUrl,

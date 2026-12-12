@@ -2367,8 +2367,10 @@ function sealCardApiFinalVisualListings<T extends MarketSale>(sales: T[], contex
   targetMetadata: string;
   targetImageReference: string;
   query: string;
+  adapterId?: 'the_card_api' | 'cardsight_ai';
 }) {
   const acquiredAt = new Date();
+  const adapterId = context.adapterId ?? 'the_card_api';
   return sales.map((original) => {
     const sale = prepareSourceTransactionIdentity(original);
     const row = sale as T & Pick<VisualSourceReview, 'visualEvidence' | 'visualAudit' | 'visualDifferences'>;
@@ -2389,8 +2391,10 @@ function sealCardApiFinalVisualListings<T extends MarketSale>(sales: T[], contex
       ? sale.evidenceReasons.map((reason) => String(reason ?? '').trim()).filter(Boolean) : [];
     const securityReasons = reasons.filter((reason) =>
       /multi-item lot|high-value price safety gate|cancelled|invalid price|unsupported currency|unknown currency/i.test(reason));
-    const finalVisualAcceptanceCandidate = sale.sourceId === 'the_card_api'
-      && (sale.originMarketplace === 'ebay' || sale.originMarketplace === 'goldin')
+    const finalVisualAcceptanceCandidate = sale.sourceId === adapterId
+      && (adapterId === 'cardsight_ai'
+        ? sale.sourceEndpoint === 'pricing' && String(sale.listingType ?? '').toLowerCase() === 'auction'
+        : (sale.originMarketplace === 'ebay' || sale.originMarketplace === 'goldin'))
       && sale.saleStatus === 'completed' && (sale.priceBasis === 'sold' || sale.priceBasis === 'realized')
       && sale.visualRequirement === 'required'
       && (review.finalDecision === undefined ? sale.visualReviewStatus === 'match' : review.finalDecision === 'match')
@@ -2417,7 +2421,7 @@ function sealCardApiFinalVisualListings<T extends MarketSale>(sales: T[], contex
       ? { ...sale, evidenceReasons: [...new Set([...reasons, finalApprovalReason])],
           ...(sale.evidenceDisposition === 'valuation_eligible' ? { evidenceDisposition: 'context_only' as const } : {}) }
       : approval ? approvalSale : sale;
-    const sealed = sealCanonicalObservation('the_card_api', sealedSale, {
+    const sealed = sealCanonicalObservation(adapterId, sealedSale, {
       acquiredAt, query: context.query, identityApproval: approval ?? undefined,
       serverOwnedIdentity: typeof sale.saleId === 'string' && sale.saleId.startsWith('server-row:'),
     });
@@ -3442,19 +3446,30 @@ export const testAIRouter = router({
       const collectionLotBlock = collectionLotGuard(input);
       if (collectionLotBlock) return collectionLotBlock;
       const result = await lookupCardsightAi(input);
-      if (!result.sales.length) return { ...result, visualFilter: null };
+      if (!(result.sales?.length ?? 0) && !(result.activeListings?.length ?? 0)) return { ...result, visualFilter: null };
+      const targetMetadata = buildVisualTargetMetadata({ title: input.title, category: input.category, itemType: input.itemType, grade: input.grade, certificationCompany: input.certificationCompany, itemDetails: input.itemDetails });
       const visualFilter = await filterVisualSourceCandidates({
         visualProvider: input.visualProvider,
-              sourceRole: 'marketplace',
-        sourceLabel: 'Cardsight.ai auction-price records',
+        sourceRole: 'marketplace',
+        sourceLabel: 'Cardsight.ai pricing sales and live marketplace listings',
         targetImageUrl: input.imageUrl,
-        targetMetadata: buildVisualTargetMetadata({ title: input.title, category: input.category, itemType: input.itemType, grade: input.grade, certificationCompany: input.certificationCompany, itemDetails: input.itemDetails }),
-        listings: result.sales,
+        targetMetadata,
+        listings: [...result.sales, ...result.activeListings],
+      });
+      const reviewedSales = visualFilter.listings.filter((row: any) => row.sourceEndpoint === 'pricing');
+      const reviewedContext = [
+        ...(visualFilter.contextListings ?? []),
+        ...visualFilter.listings.filter((row: any) => row.sourceEndpoint === 'marketplace'),
+      ];
+      const mapped = mapNamedSourcePartitions('cardsight_ai', { listings: reviewedSales, contextListings: reviewedContext });
+      const sealedSales = sealCardApiFinalVisualListings(mapped.sales, {
+        target: { title: input.title, category: input.category, itemType: input.itemType ?? undefined, grade: input.grade ?? undefined, certificationCompany: input.certificationCompany ?? undefined, itemDetails: input.itemDetails ?? undefined },
+        targetMetadata, targetImageReference: input.imageUrl ?? '', query: input.title, adapterId: 'cardsight_ai',
       });
       return {
         ...result,
-        sales: attachCanonicalProvenance('cardsight_ai', mapNamedSourcePartitions('cardsight_ai', visualFilter).sales, { query: input.title }),
-        context: attachCanonicalProvenance('cardsight_ai', mapNamedSourcePartitions('cardsight_ai', visualFilter).context, { query: input.title }),
+        sales: attachCanonicalProvenance('cardsight_ai', sealedSales, { query: input.title }),
+        context: attachCanonicalProvenance('cardsight_ai', mapped.context, { query: input.title }),
         visualFilter,
       };
     }),

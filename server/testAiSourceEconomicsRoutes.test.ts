@@ -267,15 +267,18 @@ describe('Stage 6 ACTUAL named source routes and restrictive source-fact sealing
     expect(source).toMatchObject({ status: 'error', sales: [], context: [], messages: ['synthetic acquisition error'] });
     expect(boundaries.llm).not.toHaveBeenCalled(); expect(boundaries.fetch).not.toHaveBeenCalled();
   });
-  it('keeps Cardsight bid-side and active BIN context after actual final visual result', async () => {
-    boundaries.cardsight.mockResolvedValue(result([row('bid', { listingType: 'auction', saleId: null }),
-      row('bin', { listingType: 'fixed', completed: false, saleStatus: 'active' })], [], { activeListings: [row('active-context')] }));
+  it('admits a Cardsight sold-endpoint auction while keeping fixed and live endpoint rows as context', async () => {
+    boundaries.cardsight.mockResolvedValue(result([row('bid', { sourceEndpoint: 'pricing', listingType: 'auction', completed: true, saleStatus: 'completed', priceBasis: 'realized', buyerPremium: 'included', saleId: 'bid' }),
+      row('bin', { sourceEndpoint: 'pricing', listingType: 'fixed', completed: false, saleStatus: 'active' })], [], { activeListings: [row('active-context', { sourceEndpoint: 'marketplace', listingType: 'auction', completed: false, saleStatus: 'active' })] }));
     const source = await caller().getCardsightAiData(CARD) as Row;
     const bid = sourceRows(source).find((sale) => sale.id === 'bid')!;
     const bin = sourceRows(source).find((sale) => sale.id === 'bin')!;
-    expect(verify(bid)).toMatchObject({ saleStatus: 'completed', priceBasis: 'realized', buyerPremium: 'unknown' });
+    expect(verify(bid)).toMatchObject({ saleStatus: 'completed', priceBasis: 'realized', buyerPremium: 'included' });
     expect(verify(bin)).toMatchObject({ saleStatus: 'active', priceBasis: 'unknown', buyerPremium: 'unknown' });
-    expect(source.activeListings).toHaveLength(1); expectHeld(sourceRows(source));
+    expect(source.activeListings).toHaveLength(1);
+    expect(source.sales.some((sale: Row) => sale.saleId === 'bid')).toBe(true);
+    expect(source.context.some((sale: Row) => sale.sourceEndpoint === 'marketplace')).toBe(true);
+    expectHeld(source.context);
   });
   it('uses actual Lelands flags and retains existing provider-context plus review-context in partial response', async () => {
     boundaries.lelands.mockResolvedValue(result([row('lelands-true', { buyersPremiumIncluded: true }),

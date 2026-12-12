@@ -219,6 +219,7 @@ export function flattenCardsightPricing(payload: JsonRecord | null, input: Pick<
       ...record,
       saleId: null,
       sourceId: 'cardsight_ai',
+      sourceEndpoint: 'pricing' as const,
       provider: 'Cardsight.ai',
       marketplace: text(record.source) || null,
       title: text(record.title) || 'Untitled Cardsight.ai record',
@@ -237,8 +238,10 @@ export function flattenCardsightPricing(payload: JsonRecord | null, input: Pick<
       grade: grade || null,
       gradeId,
       priceSemantics: isCompletedAuction
-        ? 'Completed auction price (bid side); still subject to Tradebilia identity, grade, date, duplicate, currency, and visual gates.'
+        ? 'Completed auction price reported by Cardsight.ai as the amount buyers actually paid; treated as a realized transaction amount and still subject to Tradebilia identity, grade, date, duplicate, currency, financial, and visual gates.'
         : 'Fixed / Buy It Now price (ask side); context only and never a deterministic valuation input.',
+      buyerPremium: isCompletedAuction ? 'included' as const : 'unknown' as const,
+      priceBasis: isCompletedAuction ? 'realized' as const : 'unknown' as const,
     };
   }));
 }
@@ -253,6 +256,7 @@ function flattenCardsightMarketplace(payload: JsonRecord | null, input: Pick<Car
   return groups.flatMap(({ company, grade, gradeId, records }) => records.map((record) => ({
     ...record,
     sourceId: 'cardsight_ai',
+    sourceEndpoint: 'marketplace' as const,
     provider: 'Cardsight.ai',
     marketplace: text(record.source) || null,
     title: text(record.title) || 'Untitled current listing',
@@ -268,6 +272,11 @@ function flattenCardsightMarketplace(payload: JsonRecord | null, input: Pick<Car
     certificationCompany: company || null,
     grade: grade || null,
     gradeId,
+    completed: false,
+    saleStatus: 'active' as const,
+    priceBasis: 'unknown' as const,
+    buyerPremium: 'unknown' as const,
+    priceSemantics: 'Live Cardsight.ai marketplace listing asking price; current-market context only and never completed-sale valuation evidence.',
   })));
 }
 
@@ -357,7 +366,7 @@ export async function lookupCardsightAi(input: CardsightLookupInput) {
     ...extractProviderMessages(marketplace.payload),
   ];
   const messages = [
-    'Cardsight.ai catalog, population, and active listings are source-attributed context only. Only individually dated completed auction records that pass Tradebilia identity, grade/company, recency, duplicate, currency, and visual safeguards can support sandbox valuation.',
+    'Cardsight.ai pricing endpoint auction records are completed transactions reported as what buyers actually paid; after Tradebilia identity, grade/company, recency, duplicate, currency, financial, and visual safeguards they may support sandbox valuation. Pricing fixed / Buy-It-Now records and marketplace endpoint listings are asking-price context only.',
     parallel.status === 'base' ? 'The listing has no declared variant / parallel, so this lookup is limited to the provider base-card partition.' : `The lookup is limited to the exact provider parallel: ${parallel.name}.`,
     pricing.error ? `Pricing request: ${pricing.error}` : null,
     pricingTimeseries.error ? `Pricing time-series request: ${pricingTimeseries.error}` : null,

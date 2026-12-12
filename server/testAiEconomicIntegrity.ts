@@ -145,7 +145,7 @@ export type AdapterEconomicPolicy = {
 };
 
 /** Price convention from verified adapter + origin, never a wrapper sold label. */
-export function evaluateAdapterEconomicPolicy(sale: Pick<MarketSale, 'sourceAdapter' | 'sourceId' | 'originMarketplace' | 'marketplace' | 'priceBasis' | 'buyerPremium' | 'recency'>): AdapterEconomicPolicy {
+export function evaluateAdapterEconomicPolicy(sale: Pick<MarketSale, 'sourceAdapter' | 'sourceId' | 'originMarketplace' | 'marketplace' | 'priceBasis' | 'buyerPremium' | 'recency' | 'saleStatus'> & { sourceEndpoint?: string | null; listingType?: string | null }): AdapterEconomicPolicy {
   const adapter = key(sale.sourceAdapter || sale.sourceId);
   const origin = key(sale.originMarketplace || sale.marketplace);
   const allow = (): AdapterEconomicPolicy => ({ eligible: true, blocker: null, warning: null, reason: null });
@@ -156,7 +156,18 @@ export function evaluateAdapterEconomicPolicy(sale: Pick<MarketSale, 'sourceAdap
       warning: sale.buyerPremium === 'included' ? null : 'PCGS_PREMIUM_AS_REPORTED',
       reason: sale.buyerPremium === 'included' ? null : 'PCGS reports this auction amount as realized; buyer-premium treatment is not disclosed and the amount is used as reported. Older sales are historical context, not current value.' };
   }
-  if (adapter === 'cardsight_ai') return hold('AUCTION_AMOUNT_UNRESOLVED', 'Cardsight bid-side or ask-side amount is not an established completed buyer total; retained as context only');
+  if (adapter === 'cardsight_ai') {
+    const soldPricingAuction = sale.sourceEndpoint === 'pricing'
+      && String(sale.listingType ?? '').toLowerCase() === 'auction'
+      && sale.saleStatus === 'completed'
+      && sale.priceBasis === 'realized'
+      && sale.buyerPremium === 'included'
+      && ['recent', 'extended', 'historical'].includes(sale.recency ?? '');
+    return soldPricingAuction ? allow()
+      : hold('AUCTION_AMOUNT_UNRESOLVED', sale.sourceEndpoint === 'marketplace'
+        ? 'Cardsight live marketplace listing is asking-price context only; it is not completed-sale valuation evidence.'
+        : 'Cardsight fixed or unresolved pricing record is asking-price context only; it is not completed-sale valuation evidence.');
+  }
   if (adapter === 'weiss' || adapter === 'collect_auction') {
     return hold('AUCTION_AMOUNT_UNRESOLVED', 'selected adapter/origin reports hammer or unresolved auction amount; no buyer premium is invented and the amount remains context only');
   }

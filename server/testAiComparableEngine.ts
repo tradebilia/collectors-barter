@@ -71,6 +71,10 @@ export interface MarketSale {
   sourceId?: string | null;
   /** Server-known adapter ID; browser input may not establish this fact. */
   sourceAdapter?: string | null;
+  /** Server-owned provider endpoint; pricing and marketplace have different economics. */
+  sourceEndpoint?: 'pricing' | 'marketplace' | null;
+  /** Provider listing type, retained for endpoint-aware admission. */
+  listingType?: string | null;
   saleId?: string | null;
   url?: string | null;
   saleStatus?: 'completed' | 'closed' | 'active' | 'unknown' | null;

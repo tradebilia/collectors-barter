@@ -12,7 +12,8 @@ export type NamedSourceMappingOptions = {
 export type NamedSourceEconomicsDiagnostic = {
   policy: typeof NAMED_SOURCE_MAPPING_POLICY;
   convention: 'reported_retail_sale' | 'hammer_excluded' | 'bid_side_unresolved'
-    | 'active_ask' | 'reported_included_total' | 'premium_unresolved' | 'origin_unresolved';
+    | 'cardsight_sold_buyer_paid' | 'pricing_fixed_ask' | 'active_ask'
+    | 'reported_included_total' | 'premium_unresolved' | 'origin_unresolved';
   finalContextOnly: boolean;
   caveats: string[];
 };
@@ -162,14 +163,25 @@ export function mapNamedSourceEconomics<T extends SourceRow>(
       if (row.confirmed !== true) hold = true;
       break;
     }
-    case 'cardsight_ai':
-      mapped.saleStatus = observedCompleted ? 'completed' : row.saleStatus === 'active' ? 'active' : 'unknown';
-      mapped.completedStatusBasis = observedCompleted ? 'Cardsight.ai completed auction record (bid side)' : null;
-      mapped.priceBasis = observedCompleted ? 'realized' : 'unknown';
-      mapped.buyerPremium = 'unknown';
-      convention = observedCompleted ? 'bid_side_unresolved' : 'active_ask'; hold = true;
-      caveats.push(observedCompleted ? 'Cardsight auction amount is bid side; premium unresolved.' : 'Cardsight fixed/BIN ask is not a completed sale.');
+    case 'cardsight_ai': {
+      mapped.originMarketplace = text(row.originMarketplace ?? row.marketplace ?? row.source) ?? 'unknown_marketplace';
+      const pricingAuction = row.sourceEndpoint === 'pricing'
+        && String(row.listingType ?? '').toLowerCase() === 'auction';
+      const validDate = Boolean(text(mapped.date) && Number.isFinite(Date.parse(text(mapped.date)!)));
+      const completedSale = pricingAuction && observedCompleted && validDate;
+      mapped.saleStatus = completedSale ? 'completed' : row.saleStatus === 'active' ? 'active' : 'unknown';
+      mapped.completedStatusBasis = completedSale ? 'Cardsight.ai pricing endpoint completed auction reported as buyer-paid amount' : null;
+      mapped.priceBasis = completedSale ? 'realized' : 'unknown';
+      mapped.buyerPremium = completedSale ? 'included' : 'unknown';
+      convention = completedSale ? 'cardsight_sold_buyer_paid' : row.sourceEndpoint === 'marketplace' ? 'active_ask' : 'pricing_fixed_ask';
+      if (!completedSale) {
+        hold = true;
+        caveats.push(row.sourceEndpoint === 'marketplace'
+          ? 'Cardsight.ai marketplace endpoint is live asking-price context only.'
+          : 'Cardsight.ai fixed / Buy-It-Now pricing is seller asking-price context only.');
+      }
       break;
+    }
     case 'lelands':
       mapped.saleStatus = observedCompleted ? 'completed' : row.saleStatus ?? 'unknown';
       mapped.completedStatusBasis = observedCompleted ? 'Lelands realized-auction archive' : null;
@@ -338,11 +350,18 @@ export function mapNamedSourceEconomics<T extends SourceRow>(
     && (mapped.priceBasis === 'sold' || mapped.priceBasis === 'realized')
     && row.visualReviewStatus === 'match'
     && row.visualExecution?.state === 'completed';
-  if (row.visualRequirement === 'required' && !hakesVisualApproval && !goldinVisualApproval && !cardApiFinalVisualApproval) {
+  const cardsightFinalVisualApproval = adapterId === 'cardsight_ai'
+    && row.sourceEndpoint === 'pricing'
+    && mapped.saleStatus === 'completed'
+    && mapped.priceBasis === 'realized'
+    && mapped.buyerPremium === 'included'
+    && row.visualReviewStatus === 'match'
+    && row.visualExecution?.state === 'completed';
+  if (row.visualRequirement === 'required' && !hakesVisualApproval && !goldinVisualApproval && !cardApiFinalVisualApproval && !cardsightFinalVisualApproval) {
     hold = true;
     caveats.push('Required final image approval is not issued by this source mapping.');
   }
-  if (!hold && (goldinAutographGateApproved || adapterId === 'hakes' || goldinVisualApproval || cardApiFinalVisualApproval)) {
+  if (!hold && (goldinAutographGateApproved || adapterId === 'hakes' || goldinVisualApproval || cardApiFinalVisualApproval || cardsightFinalVisualApproval)) {
     mapped.valuationEligible = true;
     mapped.exclusionReason = null;
   }
