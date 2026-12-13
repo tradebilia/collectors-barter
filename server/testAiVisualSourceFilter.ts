@@ -49,6 +49,7 @@ import { isNonMaterialComicSignaturePresentationDifference, isNonMaterialGradedH
 import { compareCoinMintMarks, coinMintMarkFromTitle, coinMintMarksFromTitle, isUsCoinMintContext, type CoinMintContext } from '../shared/testAiCoinMint';
 import { coinComparisonComponent, coinComponentReadsField, type CoinComparisonComponent } from "../shared/testAiCoinScoreComponents";
 import { assessSingleCoinIdentity, isWalkingLibertySeries, walkingLibertySeriesFromTitle, isUsCoinEagleVarietyEquivalent, parseCoinCoreIdentities } from '../shared/testAiCoinIdentity';
+import { enrichListingPageImages } from './listingPageImageFallback';
 export type VisualSourceCandidate = {
   title?: string | null;
   imageUrl?: string | null;
@@ -11962,11 +11963,19 @@ export async function filterVisualSourceCandidates<T extends VisualSourceCandida
   const targetMetadata = canonicalVisualTargetMetadata(args.targetMetadata);
   const isOriginalArt = /(?:^|;\s*)category=comics(?:;|$)/i.test(targetMetadata)
     && /(?:^|;\s*)itemType=original_art(?:;|$)/i.test(targetMetadata);
+  const visualComparableWorkflow = !isOriginalArt
+    && !isAutographSignedItemTarget(targetMetadata)
+    && !/collection|lot/.test(targetItemTypeValue(targetMetadata));
+  // Context-only workflows deliberately skip visual analysis; do not spend
+  // provider requests trying to recover images they will never use.
+  const enrichedListings = args.rankingPopulation || !visualComparableWorkflow
+    ? args.listings
+    : await enrichListingPageImages(args.listings);
   let population = args.rankingPopulation;
   if (!population) {
     const role = isOriginalArt ? "original_art_relevance" : isAutographSignedItemTarget(targetMetadata) ? "signed_item_relevance"
       : /collection|lot/.test(targetItemTypeValue(targetMetadata)) ? "unranked" : "exact_comparable";
-    const frozen = freezeMetadataRankingPopulation(args.listings, { populationId: randomUUID(), sourceId: args.sourceLabel, scorerRole: role });
+    const frozen = freezeMetadataRankingPopulation(enrichedListings, { populationId: randomUUID(), sourceId: args.sourceLabel, scorerRole: role });
     const scored = isOriginalArt ? annotateOriginalArtMarketCandidates(frozen.listings, targetMetadata)
       : isAutographSignedItemTarget(targetMetadata) ? annotateAutographMarketCandidates(frozen.listings, targetMetadata)
       : annotatePreVisualComparableScores(frozen.listings, targetMetadata);
