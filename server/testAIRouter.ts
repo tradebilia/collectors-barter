@@ -4678,7 +4678,13 @@ export const testAIRouter = router({
         }).filter(Boolean);
 
         const safeTargetImage = normalizeVisualTargetImageReference(input);
-        const approvalImageReference = normalizeRequiredApprovalTargetImageReference(input);
+        // Older/direct Sold-Comps callers carried the same validated target
+        // image as `imageUrl` but did not yet send the redundant explicit
+        // approval binding. Preserve that compatibility only at this route
+        // boundary: the final signer still receives the exact target and the
+        // exact image used by visual review, and all approval gates remain in
+        // force. New clients continue to send the explicit field.
+        const approvalImageReference = normalizeRequiredApprovalTargetImageReference(input) ?? safeTargetImage;
         // Always run the deterministic shared preparation. With no target
         // image it returns after universal/category context classification and
         // makes no AI call; with an image it continues into bounded review.

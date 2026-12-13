@@ -101,13 +101,13 @@ afterEach(() => {
     expect(offline.fetch).toHaveBeenCalled();
   } finally { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); }
 });
-async function route(patch: Row = {}) {
+async function route(patch: Row = {}, includeExplicitBinding = true) {
   providerRow = sale(patch);
   const original = structuredClone(providerRow);
   const packet = wire(await caller().getSoldCompsData({
     ...TARGET, imageUrl: TARGET_IMAGE, approvalTarget: TARGET,
-    approvalTargetImageReference: TARGET_IMAGE, statedTradeValue: 150,
-  })) as Row;
+    ...(includeExplicitBinding ? { approvalTargetImageReference: TARGET_IMAGE } : {}), statedTradeValue: 150,
+  } as any)) as Row;
   expect(packet.error).toBeNull(); expect(providerRow).toEqual(original);
   expect(packet.audit.ledger).toHaveLength(1);
   expect(packet.audit.ledger[0].title).toBe(providerRow.title);
@@ -246,6 +246,12 @@ describe('actual sold McGwire sports-card route through final signed valuation (
     const { row } = await assertSoldAdmission();
     expect(row.lotQuantity).toBe(1);
     expectUnknownSerial(row);
+  });
+  it('uses the validated visual image as the legacy final-approval binding when the explicit field is absent', async () => {
+    const { row } = await route({}, false);
+    expect(row.identityApproval).toMatchObject({ status: 'approved', origin: 'server_final_visual' });
+    expect(row.approvalFailure).toBeUndefined();
+    expect(row.evidenceDisposition).toBe('valuation_eligible');
   });
   it.each(QUANTITY_CASES)('uses one priced card while preserving $scope $alias > 1 raw evidence', async ({ scope, alias }) => {
     const patch = scope === 'root' ? { [alias]: 2 } : { itemDetails: { ...METADATA, [alias]: 2 } };
