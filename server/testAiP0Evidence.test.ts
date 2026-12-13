@@ -18,6 +18,33 @@ describe('Test AI P0 evidence contract', () => {
     expect(ready.readiness).toBe('ready');
   });
 
+  it('uses set identity instead of player identity for Sports Card itemType set', () => {
+    const factorySet = buildTestAiP0Identity({
+      title: '1985 Topps Traded Factory Set', category: 'sports_cards', itemType: 'set',
+      itemDetails: JSON.stringify({ setName: 'Topps Traded Set', year: '1985', setType: 'Factory Set', cardNumberRange: '1-T through 132-T' }),
+    });
+    const incompleteSet = buildTestAiP0Identity({
+      title: '1985 Topps Traded Factory Set', category: 'sports_cards', itemType: 'set',
+      itemDetails: JSON.stringify({ year: '1985', setType: 'Factory Set' }),
+    });
+    const individualCard = buildTestAiP0Identity({
+      title: '1985 Topps Mark McGwire #401', category: 'sports_cards', itemType: 'individual_card',
+      itemDetails: JSON.stringify({ year: '1985', manufacturer: 'Topps', cardNumber: '401' }),
+    });
+
+    expect(factorySet.readiness).toBe('ready');
+    expect(factorySet.missingCriticalFields).toEqual([]);
+    expect(factorySet.fields).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: 'setName', value: 'Topps Traded Set' }),
+      expect.objectContaining({ key: 'setType', value: 'Factory Set' }),
+      expect.objectContaining({ key: 'cardNumberRange', value: '1-T through 132-T' }),
+    ]));
+    expect(incompleteSet.readiness).toBe('limited');
+    expect(incompleteSet.missingCriticalFields).toEqual(['Set']);
+    expect(individualCard.readiness).toBe('limited');
+    expect(individualCard.missingCriticalFields).toEqual(['Player']);
+  });
+
   it('keeps raw hinged stamp format identity visible rather than treating a block as a generic stamp', () => {
     const identity = buildTestAiP0Identity({
       title: 'US Scott 572 raw hinged block', category: 'stamps', itemType: 'Stamp Block',

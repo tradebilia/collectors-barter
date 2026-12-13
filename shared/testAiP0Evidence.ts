@@ -58,8 +58,10 @@ const IDENTITY_RULES: Record<string, IdentityRule> = {
       { key: 'player', label: 'Player', aliases: ['player', 'athlete', 'subject'], material: true },
       { key: 'year', label: 'Year', aliases: ['year', 'manufactureYear'], material: true },
       { key: 'manufacturer', label: 'Manufacturer', aliases: ['manufacturer', 'brand'], material: true },
-      { key: 'setName', label: 'Set', aliases: ['setName', 'set', 'cardSet'] },
+      { key: 'setName', label: 'Set', aliases: ['setName', 'set', 'cardSet', 'series'] },
       { key: 'cardNumber', label: 'Card #', aliases: ['cardNumber', 'cardNo', 'number'], material: true },
+      { key: 'setType', label: 'Set type', aliases: ['setType', 'collectionType', 'productType'] },
+      { key: 'cardNumberRange', label: 'Card range', aliases: ['cardNumberRange', 'cardRange', 'numberRange'] },
       { key: 'parallelVariation', label: 'Parallel / variation', aliases: ['parallelVariation', 'parallel', 'variation', 'variant'] },
       { key: 'certificationCompany', label: 'Grader', aliases: [], material: true },
       { key: 'grade', label: 'Grade', aliases: [], material: true },
@@ -237,13 +239,28 @@ function displayCategory(category: string): string {
   return category.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
+function isSportsCardSetTarget(category: string, itemType: string | null | undefined): boolean {
+  if (category !== 'sports_cards') return false;
+  const normalized = text(itemType).toLowerCase().replace(/[\s-]+/g, '_');
+  return normalized === 'set' || /(?:^|_)set$/.test(normalized);
+}
+
 export function buildTestAiP0Identity(input: TestAiP0IdentityInput): TestAiP0Identity {
   const category = normalizeCategory(input.category);
   const details = parseDetails(input.itemDetails);
-  const rule = IDENTITY_RULES[category] ?? {
+  const baseRule = IDENTITY_RULES[category] ?? {
     fields: [{ key: 'title', label: 'Title', aliases: ['title'], material: true }],
     critical: ['title'],
   };
+  // A Sports Card set is identified as a product/set, not as one individual
+  // player card. Requiring `player` here incorrectly held factory sets out of
+  // valuation even when the set name and year were known and the visual review
+  // confirmed the matching set design/card range. Manufacturer, set type, and
+  // card-range fields remain available as material/supporting evidence, but a
+  // missing player is not a defect for this item type.
+  const rule = isSportsCardSetTarget(category, input.itemType)
+    ? { ...baseRule, critical: ['setName', 'year'] }
+    : baseRule;
   const fields = rule.fields.map((field) => {
     let value = field.aliases.length ? firstText(details, field.aliases) : '';
     if (field.key === 'title') value = value || text(input.title);
