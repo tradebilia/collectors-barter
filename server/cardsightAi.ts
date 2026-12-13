@@ -86,6 +86,10 @@ function firstYear(details: JsonRecord): string {
   return /^\d{4}$/.test(value) ? value : '';
 }
 
+function normalizedReleaseYear(value: unknown): string {
+  return text(value).match(/^\d{4}/)?.[0] ?? '';
+}
+
 function isCardCategory(category: string): boolean {
   const normalized = normalize(category).replace(/ /g, '_');
   return normalized === 'sports_cards' || normalized === 'pokemon';
@@ -130,7 +134,7 @@ export function getCardsightApiKey(env: NodeJS.ProcessEnv = process.env): string
 }
 
 /** Builds one bounded exact-identity catalog request; it never performs image identification automatically. */
-export function buildCardsightCatalogQuery(input: CardsightLookupInput) {
+export function buildCardsightCatalogQuery(input: CardsightLookupInput, options: { includeYear?: boolean } = {}) {
   const identity = identityFromInput(input);
   const params = new URLSearchParams({ take: String(CATALOG_LIMIT) });
   if (identity.subject) params.set('name', identity.subject);
@@ -139,7 +143,7 @@ export function buildCardsightCatalogQuery(input: CardsightLookupInput) {
   // to a provider release (for example Pokémon Base Set → release Base), so do not
   // over-constrain the request to only one hierarchy level before candidate review.
   if (identity.setName) params.set('releaseName', identity.setName);
-  if (identity.year) params.set('year', identity.year);
+  if (options.includeYear !== false && identity.year) params.set('year', identity.year);
   if (identity.manufacturer) params.set('manufacturer', identity.manufacturer);
   return { identity, categorySupported: isCardCategory(input.category), path: `/catalog/cards?${params.toString()}`, catalogLimit: CATALOG_LIMIT };
 }
@@ -160,13 +164,13 @@ export function rankCardsightCatalogCandidates(input: CardsightLookupInput, card
     const nameMatch = Boolean(subject && cardSubject && subject === cardSubject);
     const setMatch = Boolean(setName && cardSetNames.some((cardSet) => setName === cardSet || setName.includes(cardSet) || cardSet.includes(setName)));
     const numberMatch = Boolean(cardNumber && cardNumberValue && cardNumber === cardNumberValue);
-    const yearMatch = Boolean(year && text(card.releaseYear) === year);
+    const yearMatch = Boolean(year && normalizedReleaseYear(card.releaseYear) === normalizedReleaseYear(year));
     let score = 0;
     if (nameMatch) { score += 8; matched.push('subject'); }
     if (setMatch) { score += 7; matched.push('set'); }
     if (numberMatch) { score += 8; matched.push('card number'); }
     if (yearMatch) { score += 3; matched.push('year'); }
-    const exactIdentity = Boolean(nameMatch && (cardNumber ? numberMatch : setMatch) && (setName ? setMatch : true));
+    const exactIdentity = Boolean(nameMatch && (cardNumber ? numberMatch : setMatch) && (setName ? setMatch : true) && (!year || yearMatch));
     return { card, score, exactIdentity, matched };
   }).sort((left, right) => right.score - left.score);
 }
@@ -429,26 +433,41 @@ export async function lookupCardsightAi(input: CardsightLookupInput) {
     return { status: 'error' as LookupStatus, request, candidates: [], selected: null, detail: null, parallel: null, sales: [], activeListings: [], population: null, messages: ['CARDSIGHT_API_KEY is not configured.'], raw: { catalog: null, detail: null, pricing: null, marketplace: null, population: null } };
   }
 
-  const catalog = await apiGet(request.path, apiKey);
+  let catalogRequest = request;
+  let catalog = await apiGet(catalogRequest.path, apiKey);
   if (catalog.error) {
     return { status: 'error' as LookupStatus, request, candidates: [], selected: null, detail: null, parallel: null, sales: [], activeListings: [], population: null, messages: [catalog.error], raw: { catalog: catalog.payload, detail: null, pricing: null, marketplace: null, population: null } };
+  }
+
+  const catalogMessages: string[] = [];
+  const canRetryWithoutProviderYear =
+    normalize(input.category).replace(/ /g, '_') === 'sports_cards' &&
+    /^\d{4}$/.test(request.identity.year) &&
+    asRecords(catalog.payload?.cards).length === 0;
+  if (canRetryWithoutProviderYear) {
+    catalogRequest = buildCardsightCatalogQuery(input, { includeYear: false });
+    catalog = await apiGet(catalogRequest.path, apiKey);
+    if (catalog.error) {
+      return { status: 'error' as LookupStatus, request: catalogRequest, candidates: [], selected: null, detail: null, parallel: null, sales: [], activeListings: [], population: null, messages: [catalog.error], raw: { catalog: catalog.payload, detail: null, pricing: null, marketplace: null, population: null } };
+    }
+    catalogMessages.push(`Cardsight.ai returned no catalog row for provider year ${request.identity.year}; retried without the year filter and applied normalized release-year matching.`);
   }
 
   const candidates = rankCardsightCatalogCandidates(input, asRecords(catalog.payload?.cards));
   const selected = candidates.find((candidate) => candidate.exactIdentity) ?? null;
   if (!selected) {
-    return { status: candidates.length ? 'review_required' as LookupStatus : 'not_found' as LookupStatus, request, candidates, selected: null, detail: null, parallel: null, sales: [], activeListings: [], population: null, messages: [candidates.length ? 'Catalog candidates were returned, but none passed the strict subject, set, and card-number identity gate. No pricing or population lookup was requested.' : 'No Cardsight.ai catalog candidate was returned for this listing identity.'], raw: { catalog: catalog.payload, detail: null, pricing: null, marketplace: null, population: null } };
+    return { status: candidates.length ? 'review_required' as LookupStatus : 'not_found' as LookupStatus, request: catalogRequest, candidates, selected: null, detail: null, parallel: null, sales: [], activeListings: [], population: null, messages: [...catalogMessages, candidates.length ? 'Catalog candidates were returned, but none passed the strict subject, set, card-number, and release-year identity gate. No pricing or population lookup was requested.' : 'No Cardsight.ai catalog candidate was returned for this listing identity.'], raw: { catalog: catalog.payload, detail: null, pricing: null, marketplace: null, population: null } };
   }
 
   const cardId = text(selected.card.id);
   const detail = cardId ? await apiGet(`/catalog/cards/${encodeURIComponent(cardId)}`, apiKey) : { status: 0, payload: null, error: 'The matched catalog candidate did not include a card ID.' };
   if (detail.error || !detail.payload) {
-    return { status: 'partial' as LookupStatus, request, candidates, selected, detail: null, parallel: null, sales: [], activeListings: [], population: null, messages: [`Card-detail request: ${detail.error ?? 'No detail payload returned.'}`], raw: { catalog: catalog.payload, detail: detail.payload, pricing: null, marketplace: null, population: null } };
+    return { status: 'partial' as LookupStatus, request: catalogRequest, candidates, selected, detail: null, parallel: null, sales: [], activeListings: [], population: null, messages: [...catalogMessages, `Card-detail request: ${detail.error ?? 'No detail payload returned.'}`], raw: { catalog: catalog.payload, detail: detail.payload, pricing: null, marketplace: null, population: null } };
   }
 
   const parallel = selectCardsightParallel(detail.payload, request.identity.variant);
   if (parallel.status === 'review_required') {
-    return { status: 'review_required' as LookupStatus, request, candidates, selected, detail: detail.payload, parallel, sales: [], activeListings: [], population: null, messages: [`The listing specifies variant / parallel “${request.identity.variant}”, but it did not resolve to a Cardsight.ai parallel. No price, active-market, or population data was requested.`], raw: { catalog: catalog.payload, detail: detail.payload, pricing: null, marketplace: null, population: null } };
+    return { status: 'review_required' as LookupStatus, request: catalogRequest, candidates, selected, detail: detail.payload, parallel, sales: [], activeListings: [], population: null, messages: [...catalogMessages, `The listing specifies variant / parallel “${catalogRequest.identity.variant}”, but it did not resolve to a Cardsight.ai parallel. No price, active-market, or population data was requested.`], raw: { catalog: catalog.payload, detail: detail.payload, pricing: null, marketplace: null, population: null } };
   }
 
   const parallelParams = buildCardsightPricingParams(null);
@@ -507,7 +526,7 @@ export async function lookupCardsightAi(input: CardsightLookupInput) {
 
   return {
     status: pricing.error && pricingTimeseries.error && marketplace.error && marketplaceExact.error && population.error ? 'partial' as LookupStatus : 'success' as LookupStatus,
-    request,
+    request: catalogRequest,
     candidates,
     selected,
     detail: detail.payload,
@@ -520,7 +539,7 @@ export async function lookupCardsightAi(input: CardsightLookupInput) {
     marketplaceDetails: marketplace.payload,
     marketplaceExactDetails: marketplaceExact.payload,
     populationDetails: population.payload,
-    messages,
+    messages: [...catalogMessages, ...messages],
     raw: { catalog: catalog.payload, detail: detail.payload, pricing: pricing.payload, pricingTimeseries: pricingTimeseries.payload, marketplace: marketplace.payload, marketplaceExact: marketplaceExact.payload, population: population.payload },
     diagnostics: { pricingStatus: pricing.status, pricingTimeseriesStatus: pricingTimeseries.status, marketplaceStatus: marketplace.status, marketplaceExactStatus: marketplaceExact.status, populationStatus: population.status, pricingLimit: PRICING_LIMIT, marketplaceLimit: MARKETPLACE_LIMIT, pricingPeriods: PRICING_PERIODS },
   };

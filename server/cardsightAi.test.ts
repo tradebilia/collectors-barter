@@ -47,6 +47,30 @@ describe('Cardsight.ai Test AI adapter', () => {
     expect(query.path).toContain('year=1989');
   });
 
+  it('supports the bounded year-omitted retry used when Cardsight catalogs a season as 1986-87', () => {
+    const target = {
+      title: '1986 Fleer Michael Jordan Rookie PSA 10',
+      category: 'sports_cards',
+      grade: '10.00',
+      certificationCompany: 'PSA',
+      itemDetails: JSON.stringify({ year: '1986', manufacturer: 'Fleer', player: 'Michael Jordan', setName: 'Fleer', cardNumber: '57' }),
+    };
+    expect(buildCardsightCatalogQuery(target).path).toContain('year=1986');
+    expect(buildCardsightCatalogQuery(target, { includeYear: false }).path).not.toContain('year=1986');
+    expect(rankCardsightCatalogCandidates(target, [{ id: 'mj-1986', name: 'Michael Jordan', releaseName: 'Fleer', releaseYear: '1986-87', number: '57' }])[0]).toMatchObject({ exactIdentity: true, matched: expect.arrayContaining(['year']) });
+  });
+
+  it('does not treat a different release year as an exact catalog identity after the fallback', () => {
+    const target = {
+      title: '1986 Fleer Michael Jordan Rookie PSA 10',
+      category: 'sports_cards',
+      itemDetails: JSON.stringify({ year: '1986', player: 'Michael Jordan', setName: 'Fleer', cardNumber: '57' }),
+    };
+    const ranked = rankCardsightCatalogCandidates(target, [{ id: 'mj-2006', name: 'Michael Jordan', releaseName: 'Fleer', releaseYear: '2006-07', number: '57' }]);
+    expect(ranked[0]).toMatchObject({ exactIdentity: false });
+    expect(ranked[0]?.matched).not.toContain('year');
+  });
+
   it('uses Cardsight release identity for a year-prefixed sports-card set so pricing can use the returned catalog UUID', () => {
     const query = buildCardsightCatalogQuery(gradedSportsCard);
     expect(query.identity.setName).toBe('Upper Deck');
