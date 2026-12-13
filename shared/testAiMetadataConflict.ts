@@ -850,7 +850,7 @@ export function findMaterialMetadataConflicts(
     const sportsCardSeasonMatch = category === 'sports_cards'
       && (field === 'year' || field === 'releaseYear')
       && sportsCardSeasonYearMatch(
-        firstValue(target, 'sport') || firstValue(targetDetails(targetMetadata), 'sport'),
+        firstValue(target, 'sport') || firstValue(targetDetails(targetMetadata), 'sport') || metadataValue(targetMetadata, 'sport'),
         targetValue,
         `${candidateTitle} ${directCandidateValue}`,
       );

@@ -170,6 +170,27 @@ describe('Sold-Comps API key validation', () => {
     expect(result.excluded.map((entry) => entry.reasons.join(' ')).join(' ')).toMatch(/platform|lot/i);
   });
 
+  it('keeps an eBay Active Hockey season-range candidate eligible before visual review', () => {
+    const targetMetadata = 'title=1987 Hockey card; category=sports_cards; itemType=single_card; sport=Hockey; fullItemDetails={"year":"1987","manufacturer":"O-Pee-Chee"}';
+    const result = assessSoldCompsPreVisionCandidates({
+      category: 'sports_cards',
+      targetMetadata,
+      ignoreSubjectiveConditionDifferences: true,
+      listings: [{
+        title: '1986-87 O-Pee-Chee Hockey Unopened 48-Pack Wax Box',
+        year: '1986',
+        itemSpecifics: [
+          { name: 'Year', value: '1986' },
+          { name: 'Sport', value: 'Hockey' },
+          { name: 'Manufacturer', value: 'O-Pee-Chee' },
+        ],
+      }],
+    });
+
+    expect(result.excluded).toHaveLength(0);
+    expect(result.eligible).toHaveLength(1);
+  });
+
   it('keeps Vintage Toys Vehicle Type-only mismatches eligible for visual review', () => {
     const targetMetadata = `title=Batman Animated Series Batmobile; category=vintage_toys; itemType=vehicle; fullItemDetails=${JSON.stringify({
       vehicleName: 'Batmobile', vehicleType: 'Car', brand: 'Kenner', year: '1992',
