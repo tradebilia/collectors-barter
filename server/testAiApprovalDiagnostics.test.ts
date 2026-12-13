@@ -9,7 +9,8 @@ vi.mock('./db', () => ({ requireDb: forbidden.db, getDb: forbidden.db }));
 vi.mock('./_core/llm', () => ({ invokeLLM: forbidden.provider }));
 
 import { sealSoldCompsFinalVisualListings } from './testAIRouter';
-import { createServerFinalIdentityApproval, FINAL_VISUAL_ACCEPTANCE_POLICY } from './testAiCanonicalObservation';
+import { createServerFinalIdentityApproval, FINAL_VISUAL_ACCEPTANCE_POLICY, getVerifiedIdentityApproval,
+  transferVerifiedIdentityApproval, verifyCanonicalObservation } from './testAiCanonicalObservation';
 import { buildVisualTargetMetadata, type VisualEvidence, type VisualSourceReview } from './testAiVisualSourceFilter';
 import { normalizeAnalysisMarketSales } from './testAiMarketEvidence';
 import { buildMarketProfile, type ComparableTarget, type MarketSale } from './testAiComparableEngine';
@@ -219,6 +220,31 @@ describe('server final approval diagnostics preserve the actual deciding visual 
     expect(comparable.valuationUse?.sourceAdmission.normalizationEligible).toBe(true);
     expect(profile.primaryValue).toBe(125);
     expect(decision.label).toBe('USED IN VALUATION');
+  });
+
+  it.each<Partial<MarketSale>>([
+    {}, { listingType: 'sold' }, { sourceEndpoint: 'pricing' }, { listingType: 'sold', sourceEndpoint: 'pricing' },
+  ])('preserves every signed optional source fact through private approval transfer: %j', fields => {
+    const { sealed, normalized, profile, comparable } = sealAndAnalyze(matchedSale(fields));
+    expect(sealed.identityApproval).toBeDefined();
+    expect(normalized.listingType).toBe(fields.listingType);
+    expect(normalized.sourceEndpoint).toBe(fields.sourceEndpoint);
+    expect(getVerifiedIdentityApproval(normalized, target, image)).not.toBeNull();
+    expect(comparable.valuationUse?.identityAdmission.serverFinalApprovalVerified).toBe(true);
+    expect(comparable.valuationUse?.identityAdmission.blockerCodes).toEqual([]);
+    expect(profile.primaryValue).toBe(125);
+
+    const verified = verifyCanonicalObservation(sealed, { now, signingKey });
+    expect(verified.verified).toBe(true);
+    if (!verified.verified) throw new Error('Signed fixture must verify');
+    expect(transferVerifiedIdentityApproval(verified.sale, { ...verified.sale, listingType: 'active' })).toBe(false);
+    expect(transferVerifiedIdentityApproval(verified.sale, { ...verified.sale, sourceEndpoint: 'marketplace' })).toBe(false);
+    // Transport overlays cannot supply new authority or replace signed facts.
+    const [overlaid] = normalizeAnalysisMarketSales([{ ...sealed, listingType: 'active', sourceEndpoint: 'marketplace' }], now,
+      { target, signingKey });
+    expect(overlaid.listingType).toBe(fields.listingType);
+    expect(overlaid.sourceEndpoint).toBe(fields.sourceEndpoint);
+    expect(getVerifiedIdentityApproval(overlaid, target, image)).not.toBeNull();
   });
 
   it('retains the legacy approval policy grading safeguard', () => {

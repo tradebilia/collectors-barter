@@ -388,6 +388,10 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
     originMarketplace: safeText(trustedInput.originMarketplace, 160),
     sourceId: verification.verified ? sourceId || null : null,
     sourceAdapter: verification.verified ? (trustedInput.sourceAdapter ?? sourceId ?? null) : null,
+    // These optional fields are signed facts, not display-only metadata.
+    // Dropping either invalidates private approval transfer to this successor.
+    ...(verification.verified && trustedInput.sourceEndpoint ? { sourceEndpoint: trustedInput.sourceEndpoint } : {}),
+    ...(verification.verified && trustedInput.listingType ? { listingType: trustedInput.listingType } : {}),
     sourceLabel: verification.verified
       ? safeText(trustedInput.sourceLabel, 160)
       : mercariSourceIdentityMissing

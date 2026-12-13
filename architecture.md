@@ -10,6 +10,8 @@ The application uses React 19 and Vite in `client`, Express and tRPC in `server`
 
 Source routes carry the decision and execution receipt to display rows. Completed-sale adapters add the decision to signed canonical facts when present, preserving legacy payload hashes when absent. The canonical verifier reconstructs trusted facts, market normalization uses those trusted facts, and comparable scoring uses the structured decision without reparsing visual-difference prose. Signing and verification continue to enforce existing source, target, transaction, price, currency, recency, and provenance rules.
 
+The normalized successor must retain optional signed source facts, including `listingType` and `sourceEndpoint`, from the verified reconstruction. Private approval transfers only when the successor still matches the signed facts; public approval fields and browser overlays never substitute for that authority.
+
 The visual comparison component shows the final visual decision above its existing differences. Current-market admission and the final destination card share the same structured enum. A match is not permission to bypass separate deterministic metadata or financial blockers; inconclusive remains held for review.
 
 ## Verification

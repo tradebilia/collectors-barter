@@ -1,0 +1,98 @@
+{
+  "capture": {
+    "capturedAt": "2026-12-13T01:54:01.242Z",
+    "inventoryItemId": 1290017,
+    "source": "sold_comps",
+    "screenshotRank": 18,
+    "rerunRank": 8,
+    "metadataMatchScore": 75,
+    "populationSize": 233,
+    "observedFailure": "Source signed approval present; sourceAdmission verified and normalizationEligible=true; final identityAdmission REQUIRED_APPROVAL_MISSING and authoritativeSaleCount=0.",
+    "privacy": "No credentials or production signed tokens retained. Seller details omitted. Tests use only mocked external responses and block database access."
+  },
+  "target": {
+    "title": "1985 Topps Traded Set",
+    "category": "sports_cards",
+    "itemType": "card_set",
+    "grade": null,
+    "condition": "mint",
+    "certificationCompany": null,
+    "itemDetails": {
+      "manufacturer": "Topps",
+      "numberOfCardsInSet": "132",
+      "quantity": "1",
+      "setName": "Topps Traded Set",
+      "setType": "Factory Set",
+      "shippingAvailable": "local_only",
+      "sport": "Baseball",
+      "year": "1985"
+    }
+  },
+  "targetImage": "https://media.tradebilia.com/new/listings/120003/1789088344860-43231802fbe94f7bba3dd9e6c188c661-185-topps-traded-set-1.png",
+  "statedTradeValue": 250,
+  "provider": {
+    "bestOfferAccepted": false,
+    "bidCount": null,
+    "buyItNowPrice": null,
+    "buyingFormat": "buyItNow",
+    "categoryId": null,
+    "condition": "Brand New",
+    "conditionId": 1000,
+    "endedAt": "2026-10-31",
+    "epid": null,
+    "fullResThumbnailUrl": "https://i.ebayimg.com/images/g/XooAAeSwoL5qxlBp/s-l1600.jpg",
+    "itemId": "860019489365",
+    "itemLocation": "United States",
+    "listingType": "sold",
+    "scrapedAt": "2026-12-13T01:53:24.839Z",
+    "shippingCurrency": "USD",
+    "shippingPrice": "7.00",
+    "shippingType": "paid",
+    "soldCurrency": "USD",
+    "soldPrice": "44.99",
+    "soldPriceMax": null,
+    "thumbnailUrl": "https://i.ebayimg.com/images/g/XooAAeSwoL5qxlBp/s-l140.jpg",
+    "title": "1985 Topps Traded Baseball Factory Sealed Set 1-T thru 132-T Unopened",
+    "totalPrice": "51.99",
+    "url": "https://www.ebay.com/itm/860019489365?nordt=true"
+  },
+  "review": {
+    "verdict": "match",
+    "confidence": "high",
+    "finalDecision": "match",
+    "rationale": "Both images show a purple Topps 1985 Baseball “Traded” Series factory-set box, with the identifying card-number range 1-T through 132-T. The candidate is a multi-card set in a box, not an individual card, and the visible set identity agrees with the target. Neither image shows a grading slab or label. Differences in viewing angle and box condition are presentation differences; the target reads “PICTURE CARD” while the candidate reads “PICTURE CARDS,” a wording variation that does not conflict with the otherwise matching set identity.",
+    "visualDifferences": [
+      {
+        "field": "packaging",
+        "targetObservation": "Purple box shown mostly from the front, with some wear along its upper edge.",
+        "candidateObservation": "The same purple box is shown from a lower, angled view, with visible wear and tape across the top.",
+        "impact": "Presentation and condition difference; set identity is unchanged."
+      },
+      {
+        "field": "packaging text",
+        "targetObservation": "The front reads “PICTURE CARD.”",
+        "candidateObservation": "The visible box faces read “PICTURE CARDS.”",
+        "impact": "Soft wording variation; the year, “Traded” Series, and 1-T through 132-T range agree."
+      }
+    ],
+    "visualEvidence": {
+      "artworkMatches": true,
+      "backingCardMatches": false,
+      "characterMatches": false,
+      "dateMatches": true,
+      "denominationMatches": false,
+      "gradeMatches": false,
+      "graderVisible": false,
+      "gradingLabelVisible": false,
+      "identityMatches": true,
+      "mintMarkMatches": false,
+      "numericGradeVisible": false,
+      "rawOrLooseVisible": true,
+      "setDesignMatches": true,
+      "setIdentityMatches": true,
+      "silhouetteMatches": true,
+      "slabVisible": false,
+      "varietyMatches": true
+    }
+  }
+}
