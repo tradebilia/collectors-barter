@@ -5,7 +5,7 @@ import { diagnoseVisualResponse } from "../shared/testAiVisualFailure";
 import { runVisualReviewWindow } from "./testAiVisualReviewScheduler";
 import { coinDenominationObservations, isUsCoinDenominationCountry, isUsCoinHalfDollarDenomination, isUsCoinOneCentDenomination, US_COIN_CENT_TITLE_PATTERN, usCoinCentTitleValues, usCoinCentTitleValue } from "../shared/testAiCoinDenomination";
 import { candidateImageReferences } from "../shared/testAiCandidateImages";
-import { autographAuthenticationCompaniesEquivalent, findMaterialMetadataConflicts, metadataConflictReviewReason, mexicanCoinOneOnzaEquivalent, usCoinOneDollarEquivalent, videoGamePlatformComparable, videoGamePlatformFromTitle, vintageToyFranchiseConflictIsBenign } from "../shared/testAiMetadataConflict";
+import { autographAuthenticationCompaniesEquivalent, findMaterialMetadataConflicts, metadataConflictReviewReason, mexicanCoinOneOnzaEquivalent, sportsCardSeasonYearMatch, usCoinOneDollarEquivalent, videoGamePlatformComparable, videoGamePlatformFromTitle, vintageToyFranchiseConflictIsBenign } from "../shared/testAiMetadataConflict";
 import { AUTOGRAPH_AUTHENTICATORS, findAutographAuthenticatorInText, normalizeAutographAuthenticator } from "../shared/testAiAutographAuthentication";
 import { buildSoldReviewBudget } from "../shared/testAiSalesEvidencePolicy";
 import {
@@ -3049,7 +3049,7 @@ function sportsCardTitleSetType(title: string): string {
 }
 function sportsCardTitleFactorySealed(title: string): 'yes' | 'no' | '' {
   if (/\b(?:opened|unsealed|tape\s+removed|broken\s+seal)\b/i.test(title)) return 'no';
-  return /\b(?:factory\s+sealed|sealed|unopened|tape\s+intact)\b/i.test(title) ? 'yes' : '';
+  return /\b(?:factory\s+sealed|sealed|tape\s+intact)\b/i.test(title) ? 'yes' : '';
 }
 const DISNEY_PINS_CHARACTER_STOP_WORDS = /^(?:disney|parks|easter|christmas|halloween|holiday|limited|exclusive|open|edition|single|trading|pin|pins|set|collection|series|portrait|portraits|black|white|red|blue|green|yellow|pink|purple|orange|\d{4})$/i;
 /** Extract a character pair from the candidate title without borrowing target metadata. */
@@ -3297,8 +3297,11 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
 			}
 			if (/^(?:sealed|factorySealed|sealedStatus|unopened|unopenedProduct)$/i.test(key)) {
 				if (/\b(?:unsealed|opened|open\s+box)\b/i.test(title)) return "No (inferred from title)";
-				if (/\b(?:factory\s+sealed|sealed|unopened)\b/i.test(title) && !/\bunsealed\b/i.test(title)) return "Yes (inferred from title)";
-				if (category === 'sports_cards' && sportsCardTitleFactorySealed(title) === 'yes') return "Yes (inferred from title)";
+				if (category === 'sports_cards') {
+					const sportsSealState = sportsCardTitleFactorySealed(title);
+					return sportsSealState === 'yes' ? "Yes (inferred from title)" : "Unknown";
+				}
+                if (category !== 'sports_cards' && /\b(?:factory\s+sealed|sealed|unopened)\b/i.test(title) && !/\bunsealed\b/i.test(title)) return "Yes (inferred from title)";
 				return "Unknown";
 			}
 		if (category !== "pokemon" && /^(?:packagingType|packaging|form|saleForm)$/i.test(key)) {
@@ -4240,7 +4243,9 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
     }
     if(category==='comics' && component==='comicTitle' && comicStructuredTitleContradicts(target,canonicalCandidateTitle(listing))) titleValue=canonicalCandidateTitle(listing);
     if(category==='stamps' && component==='setName' && stampSetStructuredTitleContradicts(target,canonicalCandidateTitle(listing))) titleValue=canonicalCandidateTitle(listing);
-    const structuredStatus=ownerCompare(target,candidate);
+    let structuredStatus=ownerCompare(target,candidate);
+    if (category === 'sports_cards' && component === 'sport'
+      && sportsCardSportComparable(target) === sportsCardSportComparable(candidate)) structuredStatus = 'match';
     if (category==='disney_pins' && awards.some(award=>award.source==='structured') && (observations.length || component==='year')) structured=true;
     let titleStatus=ownerCompare(target,titleValue ?? '');
     if (category==='disney_pins' && awards.some(award=>award.source==='title') && structuredStatus!=='different') {
@@ -4314,7 +4319,19 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
       if(conflicts.length) status='different';
       else if(readPokemonCardNumbersFromTitle(canonicalCandidateTitle(listing)).ambiguous) status='unknown';
     }
+    if (category === 'sports_cards' && component === 'sport'
+      && sportsCardSportComparable(target) === sportsCardSportComparable(candidate)) status = 'match';
     if(originalAssessment) status=originalAssessment.status;
+    if (category === 'sports_cards' && component === 'year') {
+      const targetSport = String(firstMeaningfulValue(targetDetails.sport, metadataValue(targetMetadata, 'sport')) ?? '');
+      const seasonRange = canonicalCandidateTitle(listing).match(/\b(?:18|19|20)\d{2}\s*(?:[-/–—]|to)\s*(?:18|19|20)?\d{2}\b/i)?.[0];
+      if (seasonRange && sportsCardSeasonYearMatch(targetSport, target, canonicalCandidateTitle(listing))) {
+        titleValue = `${seasonRange} (detected in title)`;
+        status = 'soft_difference';
+      }
+    }
+    if (category === 'sports_cards' && normalizedFieldKey(row.fieldKey ?? row.targetField) === 'sport'
+      && sportsCardSportComparable(target) === sportsCardSportComparable(candidate)) status = 'match';
     // Original Art uses artist and comic title as its core identity. Issue
     // number differences remain visible in the comparison table, but are a
     // soft relevance difference rather than a hard identity conflict.
@@ -4878,6 +4895,10 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
         && stampPair.targetPair && row.candidateValue === 'Unknown' && row.titleDerivedValue === 'Unknown') {
         return { ...row, status: 'unknown' as const };
       }
+      if (category === 'sports_cards' && normalizedFieldKey(row.fieldKey ?? row.targetField) === 'sport'
+        && /\bhockey\b/i.test(row.targetValue) && /\bhockey\b/i.test(row.candidateValue)) {
+        return { ...row, status: 'match' as const };
+      }
       if (category === 'stamps' && /^hingeStatus$/i.test(row.fieldKey ?? '')
         && row.titleDerivedStatus === 'match') {
         const award = (comparisonListing.metadataScoreAwards ?? []).find(item => item.field === 'hingeStatus' && item.awardedPoints > 0);
@@ -5174,8 +5195,10 @@ function universalCandidateConflict(targetMetadata: string, candidate: Normalize
   if (graderConflict) return graderConflict;
   const gradeConflict = universalGradeConflict(targetMetadata, candidate);
   if (gradeConflict) return gradeConflict;
-  const targetSealed = sealedState(target);
-  const candidateSealed = candidateSealedState(candidate);
+  const sportsCardUnopenedProduct = normalizedChoice(metadataValue(targetMetadata, "category")) === "sports_cards"
+    && targetProductForm(targetMetadata) === "unopened_product";
+  const targetSealed = sportsCardUnopenedProduct ? "unknown" : sealedState(target);
+  const candidateSealed = sportsCardUnopenedProduct ? "unknown" : candidateSealedState(candidate);
   if (targetSealed !== "unknown" && candidateSealed !== "unknown" && targetSealed !== candidateSealed) {
     return `Material sealed state differs: target is explicitly ${targetSealed === "yes" ? "sealed" : "not sealed"}, but the candidate explicitly declares the opposite.`;
   }
@@ -5850,7 +5873,7 @@ function sportsCardUnopenedProductConflict(targetMetadata: string, listing: Visu
 
   const targetSealed = sportsCardUnopenedState(targetDetails.factorySealed);
   const candidateSealed = sportsCardUnopenedState(candidateDetails.factorySealed ?? candidateDetails.sealedStatus ?? listing.factorySealed)
-    ?? (/\b(?:opened|open\s+box|unsealed|resealed|box\s+break|pack\s+break|loose\s+pack|empty\s+box|searched\s+pack)\b/i.test(title) ? "no" : /\b(?:factory\s+sealed|unopened|original\s+shrink|wax\s+sealed)\b/i.test(title) ? "yes" : null);
+    ?? (/\b(?:opened|open\s+box|unsealed|resealed|box\s+break|pack\s+break|loose\s+pack|empty\s+box|searched\s+pack)\b/i.test(title) ? "no" : /\b(?:factory\s+sealed|original\s+shrink|wax\s+sealed)\b/i.test(title) ? "yes" : null);
   if (targetSealed && candidateSealed && targetSealed !== candidateSealed) {
     return `Sports Cards / Unopened Product filter: sealed status differs; target is ${targetSealed === "yes" ? "factory sealed" : "not factory sealed"}, but the candidate explicitly declares ${candidateSealed === "yes" ? "sealed" : "opened or unsealed"}.`;
   }
@@ -10149,6 +10172,13 @@ function sportsCardText(value: unknown): string {
   return normalizedChoice(value).replace(/_/g, ' ');
 }
 
+function sportsCardSportComparable(value: unknown): string {
+  const normalized = sportsCardText(value);
+  if (/^(?:ice )?hockey$/.test(normalized) || normalized === 'nhl') return 'hockey';
+  if (/^(?:basketball|nba)$/.test(normalized)) return 'basketball';
+  return normalized;
+}
+
 function sportsCardManufacturerComparable(value: unknown): string {
   const normalized = sportsCardText(value).replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
   if (/^(?:ud|upper deck|upperdeck)$/.test(normalized)) return 'upper deck';
@@ -10537,7 +10567,7 @@ export function sportsCardSetVisualScore(listing: VisualSourceCandidate, targetM
 
   const sport = firstMeaningfulValue(targetDetails.sport);
   const candidateSport = firstMeaningfulValue(candidate.details.sport, candidate.sport);
-  add('sport', 5, sport ? candidateSport && sportsCardText(candidateSport) !== sportsCardText(sport) ? false : sportsCardTextEvidenceMatches(sport, candidate) : null);
+  add('sport', 5, sport ? candidateSport && sportsCardSportComparable(candidateSport) !== sportsCardSportComparable(sport) ? false : sportsCardTextEvidenceMatches(sport, candidate) : null);
   return { score, matched, unknown, awards };
 }
 
@@ -10624,7 +10654,7 @@ export function sportsCardUnopenedVisualScore(listing: VisualSourceCandidate, ta
   const targetSealed = sportsCardUnopenedState(targetDetails.factorySealed);
   const explicitSealed = sportsCardUnopenedState(candidateDetails.factorySealed ?? candidateDetails.sealedStatus ?? candidate.factorySealed);
   const candidateSealed = explicitSealed
-    ?? (/\b(?:factory\s+sealed|unopened|original\s+shrink|wax\s+sealed)\b/i.test(candidate.title) ? 'yes' : /\b(?:opened|open\s+box|unsealed|resealed)\b/i.test(candidate.title) ? 'no' : null);
+    ?? (/\b(?:factory\s+sealed|original\s+shrink|wax\s+sealed)\b/i.test(candidate.title) ? 'yes' : /\b(?:opened|open\s+box|unsealed|resealed)\b/i.test(candidate.title) ? 'no' : null);
   add('factorySealed', 5, scoreMatch(targetSealed ? (candidateSealed ? candidateSealed === targetSealed : null) : null, { value: candidateSealed || '', source: explicitSealed ? 'structured' : 'title', field: 'factorySealed' }));
   const targetFasc = sportsCardUnopenedState(targetDetails.fromASealedCase);
   const explicitFasc = sportsCardUnopenedState(candidateDetails.fromASealedCase ?? candidate.fromASealedCase);

@@ -341,7 +341,7 @@ function sportsCardSeasonYears(value: string): number[] {
   return [...new Set(years)];
 }
 
-function sportsCardSeasonYearMatch(targetSport: string, targetYear: string, candidateText: string): boolean {
+export function sportsCardSeasonYearMatch(targetSport: string, targetYear: string, candidateText: string): boolean {
   if (!/^(?:basketball|hockey)$/i.test(key(targetSport)) || !/^\s*(?:18|19|20)\d{2}\s*$/.test(targetYear)) return false;
   return sportsCardSeasonYears(candidateText).includes(Number(targetYear.trim()));
 }
@@ -352,6 +352,14 @@ function sportsCardSeasonSportContext(targetMetadata: string, candidateTitle: st
   const targetTitleSport = targetTitle.match(/\b(basketball|hockey)\b/i)?.[1];
   if (targetTitleSport) return targetTitleSport;
   return candidateTitle.match(/\b(basketball|hockey)\b/i)?.[1] ?? '';
+}
+
+/** Marketplace sport labels that name the same Sports Card sport. */
+function sportsCardSportComparable(value: unknown): string {
+  const normalized = key(value);
+  if (/^(?:ice )?hockey$/.test(normalized) || normalized === 'nhl') return 'hockey';
+  if (/^(?:basketball|nba)$/.test(normalized)) return 'basketball';
+  return compact(value);
 }
 
 function normalizeCategory(value: string): string {
@@ -850,6 +858,8 @@ export function findMaterialMetadataConflicts(
       && videoGamePlatformComparable(targetValue) === videoGamePlatformComparable(directCandidateValue)) continue;
     if (category === 'comics' && field === 'publisher'
       && comicPublisherComparable(targetValue) === comicPublisherComparable(directCandidateValue)) continue;
+    if (category === 'sports_cards' && field === 'sport'
+      && sportsCardSportComparable(targetValue) === sportsCardSportComparable(directCandidateValue)) continue;
     const sportsCardSetAlias = category === 'sports_cards' && ['series', 'setName'].includes(field);
     const sportsCardSetTarget = sportsCardSetAlias
       && (normalizeCategory(String(target.itemType ?? '')) === 'set'

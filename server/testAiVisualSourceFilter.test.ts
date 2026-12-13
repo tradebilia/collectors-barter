@@ -6800,4 +6800,25 @@ describe("Stage 1 safe visual confirmation", () => {
     expect(result.contextListings?.some((listing) => String(listing.title).includes('Godfather'))).toBe(true);
     expect(mockedInvokeLLM).toHaveBeenCalledTimes(1);
   });
+  it('keeps 1986-87 Hockey Unopened Product eligible for visual review against target year 1987', async () => {
+    const target = buildVisualTargetMetadata({
+      title: '1987 O-Pee-Chee Hockey box', category: 'sports_cards', itemType: 'unopened_product',
+      fullItemDetails: { year: '1987', sport: 'Hockey', manufacturer: 'O-Pee-Chee', productName: 'Wax Box', productFormat: 'Box', productType: 'Box', factorySealed: 'No' },
+    });
+    const candidate = {
+      title: '1986-87 O-Pee-Chee Hockey Unopened 48-Pack Wax Box', year: '1986', sport: 'Ice Hockey',
+      imageUrl: 'https://example.com/hockey-box.jpg', itemDetails: { sport: 'Ice Hockey', manufacturer: 'O-Pee-Chee', productName: 'Wax Box', productFormat: 'Box', productType: 'Box' },
+      itemSpecifics: [{ name: 'Year', value: '1986' }, { name: 'Sport', value: 'Ice Hockey' }, { name: 'Manufacturer', value: 'O-Pee-Chee' }],
+    };
+    const rows = buildMetadataFieldComparisons(target, candidate);
+    expect(rows.find(row => row.fieldKey === 'year')).toMatchObject({ status: 'soft_difference', titleDerivedValue: '1986-87 (detected in title)' });
+    expect(rows.find(row => row.fieldKey === 'factorySealed')).toMatchObject({ candidateValue: 'Unknown', status: 'unknown' });
+    expect(rows.find(row => row.fieldKey === 'sport')).toMatchObject({ targetValue: 'Hockey', candidateValue: 'Ice Hockey', status: 'match' });
+    expect(findMaterialMetadataConflicts(target, candidate)).toEqual([]);
+    mockedInvokeLLM.mockResolvedValue(structuredVisualResponse({ reviews: [{ candidateIndex: 0, verdict: 'match', confidence: 'high', rationale: 'Same O-Pee-Chee Hockey box.', visualEvidence: { identityMatches: true, artworkMatches: true, rawOrLooseVisible: false } }] }) as any);
+    const result = await filterVisualSourceCandidates({ sourceRole: 'marketplace', sourceLabel: 'eBay Active Hockey', targetImageUrl: 'https://example.com/target-hockey.jpg', targetMetadata: target, listings: [candidate] });
+    expect(result.listings).toHaveLength(1);
+    expect(result.listings[0].visualReviewStatus).not.toBe('not_reviewed');
+    expect(mockedInvokeLLM).toHaveBeenCalledTimes(1);
+  });
 });

@@ -322,14 +322,15 @@ export function filterTestAiListingsByYear<T extends { title?: string }>(listing
 }
 
 function normalizeSport(value: string): string {
-  return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const normalized = value.trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  return normalized === 'ice hockey' || normalized === 'nhl' ? 'hockey' : normalized;
 }
 
 const SPORT_TOKENS: Record<string, string[]> = {
   baseball: ['baseball', 'mlb'],
   basketball: ['basketball', 'nba'],
   football: ['football', 'nfl', 'afl'],
-  hockey: ['hockey', 'nhl'],
+  hockey: ['hockey', 'ice hockey', 'nhl'],
   soccer: ['soccer', 'fifa'],
   golf: ['golf', 'pga'],
   tennis: ['tennis', 'atp', 'wta'],
