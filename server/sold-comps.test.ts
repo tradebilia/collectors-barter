@@ -149,7 +149,7 @@ describe('Sold-Comps API key validation', () => {
       .toMatchObject({ platform: 'NES', packaging: 'CIB' });
   });
 
-  it('excludes explicit platform conflicts, lots, and high-value outliers before visual review', () => {
+  it('excludes explicit platform conflicts and lots before visual review', () => {
     const targetMetadata = 'title=Resident Evil 2; category=video_games; itemType=single_item; grade=unknown; certificationCompany=unknown; fullItemDetails={"platform":"PS1","edition":"Standard"}';
     const result = assessSoldCompsPreVisionCandidates({
       category: 'video_games',
@@ -164,10 +164,10 @@ describe('Sold-Comps API key validation', () => {
       ],
     });
 
-    expect(result.eligible).toHaveLength(1);
-    expect(result.eligible[0].soldPrice).toBe(6_000);
-    expect(result.excluded).toHaveLength(3);
-    expect(result.excluded.map((entry) => entry.reasons.join(' ')).join(' ')).toMatch(/platform|lot|25%|250%/i);
+    expect(result.eligible).toHaveLength(2);
+    expect(result.eligible.map((entry) => entry.soldPrice)).toEqual([1_000, 6_000]);
+    expect(result.excluded).toHaveLength(2);
+    expect(result.excluded.map((entry) => entry.reasons.join(' ')).join(' ')).toMatch(/platform|lot/i);
   });
 
   it('keeps Vintage Toys Vehicle Type-only mismatches eligible for visual review', () => {
@@ -894,26 +894,27 @@ describe('Sold-Comps API key validation', () => {
     expect(metadataSource).toContain("['condition', 'mediaCondition']");
   });
 
-  it('accepts sold comps exactly at 25% and 250% when the stated value is above $10,000', () => {
-    expect(evaluateSoldCompPriceSafety(20_000, 5_000)).toMatchObject({ applies: true, status: 'accepted', minimumAcceptedPrice: 5_000, maximumAcceptedPrice: 50_000 });
-    expect(evaluateSoldCompPriceSafety(20_000, 50_000)).toMatchObject({ applies: true, status: 'accepted', minimumAcceptedPrice: 5_000, maximumAcceptedPrice: 50_000 });
+  it('applies the high-value price gate only to eBay Active and Mercari', () => {
+    expect(evaluateSoldCompPriceSafety(20_000, 50_001, { sourceId: 'ebay_active' })).toMatchObject({ applies: true, status: 'too_high' });
+    expect(evaluateSoldCompPriceSafety(20_000, 4_999, { sourceId: 'mercari_sold_comps' })).toMatchObject({ applies: true, status: 'too_low' });
+    for (const sourceId of ['cardsight_ai', 'goldin', 'sold_comps', 'the_card_api', undefined]) {
+      expect(evaluateSoldCompPriceSafety(20_000, 50_001, sourceId ? { sourceId } : undefined), sourceId ?? 'missing source').toMatchObject({
+        applies: false, status: 'inactive', reason: null,
+      });
+    }
   });
 
-  it('bypasses only the owner-estimate range gate for Goldin completed-sale evidence', () => {
-    expect(evaluateSoldCompPriceSafety(1_000_000, 720_000, { sourceId: 'goldin' })).toMatchObject({ applies: false, status: 'inactive', reason: null });
-    expect(evaluateSoldCompPriceSafety(1_000_000, 720_000, { sourceId: 'sold_comps' })).toMatchObject({ applies: true, status: 'accepted' });
-    expect(evaluateSoldCompPriceSafety(1_000_000, 10, { sourceId: 'sold_comps' })).toMatchObject({ applies: true, status: 'too_low' });
+  it('keeps the gate inactive for completed Cardsight evidence regardless of owner-reference spread', () => {
+    expect(evaluateSoldCompPriceSafety(100_000, 360_000, { sourceId: 'cardsight_ai' })).toMatchObject({ applies: false, status: 'inactive', reason: null });
   });
 
-  it.each(['coins', 'sports_cards', 'comics', 'video_games', 'stamps'])('keeps %s high-value Sold-Comps outliers as context only with a precise reason', (category) => {
+  it.each(['coins', 'sports_cards', 'comics', 'video_games', 'stamps'])('does not apply the eBay Active/Mercari gate to %s Sold-Comps candidates', (category) => {
     const baseContext = { category, targetItemType: '', certificationCompany: '', targetGrade: null, targetNumber: null, targetPlayer: null, statedTradeValue: 20_000 };
-    const tooLow = annotateSoldComparableCandidate({ title: 'High-value collectible', soldPrice: '4999' }, baseContext);
-    const tooHigh = annotateSoldComparableCandidate({ title: 'High-value collectible', soldPrice: '50001' }, baseContext);
-
-    expect(tooLow.evidenceDisposition).toBe('warning_review');
-    expect(tooLow.evidenceReasons).toContain('high-value price safety gate: sold comp $4,999 is below 25% of the stated trade value $20,000 ($5,000 minimum); retained as context only');
-    expect(tooHigh.evidenceDisposition).toBe('warning_review');
-    expect(tooHigh.evidenceReasons).toContain('high-value price safety gate: sold comp $50,001 is above 250% of the stated trade value $20,000 ($50,000 maximum); retained as context only');
+    for (const soldPrice of ['4999', '50001']) {
+      const annotated = annotateSoldComparableCandidate({ title: 'High-value collectible', soldPrice }, baseContext);
+      expect(annotated.evidenceDisposition).toBe('valuation_eligible');
+      expect(annotated.evidenceReasons).not.toContain(expect.stringMatching(/high-value price safety gate/i));
+    }
   });
 });
 
@@ -1007,11 +1008,11 @@ describe('Stage 1 composed grading admission', () => {
     expect(annotateSoldComparableCandidate(attached, context).evidenceDisposition).not.toBe('valuation_eligible');
   });
 
-  it('keeps explicit lots and high-value safety blocking despite positive graded review', () => {
+  it('keeps explicit lots blocked while completed Sold-Comps prices remain outside the source-scoped gate', () => {
     const lot = annotateSoldComparableCandidate({ ...item, title: item.title + ' Lot of 2', visualEvidence: confirmedGradedEvidence }, context);
     expect(lot.evidenceDisposition).not.toBe('valuation_eligible');
     const unsafe = annotateSoldComparableCandidate({ ...item, soldPrice: '1', visualEvidence: confirmedGradedEvidence }, { ...context, statedTradeValue: 20000 });
-    expect(unsafe.evidenceDisposition).not.toBe('valuation_eligible');
+    expect(unsafe.evidenceDisposition).toBe('valuation_eligible');
   });
 
   it('does not let a neighbouring fallback review supply missing bound grading evidence', () => {

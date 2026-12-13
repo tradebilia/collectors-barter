@@ -167,14 +167,14 @@ describe('server-owned analysis market evidence normalization', () => {
     expect(profile.finalUseReport!.priceGroups.find((group) => group.population === 'historical_prompt')?.prices).toEqual([null]);
   });
 
-  it('does not describe an unavailable high-value comparable amount as a zero-priced sale', () => {
+  it('does not describe an unavailable comparable amount as a zero-priced sale', () => {
     const result = normalizeAnalysisMarketSale(sale({ price: null }), now, {
       signingKey, target: { ...target, statedTradeValue: 50000 },
     });
     expect(result.sale.price).toBeNull();
     expect(result.valuationEligible).toBe(false);
     expect(result.sale.analysisIntake?.sourceAdmission.blockerCodes).toContain('INVALID_PRICE');
-    expect(result.reasons.join(' ')).toContain('sold comp price is unavailable');
+    expect(result.reasons.join(' ')).toContain('missing or non-positive realized price');
     expect(result.reasons.join(' ')).not.toContain('sold comp $0');
   });
 
@@ -206,7 +206,7 @@ describe('server-owned analysis market evidence normalization', () => {
     expect(profile.saleMedianValue).toBe(1100);
     expect(profile.minimum).toBe(1000);
     expect(profile.maximum).toBe(1200);
-    expect(profile.primaryValue).toBeNull();
+    expect(profile.primaryValue).toBe(1100);
     expect(profile.comparables).toHaveLength(5);
   });
 

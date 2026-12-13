@@ -336,6 +336,22 @@ describe('Stage 6 ACTUAL named source routes and restrictive source-fact sealing
     expect(profile.comparables[0]?.valuationUse?.use.code).toBe('HISTORIC_MARKET_CONTEXT');
     expect(candidateFinalDecision(profile.comparables[0] as any).code).toBe('HISTORIC_MARKET_CONTEXT');
   });
+  it('does not apply the owner-reference high-value gate to a completed Cardsight auction', async () => {
+    boundaries.cardsight.mockResolvedValue(result([row('high-value-cardsight', {
+      sourceId: 'cardsight_ai', sourceEndpoint: 'pricing', listingType: 'auction', completed: true,
+      saleStatus: 'completed', priceBasis: 'realized', buyerPremium: 'included', price: 360_000,
+      date: '2026-11-01T00:00:00.000Z', marketplace: 'fanatics',
+    })], [], { activeListings: [] }));
+    const source = await caller().getCardsightAiData(CARD) as Row;
+    const sale = source.sales.find((candidate: Row) => candidate.saleId === 'high-value-cardsight')!;
+    const normalized = normalizeAnalysisMarketSale(wire(sale), NOW, {
+      signingKey: SIGNING_KEY, target: { ...CARD, statedTradeValue: 100_000 }, category: CARD.category,
+    });
+    expect(normalized.valuationEligible).toBe(true);
+    expect(normalized.sale.evidenceReasons ?? []).not.toContain(expect.stringMatching(/high-value price safety gate/i));
+    expect(normalized.sale.analysisIntake?.sourceAdmission.blockerCodes ?? []).not.toContain('HIGH_VALUE_PRICE_TOO_HIGH');
+    expect(buildMarketProfile({ ...CARD, statedTradeValue: 100_000 }, [normalized.sale], null, NOW).primaryValue).toBe(360_000);
+  });
   it('keeps a Cardsight completed auction with unknown currency out of valuation', async () => {
     boundaries.cardsight.mockResolvedValue(result([row('unknown-currency', { sourceEndpoint: 'pricing', listingType: 'auction', completed: true,
       saleStatus: 'completed', priceBasis: 'realized', buyerPremium: 'included', currency: null })], [], { activeListings: [] }));

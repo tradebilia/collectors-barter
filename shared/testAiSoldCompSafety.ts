@@ -21,8 +21,9 @@ export type SoldCompPriceSafetyOptions = {
   sourceId?: unknown;
 };
 
-function isGoldinSource(sourceId: unknown): boolean {
-  return String(sourceId ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_') === 'goldin';
+function usesHighValuePriceSafetyGate(sourceId: unknown): boolean {
+  const normalized = String(sourceId ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_');
+  return normalized === 'ebay_active' || normalized === 'mercari_sold_comps';
 }
 
 function asFiniteNumber(value: unknown): number | null {
@@ -47,10 +48,11 @@ export function evaluateSoldCompPriceSafety(
 ): SoldCompPriceSafetyResult {
   const statedTradeValue = asFiniteNumber(statedTradeValueInput);
   const soldPrice = asFiniteNumber(soldPriceInput);
-  // Goldin specializes in high-end collectibles. Its verified completed-sale
-  // records are not treated as owner-estimate outliers, but all other source
-  // and identity/economic safeguards remain enforced by the caller.
-  if (isGoldinSource(options?.sourceId)
+  // The owner-reference range is an anti-outlier gate for eBay Active and
+  // Mercari only. Completed-sale sources such as Cardsight, Goldin, and
+  // eBay Sold-Comps retain their independent identity, provenance, date,
+  // currency, transaction, and completed-sale safeguards.
+  if (!usesHighValuePriceSafetyGate(options?.sourceId)
     || statedTradeValue === null || statedTradeValue <= HIGH_VALUE_SOLD_COMP_TRADE_VALUE_THRESHOLD) {
     return {
       status: 'inactive',
