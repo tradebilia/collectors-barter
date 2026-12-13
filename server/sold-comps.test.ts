@@ -899,6 +899,12 @@ describe('Sold-Comps API key validation', () => {
     expect(evaluateSoldCompPriceSafety(20_000, 50_000)).toMatchObject({ applies: true, status: 'accepted', minimumAcceptedPrice: 5_000, maximumAcceptedPrice: 50_000 });
   });
 
+  it('bypasses only the owner-estimate range gate for Goldin completed-sale evidence', () => {
+    expect(evaluateSoldCompPriceSafety(1_000_000, 720_000, { sourceId: 'goldin' })).toMatchObject({ applies: false, status: 'inactive', reason: null });
+    expect(evaluateSoldCompPriceSafety(1_000_000, 720_000, { sourceId: 'sold_comps' })).toMatchObject({ applies: true, status: 'accepted' });
+    expect(evaluateSoldCompPriceSafety(1_000_000, 10, { sourceId: 'sold_comps' })).toMatchObject({ applies: true, status: 'too_low' });
+  });
+
   it.each(['coins', 'sports_cards', 'comics', 'video_games', 'stamps'])('keeps %s high-value Sold-Comps outliers as context only with a precise reason', (category) => {
     const baseContext = { category, targetItemType: '', certificationCompany: '', targetGrade: null, targetNumber: null, targetPlayer: null, statedTradeValue: 20_000 };
     const tooLow = annotateSoldComparableCandidate({ title: 'High-value collectible', soldPrice: '4999' }, baseContext);

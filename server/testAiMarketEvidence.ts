@@ -236,7 +236,7 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
     buyerPremium, recency: dateInfo.recency });
   const statedTradeValue = options?.target?.statedTradeValue;
   const priceSafety = evaluateSoldCompPriceSafety(typeof statedTradeValue === 'number' && Number.isFinite(statedTradeValue)
-    && statedTradeValue >= 0 ? statedTradeValue : undefined, price ?? NaN);
+    && statedTradeValue >= 0 ? statedTradeValue : undefined, price ?? NaN, { sourceId });
   // Original Art Sold-Comps are explicitly broad-market evidence for a
   // generally one-of-one object. A stale or aspirational target estimate
   // must not suppress a positively evidenced completed sale; artist identity,

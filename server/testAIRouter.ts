@@ -1877,7 +1877,9 @@ export function annotateSoldComparableCandidate(
       ? 'visual identity review was required but no completed candidate review was returned; retained for manual review'
       : `visual identity review did not confirm a match (${carriedVisualStatus}); retained for manual review`);
   }
-  const priceSafety = evaluateSoldCompPriceSafety(context.statedTradeValue, item?.soldPrice ?? item?.price);
+  const priceSafety = evaluateSoldCompPriceSafety(context.statedTradeValue, item?.soldPrice ?? item?.price, {
+    sourceId: item?.sourceId ?? item?.sourceAdapter ?? item?.originMarketplace,
+  });
   if (priceSafety.reason) reasons.push(priceSafety.reason);
   const decidingVerdict = carriedVisualAudit?.finalPass === 'high_resolution_retry'
     ? carriedVisualAudit.retryVerdict : carriedVisualAudit?.initialVerdict;

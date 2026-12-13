@@ -756,8 +756,8 @@ async function runMcgwire(patch: Row = {}) {
   return wire(await caller().getSpecialistMarketplaceData({ ...MCGWIRE, sourceId: 'goldin',
     visualProvider: 'manus_forge', visualReviewVersion: 'visual-final-decision-v2' })) as Row;
 }
-function mcgwireProfile(sale: Row) {
-  const target = { ...MCGWIRE, approvalTargetImageReference: IMAGE };
+function mcgwireProfile(sale: Row, targetPatch: Row = {}) {
+  const target = { ...MCGWIRE, approvalTargetImageReference: IMAGE, ...targetPatch };
   const transported = analysisMarketSaleTransportSchema.parse(wire(sale));
   const verified = verifyCanonicalObservation(transported as any, { now: NOW, signingKey: SIGNING_KEY });
   expect(verified.verified).toBe(true);
@@ -767,6 +767,21 @@ function mcgwireProfile(sale: Row) {
 }
 
 describe('Goldin McGwire #401 PSA 10 structured final-decision route contract (offline)', () => {
+  it('admits a high-value Goldin historic match without the owner-estimate price gate', async () => {
+    mcgwireModel('match');
+    const source = await runMcgwire({ date: '2024-01-15T00:00:00.000Z' });
+    expect(source.sales).toHaveLength(1);
+    const sale = source.sales[0];
+    const { normalized, profile, comparable } = mcgwireProfile(sale, { statedTradeValue: 1_000_000 });
+    expect(normalized.sale.evidenceReasons ?? []).not.toContain(expect.stringMatching(/high-value price safety gate/i));
+    expect(normalized.sale.analysisIntake?.sourceAdmission.blockerCodes ?? []).not.toContain('HIGH_VALUE_PRICE_TOO_LOW');
+    expect(normalized.sale.analysisIntake?.sourceAdmission.blockerCodes ?? []).not.toContain('HIGH_VALUE_PRICE_TOO_HIGH');
+    expect(profile.authoritativeSaleCount).toBe(0);
+    expect(profile.primaryValue).toBeNull();
+    expect(comparable.valuationUse?.use.code).toBe('HISTORIC_MARKET_CONTEXT');
+    expect(candidateFinalDecision(comparable as any)).toMatchObject({ label: 'HISTORIC MARKET CONTEXT', code: 'HISTORIC_MARKET_CONTEXT' });
+  });
+
   it.each([
     { name: 'recent', date: '2026-11-01T00:00:00.000Z', expected: 'CURRENT_SALES_PRIMARY' },
     { name: 'historic', date: '2024-01-15T00:00:00.000Z', expected: 'HISTORIC_MARKET_CONTEXT' },

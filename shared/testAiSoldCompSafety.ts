@@ -17,6 +17,14 @@ export type SoldCompPriceSafetyResult = {
   reason: string | null;
 };
 
+export type SoldCompPriceSafetyOptions = {
+  sourceId?: unknown;
+};
+
+function isGoldinSource(sourceId: unknown): boolean {
+  return String(sourceId ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_') === 'goldin';
+}
+
 function asFiniteNumber(value: unknown): number | null {
   const numeric = Number(value);
   return Number.isFinite(numeric) ? numeric : null;
@@ -35,10 +43,15 @@ function formatUsd(value: number): string {
 export function evaluateSoldCompPriceSafety(
   statedTradeValueInput: unknown,
   soldPriceInput: unknown,
+  options?: SoldCompPriceSafetyOptions,
 ): SoldCompPriceSafetyResult {
   const statedTradeValue = asFiniteNumber(statedTradeValueInput);
   const soldPrice = asFiniteNumber(soldPriceInput);
-  if (statedTradeValue === null || statedTradeValue <= HIGH_VALUE_SOLD_COMP_TRADE_VALUE_THRESHOLD) {
+  // Goldin specializes in high-end collectibles. Its verified completed-sale
+  // records are not treated as owner-estimate outliers, but all other source
+  // and identity/economic safeguards remain enforced by the caller.
+  if (isGoldinSource(options?.sourceId)
+    || statedTradeValue === null || statedTradeValue <= HIGH_VALUE_SOLD_COMP_TRADE_VALUE_THRESHOLD) {
     return {
       status: 'inactive',
       applies: false,
