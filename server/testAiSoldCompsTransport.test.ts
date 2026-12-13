@@ -10,6 +10,7 @@ import {
   normalizeVisualTargetImageReference,
   resolveApprovalTargetImageReference,
 } from '../shared/testAiSoldCompsTransport';
+import { VISUAL_DECISION_CONTRACT_VERSION } from '../shared/testAiVisualDecision';
 
 const photo = 'https://synthetic.invalid/target-primary.jpg';
 const target = {
@@ -315,5 +316,10 @@ describe('Stage 3 narrow actual page wiring guards', () => {
     expect(page).toContain('rightAnalysisItem={rightSearchItem}');
     expect(page).toContain('imageUrl: leftItem?.primaryPhotoUrl ?? leftSearchItem.primaryPhotoUrl');
     expect(page).toContain('imageUrl: rightItem?.primaryPhotoUrl ?? rightSearchItem.primaryPhotoUrl');
+  });
+
+  it('bumps the visual contract marker so an open Test AI tab cannot reuse pre-repair Sold-Comps results', () => {
+    expect(VISUAL_DECISION_CONTRACT_VERSION).toBe('visual-final-decision-v3-factory-set-retry');
+    expect(page).toContain('const SOLD_COMPS_VISUAL_REVIEW_VERSION = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}`');
   });
 });
