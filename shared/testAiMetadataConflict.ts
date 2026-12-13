@@ -330,6 +330,22 @@ function firstValue(record: MetadataRecord, field: string): string {
   return readMetadataValue(record, FIELD_ALIASES[field] ?? [field]);
 }
 
+function sportsCardSeasonYears(value: string): number[] {
+  const years: number[] = [];
+  for (const match of value.matchAll(/\b((?:18|19|20)\d{2})\s*(?:[-/–—]|to)\s*((?:18|19|20)?\d{2})\b/gi)) {
+    const first = Number(match[1]);
+    const rawSecond = match[2];
+    const second = rawSecond.length === 2 ? Number(`${String(first).slice(0, 2)}${rawSecond}`) : Number(rawSecond);
+    if (Number.isInteger(first) && Number.isInteger(second) && second === first + 1) years.push(first, second);
+  }
+  return [...new Set(years)];
+}
+
+function sportsCardSeasonYearMatch(targetSport: string, targetYear: string, candidateText: string): boolean {
+  if (!/^(?:basketball|hockey)$/i.test(key(targetSport)) || !/^\s*(?:18|19|20)\d{2}\s*$/.test(targetYear)) return false;
+  return sportsCardSeasonYears(candidateText).includes(Number(targetYear.trim()));
+}
+
 function normalizeCategory(value: string): string {
   return key(value).replace(/ /g, '_');
 }
@@ -831,10 +847,18 @@ export function findMaterialMetadataConflicts(
       && (normalizeCategory(String(target.itemType ?? '')) === 'set'
         || /(?:^|\s)set$/i.test(targetValue)
         || /(?:^|\s)set$/i.test(directCandidateValue));
+    const sportsCardSeasonMatch = category === 'sports_cards'
+      && (field === 'year' || field === 'releaseYear')
+      && sportsCardSeasonYearMatch(
+        firstValue(target, 'sport') || firstValue(targetDetails(targetMetadata), 'sport'),
+        targetValue,
+        `${candidateTitle} ${directCandidateValue}`,
+      );
     const valuesDiffer = sportsCardSetAlias
       ? !sportsCardSetValuesEquivalent(targetValue, directCandidateValue, sportsCardSetTarget)
       : fieldComparable(field, directCandidateValue) !== fieldComparable(field, targetValue);
     if (directCandidateValue && valuesDiffer) {
+      if (sportsCardSeasonMatch) continue;
       // A candidate title such as "1976/1977" explicitly gives multiple
       // possible years. It is unknown for scoring, not proof of a different
       // year, even when a transport layer summarizes it as Conflicted(...).

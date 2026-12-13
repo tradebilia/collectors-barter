@@ -195,4 +195,44 @@ describe("shared metadata conflict comparison", () => {
       expect.objectContaining({ field: "manufacturer" }),
     ]));
   });
+
+  it.each([
+    ["Basketball", "1986-87 Fleer Basketball Michael Jordan card"],
+    ["Hockey", "1986/87 O-Pee-Chee Hockey Patrick Roy card"],
+    ["Hockey", "1986–87 O-Pee-Chee Hockey Patrick Roy card"],
+  ])("allows a %s season range containing the target's single year to reach visual review", (sport, candidateTitle) => {
+    const sportsCardTarget = buildVisualTargetMetadata({
+      title: `1987 ${sport} card`,
+      category: "sports_cards",
+      itemType: "single_card",
+      fullItemDetails: { year: "1987", sport, manufacturer: "O-Pee-Chee", cardNumber: "1" },
+    });
+    const conflicts = findMaterialMetadataConflicts(sportsCardTarget, {
+      title: candidateTitle,
+      itemDetails: JSON.stringify({ year: "1986", sport, manufacturer: "O-Pee-Chee", cardNumber: "1" }),
+    });
+    expect(conflicts).not.toEqual(expect.arrayContaining([
+      expect.objectContaining({ field: "year" }),
+    ]));
+  });
+
+  it("keeps the season-year exception scoped to Basketball and Hockey and to the same adjacent season", () => {
+    const targetFor = (sport: string, year = "1987") => buildVisualTargetMetadata({
+      title: `${year} ${sport} card`, category: "sports_cards", itemType: "single_card",
+      fullItemDetails: { year, sport, manufacturer: "O-Pee-Chee", cardNumber: "1" },
+    });
+    const candidate = (title: string, sport = "Baseball") => ({
+      title,
+      itemDetails: JSON.stringify({ year: "1986", sport, manufacturer: "O-Pee-Chee", cardNumber: "1" }),
+    });
+    expect(findMaterialMetadataConflicts(targetFor("Baseball"), candidate("1986-87 O-Pee-Chee Baseball card"))).toEqual(expect.arrayContaining([
+      expect.objectContaining({ field: "year" }),
+    ]));
+    expect(findMaterialMetadataConflicts(targetFor("Hockey"), candidate("1986-88 O-Pee-Chee Hockey card", "Hockey"))).toEqual(expect.arrayContaining([
+      expect.objectContaining({ field: "year" }),
+    ]));
+    expect(findMaterialMetadataConflicts(targetFor("Hockey"), candidate("1985-86 O-Pee-Chee Hockey card", "Hockey"))).toEqual(expect.arrayContaining([
+      expect.objectContaining({ field: "year" }),
+    ]));
+  });
 });
