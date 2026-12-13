@@ -346,6 +346,14 @@ function sportsCardSeasonYearMatch(targetSport: string, targetYear: string, cand
   return sportsCardSeasonYears(candidateText).includes(Number(targetYear.trim()));
 }
 
+function sportsCardSeasonSportContext(targetMetadata: string, candidateTitle: string, explicitSport: string): string {
+  if (/^(?:basketball|hockey)$/i.test(key(explicitSport))) return explicitSport;
+  const targetTitle = metadataValue(targetMetadata, 'title');
+  const targetTitleSport = targetTitle.match(/\b(basketball|hockey)\b/i)?.[1];
+  if (targetTitleSport) return targetTitleSport;
+  return candidateTitle.match(/\b(basketball|hockey)\b/i)?.[1] ?? '';
+}
+
 function normalizeCategory(value: string): string {
   return key(value).replace(/ /g, '_');
 }
@@ -850,7 +858,11 @@ export function findMaterialMetadataConflicts(
     const sportsCardSeasonMatch = category === 'sports_cards'
       && (field === 'year' || field === 'releaseYear')
       && sportsCardSeasonYearMatch(
-        firstValue(target, 'sport') || firstValue(targetDetails(targetMetadata), 'sport') || metadataValue(targetMetadata, 'sport'),
+        sportsCardSeasonSportContext(
+          targetMetadata,
+          candidateTitle,
+          firstValue(target, 'sport') || firstValue(targetDetails(targetMetadata), 'sport') || metadataValue(targetMetadata, 'sport'),
+        ),
         targetValue,
         `${candidateTitle} ${directCandidateValue}`,
       );

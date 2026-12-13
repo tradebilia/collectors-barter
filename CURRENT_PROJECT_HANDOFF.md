@@ -1,3 +1,11 @@
+## 2026-12-13 14:58 EST — Sports Card Basketball/Hockey season-range rendered-path repair
+
+The prior shared comparator repair passed direct metadata and pre-vision reproductions but did not change the user’s rendered eBay Active result. The remaining issue was twofold: the target sport can be absent from serialized `single_card` metadata, and the open Test AI tab’s eBay query key still used the unchanged visual contract version, allowing a stale pre-fix response to be reused.
+
+The shared Sports Card year exception now derives sport narrowly from explicit structured sport first, then the target title, then explicit Basketball/Hockey wording in the candidate title. It applies only to Basketball/Hockey Sports Cards when the target is a single four-digit year and the candidate contains that year in an adjacent two-year season range such as `1986-87`, `1986/87`, or equivalent. Other sports, categories, non-adjacent ranges, and unrelated identity conflicts remain protected. The eBay Active query discriminator now includes `sports-season-v2`, forcing an already-open tab to request fresh post-fix data.
+
+Validation: the season/year focused suite passed 3/3; final candidate-ledger, decision-card, and high-score suites passed 110/110; `pnpm run check` passed; production build passed with the existing large-chunk warning; and `git diff --check` passed. A broader visual-source run retained 14 documented unrelated baseline expectation failures (vintage-toy scoring and an older comic issue-number display expectation); no new season-related failure occurred. No database writes, migrations, seeds, destructive operations, publication, auto-publish, or public GitHub push.
+
 ## 2026-12-12 14:43 EST — Sports Card factory-set lot false exclusion
 
 The follow-up screenshot exposed a second independent false exclusion after the Series fix. The target item type is a Sports Card set and the candidates are individual factory-set products, but the generic marketplace predicate treated the standalone word `Set` in `Complete Factory Set` / `Factory Set BCE Type Intact` as proof of a multi-item lot. This happened before visual review and produced `candidate is an explicit lot, bundle, multipack, or collection`.

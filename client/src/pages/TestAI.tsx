@@ -1272,7 +1272,7 @@ const VISUAL_REVIEW_CLIENT_MAX_BATCHES = 5;
 const VISUAL_REVIEW_CLIENT_TARGET_MATCHES = 3;
 // Bump when a server/client admission or final-display contract changes. These
 // fields are query-key discriminators only; they do not alter provider search.
-const EBAY_VISUAL_REVIEW_VERSION = `ebay-${VISUAL_DECISION_CONTRACT_VERSION}`;
+const EBAY_VISUAL_REVIEW_VERSION = `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v2`;
 const SOLD_COMPS_VISUAL_REVIEW_VERSION = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}`;
 
 function countAcceptedVisualMatches(data: any): number {

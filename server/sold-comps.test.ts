@@ -171,7 +171,7 @@ describe('Sold-Comps API key validation', () => {
   });
 
   it('keeps an eBay Active Hockey season-range candidate eligible before visual review', () => {
-    const targetMetadata = 'title=1987 Hockey card; category=sports_cards; itemType=single_card; sport=Hockey; fullItemDetails={"year":"1987","manufacturer":"O-Pee-Chee"}';
+    const targetMetadata = 'title=1987 Hockey card; category=sports_cards; itemType=single_card; fullItemDetails={"year":"1987","manufacturer":"O-Pee-Chee"}';
     const result = assessSoldCompsPreVisionCandidates({
       category: 'sports_cards',
       targetMetadata,
