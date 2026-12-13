@@ -238,7 +238,7 @@ export type IdentityApprovalV1 = {
   targetImageReferenceFingerprint: string;
   adapterId: FinalIdentityAdapterId;
   adapterVersion: string;
-  originMarketplace: 'ebay' | 'goldin' | 'mercari' | 'cardsight_ai';
+  originMarketplace: string;
   sourceRecordId: string | null;
   canonicalTransactionId: string;
   sourceFactsHash: string;
@@ -513,6 +513,10 @@ function usableTransaction(facts: CanonicalObservationFacts): boolean {
     && /[a-z0-9]/i.test(facts.sourceRecordId));
   return usableRecord || Boolean(facts.canonicalUrl && /^ebay\.[a-z.]+\/itm\/(?:[^/?]+\/)?\d+(?:\?|$)/i.test(facts.canonicalUrl));
 }
+function usableCardsightTransaction(facts: CanonicalObservationFacts): boolean {
+  return usableTransaction(facts)
+    || Boolean(facts.canonicalUrl && /^showme\.cards\/[a-z0-9_-]+(?:\?.*)?$/i.test(facts.canonicalUrl));
+}
 function approvalTransactionFormConflict(target: Pick<IdentityApprovalTargetInput, 'category' | 'itemType'>, quantity: number | null, form: string | null): boolean {
   if (/\b(?:components?|accessory[- ]only|manual[- ]only|box[- ]only)\b/i.test(form ?? '')) return true;
   return !isCoinSetTarget(target.category, target.itemType)
@@ -524,7 +528,8 @@ function approvalFactsAreEligible(facts: CanonicalObservationFacts, acquiredAt: 
   const expectedOrigin = mercari ? 'mercari' : adapterId === 'goldin' ? 'goldin'
     : adapterId === 'the_card_api' || adapterId === 'cardsight_ai' ? facts.originMarketplace : 'ebay';
   const transactionUsable = mercari ? hasMeaningfulTransactionIdentity({ title: facts.title, price: facts.price, saleId: facts.sourceRecordId })
-    || Boolean(facts.canonicalUrl && /^mercari\.com\/us\/item\/m\d+(?:\?|$)/i.test(facts.canonicalUrl)) : usableTransaction(facts);
+    || Boolean(facts.canonicalUrl && /^mercari\.com\/us\/item\/m\d+(?:\?|$)/i.test(facts.canonicalUrl))
+    : adapterId === 'cardsight_ai' ? usableCardsightTransaction(facts) : usableTransaction(facts);
   const dateEligible = mercari ? facts.date === null && facts.saleDatePolicy === MERCARI_UNDATED_SALE_POLICY
     && facts.completedStatusBasis === MERCARI_REPORTED_SOLD_PRICE_BASIS
     : facts.saleDatePolicy === undefined && Number.isFinite(date) && date <= acquisition;
@@ -717,8 +722,10 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
   }));
   if (!visualIsFinal && differences.some((difference) => hardDecidingDifference(difference, canonical.fields.category, canonical.fields, facts.title ?? '', candidateMintYear))) return reject(`APPROVAL_MATERIAL_VISUAL_DIFFERENCE: ${differences.filter(difference => hardDecidingDifference(difference, canonical.fields.category, canonical.fields, facts.title ?? '', candidateMintYear)).map(difference => difference.field).join(', ')} conflicts with the target.`);
   const rationale = clip(decidingRationale, 600) ?? '';
-  const approvalOriginMarketplace: IdentityApprovalV1['originMarketplace'] = facts.originMarketplace === 'goldin' ? 'goldin'
-    : facts.originMarketplace === 'mercari' ? 'mercari' : 'ebay';
+  const approvalOriginMarketplace: IdentityApprovalV1['originMarketplace'] = adapterId === 'cardsight_ai'
+    ? facts.originMarketplace
+    : facts.originMarketplace === 'goldin' ? 'goldin'
+      : facts.originMarketplace === 'mercari' ? 'mercari' : 'ebay';
   const approval: IdentityApprovalV1 = immutableCopy({
     version: IDENTITY_APPROVAL_VERSION, policyVersion: visualIsFinal ? FINAL_VISUAL_ACCEPTANCE_POLICY : IDENTITY_APPROVAL_POLICY, status: 'approved',
     origin: 'server_final_visual', verdict: 'match', confidence, decidingPass: audit.finalPass,
@@ -766,8 +773,8 @@ function validApproval(approval: IdentityApprovalV1, facts: CanonicalObservation
     || !['high', 'medium'].includes(approval.confidence) || !['initial', 'high_resolution_retry'].includes(approval.decidingPass)
     || typeof approval.requiredAdjudication !== 'boolean' || approval.adjudicationCompleted !== true
     || approval.targetVersion !== IDENTITY_APPROVAL_TARGET_VERSION) return false;
-  if (!['sold_comps', 'goldin', 'mercari_sold_comps', 'the_card_api'].includes(provenance.adapterId) || approval.adapterId !== provenance.adapterId
-    || approval.adapterVersion !== provenance.adapterVersion || (provenance.adapterId !== 'the_card_api' && approval.originMarketplace !== (provenance.adapterId === 'mercari_sold_comps' ? 'mercari' : provenance.adapterId === 'goldin' ? 'goldin' : 'ebay'))
+  if (!['sold_comps', 'goldin', 'mercari_sold_comps', 'the_card_api', 'cardsight_ai'].includes(provenance.adapterId) || approval.adapterId !== provenance.adapterId
+    || approval.adapterVersion !== provenance.adapterVersion || (provenance.adapterId !== 'the_card_api' && provenance.adapterId !== 'cardsight_ai' && approval.originMarketplace !== (provenance.adapterId === 'mercari_sold_comps' ? 'mercari' : provenance.adapterId === 'goldin' ? 'goldin' : 'ebay'))
     || provenance.originMarketplace !== facts.originMarketplace || approval.originMarketplace !== facts.originMarketplace
     || approval.sourceRecordId !== facts.sourceRecordId || approval.acquiredAt !== provenance.acquiredAt
     || approval.canonicalTransactionId !== transactionId(provenance.adapterId, facts)

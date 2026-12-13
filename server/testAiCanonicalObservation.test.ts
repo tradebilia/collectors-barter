@@ -120,6 +120,23 @@ function resign(payload: Record<string, any>, updateHash = true): string {
 }
 
 describe('identity-approval-v1 server authority', () => {
+  it('accepts a URL-only Cardsight completed auction when the provider URL is the transaction identity', () => {
+    const sale = approvalSale({
+      sourceId: 'cardsight_ai', sourceAdapter: 'cardsight_ai', originMarketplace: 'fanatics', marketplace: 'fanatics',
+      saleId: null, url: 'https://showme.cards/cardsight-url-only', sourceEndpoint: 'pricing', listingType: 'auction',
+      saleStatus: 'completed', priceBasis: 'realized', buyerPremium: 'included',
+    });
+    const handle = mint(sale);
+    expect(handle).not.toBeNull();
+    const sealed = sealCanonicalObservation('cardsight_ai', sale, { signingKey, acquiredAt, identityApproval: handle });
+    const verified = verifyCanonicalObservation({ provenanceToken: sealed.provenanceToken }, { signingKey, now: acquiredAt });
+    expect(verified.verified).toBe(true);
+    if (verified.verified) expect(getVerifiedIdentityApproval(verified.sale, target, imageReference)).not.toBeNull();
+  });
+  it('does not generalize the Cardsight URL identity exception to an unrelated provider', () => {
+    const sale = approvalSale({ sourceId: 'sold_comps', sourceAdapter: 'sold_comps', saleId: null, url: 'https://showme.cards/cardsight-url-only' });
+    expect(mint(sale)).toBeNull();
+  });
   it('keeps a signed ID-less Mercari approval bound through final verification', () => {
     const mercariSale = approvalSale({
       sourceId: 'mercari_sold_comps', sourceAdapter: 'mercari_sold_comps', originMarketplace: 'mercari',

@@ -45,6 +45,20 @@ describe('Stage 6 mapped source and partial-status production display chain', ()
     expect(mapped.price).toBe(150); expect(mapped.currency).toBe('USD');
     expect(sourceVisualDisplayGroups({ sales: [mapped], visualReviewListings: [original] })[0][0]).toBe(mapped);
   });
+  it('keeps a recovered Cardsight image when a raw pricing projection outranks the enriched context projection', () => {
+    const enriched = { sourceId: 'cardsight_ai', sourceEndpoint: 'pricing', listingType: 'auction', completed: true,
+      saleStatus: 'completed', url: 'https://showme.cards/cardsight-url-only', imageUrl: 'https://images.example.test/card.jpg',
+      imageUrls: ['https://images.example.test/card.jpg'], imageRetrieval: { method: 'listing_page_fallback' },
+      evidenceDisposition: 'context_only' };
+    const raw = { ...enriched, imageUrl: null, imageUrls: [], imageRetrieval: undefined,
+      visualReviewStatus: 'match', evidenceDisposition: 'valuation_eligible' };
+    const rows = selectTestAiVisualDisplayRows(sourceVisualDisplayGroups({ sales: [raw], context: [enriched] }));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ imageUrl: 'https://images.example.test/card.jpg', imageUrls: ['https://images.example.test/card.jpg'], imageRetrieval: { method: 'listing_page_fallback' } });
+    const html = renderToStaticMarkup(<TestAiCandidateStatus listing={rows[0]} />);
+    expect(html).toContain('https://images.example.test/card.jpg');
+    expect(html).not.toContain('Candidate image unavailable');
+  });
   it('all-held and no-image records remain counted in the actual master groups, not called zero results', () => {
     const held = { ...raw('mercari_sold_comps'), evidenceDisposition: 'context_only', visualExecution: undefined };
     const data = { listings: [], preVisionExcludedListings: [held], visualFilter: { contextListings: [held] } };

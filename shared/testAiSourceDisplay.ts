@@ -91,6 +91,25 @@ function cardsightProjectionStrength(row: any): number {
     + (row?.provenance?.payloadHash ? 1 : 0);
 }
 
+/** Keep authoritative fields from the stronger projection, but never discard
+ * enrichment fields (especially listing-page image recovery) carried by a
+ * weaker duplicate projection. */
+function mergeCardsightProviderProjection(preferred: any, supplemental: any): any {
+  const merged = { ...supplemental, ...preferred };
+  const firstValue = (...values: unknown[]) => values.find((value) => value !== null && value !== undefined && value !== '') ?? null;
+  for (const key of ['imageUrl', 'thumbnailUrl', 'image_url', 'thumbnail_url', 'imageRetrieval', 'imageAvailability']) {
+    const value = firstValue(preferred?.[key], supplemental?.[key]);
+    if (value !== null) merged[key] = value;
+  }
+  const imageUrls = [...new Set([
+    ...(Array.isArray(supplemental?.imageUrls) ? supplemental.imageUrls : []),
+    ...(Array.isArray(preferred?.imageUrls) ? preferred.imageUrls : []),
+    ...[preferred?.imageUrl, supplemental?.imageUrl].filter((value): value is string => typeof value === 'string' && value.trim().length > 0),
+  ])];
+  if (imageUrls.length) merged.imageUrls = imageUrls;
+  return merged;
+}
+
 /** Join only explicit Cardsight provider identity; title/price/date are not identity. */
 export function dedupeCardsightProviderRows(rows: any[]): any[] {
   const byAlias = new Map<string, any>();
@@ -106,8 +125,14 @@ export function dedupeCardsightProviderRows(rows: any[]): any[] {
     }
     if (cardsightProjectionStrength(row) > cardsightProjectionStrength(previous)) {
       const index = output.indexOf(previous);
-      if (index >= 0) output[index] = row;
-      aliases.forEach((alias) => byAlias.set(alias, row));
+      const merged = mergeCardsightProviderProjection(row, previous);
+      if (index >= 0) output[index] = merged;
+      aliases.forEach((alias) => byAlias.set(alias, merged));
+    } else {
+      const merged = mergeCardsightProviderProjection(previous, row);
+      const index = output.indexOf(previous);
+      if (index >= 0) output[index] = merged;
+      aliases.forEach((alias) => byAlias.set(alias, merged));
     }
   }
   return output;

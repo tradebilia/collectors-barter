@@ -288,6 +288,54 @@ describe('Stage 6 ACTUAL named source routes and restrictive source-fact sealing
     expect(profile.comparables[0]?.valuationUse?.use.code).toBe('CURRENT_SALES_PRIMARY');
     expectHeld(source.context);
   });
+  it('recovers a Cardsight URL-only candidate image and admits the completed auction through final approval', async () => {
+    boundaries.fetch.mockImplementation(async (input: string | URL) => {
+      const url = String(input);
+      if (url === 'https://showme.cards/cardsight-url-only') {
+        return { ok: true, status: 200, url, headers: new Headers({ 'content-type': 'text/html' }),
+          text: async () => '<html><head><meta property="og:image" content="https://images.example.test/cardsight-url-only.jpg"></head></html>' };
+      }
+      boundaries.denied.push(`unexpected HTTP ${url}`);
+      throw new Error('Unexpected HTTP in Cardsight URL-only regression');
+    });
+    boundaries.cardsight.mockResolvedValue(result([{
+      title: CARD.title, sourceId: 'cardsight_ai', sourceEndpoint: 'pricing', listingType: 'auction',
+      completed: true, saleStatus: 'completed', priceBasis: 'realized', buyerPremium: 'included',
+      price: 360, currency: 'USD', date: '2026-11-01T00:00:00.000Z', marketplace: 'fanatics',
+      url: 'https://showme.cards/cardsight-url-only', imageUrl: null, imageUrls: [],
+      visualRequirement: 'required', evidenceDisposition: 'valuation_eligible', evidenceReasons: [],
+      identityMatched: true,
+    }], [], { activeListings: [] }));
+
+    const source = await caller().getCardsightAiData(CARD) as Row;
+    const sale = source.sales[0];
+    expect(sale).toMatchObject({
+      imageUrl: 'https://images.example.test/cardsight-url-only.jpg',
+      imageUrls: ['https://images.example.test/cardsight-url-only.jpg'],
+      imageRetrieval: { method: 'listing_page_fallback', listingUrl: 'https://showme.cards/cardsight-url-only' },
+      visualReviewStatus: 'match', evidenceDisposition: 'valuation_eligible',
+    });
+    const normalized = normalizeAnalysisMarketSale(wire(sale), NOW, { signingKey: SIGNING_KEY, target: CARD, category: CARD.category });
+    expect(normalized.valuationEligible).toBe(true);
+    expect(normalized.sale.evidenceDisposition).toBe('valuation_eligible');
+    const profile = buildMarketProfile(CARD, [normalized.sale], null, NOW);
+    expect(profile.primaryValue).toBeTruthy();
+  });
+  it('routes an older Cardsight completed auction MATCH to Historic Market Context', async () => {
+    boundaries.cardsight.mockResolvedValue(result([row('historic-cardsight', {
+      sourceId: 'cardsight_ai', sourceEndpoint: 'pricing', listingType: 'auction', completed: true,
+      saleStatus: 'completed', priceBasis: 'realized', buyerPremium: 'included',
+      date: '2024-01-15T00:00:00.000Z', marketplace: 'fanatics',
+    })], [], { activeListings: [] }));
+    const source = await caller().getCardsightAiData(CARD) as Row;
+    const sale = source.sales.find((candidate: Row) => candidate.saleId === 'historic-cardsight')!;
+    const normalized = normalizeAnalysisMarketSale(wire(sale), NOW, { signingKey: SIGNING_KEY, target: CARD, category: CARD.category });
+    expect(normalized.valuationEligible).toBe(false);
+    expect(normalized.sale.evidenceDisposition).toBe('context_only');
+    const profile = buildMarketProfile(CARD, [normalized.sale], null, NOW);
+    expect(profile.comparables[0]?.valuationUse?.use.code).toBe('HISTORIC_MARKET_CONTEXT');
+    expect(candidateFinalDecision(profile.comparables[0] as any).code).toBe('HISTORIC_MARKET_CONTEXT');
+  });
   it('keeps a Cardsight completed auction with unknown currency out of valuation', async () => {
     boundaries.cardsight.mockResolvedValue(result([row('unknown-currency', { sourceEndpoint: 'pricing', listingType: 'auction', completed: true,
       saleStatus: 'completed', priceBasis: 'realized', buyerPremium: 'included', currency: null })], [], { activeListings: [] }));
