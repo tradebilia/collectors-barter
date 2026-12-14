@@ -20,6 +20,8 @@ Successful eBay Active retrieval must retain and display every unique listing th
 
 Preserve OPC/O-Pee-Chee equivalence and the Basketball/Hockey-only adjacent-season-year exception. Genuine manufacturer, sport, identity, grading, lot, and other material conflicts remain excluded from market use. Listing visibility does not itself establish a visual match, Current Market Context admission, or completed-sale valuation.
 
+For those qualified seasons, both structured-year and title-only candidates must avoid a false year hard hold. Use the actual season evidence in the native single-card, set, and unopened-product scorer, awarding the existing year weight once; preserve a missing provider Year as Unknown and display the full season as soft title evidence. A separately declared outside-season original year or contrary original season range remains a conflict, including nested year aliases and arrays. Explicit nonqualifying sport remains authoritative. Keep the existing visual score threshold and candidate-count caps unchanged: metadata eligibility is not proof that a row was selected or visually matched.
+
 ## Safety and delivery
 
 Every non-trivial correction requires automated regression coverage. Double-check the real route, signed transport, normalization, valuation, and rendered UI, not only a narrow helper. Do not write to the shared database, run migrations or seeds, switch repositories, push to public GitHub, publish, or change production domains for this repair. Save a dated, checked, unpublished WebDev checkpoint; the user decides when to publish.

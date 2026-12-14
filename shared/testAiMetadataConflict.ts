@@ -1,5 +1,5 @@
 import { titleContainsValue } from "./testAiTitleEvidence";
-import { extractCandidateStructuredMetadata, meaningfulMetadataText, readMetadataValue, metadataBooleanState, STRUCTURED_GRADE_ALIASES } from './testAiMetadataValues';
+import { extractCandidateStructuredMetadata, meaningfulMetadataText, readMetadataValue, metadataBooleanState, collectOriginalMetadataObservations, STRUCTURED_GRADE_ALIASES } from './testAiMetadataValues';
 import { compareComparableGrades, findStructuredGradeConflict, parseSourceGradeFromTitle } from './testAiGradeComparison';
 import { comparePokemonCardNumbers, parsePokemonCardNumber, readPokemonCardNumbersFromTitle } from './testAiPokemonCardNumber';
 import { parseToyNumericValue, extractToyNumericTitleEvidence, type ToyNumericField } from './testAiToyNumericEvidence';
@@ -374,8 +374,26 @@ export function sportsCardSeasonYearMatch(targetSport: string, targetYear: strin
   return sportsCardSeasonYears(candidateText).includes(Number(targetYear.trim()));
 }
 
-function sportsCardSeasonSportContext(targetMetadata: string, candidateTitle: string, explicitSport: string): string {
-  if (/^(?:basketball|hockey)$/i.test(key(explicitSport))) return explicitSport;
+/** Preserve a separately declared issue year or season, not only a first scalar. */
+export function sportsCardOriginalYearConflicts(sport: string, targetYear: string, observation: string, title: string): boolean {
+  if (!/^\d{4}$/.test(targetYear)) return false;
+  if (/^\d{4}$/.test(observation)) {
+    return observation !== targetYear && !(sportsCardSeasonYearMatch(sport, targetYear, title)
+      && sportsCardSeasonYearMatch(sport, observation, title));
+  }
+  const declaresRange = /\b(?:18|19|20)\d{2}\s*(?:[-/–—]|to)\s*(?:18|19|20)?\d{2}\b/i.test(observation);
+  if (!declaresRange) return false;
+  if (!sportsCardSeasonYearMatch(sport, targetYear, observation)) return true;
+  // When the title establishes a season, an original must not introduce a
+  // different endpoint, even if the two ranges share the target year.
+  return sportsCardSeasonYears(title).length > 0 && sportsCardSeasonYears(observation)
+    .some(year => !sportsCardSeasonYearMatch(sport, String(year), title));
+}
+
+export function sportsCardSeasonSportContext(targetMetadata: string, candidateTitle: string, explicitSport: string): string {
+  // A known explicit sport is authoritative, including sports that do not
+  // qualify for the season exception. Only missing sport uses title fallback.
+  if (meaningfulMetadataText(explicitSport)) return sportsCardSportComparable(explicitSport);
   const targetTitle = metadataValue(targetMetadata, 'title');
   const targetTitleSport = targetTitle.match(/\b(basketball|hockey)\b/i)?.[1];
   if (targetTitleSport) return targetTitleSport;
@@ -670,6 +688,11 @@ export function findMaterialMetadataConflicts(
   const candidateTitle = stampCertificateMetadataText(originalCandidateTitle, category);
   const sportsCardNotationSingle = isSportsCardSerialOrParallelNotation(originalCandidateTitle, targetMetadata)
     && !isExplicitMultiItemListing(candidate, targetMetadata);
+  const sportsCardOriginalYears = category === 'sports_cards'
+    ? collectOriginalMetadataObservations(candidate, 'candidate').observations
+      .filter(observation => ['year', 'releaseyear', 'issueyear'].includes(observation.normalizedLookupLabel))
+      .map(observation => meaningfulMetadataText(observation.rawScalar))
+      .filter(Boolean) : [];
   const conflicts: MetadataConflict[] = [];
   if (category === 'sports_cards') {
     const targetCompany = firstValue(target, 'gradingCompany');
@@ -767,7 +790,8 @@ export function findMaterialMetadataConflicts(
         continue;
       }
     }
-    const rawCandidateValue = firstValue(candidateRecord, field);
+    const rawCandidateValue = category === 'sports_cards' && /^(?:year|releaseYear|issueYear)$/.test(field)
+      ? readMetadataValue(candidateRecord, ['year', 'releaseYear', 'issueYear']) : firstValue(candidateRecord, field);
     // Some marketplace adapters expose a convenience `brand`/`manufacturer`
     // property that is actually a copy of the listing title when no structured
     // aspect was supplied. That is title evidence, not explicit field evidence;
@@ -893,18 +917,26 @@ export function findMaterialMetadataConflicts(
       && (normalizeCategory(String(target.itemType ?? '')) === 'set'
         || /(?:^|\s)set$/i.test(targetValue)
         || /(?:^|\s)set$/i.test(directCandidateValue));
+    const seasonSport = sportsCardSeasonSportContext(targetMetadata, candidateTitle,
+      firstValue(target, 'sport') || firstValue(targetDetails(targetMetadata), 'sport') || metadataValue(targetMetadata, 'sport')
+        || firstValue(candidateRecord, 'sport'));
+    if (category === 'sports_cards' && /^(?:year|releaseYear|issueYear)$/.test(field)) {
+      const outsideSeason = sportsCardOriginalYears.find(value => sportsCardOriginalYearConflicts(seasonSport, targetValue, value, candidateTitle));
+      if (outsideSeason) {
+        conflicts.push({ field, targetValue, candidateValue: outsideSeason, reason: 'year differs in explicit provider metadata' });
+        continue;
+      }
+    }
     const sportsCardSeasonMatch = category === 'sports_cards'
-      && (field === 'year' || field === 'releaseYear')
-      && sportsCardSeasonYearMatch(
-        sportsCardSeasonSportContext(
-          targetMetadata,
-          candidateTitle,
-          firstValue(target, 'sport') || firstValue(targetDetails(targetMetadata), 'sport') || metadataValue(targetMetadata, 'sport')
-            || firstValue(candidateRecord, 'sport'),
-        ),
-        targetValue,
-        `${candidateTitle} ${directCandidateValue}`,
-      );
+      && /^(?:year|releaseYear|issueYear)$/.test(field)
+      && sportsCardSeasonYearMatch(seasonSport, targetValue, `${candidateTitle} ${directCandidateValue}`)
+      && (!/^(?:18|19|20)\d{2}$/.test(directCandidateValue)
+        || directCandidateValue === targetValue
+        || sportsCardSeasonYearMatch(seasonSport, directCandidateValue, candidateTitle));
+    // The same season determination owns BOTH provider-field and title-only
+    // evidence. A missing Year aspect must not fall into the scalar-title gate
+    // that sees only 1986 in a compatible 1986-87 Hockey season.
+    if (sportsCardSeasonMatch) continue;
     const sportsCardManufacturerField = category === 'sports_cards'
       && /^(?:manufacturer|brand|maker)$/i.test(field);
     const sportsCardManufacturerAlias = sportsCardManufacturerField
@@ -917,7 +949,7 @@ export function findMaterialMetadataConflicts(
         ? false
         : fieldComparable(field, directCandidateValue) !== fieldComparable(field, targetValue);
     if (directCandidateValue && valuesDiffer) {
-      if (sportsCardSeasonMatch || sportsCardManufacturerTitleMatch) continue;
+      if (sportsCardManufacturerTitleMatch) continue;
       // A candidate title such as "1976/1977" explicitly gives multiple
       // possible years. It is unknown for scoring, not proof of a different
       // year, even when a transport layer summarizes it as Conflicted(...).

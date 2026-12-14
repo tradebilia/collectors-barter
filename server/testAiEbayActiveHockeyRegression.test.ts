@@ -16,8 +16,11 @@ import captured from './fixtures/ebay-hockey-54-observations.json';
 import { buildItemAuditSubmission } from '../client/src/components/test-ai/TestAiItemAudit';
 import { TestAiCandidateDisplayProvider } from '../client/src/components/TestAiCandidateStatus';
 import { TestAiCandidateMasterList } from '../client/src/components/TestAiCandidateMasterList';
+import { candidateFinalDecision } from '../client/src/components/test-ai/candidateFinalDecision';
+import { currentMarketContextAdmission } from '../shared/testAiMarketContext';
 
 type Row = Record<string, any>;
+let expectedModelCalls = 0;
 const HOCKEY = {
   title: '1987 O-Pee-Chee Hockey Box BBCE', category: 'sports_cards', itemType: 'unopened_product',
   certificationCompany: 'BBCE', includeVisualReview: false,
@@ -66,6 +69,7 @@ function expectRenderedPopulation(result: Row, count: number) {
 }
 beforeEach(() => {
   vi.clearAllMocks(); offline.denied.length = 0;
+  expectedModelCalls = 0;
   vi.stubEnv('EBAY_PROD_CLIENT_ID', 'hockey-regression-client');
   vi.stubEnv('EBAY_PROD_CLIENT_SECRET', 'hockey-regression-secret');
   for (const method of ['log', 'info', 'warn', 'error'] as const) vi.spyOn(console, method).mockImplementation(() => {});
@@ -83,7 +87,7 @@ beforeEach(() => {
 afterEach(() => {
   try {
     expect(offline.denied).toEqual([]);
-    expect(offline.db).not.toHaveBeenCalled(); expect(offline.model).not.toHaveBeenCalled();
+    expect(offline.db).not.toHaveBeenCalled(); expect(offline.model).toHaveBeenCalledTimes(expectedModelCalls);
   } finally { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); }
 });
 
@@ -105,6 +109,58 @@ describe('eBay Active Hockey all-row regression', () => {
     expect(display(result)).toHaveLength(47);
     expectRenderedPopulation(result, 47);
     expect(captured).toEqual(original);
+  });
+  it('does not apply an outer year hard hold to the captured title-only 1986-87 candidate', async () => {
+    offline.fetch.mockImplementation(async (url: URL) => {
+      const capture = captured.captures.find(c => c.url === url.toString());
+      if (!capture) { offline.denied.push('uncaptured replay HTTP'); throw new Error('Uncaptured replay HTTP'); }
+      return new Response(JSON.stringify(capture.body), { status: capture.status });
+    });
+    const result = await caller().getEbayData(captured.input) as Row;
+    expect(result.error).toBeNull();
+    const rows = display(result);
+    for (const title of ['1986/87 O-Pee-Chee Hockey Wax Box (BBCE)', '1986-87 O-Pee-Chee Hockey BBCE Sealed Wax Box Unopened']) {
+      const row = rows.find(row => row.title === title)!;
+      expect(row, title).toBeDefined();
+      expect(row.metadataFieldComparisons.find((field: Row) => field.fieldKey === 'year')).toMatchObject({
+        status: 'soft_difference', titleDerivedStatus: 'soft_difference',
+      });
+      expect(row.preVisionExclusionReasons ?? []).toEqual([]);
+      expect(row.visualExecution?.reasonCode).not.toBe('outer_metadata_hold');
+      // The first captured row independently declares Graded=No while this
+      // captured target requests a grader. That unrelated safeguard stays.
+      if (title.startsWith('1986-87')) expect(row.visualExecution?.hardExclusion).not.toBe(true);
+      expect(row.metadataMatchScore).toBeGreaterThanOrEqual(55);
+    }
+  });
+  it('sends the exact captured title-only row to visual review and displays a model-confirmed Current Market Context match', async () => {
+    const title = '1986-87 O-Pee-Chee Hockey BBCE Sealed Wax Box Unopened';
+    const raw = captured.captures.find(c => c.body.title === title)!.body as Row;
+    expect(raw).not.toHaveProperty('year');
+    expect(raw.localizedAspects.some((aspect: Row) => /year/i.test(aspect.name))).toBe(false);
+    const original = structuredClone(raw);
+    useSynthetic([raw]);
+    expectedModelCalls = 1;
+    offline.model.mockResolvedValue({ choices: [{ message: { content: JSON.stringify({ reviews: [{
+      candidateIndex: 0, finalDecision: 'match', verdict: 'match', confidence: 'high',
+      rationale: 'The O-Pee-Chee Hockey wax box identity and BBCE authentication match.',
+      visualEvidence: { identityMatches: true, artworkMatches: true, rawOrLooseVisible: false,
+        slabVisible: true, gradingLabelVisible: true, graderVisible: true, numericGradeVisible: true, gradeMatches: true },
+    }] }) } }] });
+    const result = await caller().getEbayData({ ...captured.input, includeVisualReview: true,
+      imageUrl: 'https://example.test/hockey/target.jpg' }) as Row;
+    expect(result.error).toBeNull();
+    const rows = display(result);
+    expect(rows).toHaveLength(1);
+    const row = rows[0];
+    expect(row.preVisionExclusionReasons ?? []).toEqual([]);
+    expect(row.visualExecution).toMatchObject({ state: 'completed', selectedForReview: true, hardExclusion: false });
+    expect(row.visualReviewStatus).toBe('match');
+    expect(row.metadataMatchScore).toBe(55);
+    expect(currentMarketContextAdmission(row)).toEqual({ eligible: true, basis: 'visual_match' });
+    expect(candidateFinalDecision(row).label).toBe('MATCH CONFIRMED — CURRENT MARKET CONTEXT');
+    expectRenderedPopulation(result, 1);
+    expect(raw).toEqual(original);
   });
   it.each(['ordinary', 'manufacturer fallback', 'unusual provider object'])('displays all 54 distinct synthetic listings: %s', async mode => {
     const rows = syntheticRows();

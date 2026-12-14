@@ -5,7 +5,7 @@ import { diagnoseVisualResponse } from "../shared/testAiVisualFailure";
 import { runVisualReviewWindow } from "./testAiVisualReviewScheduler";
 import { coinDenominationObservations, isUsCoinDenominationCountry, isUsCoinHalfDollarDenomination, isUsCoinOneCentDenomination, US_COIN_CENT_TITLE_PATTERN, usCoinCentTitleValues, usCoinCentTitleValue } from "../shared/testAiCoinDenomination";
 import { candidateImageReferences } from "../shared/testAiCandidateImages";
-import { autographAuthenticationCompaniesEquivalent, findMaterialMetadataConflicts, metadataConflictReviewReason, mexicanCoinOneOnzaEquivalent, sportsCardSeasonYearMatch, usCoinOneDollarEquivalent, videoGamePlatformComparable, videoGamePlatformFromTitle, vintageToyFranchiseConflictIsBenign } from "../shared/testAiMetadataConflict";
+import { autographAuthenticationCompaniesEquivalent, findMaterialMetadataConflicts, metadataConflictReviewReason, mexicanCoinOneOnzaEquivalent, sportsCardOriginalYearConflicts, sportsCardSeasonSportContext, sportsCardSeasonYearMatch, usCoinOneDollarEquivalent, videoGamePlatformComparable, videoGamePlatformFromTitle, vintageToyFranchiseConflictIsBenign } from "../shared/testAiMetadataConflict";
 import { AUTOGRAPH_AUTHENTICATORS, findAutographAuthenticatorInText, normalizeAutographAuthenticator } from "../shared/testAiAutographAuthentication";
 import { buildSoldReviewBudget } from "../shared/testAiSalesEvidencePolicy";
 import {
@@ -4323,11 +4323,12 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
       && sportsCardSportComparable(target) === sportsCardSportComparable(candidate)) status = 'match';
     if(originalAssessment) status=originalAssessment.status;
     if (category === 'sports_cards' && component === 'year') {
-      const targetSport = String(firstMeaningfulValue(targetDetails.sport, metadataValue(targetMetadata, 'sport')) ?? '');
       const seasonRange = canonicalCandidateTitle(listing).match(/\b(?:18|19|20)\d{2}\s*(?:[-/–—]|to)\s*(?:18|19|20)?\d{2}\b/i)?.[0];
-      if (seasonRange && sportsCardSeasonYearMatch(targetSport, target, canonicalCandidateTitle(listing))) {
+      if (seasonRange && sportsAssessment?.status === 'soft_difference') {
         titleValue = `${seasonRange} (detected in title)`;
         status = 'soft_difference';
+        titleStatus = 'soft_difference';
+        titleDerived = awards.some(award => award.source === 'title');
       }
     }
     if (category === 'sports_cards' && normalizedFieldKey(row.fieldKey ?? row.targetField) === 'sport'
@@ -10268,20 +10269,25 @@ function sportsCardOriginalYearAssessment(listing: VisualSourceCandidate, target
   const target = targetObservations[0] ? scalar(targetObservations[0]) : '';
   const candidate = candidateObservations[0];
   const title = canonicalCandidateTitle(listing);
+  const targetDetails = extractTargetItemDetails(targetMetadata);
+  const sport = sportsCardSeasonSportContext(targetMetadata, title,
+    readMetadataValue(targetDetails, ['sport']) || metadataValue(targetMetadata, 'sport')
+      || readMetadataValue(candidateStructuredDetails(listing), ['sport']));
+  const seasonMatch = sportsCardSeasonYearMatch(sport, target, title);
   const titleYears = [...title.matchAll(/\b((?:19|20)\d{2})\b/g)].map(match => match[1]);
   const titleYear = titleYears.length === 1 ? titleYears[0] : '';
   const unrelatedYearTitle = /\b(?:auction\s+ends?|auction|date|price|certification|certificate|serial)\b|[$£€]\s*\d/i.test(title);
   const opposed = valid(target) && (unrelatedYearTitle
     || targetObservations.some(observation => valid(scalar(observation)) && !agree(target, scalar(observation)))
-    || candidateObservations.some(observation => valid(scalar(observation)) && !agree(target, scalar(observation)))
-    || Boolean(titleYear && !agree(target, titleYear)));
-  const result: boolean | null = !valid(target) ? null : opposed ? false : candidate
+    || candidateObservations.some(observation => sportsCardOriginalYearConflicts(sport, target, scalar(observation), title))
+    || Boolean(titleYear && !agree(target, titleYear) && !seasonMatch));
+  const result: boolean | null = !valid(target) ? null : opposed ? false : seasonMatch ? true : candidate
     ? valid(scalar(candidate)) ? agree(target, scalar(candidate)) : null
     : sportsCardYearMatches(target, title) ? true : null;
-  const witness: ScoreEvidence | null = candidate && valid(scalar(candidate))
+  const witness: ScoreEvidence | null = candidate && valid(scalar(candidate)) && agree(target, scalar(candidate))
     ? { field: candidate.originalField, value: scalar(candidate), source: 'structured' }
-    : !candidate && result === true ? { field: 'year', value: title, source: 'title' } : null;
-  return { predicate: scoreMatch(result, witness), status: opposed ? 'different' : result === true ? 'match' : 'unknown', targetObservations, candidateObservations };
+    : result === true ? { field: 'year', value: title, source: 'title' } : null;
+  return { predicate: scoreMatch(result, witness), status: opposed ? 'different' : seasonMatch ? 'soft_difference' : result === true ? 'match' : 'unknown', targetObservations, candidateObservations };
 }
 
 /** Sports Card Number retains its existing scalar equality and title-number role. */
