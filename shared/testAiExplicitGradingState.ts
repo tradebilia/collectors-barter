@@ -1,5 +1,6 @@
 import { meaningfulMetadataText, metadataBooleanState, readMetadataValue, STRUCTURED_GRADE_ALIASES } from './testAiMetadataValues';
 import { parseComparableGrade, readSourceGradeClaimsFromTitle } from './testAiGradeComparison';
+import { isSportsCardBoxProduct } from './testAiSportsCardBoxPolicy';
 
 export type ExplicitGradingWitness = { field: string; source: 'structured' | 'title'; value: string };
 export type ExplicitGradingObservation = ExplicitGradingWitness & {
@@ -30,13 +31,18 @@ const UNCERTAIN_TITLE_SUFFIX = /^\s*(?:style|like|candidate|ready|possible|maybe
  */
 export function titleCertificationCompany(title: unknown): string {
   const text = typeof title === 'string' ? title : '';
-  return /\bBBCE\b\s+(?:type\s+intact|certified?|tape\s+intact)\b|\bBaseball\s+Card\s+Exchange\b/i.test(text)
-    ? 'BBCE' : '';
+  if (/\bBBCE\b\s+(?:type\s+intact|certified?|tape\s+intact)\b|\bBaseball\s+Card\s+Exchange\b/i.test(text)) return 'BBCE';
+  for (const match of text.matchAll(/\bBBCE\s+authentic(?:ated|ation)?\b/gi)) {
+    const start = match.index ?? 0;
+    if (!NEGATED.test(text.slice(0, start))
+      && !UNCERTAIN_TITLE_SUFFIX.test(text.slice(start + match[0].length))) return 'BBCE';
+  }
+  return '';
 }
 
 /** Facts only, not scoring or stale-field cleanup. Callers own category policy (including Disney Pins). */
 export function determineExplicitGradingState(
-  input: unknown, options: { category?: string; title?: unknown; identityValues?: readonly unknown[] } = {},
+  input: unknown, options: { category?: string; title?: unknown; identityValues?: readonly unknown[]; itemType?: unknown; productFormat?: unknown } = {},
 ): ExplicitGradingState {
   const observations: ExplicitGradingObservation[] = [];
   const seen = new WeakSet<object>();
@@ -44,6 +50,8 @@ export function determineExplicitGradingState(
   const root = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : null;
   const videoGames = key(options.category ?? '') === 'videogames';
   const vintageToys = key(options.category ?? '') === 'vintagetoys';
+  const bbceBoxAuthentication = isSportsCardBoxProduct(options.category,
+    options.itemType ?? root?.itemType, options.productFormat ?? root?.productFormat, options.title ?? root?.title);
   function add(name: string, value: unknown, field: string): void {
     const normalized = key(name);
     const kind = STATES.includes(normalized) ? 'explicit'
@@ -65,6 +73,7 @@ export function determineExplicitGradingState(
       } else if (kind === 'grade' && parseComparableGrade(entry, { allowBareNumeric: true, category: options.category })) state = 'graded';
       else if (kind === 'grader' && (RECOGNIZED_GRADER.test(text)
         || vintageToys && /^(?:CAS|UKG)(?:\s+Grading)?$/i.test(text))) state = 'graded';
+      if (kind === 'grader' && bbceBoxAuthentication && /^BBCE$/i.test(text)) state = 'unknown';
       observations.push({ field, source: 'structured', value: text || String(entry ?? ''), state, kind });
     }
   }
@@ -158,7 +167,8 @@ export function determineExplicitGradingState(
         value: claim.grader ? `${claim.grader} ${claim.grade}` : claim.grade, state: 'graded', kind: 'grade' });
     }
     const titleCompany = titleCertificationCompany(title);
-    if (titleCompany) observations.push({ field: 'title', source: 'title', value: titleCompany, state: 'graded', kind: 'grader' });
+    if (titleCompany) observations.push({ field: 'title', source: 'title', value: titleCompany,
+      state: bbceBoxAuthentication && titleCompany === 'BBCE' ? 'unknown' : 'graded', kind: 'grader' });
     // CAS and UKG already exist in the toy form. Their affirmative title
     // claims must veto a raw bonus without extending any other category.
     if (vintageToys) for (const match of gradeTitle.matchAll(/\b(?:CAS|UKG)\b/gi)) {

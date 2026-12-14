@@ -2145,7 +2145,9 @@ export const analysisMarketSaleTransportSchema = z.object({
   }).passthrough().nullish(),
   visualExecution: z.unknown().optional(),
   identityApproval: z.unknown().optional(),
-  visualEvidence: z.record(z.string(), z.boolean()).nullish(),
+  visualEvidence: z.object({
+    boxIdentityAssessment: z.enum(['same_product', 'form_or_presentation_only', 'unresolved', 'different_identity_or_contents']).optional(),
+  }).catchall(z.boolean()).nullish(),
   visualAudit: z.unknown().optional(),
   provenance: z.unknown().optional(),
   observationId: z.string().max(240).nullish(),

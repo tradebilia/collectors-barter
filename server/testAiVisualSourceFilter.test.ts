@@ -1863,20 +1863,18 @@ describe("visual source filter", () => {
     expect(result.listings[0]).toMatchObject({ metadataMatchRank: 1, metadataMatchScore: 100 });
   });
 
-  it("filters Sports Cards / Unopened Product by format and product type", () => {
+  it("does not hard-exclude Sports Cards / Unopened Product by form or product-type labels alone", () => {
     const target = buildVisualTargetMetadata({
       title: "1989 Topps BBCE Hobby Box",
       category: "sports_cards",
       itemType: "unopened_product",
-      fullItemDetails: { productFormat: "Box", productType: "Hobby", factorySealed: "Yes" },
+      fullItemDetails: { productFormat: "Box", productType: "Hobby", certificationCompany: "BBCE" },
     });
     const reviews = buildDeclaredIdentityReviews([
       { title: "1989 Topps BBCE Hobby Pack", imageUrl: "https://example.com/pack.jpg" },
       { title: "1989 Topps BBCE Retail Box", imageUrl: "https://example.com/retail.jpg" },
     ], target);
-    expect(reviews).toHaveLength(2);
-    expect(reviews[0]?.rationale).toContain("product format differs");
-    expect(reviews[1]?.rationale).toContain("product type differs");
+    expect(reviews).toEqual([]);
   });
 
   it("filters opened or resealed product when the target is factory sealed", () => {
@@ -6803,7 +6801,8 @@ describe("Stage 1 safe visual confirmation", () => {
   it('keeps 1986-87 Hockey Unopened Product eligible for visual review against target year 1987', async () => {
     const target = buildVisualTargetMetadata({
       title: '1987 O-Pee-Chee Hockey box', category: 'sports_cards', itemType: 'unopened_product',
-      fullItemDetails: { year: '1987', sport: 'Hockey', manufacturer: 'O-Pee-Chee', productName: 'Wax Box', productFormat: 'Box', productType: 'Box', factorySealed: 'No' },
+      certificationCompany: 'BBCE',
+      fullItemDetails: { year: '1987', sport: 'Hockey', manufacturer: 'O-Pee-Chee', productName: 'Wax Box', productFormat: 'Box', productType: 'Box', factorySealed: 'No', isGraded: 'No' },
     });
     const candidate = {
       title: '1986-87 OPC HOCKEY WAX BOX BBCE AUTHENTICATED 48 PACKS', year: '1986', sport: 'Ice Hockey',
@@ -6819,7 +6818,7 @@ describe("Stage 1 safe visual confirmation", () => {
     expect(rows.find(row => row.fieldKey === 'sport')).toMatchObject({ targetValue: 'Hockey', candidateValue: 'Ice Hockey', status: 'match' });
     expect(rows.find(row => row.fieldKey === 'manufacturer')).toMatchObject({ targetValue: 'O-Pee-Chee', status: 'match' });
     expect(findMaterialMetadataConflicts(target, candidate)).toEqual([]);
-    mockedInvokeLLM.mockResolvedValue(structuredVisualResponse({ reviews: [{ candidateIndex: 0, finalDecision: 'match', verdict: 'match', confidence: 'high', rationale: 'Same O-Pee-Chee Hockey box.', visualEvidence: { identityMatches: true, artworkMatches: true, rawOrLooseVisible: false } }] }) as any);
+    mockedInvokeLLM.mockResolvedValue(structuredVisualResponse({ reviews: [{ candidateIndex: 0, finalDecision: 'match', verdict: 'match', confidence: 'high', rationale: 'Same O-Pee-Chee Hockey box.', visualEvidence: { identityMatches: true, artworkMatches: true, rawOrLooseVisible: true, slabVisible: false, gradingLabelVisible: false, dateMatches: true, varietyMatches: true, boxIdentityAssessment: 'same_product' } }] }) as any);
     const result = await filterVisualSourceCandidates({ sourceRole: 'marketplace', sourceLabel: 'eBay Active Hockey', targetImageUrl: 'https://example.com/target-hockey.jpg', targetMetadata: target, listings: [candidate] });
     expect(result.listings).toHaveLength(1);
     expect(result.listings[0].visualReviewStatus).toBe('match');

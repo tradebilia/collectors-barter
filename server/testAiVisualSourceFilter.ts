@@ -1,3 +1,4 @@
+import { sportsCardProductFormat, isSportsCardBoxProduct, normalizeSportsCardBoxIdentityAssessment, type SportsCardBoxIdentityAssessment } from "../shared/testAiSportsCardBoxPolicy";
 import { normalizeVisualFinalDecision, visualDecisionLegacyStatus } from "../shared/testAiVisualDecision";
 import { invokeLLM, type ImageContent, type TextContent, type LlmProvider } from "./_core/llm";
 import { parseAnalyzerResponse } from "./testAiResponse";
@@ -115,6 +116,8 @@ export type VisualEvidence = {
   setDesignMatches?: boolean;
   /** Explicit same-set identity anchor for multi-card Sports Card products. */
   setIdentityMatches?: boolean;
+  /** Offered product identity/contents, separate from packaging terminology. */
+  boxIdentityAssessment?: SportsCardBoxIdentityAssessment;
   identityMatches?: boolean;
   dateMatches?: boolean;
   varietyMatches?: boolean;
@@ -168,8 +171,10 @@ function normalizeVisualEvidence(value: unknown): VisualEvidence | undefined {
     "silhouetteMatches", "backingCardMatches", "setDesignMatches", "setIdentityMatches", "identityMatches",
     "dateMatches", "varietyMatches", "mintMarkMatches", "denominationMatches",
   ];
-  return Object.fromEntries(keys.filter((key) => typeof observed[key] === "boolean")
-    .map((key) => [key, observed[key]])) as VisualEvidence;
+  const boxIdentityAssessment = normalizeSportsCardBoxIdentityAssessment(observed.boxIdentityAssessment);
+  return { ...Object.fromEntries(keys.filter((key) => typeof observed[key] === "boolean")
+    .map((key) => [key, observed[key]])),
+    ...(boxIdentityAssessment ? { boxIdentityAssessment } : {}) } as VisualEvidence;
 }
 
 /** A later deciding pass must never borrow positive evidence from an older pass. */
@@ -2256,8 +2261,17 @@ export function reconcileStructuredVisualReview(review: VisualSourceReview, targ
   const missingRequiredFacts = sports && (!(evidence?.identityMatches === true || setDesignConfirmsIdentity || setIdentityConfirmsIdentity)
     || (graded && !gradedVisualEvidenceIsConfirmed(evidence))
     || (explicitlyRaw && evidence?.rawOrLooseVisible !== true));
+  const box = sportsCardBoxTarget(targetMetadata);
+  const boxBasis = normalizeSportsCardBoxIdentityAssessment(evidence?.boxIdentityAssessment);
+  // A form-only or unsupported negative is not an identity conflict. Fail
+  // closed to inconclusive; only a fresh deciding model response can MATCH.
+  if (box && decision === "no_match" && !conflictingFacts && boxBasis !== "different_identity_or_contents") {
+    return { ...review, finalDecision: "inconclusive", verdict: "unreadable",
+      rationale: `${review.rationale} Final visual decision is inconclusive: box-form terminology or presentation alone does not establish a conflicting collectible or contents.` };
+  }
+  const missingBoxIdentity = box && boxBasis !== "same_product";
   const failedDecidingPass = review.visualAudit?.retryStatus === "failed";
-  if (decision === "match" && (review.confidence === "low" || conflictingFacts || missingRequiredFacts || failedDecidingPass)) {
+  if (decision === "match" && (review.confidence === "low" || conflictingFacts || missingRequiredFacts || missingBoxIdentity || failedDecidingPass)) {
     decision = "inconclusive";
     return { ...review, finalDecision: decision, verdict: "unreadable",
       rationale: `${review.rationale} Final visual decision is inconclusive: required structured identity/grading evidence is missing, contradictory, or the deciding pass failed.` };
@@ -2525,6 +2539,17 @@ export function sportsCardSetInstruction(metadata: string): string {
   return isSet
     ? " For a sports-card set target, item form is a mandatory identity gate: compare whether the target is a multi-card set, team/set product, or other multi-card presentation versus a single loose or individually slabbed card. If the target visibly contains multiple cards or set packaging and the candidate visibly contains one individual card, mark mismatch with high confidence even when the player, year, brand, grade, or price matches. For a multi-card set or factory-set box, setIdentityMatches is the explicit set-identity anchor: set it true only when the same set/product identity is confirmed from the visible set design, identifying text, and card-number range when readable. setDesignMatches remains supporting design evidence. setIdentityMatches may establish set identity even if the generic identityMatches or setDesignMatches boolean is omitted. Set setIdentityMatches false for a genuinely different set/product, not for viewing angle, framing, tape, wear, box condition, or other presentation differences. Do not use this allowance for an individual-card candidate, a different set design, or an unresolved set-versus-single form. If the set-versus-single form cannot be determined from the images, use unreadable/manual review rather than match."
     : "";
+}
+
+export function sportsCardBoxTarget(metadata: string): boolean {
+  const details = extractTargetItemDetails(metadata);
+  return isSportsCardBoxProduct(metadataValue(metadata, "category"), targetItemTypeValue(metadata),
+    details.productFormat ?? details.format, extractTargetTitle(metadata));
+}
+
+export function sportsCardBoxInstruction(metadata: string): string {
+  if (!sportsCardBoxTarget(metadata)) return "";
+  return ' SPORTS CARD BOX IDENTITY POLICY: Product-form labels alone must never cause a hard exclusion. Box and wax box describe the same generic box form; for this application, Sports Card boxes issued before 1994 follow the conventional wax-box naming even if Wax is omitted. This convention does not prove contents, sealing, authentication, or grade. Inspect the actual offered collectible and contents, not just its printed artwork. A closer or cropped photograph of a box panel, bottom artwork, watermark, or seller presentation is not proof that a detached panel or a different item is sold. Do not infer a cut-out, empty box, missing contents, or a graded slab from wording or cropped image boundaries alone. Equally, do not assume a whole box with contents merely from matching artwork. Ungraded box presentation does not mean loose cards or an empty box. Preserve genuine collectible, contents/quantity, year/edition, manufacturer, explicit seal, authentication and grading conflicts. Return visualEvidence.boxIdentityAssessment: same_product only when the same offered product identity and compatible contents are confirmed; form_or_presentation_only when the claimed difference concerns only form terminology, crop or presentation without a confirmed identity/contents conflict; unresolved when the offered product or required contents cannot be confirmed; different_identity_or_contents only for an independently confirmed collectible or contents conflict, never from a form label alone. A MATCH requires same_product and the normal identity/grading evidence. Form-only observations or unresolved contents cannot justify NO MATCH: if full identity cannot be confirmed, return INCONCLUSIVE. Only a genuine identity/contents or other mandatory material conflict justifies NO MATCH. These rules apply in every initial and independent retry response.';
 }
 
 function normalizedChoice(value: unknown): string {
@@ -3267,13 +3292,14 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
 		return titleGradeEvidence(title, category)?.grade ?? "Unknown";
 	}
 		if (/^(?:certificationCompany|gradingCompany|grader)$/i.test(key)) {
-			return titleGradeEvidence(title, category)?.grader ?? "Unknown";
-		}
-		if (/^(?:isGraded|graded|gradingStatus|gradingState)$/i.test(key)) {
-			const state = determineExplicitGradingState({}, { category, title, identityValues });
-			return state.state === 'graded' ? "Yes (inferred from title)" : state.state === 'raw' ? "No (inferred from title)" : "Unknown";
-		}
-			if (/^(?:complete|completeness|isComplete|completeInBox|completeBox|cib)$/i.test(key)) {
+				return titleGradeEvidence(title, category)?.grader ?? "Unknown";
+			}
+			if (/^(?:isGraded|graded|gradingStatus|gradingState)$/i.test(key)) {
+				const state = determineExplicitGradingState({}, { category, title, identityValues,
+          ...sportsCardCandidateProductContext(listing) });
+				return state.state === 'graded' ? "Yes (inferred from title)" : state.state === 'raw' ? "No (inferred from title)" : "Unknown";
+			}
+				if (/^(?:complete|completeness|isComplete|completeInBox|completeBox|cib)$/i.test(key)) {
 				const completeness = category === 'vintage_toys' ? vintageToyTitleCompletenessState(title, listing) : titleCompletenessState(title);
 			if (completeness === "no") return "No (inferred from title)";
 			if (completeness === "yes") return "Yes (inferred from title)";
@@ -3815,6 +3841,14 @@ function normalizeModelPotentialPoints(rows: MetadataFieldComparison[], category
 function comparisonStatus(targetValue: string, candidateValue: string, category = "", key = "", country = "", mintContext?: { target: CoinMintContext; candidate: CoinMintContext }, singleCoinVariety = false, singleCoinDenomination = false): MetadataFieldComparison["status"] {
 	if (!meaningfulMetadataText(targetValue) || !meaningfulMetadataText(candidateValue)) return "unknown";
     const bareCandidate = candidateValue.replace(/\s*\((?:detected|inferred)\s+(?:in|from)\s+title\)\s*$/i, '');
+    if (category === 'sports_cards' && /^(?:productFormat|format)$/i.test(key)) {
+      const targetFormat = sportsCardProductFormat(targetValue);
+      const candidateFormat = sportsCardProductFormat(bareCandidate);
+      return targetFormat && candidateFormat && targetFormat === candidateFormat ? 'match' : 'soft_difference';
+    }
+    if (category === 'sports_cards' && /^productType$/i.test(key)) {
+      return comparisonComparable(targetValue) === comparisonComparable(bareCandidate) ? 'match' : 'soft_difference';
+    }
     if (category === 'stamps' && /^(?:gum|gumType|gumCondition)$/i.test(key)) {
       return stampGumComparable(targetValue) === stampGumComparable(bareCandidate) ? 'match' : 'different';
     }
@@ -4268,6 +4302,9 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
       titleStatus='match';
     }
     let status=structuredStatus==='different'?'different':structuredStatus==='match'?'match':titleStatus;
+    // Form labels are known soft differences even when they earn no ranking points.
+    if (category === 'sports_cards' && ['productFormat', 'format', 'productType'].includes(component)
+      && structuredStatus === 'soft_difference' && titleStatus !== 'match') status = 'soft_difference';
     if (category === 'video_games' && observations.length > 1) {
       const videoGameObservationConflict = observations.some((observation, index) =>
         observations.slice(index + 1).some(other => ownerCompare(observation.value, other.value) === 'different'));
@@ -5832,11 +5869,8 @@ function sportsCardUnopenedState(value: unknown): SportsCardUnopenedState {
 }
 
 function sportsCardUnopenedFormat(value: unknown, title = ""): SportsCardUnopenedFormat {
-  const normalized = normalizedChoice(value);
-  if (/rack_pack|rack/.test(normalized)) return "rack_pack";
-  if (/^pack$|cello|hanger/.test(normalized)) return "pack";
-  if (/^case$|sealed_case/.test(normalized)) return "case";
-  if (/^box$|hobby|jumbo|retail|blaster|mega/.test(normalized)) return "box";
+  const explicit = sportsCardProductFormat(value);
+  if (explicit) return explicit;
   if (/\brack\s*pack\b/i.test(title)) return "rack_pack";
   if (/\b(?:sealed\s+)?case\b/i.test(title) && !/\bnot\s+from\s+(?:a\s+)?sealed\s+case\b/i.test(title) && !/\bbox\b/i.test(title)) return "case";
   if (/\b(?:hobby|jumbo|retail|blaster|mega)\s+box\b|\bbox\b/i.test(title)) return "box";
@@ -5865,17 +5899,9 @@ function sportsCardUnopenedProductConflict(targetMetadata: string, listing: Visu
   const targetDetails = extractTargetItemDetails(targetMetadata);
   const candidateDetails = candidateStructuredDetails(listing);
   const title = withoutMarketplaceLotIdentifiers(canonicalCandidateTitle(listing));
-  const targetFormat = sportsCardUnopenedFormat(targetDetails.productFormat);
-  const candidateFormat = sportsCardUnopenedFormat(candidateDetails.productFormat ?? candidateDetails.format ?? listing.productFormat ?? listing.format, title);
-  if (targetFormat && candidateFormat && targetFormat !== candidateFormat) {
-    return `Sports Cards / Unopened Product filter: product format differs; target is ${targetFormat.replace(/_/g, " ")}, but the candidate is explicitly ${candidateFormat.replace(/_/g, " ")}.`;
-  }
-
-  const targetProductType = sportsCardUnopenedProductType(targetDetails.productType);
-  const candidateProductType = sportsCardUnopenedProductType(candidateDetails.productType ?? listing.productType, title);
-  if (targetProductType && candidateProductType && targetProductType !== candidateProductType) {
-    return `Sports Cards / Unopened Product filter: product type differs; target is ${targetProductType.replace(/_/g, " ")}, but the candidate is explicitly ${candidateProductType.replace(/_/g, " ")}.`;
-  }
+  // Format/type metadata is descriptive and remains scored/displayed, but
+  // cannot hard-hold this product before the actual identity comparison.
+  // Explicit contents, sealing and authentication conflicts below still apply.
 
   const targetSealed = sportsCardUnopenedState(targetDetails.factorySealed);
   const candidateSealed = sportsCardUnopenedState(candidateDetails.factorySealed ?? candidateDetails.sealedStatus ?? listing.factorySealed)
@@ -7902,6 +7928,14 @@ function localVideoGameStateInput(listing: VisualSourceCandidate, category: stri
   if (category !== 'video_games' || listing.localizedAspects == null) return listing;
   return { ...listing, structuredMetadata: [listing.structuredMetadata ?? {}, { aspects: listing.localizedAspects }] };
 }
+function sportsCardCandidateProductContext(listing: VisualSourceCandidate) {
+  const details = candidateStructuredDetails(listing);
+  return {
+    itemType: details.itemType ?? listing.itemType ?? (/\bbox\b/i.test(canonicalCandidateTitle(listing)) ? 'unopened_product' : undefined),
+    productFormat: details.productFormat ?? details.format ?? listing.productFormat ?? listing.format,
+  };
+}
+
 function explicitScoreGradingStates(targetMetadata: string, listing: VisualSourceCandidate) {
   const details = extractTargetItemDetails(targetMetadata);
   const category = normalizedChoice(metadataValue(targetMetadata, 'category'));
@@ -7916,8 +7950,11 @@ function explicitScoreGradingStates(targetMetadata: string, listing: VisualSourc
     fullItemDetails: details, isGraded: metadataValue(targetMetadata, 'isGraded'), grade: metadataValue(targetMetadata, 'grade'),
     certificationCompany: metadataValue(targetMetadata, 'certificationCompany'),
     ...directMetadataFields(targetMetadata),
-  }, { category, title: extractTargetTitle(targetMetadata), identityValues });
-  const candidate = determineExplicitGradingState(localVideoGameStateInput(listing, category), { category, title: canonicalCandidateTitle(listing), identityValues: candidateIdentityValues });
+  }, { category, title: extractTargetTitle(targetMetadata), identityValues,
+    itemType: targetItemTypeValue(targetMetadata), productFormat: details.productFormat });
+  const candidate = determineExplicitGradingState(localVideoGameStateInput(listing, category), { category,
+    title: canonicalCandidateTitle(listing), identityValues: candidateIdentityValues,
+    ...sportsCardCandidateProductContext(listing) });
   return { target, candidate, identityValues, candidateIdentityValues };
 }
 function gradingStateScoreWitness(state: ObservedExplicitGradingState): ScoreEvidence | null {
@@ -12391,6 +12428,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
                       backingCardMatches: { type: "boolean" },
                       setDesignMatches: { type: "boolean" },
                       setIdentityMatches: { type: "boolean" },
+                      boxIdentityAssessment: { type: "string", enum: ["same_product", "form_or_presentation_only", "unresolved", "different_identity_or_contents"] },
                       identityMatches: { type: "boolean" },
                       dateMatches: { type: "boolean" },
                       varietyMatches: { type: "boolean" },
@@ -12399,6 +12437,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
                     },
                     required: ["slabVisible", "gradingLabelVisible", "graderVisible", "numericGradeVisible", "gradeMatches", "rawOrLooseVisible", "identityMatches", "dateMatches", "varietyMatches",
                       ...(sportsCardSetTarget(targetMetadata) ? ["setIdentityMatches"] : []),
+                      ...(sportsCardBoxTarget(targetMetadata) ? ["boxIdentityAssessment"] : []),
                       ...(isCoinMetadata(targetMetadata) && (!targetItemTypeValue(targetMetadata) || targetItemTypeValue(targetMetadata) === "single_coin") ? [] : ["mintMarkMatches"]), "denominationMatches"],
                     additionalProperties: false,
                   },
@@ -12460,6 +12499,8 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
         { type: "image_url", image_url: { url: target, detail: "high" } },
       ];
       content.push({ type: "text", text: FINAL_VISUAL_DECISION_INSTRUCTION });
+      const boxInstruction = sportsCardBoxInstruction(targetMetadata);
+      if (boxInstruction) content.push({ type: "text", text: boxInstruction });
       const moviesInstruction = moviesVisualInstruction(targetMetadata);
       if (moviesInstruction) content.splice(1, 0, { type: "text", text: moviesInstruction });
       content.push({ type: "text", text: `CANDIDATE ${candidate.candidateIndex}: title=${candidate.item.title ?? "unknown"}` });
@@ -12509,9 +12550,12 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
       // the independent second visual pass; it does not itself admit a sale.
       const sportsCardSetNeedsStructuredRetry = sportsCardSetTarget(targetMetadata)
         && !sportsCardSetIdentityEvidenceConfirmed(primaryReviews.find((review) => review.candidateIndex === candidate.candidateIndex)?.visualEvidence);
+      const boxPrimaryReview = primaryReviews.find(review => review.candidateIndex === candidate.candidateIndex);
+      const sportsCardBoxNeedsStructuredRetry = sportsCardBoxTarget(targetMetadata) && Boolean(boxPrimaryReview)
+        && reconcileStructuredVisualReview(boxPrimaryReview!, targetMetadata).finalDecision === "inconclusive";
       const primaryAccepted = primaryReviews.some(review => review.candidateIndex === candidate.candidateIndex
         && review.verdict === 'match' && (review.confidence === 'high' || review.confidence === 'medium')
-        && !sportsCardSetNeedsStructuredRetry);
+        && !sportsCardSetNeedsStructuredRetry && !sportsCardBoxNeedsStructuredRetry);
       const reconciledPrimaryReviews = primaryReviews.map((review) => !primaryAccepted && review.candidateIndex === candidate.candidateIndex
         ? reconcileCoinPrimaryReviewForAdjudication(review, targetMetadata, String(candidate.item.title ?? ""))
         : review);
@@ -12529,7 +12573,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
         review: primaryReview,
         title: String(candidate.item.title ?? ""),
         targetMetadata: targetMetadata,
-      }) || needsDisneyAdjudication || needsCoinAdjudication || sportsCardSetNeedsStructuredRetry || initialProviderFailure);
+      }) || needsDisneyAdjudication || needsCoinAdjudication || sportsCardSetNeedsStructuredRetry || sportsCardBoxNeedsStructuredRetry || initialProviderFailure);
       const needsFocusedGradeEscalation = hasTitleDeclaredGradeVisualRawConflict({
         review: primaryReview,
         title: String(candidate.item.title ?? ""),
@@ -12555,6 +12599,8 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
             ? "Disney Pins require an independent second visual adjudication for every apparent match before analyzer admission."
             : needsCoinAdjudication
             ? "Coins require an independent second visual adjudication of date, variety, identity, and raw/graded state before analyzer admission."
+            : sportsCardBoxNeedsStructuredRetry
+            ? "The preliminary Sports Card box response did not establish a consistent offered-product identity decision; an independent visual retry is required."
             : sportsCardSetNeedsStructuredRetry
             ? "The preliminary Sports Card set response did not provide a structured set-identity anchor, so an independent visual retry is required before finalizing the match."
             : needsFocusedGradeEscalation
@@ -12616,6 +12662,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
             ...candidate.imageUrls.slice(1).map((url) => ({ type: "image_url" as const, image_url: { url: promoteEbayImageUrl(url) ?? url, detail: "high" as const }, })),
           ];
       galleryContent.push({ type: "text", text: FINAL_VISUAL_DECISION_INSTRUCTION });
+      if (boxInstruction) galleryContent.push({ type: "text", text: boxInstruction });
       // Ordinary gallery escalation inherits content (and the Movies policy).
       // The independent grading branch rebuilds its prompt, so retain it there too.
       if (moviesInstruction && needsFocusedGradeEscalation && !needsDisneyAdjudication && !needsCoinAdjudication) {

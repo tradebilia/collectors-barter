@@ -145,6 +145,7 @@ describe('eBay Active Hockey all-row regression', () => {
       candidateIndex: 0, finalDecision: 'match', verdict: 'match', confidence: 'high',
       rationale: 'The O-Pee-Chee Hockey wax box identity and BBCE authentication match.',
       visualEvidence: { identityMatches: true, artworkMatches: true, rawOrLooseVisible: false,
+        boxIdentityAssessment: 'same_product',
         slabVisible: true, gradingLabelVisible: true, graderVisible: true, numericGradeVisible: true, gradeMatches: true },
     }] }) } }] });
     const result = await caller().getEbayData({ ...captured.input, includeVisualReview: true,

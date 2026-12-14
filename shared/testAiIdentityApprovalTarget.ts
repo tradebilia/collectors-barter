@@ -2,6 +2,7 @@ import { buildTestAiP0Identity } from './testAiP0Evidence';
 import { parseTestAiDetails, resolveTestAiDetailValue } from './testAiCriteria';
 import { canonicalVideoGameGrader } from './videoGameGraderEquivalence';
 import { isCoinSetTarget } from './testAiItemType';
+import { sportsCardProductFormat } from './testAiSportsCardBoxPolicy';
 
 export const IDENTITY_APPROVAL_TARGET_VERSION = 'identity-target-v1' as const;
 export type IdentityApprovalTargetInput = {
@@ -167,15 +168,21 @@ export function canonicalizeIdentityApprovalTarget(input: IdentityApprovalTarget
   if (category === 'coins' && (!fields.itemType || fields.itemType === 'single coin') && known(input.title)) fields.title = semantic(input.title);
   if (fields.isGraded === 'yes') fields.isGraded = 'graded';
   if (fields.isGraded === 'no') fields.isGraded = 'raw';
+  // BBCE authenticates unopened boxes; an explicitly raw box with no grade is
+  // not a contradictory graded card. Keep the company bound for verification.
+  const rawBbceBox = category === 'sports_cards' && /unopened|box set|sealed box|product/.test(fields.itemType ?? '')
+    && sportsCardProductFormat(fields.productFormat) === 'box'
+    && /^bbce$/i.test(fields.certificationCompany ?? '') && !fields.grade
+    && (fields.isGraded === 'raw' || fields.gradedState === 'raw');
   const states = (category === 'disney_pins' ? [] : [fields.gradedState, semantic(input.condition), semantic(details.condition), semantic(input.grade), semantic(input.certificationCompany), semantic(fields.grade), semantic(fields.certificationCompany)])
     .filter((value) => /^(?:raw|ungraded|graded|slabbed|encapsulated|none|no certification)$/.test(value))
     .map((value) => /^(?:raw|ungraded|none|no certification)$/.test(value) ? 'raw' : 'graded');
   if (fields.isGraded === 'graded' || fields.isGraded === 'raw') states.push(fields.isGraded);
-  if ((fields.grade && !/^(RAW|UNGRADED|NONE)$/.test(fields.grade)) || (fields.certificationCompany && !/^(NONE|RAW|UNGRADED)$/.test(fields.certificationCompany))) states.push('graded');
+  if ((fields.grade && !/^(RAW|UNGRADED|NONE)$/.test(fields.grade)) || (!rawBbceBox && fields.certificationCompany && !/^(NONE|RAW|UNGRADED)$/.test(fields.certificationCompany))) states.push('graded');
   if (new Set(states).size > 1) conflicts.push('conflicting raw/graded state');
   if (states.length) fields.gradedState = states[0];
   delete fields.isGraded;
-  if (fields.gradedState === 'raw') { delete fields.grade; delete fields.certificationCompany; }
+  if (fields.gradedState === 'raw') { delete fields.grade; if (!rawBbceBox) delete fields.certificationCompany; }
   const forms = [...new Set([input.condition, details.condition, details.mediaCondition].map(hardForm).filter(Boolean))];
   if (forms.length > 1) conflicts.push('conflicting hard condition');
   if (forms[0]) fields.hardCondition = forms[0];

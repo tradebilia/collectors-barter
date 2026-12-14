@@ -14,6 +14,18 @@ The normalized successor must retain optional signed source facts, including `li
 
 The visual comparison component shows the final visual decision above its existing differences. Current-market admission and the final destination card share the same structured enum. A match is not permission to bypass separate deterministic metadata or financial blockers; inconclusive remains held for review.
 
+## Sports Card box identity
+
+`shared/testAiSportsCardBoxPolicy.ts` owns bounded format canonicalization, explicit box-target detection, and the model-owned `boxIdentityAssessment` enum: `same_product | form_or_presentation_only | unresolved | different_identity_or_contents`. Box and Wax Box share format scoring; known other format/type labels stay soft without earning false box points. The generic material-conflict evaluator and unopened-product pre-filter do not hard-exclude solely for these labels. Metadata owner alignment preserves real values, title witnesses and soft status even without an award.
+
+Initial and rebuilt retry prompts carry the same box identity instruction, including the user's pre-1994 naming convention without inferring contents, seal or authentication. A box Match requires `same_product` plus the existing structured identity/grading evidence. A form-only or unsupported No Match without an independent structured contradiction becomes Inconclusive and receives the existing bounded independent review. Actual identity/contents, year, artwork, grade, seal, certification, lot and economic conflicts remain blocking; prose alone never manufactures a Match.
+
+The assessment is preserved by model parsing, deciding-attempt evidence, source DTOs, canonical bounds, signed receipt reconstruction and strict verification. The actual valuation intake Zod schema accepts only the known assessment enum and Boolean evidence keys. New-contract signed box approvals require `same_product` at issue and verification. Explicitly ungraded unopened BBCE boxes without numeric grades retain BBCE as authentication, not numerical grading; canonical replay is idempotent. Absent grading state is not reclassified as raw, and individual cards, explicit grades and other grading companies retain their independent safeguards.
+
+Explicit `BBCE Authentic`/authenticated/authentication claims are company evidence; ordinary BBCE tape, negated claims and uncertain authentic-style wording are not promoted by this added parser branch. The shared grading-state resolver receives the same actual candidate product context in original scoring and title-derived metadata, preventing box authentication from reappearing as a fabricated numeric-graded state in the final card. The existing non-BBCE-target certification blocker remains active through the real Sold-Comps route.
+
+`VISUAL_DECISION_CONTRACT_VERSION` is `visual-final-decision-v4-sports-box-identity`; existing source-specific query constants inherit it while retaining `sports-season-v4`. This prevents an open tab from reusing pre-box-policy visual results without changing provider retrieval, score thresholds or candidate-count caps.
+
 ## eBay acquisition and candidate normalization
 
 `getEbayData` collects bounded Browse queries, counts returned observations, joins repeated provider IDs, enriches unique listings, and builds the metadata ranking population. Its top-level selection is capped; `collectEbayCandidateDisplayOccurrences` and `mergeCandidateDisplayGroups` preserve the complete unique display population across selected and held partitions.

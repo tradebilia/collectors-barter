@@ -1,3 +1,4 @@
+import { isSportsCardBoxProduct, normalizeSportsCardBoxIdentityAssessment } from '../shared/testAiSportsCardBoxPolicy';
 import { candidateVisualFinalDecision, type VisualFinalDecision } from '../shared/testAiVisualDecision';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { ENV } from './_core/env';
@@ -9,7 +10,7 @@ import { hasMeaningfulTransactionIdentity } from './testAiEconomicIntegrity';
 import {
   decidingVisualEvidence, gradedVisualEvidenceIsConfirmed, conservativeGradedVisualReviews,
   hasCompletedCoinAdjudication, disneyPinsEvidenceIsExact,
-  buildVisualTargetMetadata, coinCandidateMintMark, coinCandidateMintYear, coinMintMarkVisualAssessment, isSingleCoinMintMetadata,
+  buildVisualTargetMetadata, sportsCardBoxTarget, coinCandidateMintMark, coinCandidateMintYear, coinMintMarkVisualAssessment, isSingleCoinMintMetadata,
   type VisualEvidence, type VisualSourceReview,
 } from './testAiVisualSourceFilter';
 import { readServerNormalizationReport, boundedDiagnosticVisualExecution } from '../shared/testAiValuationUse';
@@ -495,8 +496,9 @@ const EVIDENCE_KEYS: Array<keyof VisualEvidence> = [
   'setDesignMatches', 'identityMatches', 'dateMatches', 'varietyMatches', 'mintMarkMatches', 'denominationMatches',
 ];
 function boundedEvidence(evidence: VisualEvidence | undefined): VisualEvidence {
-  return Object.fromEntries(EVIDENCE_KEYS.filter((key) => typeof evidence?.[key] === 'boolean')
-    .map((key) => [key, evidence![key]]));
+  const boxIdentityAssessment = normalizeSportsCardBoxIdentityAssessment(evidence?.boxIdentityAssessment);
+  return { ...Object.fromEntries(EVIDENCE_KEYS.filter((key) => typeof evidence?.[key] === 'boolean')
+    .map((key) => [key, evidence![key]])), ...(boxIdentityAssessment ? { boxIdentityAssessment } : {}) };
 }
 function immutableCopy<T>(value: T): T {
   const copy = JSON.parse(JSON.stringify(value)) as T;
@@ -690,6 +692,8 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
   if (!isRetry && audit.finalEvidence && review.visualEvidence
     && JSON.stringify(boundedEvidence(audit.finalEvidence)) !== JSON.stringify(boundedEvidence(review.visualEvidence))) return reject('APPROVAL_EVIDENCE_CONFLICT: final audit evidence differs from the returned review evidence.');
   const evidence = boundedEvidence(decidingVisualEvidence({ visualEvidence: ownEvidence, visualAudit: audit }));
+  if (review.finalDecision !== undefined && sportsCardBoxTarget(targetMetadata)
+    && evidence.boxIdentityAssessment !== 'same_product') return reject('APPROVAL_BOX_IDENTITY_UNCONFIRMED: deciding evidence did not confirm the same offered box product and compatible contents.');
   const mint = coinMintMarkVisualAssessment(targetMetadata, sale as any, evidence, review.visualDifferences);
   if (mint.state === 'conflict') return reject(`APPROVAL_COIN_MINT_MARK_CONFLICT: ${mint.reason}`);
   if (mint.state === 'unresolved') return reject(`APPROVAL_COIN_MINT_MARK_UNRESOLVED: ${mint.reason}`);
@@ -805,7 +809,11 @@ function validApproval(approval: IdentityApprovalV1, facts: CanonicalObservation
     || approval.decidingPass === 'high_resolution_retry' && !approval.requiredAdjudication) return false;
   const evidence = approval.decidingEvidence;
   if (!evidence || typeof evidence !== 'object' || Array.isArray(evidence)
-    || Object.keys(evidence).some((key) => !EVIDENCE_KEYS.includes(key as keyof VisualEvidence) || typeof evidence[key as keyof VisualEvidence] !== 'boolean')) return false;
+    || Object.keys(evidence).some((key) => key === 'boxIdentityAssessment'
+      ? normalizeSportsCardBoxIdentityAssessment(evidence.boxIdentityAssessment) === undefined
+      : !EVIDENCE_KEYS.includes(key as keyof VisualEvidence) || typeof evidence[key as keyof VisualEvidence] !== 'boolean')) return false;
+  if (isSportsCardBoxProduct(fields.category, fields.itemType, fields.productFormat, fields.title)
+    && facts.visualReviewFinalDecision !== undefined && evidence.boxIdentityAssessment !== 'same_product') return false;
   const singleCoin = fields.category === 'coins' && (!fields.itemType || fields.itemType === 'single coin');
   // Re-check the same narrow contradiction policy using signed facts only.
   // Final-v2 has no candidate metadata authority; client overlays are irrelevant.
