@@ -365,7 +365,12 @@ function sportsCardSeasonYears(value: string): number[] {
 }
 
 export function sportsCardSeasonYearMatch(targetSport: string, targetYear: string, candidateText: string): boolean {
-  if (!/^(?:basketball|hockey)$/i.test(key(targetSport)) || !/^\s*(?:18|19|20)\d{2}\s*$/.test(targetYear)) return false;
+  // Marketplace providers commonly transport Hockey as Ice Hockey or NHL.
+  // Use the same narrow sport equivalence as the ordinary Sports Card field
+  // comparison, while still limiting the season exception to Hockey or
+  // Basketball and a single four-digit target year.
+  if (!['basketball', 'hockey'].includes(sportsCardSportComparable(targetSport))
+    || !/^\s*(?:18|19|20)\d{2}\s*$/.test(targetYear)) return false;
   return sportsCardSeasonYears(candidateText).includes(Number(targetYear.trim()));
 }
 

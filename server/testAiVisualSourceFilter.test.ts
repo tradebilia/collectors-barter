@@ -6828,4 +6828,34 @@ describe("Stage 1 safe visual confirmation", () => {
     expect(result.contextListings?.some((listing) => listing.title === candidate.title)).toBe(false);
     expect(mockedInvokeLLM).toHaveBeenCalledTimes(1);
   });
+  it('does not hard-hold the exact eBay Ice Hockey provider row for an adjacent 1986-87 season', () => {
+    const target = buildVisualTargetMetadata({
+      title: '1987 O-Pee-Chee Hockey box', category: 'sports_cards', itemType: 'unopened_product',
+      fullItemDetails: { year: '1987', sport: 'Ice Hockey', manufacturer: 'O-Pee-Chee', productName: 'Wax Box', productFormat: 'Box', productType: 'Box', factorySealed: 'No' },
+    });
+    const candidate = {
+      title: '1986-87 O-Pee-Chee Hockey BBCE Sealed Wax Box Unopened', year: '1986', sport: 'Ice Hockey',
+      imageUrl: 'https://example.com/exact-ebay-hockey-box.jpg', sourceId: 'ebay_active', sourceRole: 'asking_price_context',
+      normalizedListingTitle: '1986-87 O-Pee-Chee Hockey BBCE Sealed Wax Box Unopened',
+      normalizedStructuredMetadata: {
+        localizedAspects: [
+          { name: 'Sport', value: 'Ice Hockey' },
+          { name: 'Set', value: '1986-87 O-Pee-Chee' },
+          { name: 'Manufacturer', value: 'Topps' },
+        ],
+      },
+      itemSpecifics: [{ name: 'Year', value: '1986' }, { name: 'Sport', value: 'Ice Hockey' }],
+    };
+    expect(buildMetadataFieldComparisons(target, candidate).find(row => row.fieldKey === 'year')).toMatchObject({
+      status: 'soft_difference', titleDerivedValue: '1986-87 (detected in title)',
+    });
+    expect(findMaterialMetadataConflicts(target, candidate)).toEqual([]);
+    expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
+    const nonAdjacent = { ...candidate, title: '1985-86 O-Pee-Chee Hockey BBCE Sealed Wax Box Unopened' };
+    expect(findMaterialMetadataConflicts(target, nonAdjacent).some(conflict => conflict.field === 'year')).toBe(true);
+    expect(buildDeclaredIdentityReviews([nonAdjacent], target)).not.toEqual([]);
+    const wrongSport = { ...candidate, title: '1986-87 O-Pee-Chee Baseball BBCE Sealed Wax Box Unopened', sport: 'Baseball' };
+    expect(findMaterialMetadataConflicts(target, wrongSport).length).toBeGreaterThan(0);
+    expect(buildDeclaredIdentityReviews([wrongSport], target)).not.toEqual([]);
+  });
 });
