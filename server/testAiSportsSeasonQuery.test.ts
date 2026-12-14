@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { QueryClient } from '@tanstack/react-query';
+import ts from 'typescript';
+import { VISUAL_DECISION_CONTRACT_VERSION } from '../shared/testAiVisualDecision';
+
+const source = ts.createSourceFile('TestAI.tsx', readFileSync(new URL('../client/src/pages/TestAI.tsx', import.meta.url), 'utf8'),
+  ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+function readVersion(name: string): string {
+  let result = '';
+  const visit = (node: ts.Node) => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === name
+      && node.initializer && ts.isTemplateExpression(node.initializer)) {
+      result = node.initializer.head.text;
+      for (const span of node.initializer.templateSpans) {
+        expect(ts.isIdentifier(span.expression) && span.expression.text).toBe('VISUAL_DECISION_CONTRACT_VERSION');
+        result += VISUAL_DECISION_CONTRACT_VERSION + span.literal.text;
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  expect(result).not.toBe('');
+  return result;
+}
+function countVersionInputs(name: string): number {
+  let count = 0;
+  const visit = (node: ts.Node) => {
+    if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name) && node.name.text === 'visualReviewVersion'
+      && ts.isIdentifier(node.initializer) && node.initializer.text === name) count++;
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return count;
+}
+
+describe('Sports season response query cache invalidation', () => {
+  it.each([
+    ['EBAY_VISUAL_REVIEW_VERSION', 'getEbayData', 'ebay', 'v2'],
+    ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'getSoldCompsData', 'sold-comps', 'v3'],
+  ])('does not reuse a pre-fix hard hold for %s', (name, endpoint, prefix, previous) => {
+    const current = readVersion(name);
+    expect(current).toBe(`${prefix}-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4`);
+    // Both sides and their disabled/empty input branches carry the same version.
+    expect(countVersionInputs(name)).toBeGreaterThanOrEqual(4);
+    const input = { title: '1987 O-Pee-Chee Hockey Box BBCE', category: 'sports_cards', itemType: 'unopened_product',
+      itemDetails: JSON.stringify({ year: '1987', sport: 'Hockey' }) };
+    const key = (version: string) => [[ 'testAI', endpoint ], { input: { ...input, visualReviewVersion: version }, type: 'query' }] as const;
+    const old = key(`${prefix}-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-${previous}`);
+    const fresh = key(current);
+    const cache = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    try {
+      cache.setQueryData(old, { visualExecution: { reasonCode: 'outer_metadata_hold', hardExclusion: true } });
+      expect(cache.getQueryData(fresh)).toBeUndefined();
+      const corrected = { yearStatus: 'soft_difference', visualExecution: { hardExclusion: false } };
+      cache.setQueryData(fresh, corrected);
+      expect(cache.getQueryData(fresh)).toEqual(corrected);
+      expect(cache.getQueryData(old)).toEqual({ visualExecution: { reasonCode: 'outer_metadata_hold', hardExclusion: true } });
+    } finally { cache.clear(); }
+  });
+});
