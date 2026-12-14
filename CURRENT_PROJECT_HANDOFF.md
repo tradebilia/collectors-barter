@@ -1,3 +1,9 @@
+## 2026-12-13 19:42 EST — Sold-Comps stale Hockey season response invalidation
+
+The exact Sold-Comps-shaped Hockey candidate `1986-87 O-PEE-CHEE WAX BOX GRETZKY BOX BOTTOM BBCE AUTHENTIC`, with target year `1987`, structured candidate year `1986`, Ice Hockey transport, stale Upper Deck transport metadata, and generic Unopened evidence remains eligible before visual review. Its rendered Year comparison is `soft_difference` with preserved title-derived `1986-87`; no hard exclusion is created. The Sold-Comps visual-review query discriminator is now `sports-season-v3`, so an already-open Test AI tab cannot reuse an older Sold-Comps ledger that still marked the raw structured year as a hard conflict.
+
+Validation: exact Sold-Comps, transport, visual Hockey, and metadata policy regressions passed; `pnpm run check` passed; production build passed with the existing large-chunk warnings; and `git diff --check` passed. A complete Sold-Comps test-file rerun passed 113/114 and retained one unrelated pre-existing 405-row coin comparison performance/stability expectation failure; the exact new Hockey regression passed. No database writes, migrations, seeds, destructive operations, publication, auto-publish, or public GitHub push.
+
 ## 2026-12-13 14:58 EST — Sports Card Basketball/Hockey season-range rendered-path repair
 
 The prior shared comparator repair passed direct metadata and pre-vision reproductions but did not change the user’s rendered eBay Active result. The remaining issue was twofold: the target sport can be absent from serialized `single_card` metadata, and the open Test AI tab’s eBay query key still used the unchanged visual contract version, allowing a stale pre-fix response to be reused.

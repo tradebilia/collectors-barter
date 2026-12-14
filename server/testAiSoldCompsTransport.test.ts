@@ -320,6 +320,6 @@ describe('Stage 3 narrow actual page wiring guards', () => {
 
   it('bumps the visual contract marker so an open Test AI tab cannot reuse pre-repair Sold-Comps results', () => {
     expect(VISUAL_DECISION_CONTRACT_VERSION).toBe('visual-final-decision-v3-factory-set-retry');
-    expect(page).toContain('const SOLD_COMPS_VISUAL_REVIEW_VERSION = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}`');
+    expect(page).toContain('const SOLD_COMPS_VISUAL_REVIEW_VERSION = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v3`');
   });
 });

@@ -212,6 +212,35 @@ describe('Sold-Comps API key validation', () => {
     expect(result.eligible).toHaveLength(1);
   });
 
+  it('keeps the screenshot-shaped Sold-Comps Hockey box out of hard exclusion despite stale transport fields', () => {
+    const targetMetadata = 'title=1987 Hockey box; category=sports_cards; itemType=unopened_product; fullItemDetails=' + JSON.stringify({
+      year: '1987', sport: 'Hockey', manufacturer: 'O-Pee-Chee', packaging: 'Unopened',
+    });
+    const candidate = {
+      title: '1986-87 O-PEE-CHEE WAX BOX GRETZKY BOX BOTTOM BBCE AUTHENTIC',
+      year: '1986', sport: 'Ice Hockey', manufacturer: 'Upper Deck', condition: 'Unopened',
+      normalizedStructuredMetadata: { year: '1986', sport: 'Ice Hockey', manufacturer: 'Upper Deck' },
+      itemSpecifics: [
+        { name: 'Year', value: '1986' },
+        { name: 'Sport', value: 'Ice Hockey' },
+        { name: 'Manufacturer', value: 'Upper Deck' },
+        { name: 'Packaging', value: 'Unopened' },
+      ],
+    };
+    const comparisons = buildMetadataFieldComparisons(targetMetadata, candidate);
+    expect(comparisons.find((row) => row.fieldKey === 'year')).toMatchObject({
+      targetValue: '1987', candidateValue: '1986', status: 'soft_difference',
+      titleDerivedValue: '1986-87 (detected in title)',
+    });
+
+    const result = assessSoldCompsPreVisionCandidates({
+      category: 'sports_cards', targetMetadata, ignoreSubjectiveConditionDifferences: true,
+      listings: [candidate],
+    });
+    expect(result.excluded).toEqual([]);
+    expect(result.eligible[0]).toMatchObject({ title: candidate.title });
+  });
+
   it('keeps Vintage Toys Vehicle Type-only mismatches eligible for visual review', () => {
     const targetMetadata = `title=Batman Animated Series Batmobile; category=vintage_toys; itemType=vehicle; fullItemDetails=${JSON.stringify({
       vehicleName: 'Batmobile', vehicleType: 'Car', brand: 'Kenner', year: '1992',
