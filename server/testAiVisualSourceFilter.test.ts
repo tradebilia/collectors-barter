@@ -6806,19 +6806,26 @@ describe("Stage 1 safe visual confirmation", () => {
       fullItemDetails: { year: '1987', sport: 'Hockey', manufacturer: 'O-Pee-Chee', productName: 'Wax Box', productFormat: 'Box', productType: 'Box', factorySealed: 'No' },
     });
     const candidate = {
-      title: '1986-87 O-Pee-Chee Hockey Unopened 48-Pack Wax Box', year: '1986', sport: 'Ice Hockey',
-      imageUrl: 'https://example.com/hockey-box.jpg', itemDetails: { sport: 'Ice Hockey', manufacturer: 'O-Pee-Chee', productName: 'Wax Box', productFormat: 'Box', productType: 'Box' },
-      itemSpecifics: [{ name: 'Year', value: '1986' }, { name: 'Sport', value: 'Ice Hockey' }, { name: 'Manufacturer', value: 'O-Pee-Chee' }],
+      title: '1986-87 OPC HOCKEY WAX BOX BBCE AUTHENTICATED 48 PACKS', year: '1986', sport: 'Ice Hockey',
+      imageUrl: 'https://example.com/hockey-box.jpg',
+      sourceId: 'ebay_active', sourceRole: 'asking_price_context',
+      normalizedStructuredMetadata: { year: '1986', sport: 'Ice Hockey', manufacturer: 'Upper Deck are not' },
+      itemDetails: { sport: 'Ice Hockey', manufacturer: 'OPC', productName: 'Wax Box', productFormat: 'Box', productType: 'Box' },
+      itemSpecifics: [{ name: 'Year', value: '1986' }, { name: 'Sport', value: 'Ice Hockey' }, { name: 'Manufacturer', value: 'OPC' }],
     };
     const rows = buildMetadataFieldComparisons(target, candidate);
     expect(rows.find(row => row.fieldKey === 'year')).toMatchObject({ status: 'soft_difference', titleDerivedValue: '1986-87 (detected in title)' });
     expect(rows.find(row => row.fieldKey === 'factorySealed')).toMatchObject({ candidateValue: 'Unknown', status: 'unknown' });
     expect(rows.find(row => row.fieldKey === 'sport')).toMatchObject({ targetValue: 'Hockey', candidateValue: 'Ice Hockey', status: 'match' });
+    expect(rows.find(row => row.fieldKey === 'manufacturer')).toMatchObject({ targetValue: 'O-Pee-Chee', status: 'match' });
     expect(findMaterialMetadataConflicts(target, candidate)).toEqual([]);
-    mockedInvokeLLM.mockResolvedValue(structuredVisualResponse({ reviews: [{ candidateIndex: 0, verdict: 'match', confidence: 'high', rationale: 'Same O-Pee-Chee Hockey box.', visualEvidence: { identityMatches: true, artworkMatches: true, rawOrLooseVisible: false } }] }) as any);
+    mockedInvokeLLM.mockResolvedValue(structuredVisualResponse({ reviews: [{ candidateIndex: 0, finalDecision: 'match', verdict: 'match', confidence: 'high', rationale: 'Same O-Pee-Chee Hockey box.', visualEvidence: { identityMatches: true, artworkMatches: true, rawOrLooseVisible: false } }] }) as any);
     const result = await filterVisualSourceCandidates({ sourceRole: 'marketplace', sourceLabel: 'eBay Active Hockey', targetImageUrl: 'https://example.com/target-hockey.jpg', targetMetadata: target, listings: [candidate] });
     expect(result.listings).toHaveLength(1);
-    expect(result.listings[0].visualReviewStatus).not.toBe('not_reviewed');
+    expect(result.listings[0].visualReviewStatus).toBe('match');
+    expect(result.listings[0].visualReviewRationale).toMatch(/same O-Pee-Chee hockey box/i);
+    expect(currentMarketContextAdmission(result.listings[0])).toEqual({ eligible: true, basis: 'visual_match' });
+    expect(result.contextListings?.some((listing) => listing.title === candidate.title)).toBe(false);
     expect(mockedInvokeLLM).toHaveBeenCalledTimes(1);
   });
 });

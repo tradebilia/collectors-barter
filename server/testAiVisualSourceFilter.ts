@@ -4817,6 +4817,10 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
               && stampScoreText(targetValue) === stampScoreText(candidateValue)
               && titleDerivedStatus !== 'different') finalStatus = 'match';
             if (category === 'sports_cards'
+              && /^(?:manufacturer|brand)$/i.test(key)
+              && (sportsCardManufacturerComparable(targetValue) === sportsCardManufacturerComparable(candidateValue)
+                || scoreResult(sportsCardTextEvidenceMatches(targetValue, listing as NormalizedVisualSourceCandidate, 'manufacturer')) === true)) finalStatus = 'match';
+            if (category === 'sports_cards'
 	              && structuredStatus !== 'different'
 	              && ((rankingContribution?.awardedPoints ?? 0) > 0 || (fieldContribution?.awardedPoints ?? 0) > 0)) finalStatus = 'match';
             if (titleCertificationCompanyEvidence) finalStatus = titleDerivedStatus;
@@ -10408,7 +10412,7 @@ export function sportsCardSingleVisualScore(listing: VisualSourceCandidate, targ
   const setMatch = scoreResult(manufacturerMatch) === true ? null : sportsCardTextEvidenceMatches(setName, candidate, 'setName');
   const structuredManufacturer = meaningfulMetadataText(candidate.details.manufacturer ?? candidate.details.customManufacturer ?? candidate.details.brand);
   const structuredSet = meaningfulMetadataText(candidate.details.setName ?? candidate.details.series ?? candidate.details.cardSet);
-  const manufacturerConflict = Boolean(manufacturer && structuredManufacturer && sportsCardText(manufacturer) !== sportsCardText(structuredManufacturer));
+  const manufacturerConflict = Boolean(manufacturer && structuredManufacturer && sportsCardManufacturerComparable(manufacturer) !== sportsCardManufacturerComparable(structuredManufacturer) && scoreResult(manufacturerMatch) !== true);
   const setConflict = Boolean(setName && structuredSet && sportsCardText(setName) !== sportsCardText(structuredSet));
   add('manufacturerOrSet', 15, manufacturerConflict || setConflict ? false : scoreResult(manufacturerMatch) === true ? manufacturerMatch : setMatch, manufacturerOrSet.length > 0);
 
@@ -10529,8 +10533,10 @@ export function sportsCardSetVisualScore(listing: VisualSourceCandidate, targetM
 
   const manufacturer = firstMeaningfulValue(targetDetails.manufacturer, targetDetails.customManufacturer, targetDetails.brand);
   const structuredManufacturer = meaningfulMetadataText(candidate.details.manufacturer ?? candidate.details.customManufacturer ?? candidate.details.brand);
-  add('manufacturer', 15, manufacturer && structuredManufacturer && sportsCardText(manufacturer) !== sportsCardText(structuredManufacturer)
-    ? false : manufacturer ? sportsCardTextEvidenceMatches(manufacturer, candidate) : null);
+  add('manufacturer', 15, manufacturer && structuredManufacturer
+    && sportsCardManufacturerComparable(manufacturer) !== sportsCardManufacturerComparable(structuredManufacturer)
+    && scoreResult(sportsCardTextEvidenceMatches(manufacturer, candidate, 'manufacturer')) !== true
+    ? false : manufacturer ? sportsCardTextEvidenceMatches(manufacturer, candidate, 'manufacturer') : null);
 
   const setType = normalizedChoice(targetDetails.setType);
   const setTypePatterns: Record<string, RegExp[]> = {
@@ -10640,7 +10646,7 @@ export function sportsCardUnopenedVisualScore(listing: VisualSourceCandidate, ta
   const setMatch = scoreResult(manufacturerMatch) === true ? null : sportsCardTextEvidenceMatches(setName, candidate, 'setName');
   const structuredManufacturer = meaningfulMetadataText(candidateDetails.manufacturer ?? candidateDetails.customManufacturer ?? candidateDetails.brand);
   const structuredSet = meaningfulMetadataText(candidateDetails.setName ?? candidateDetails.series ?? candidateDetails.cardSet);
-  const manufacturerConflict = Boolean(manufacturer && structuredManufacturer && sportsCardText(manufacturer) !== sportsCardText(structuredManufacturer));
+  const manufacturerConflict = Boolean(manufacturer && structuredManufacturer && sportsCardManufacturerComparable(manufacturer) !== sportsCardManufacturerComparable(structuredManufacturer) && scoreResult(manufacturerMatch) !== true);
   const setConflict = Boolean(setName && structuredSet && sportsCardText(setName) !== sportsCardText(structuredSet));
   add('manufacturerOrSet', 15, manufacturerOrSet.length ? manufacturerConflict || setConflict ? false : scoreResult(manufacturerMatch) === true ? manufacturerMatch : setMatch : null);
   const year = String(firstMeaningfulValue(targetDetails.year, targetDetails.releaseYear, targetDetails.issueYear) ?? '').trim();

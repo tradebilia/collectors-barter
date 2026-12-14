@@ -196,6 +196,23 @@ describe("shared metadata conflict comparison", () => {
     ]));
   });
 
+  it("treats OPC and O-Pee-Chee as one Sports Card manufacturer and ignores a stale conflicting transport observation when the title confirms OPC", () => {
+    const target = buildVisualTargetMetadata({
+      title: "1987 Hockey unopened product", category: "sports_cards", itemType: "unopened_product",
+      fullItemDetails: { year: "1987", sport: "Hockey", manufacturer: "O-Pee-Chee", productName: "Wax Box" },
+    });
+    const conflicts = findMaterialMetadataConflicts(target, {
+      title: "1986-87 OPC HOCKEY WAX BOX BBCE AUTHENTICATED 48 PACKS",
+      year: "1986",
+      normalizedStructuredMetadata: { year: "1986", sport: "Ice Hockey", manufacturer: "Upper Deck are not" },
+      itemDetails: JSON.stringify({ year: "1986", sport: "Ice Hockey", manufacturer: "OPC", productName: "Wax Box" }),
+    });
+    expect(conflicts).not.toEqual(expect.arrayContaining([
+      expect.objectContaining({ field: "year" }),
+      expect.objectContaining({ field: "manufacturer" }),
+    ]));
+  });
+
   it.each([
     ["Basketball", "1986-87 Fleer Basketball Michael Jordan card"],
     ["Hockey", "1986/87 O-Pee-Chee Hockey Patrick Roy card"],

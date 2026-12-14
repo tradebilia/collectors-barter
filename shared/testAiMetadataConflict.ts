@@ -297,6 +297,29 @@ function sportsCardSetValuesEquivalent(left: string, right: string, allowGeneric
   return Boolean(normalizedLeft && normalizedRight && normalizedLeft === normalizedRight);
 }
 
+/** Sports Card manufacturer aliases are scoped here, not global metadata aliases. */
+function sportsCardManufacturerComparable(value: unknown): string {
+  const normalized = key(value).replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
+  if (/^(?:opc|o pee chee)$/.test(normalized)) return 'o pee chee';
+  if (/^(?:ud|upper deck|upperdeck)$/.test(normalized)) return 'upper deck';
+  if (/^(?:topps|the topps company)$/.test(normalized)) return 'topps';
+  if (/^(?:panini|panini america)$/.test(normalized)) return 'panini';
+  if (/^(?:fleer|fleer corporation|fleer corp)$/.test(normalized)) return 'fleer';
+  if (/^(?:don russ|donruss)$/.test(normalized)) return 'donruss';
+  return normalized;
+}
+
+function sportsCardManufacturerValuesEquivalent(left: unknown, right: unknown): boolean {
+  const normalizedLeft = sportsCardManufacturerComparable(left);
+  const normalizedRight = sportsCardManufacturerComparable(right);
+  return Boolean(normalizedLeft && normalizedRight && normalizedLeft === normalizedRight);
+}
+
+function sportsCardManufacturerTitleMatches(targetValue: string, candidateTitle: string): boolean {
+  const titleManufacturer = candidateTitle.match(/\b(?:UD|Upper Deck|OPC|O[- ]?Pee[- ]?Chee|Topps|The Topps Company|Panini(?: America)?|Fleer(?: Corporation| Corp)?|Don ?Russ|Bowman(?: Gum(?: Company)?)?|ITG|In[- ]The[- ]Game|Press ?Pass|Action ?Packed|SPA|SP Auth(?:entic)?|Pro ?Set|Sky ?Box)\b/i)?.[0];
+  return Boolean(titleManufacturer && sportsCardManufacturerValuesEquivalent(targetValue, titleManufacturer));
+}
+
 function movieMaterialCondition(value: string): 'sealed' | 'for_parts' | 'damaged' | 'incomplete' | null {
   const normalized = key(value);
   if (/\b(?:sealed|factory sealed|unopened)\b/.test(normalized)) return 'sealed';
@@ -871,16 +894,25 @@ export function findMaterialMetadataConflicts(
         sportsCardSeasonSportContext(
           targetMetadata,
           candidateTitle,
-          firstValue(target, 'sport') || firstValue(targetDetails(targetMetadata), 'sport') || metadataValue(targetMetadata, 'sport'),
+          firstValue(target, 'sport') || firstValue(targetDetails(targetMetadata), 'sport') || metadataValue(targetMetadata, 'sport')
+            || firstValue(candidateRecord, 'sport'),
         ),
         targetValue,
         `${candidateTitle} ${directCandidateValue}`,
       );
+    const sportsCardManufacturerField = category === 'sports_cards'
+      && /^(?:manufacturer|brand|maker)$/i.test(field);
+    const sportsCardManufacturerAlias = sportsCardManufacturerField
+      && sportsCardManufacturerValuesEquivalent(targetValue, directCandidateValue);
+    const sportsCardManufacturerTitleMatch = sportsCardManufacturerField
+      && sportsCardManufacturerTitleMatches(targetValue, candidateTitle);
     const valuesDiffer = sportsCardSetAlias
       ? !sportsCardSetValuesEquivalent(targetValue, directCandidateValue, sportsCardSetTarget)
-      : fieldComparable(field, directCandidateValue) !== fieldComparable(field, targetValue);
+      : sportsCardManufacturerAlias
+        ? false
+        : fieldComparable(field, directCandidateValue) !== fieldComparable(field, targetValue);
     if (directCandidateValue && valuesDiffer) {
-      if (sportsCardSeasonMatch) continue;
+      if (sportsCardSeasonMatch || sportsCardManufacturerTitleMatch) continue;
       // A candidate title such as "1976/1977" explicitly gives multiple
       // possible years. It is unknown for scoring, not proof of a different
       // year, even when a transport layer summarizes it as Conflicted(...).
@@ -919,7 +951,9 @@ export function findMaterialMetadataConflicts(
     }
     if (field === 'platform' || field === 'language' || field === 'country' || field === 'sport' || field === 'publisher' || field === 'manufacturer' || field === 'brand') {
       if (!valueMatchesEvidence(targetValue, candidateTitle)
+        && !(category === 'sports_cards' && /^(?:manufacturer|brand|maker)$/i.test(field) && sportsCardManufacturerTitleMatches(targetValue, candidateTitle))
         && directCandidateValue
+        && !(category === 'sports_cards' && /^(?:manufacturer|brand|maker)$/i.test(field) && sportsCardManufacturerValuesEquivalent(targetValue, directCandidateValue))
         && compact(directCandidateValue) !== compact(targetValue)) {
         conflicts.push({ field, targetValue, candidateValue: directCandidateValue, reason: `${field} differs in explicit provider metadata` });
       }
