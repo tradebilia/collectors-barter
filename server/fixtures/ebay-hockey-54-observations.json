@@ -1,0 +1,5352 @@
+{
+  "note": "2026-12-13 captured eBay Browse replay: 54 observations, 47 distinct provider IDs. Real public titles and identity aspects preserved; IDs/URLs/images replaced and credentials, seller data, description HTML and unrelated provider bulk omitted. This fixture reproduces the actual normalized-candidate exception before repair.",
+  "input": {
+    "title": "1987 O-Pee-Chee Hockey Box BBCE",
+    "category": "sports_cards",
+    "itemType": "unopened_product",
+    "certificationCompany": "BBCE",
+    "itemDetails": "{\"year\":\"1987\",\"manufacturer\":\"O-Pee-Chee\",\"sport\":\"Hockey\",\"productFormat\":\"Box\",\"authentication\":\"Yes\",\"authenticationCompany\":\"BBCE\"}",
+    "includeVisualReview": false
+  },
+  "captures": [
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item_summary/search?q=1987%20O-Pee-Chee%20Hockey%20Box%20BBCE&limit=40&offset=0&filter=buyingOptions%3A%7BFIXED_PRICE%7CAUCTION%7D",
+      "status": 200,
+      "body": {
+        "total": 43,
+        "limit": 40,
+        "offset": 0,
+        "itemSummaries": [
+          {
+            "title": "1987-88 O-Pee-Chee Hockey Box BBCE Sealed (48 Packs)",
+            "price": {
+              "value": "1147.27",
+              "currency": "USD",
+              "convertedFromValue": "1650.00",
+              "convertedFromCurrency": "CAD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE",
+              "BEST_OFFER"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2026-12-03T00:27:35.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000000|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000000",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000000.jpg"
+            }
+          },
+          {
+            "title": "1987-88 O-Pee-Chee Hockey Leaders Box (48) BBCE Wrapped FASC From a Sealed Case",
+            "price": {
+              "value": "92.14",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2026-11-15T14:28:49.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000001|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000001",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000001.jpg"
+            }
+          },
+          {
+            "title": "1987-88 O-Pee-Chee Hockey Pack (From BBCE Box)",
+            "price": {
+              "value": "20.13",
+              "currency": "USD",
+              "convertedFromValue": "28.95",
+              "convertedFromCurrency": "CAD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE",
+              "BEST_OFFER"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2026-12-02T23:51:01.000Z",
+            "categories": [
+              {
+                "categoryId": "261331",
+                "categoryName": "Sealed Trading Card Packs"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000002|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000002",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000002.jpg"
+            }
+          },
+          {
+            "title": "1987-88 OPC O-Pee-Chee Hockey Mini Leaders Box (48 Pks) BBCE Wrapped Tape Intact",
+            "price": {
+              "value": "92.14",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2026-08-17T21:27:36.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000003|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000003",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000003.jpg"
+            }
+          },
+          {
+            "title": "1988 OPC O-Pee-Chee Hockey Factory Sealed Box BBCE",
+            "price": {
+              "value": "1065.00",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2026-10-05T22:40:44.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000004|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000004",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000004.jpg"
+            }
+          },
+          {
+            "title": "1984-85 O-Pee-Chee OPC Hockey Cards Unopened Wax Box BBCE",
+            "buyingOptions": [
+              "AUCTION"
+            ],
+            "condition": "Unspecified",
+            "itemEndDate": "2026-12-15T03:30:01.000Z",
+            "itemCreationDate": "2026-12-05T03:30:01.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000005|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000005",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000005.jpg"
+            }
+          },
+          {
+            "title": "1988 O-Pee-Chee Hockey Sticker Wax Box BBCE FASC With Book HULL LEACH RC",
+            "price": {
+              "value": "64.95",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2025-10-29T02:51:17.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000006|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000006",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000006.jpg"
+            }
+          },
+          {
+            "title": "1987 O-Pee-Chee OPC Hockey Unopened Album Stickers Box 48 Packs Tape Intact BBCE",
+            "price": {
+              "value": "109.99",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE",
+              "BEST_OFFER"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2025-12-12T16:22:59.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000007|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000007",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000007.jpg"
+            }
+          },
+          {
+            "title": "1987 O-Pee-Chee Baseball Wax Box BBCE - excellent condition.  Bonds Rookie $30k+",
+            "price": {
+              "value": "1399.99",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2026-09-02T00:07:13.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000008|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000008",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000008.jpg"
+            }
+          },
+          {
+            "title": "1987-88 Topps Hockey BBCE Sealed Wax Box Unopened",
+            "price": {
+              "value": "619.99",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2026-08-10T19:56:50.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000009|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000009",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000009.jpg"
+            }
+          },
+          {
+            "title": "1986/87 O-Pee-Chee Hockey Wax Box (BBCE)",
+            "price": {
+              "value": "6217.95",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE",
+              "BEST_OFFER"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2026-08-07T12:20:00.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000010|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000010",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000010.jpg"
+            }
+          },
+          {
+            "title": "1987-88 OPC HOCKEY WAX BOX BBCE AUTHENTICATED",
+            "price": {
+              "value": "1150.00",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE"
+            ],
+            "condition": "Unspecified",
+            "itemCreationDate": "2026-08-28T17:42:35.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000011|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000011",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000011.jpg"
+            }
+          },
+          {
+            "title": "1982-83 OPC BBCE SEALED NHL Hockey Unopened Wax Box",
+            "price": {
+              "value": "1749.95",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE",
+              "BEST_OFFER"
+            ],
+            "condition": "New",
+            "conditionId": "1000",
+            "itemCreationDate": "2026-12-10T05:51:46.000Z",
+            "categories": [
+              {
+                "categoryId": "261330",
+                "categoryName": "Trading Card Sets"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000012|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000012",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000012.jpg"
+            }
+          },
+          {
+            "title": "1987-88 OPC O-Pee-Chee Hockey Mini Wax Box (48 Packs) TAPE INTACT Wayne Gretzky",
+            "price": {
+              "value": "89.00",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE",
+              "BEST_OFFER"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2026-11-19T14:14:08.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000013|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000013",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000013.jpg"
+            }
+          },
+          {
+            "title": "1988-89 Topps O-Pee-Chee OPC Hockey Unopened Wax Box BBCE Sealed",
+            "price": {
+              "value": "1149.99",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2026-05-04T18:30:13.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000014|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000014",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000014.jpg"
+            }
+          },
+          {
+            "title": "1987 topps hockey wax box bbce sealed loaded with rookie cards read description",
+            "price": {
+              "value": "559.99",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2026-10-15T13:06:53.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000015|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000015",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000015.jpg"
+            }
+          },
+          {
+            "title": "1986-87 O-Pee-Chee Hockey BBCE Sealed Wax Box Unopened",
+            "price": {
+              "value": "6199.99",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2026-08-10T19:50:12.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000016|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000016",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000016.jpg"
+            }
+          },
+          {
+            "title": "1983-84 O-Pee-Chee Hockey BBCE Sealed Wax Box Unopened Factory Tape",
+            "price": {
+              "value": "1429.99",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2026-08-10T19:37:08.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000017|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000017",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000017.jpg"
+            }
+          },
+          {
+            "title": "1983-84 O-Pee-Chee Hockey Wax Box BBCE Auth Sealed ",
+            "price": {
+              "value": "1239.00",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2026-10-30T22:53:43.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000018|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000018",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000018.jpg"
+            }
+          },
+          {
+            "title": "1983-84 OPC O-Pee-Chee Hockey Box 48 Unopened Sealed Packs Gretzky BBCE MINT",
+            "price": {
+              "value": "1099.99",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE",
+              "BEST_OFFER"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2026-10-10T23:54:44.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000019|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000019",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000019.jpg"
+            }
+          },
+          {
+            "title": "1987/1988 O-PEE-CHEE HOCKEY NHL STICKER BOXES BBCE WRAPPED AUTHENTICATED!",
+            "price": {
+              "value": "187.04",
+              "currency": "USD",
+              "convertedFromValue": "269.00",
+              "convertedFromCurrency": "CAD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2026-05-02T20:01:05.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000020|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000020",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000020.jpg"
+            }
+          },
+          {
+            "title": "1987 O PEE CHEE CHEE BBCE WAX  BOX PERFECT FACTORY COND BARRY BONDS MAYBE 2 OR 3",
+            "price": {
+              "value": "1597.00",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE",
+              "BEST_OFFER"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2026-08-14T20:45:52.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000021|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000021",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000021.jpg"
+            }
+          },
+          {
+            "title": "1988-89 O-Pee-Chee OPC Hockey Unopened Wax Box BBCE Sealed",
+            "price": {
+              "value": "1100.00",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2026-04-07T13:21:44.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000022|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000022",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000022.jpg"
+            }
+          },
+          {
+            "title": "1983-84 OPC HOCKEY UNOPENED WAX BOX BBCE AUTHENTICATED",
+            "price": {
+              "value": "1100.00",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE"
+            ],
+            "condition": "Unspecified",
+            "itemCreationDate": "2026-08-28T17:32:58.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000023|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000023",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000023.jpg"
+            }
+          },
+          {
+            "title": "1985-86 OPC HOCKEY UNOPENED WAX BOX BBCE AUTHENTICATED",
+            "price": {
+              "value": "14000.00",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE"
+            ],
+            "condition": "Unspecified",
+            "itemCreationDate": "2026-08-28T17:34:47.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000024|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000024",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000024.jpg"
+            }
+          },
+          {
+            "title": "1985-86 OPC HOCKEY UNOPENED WAX BOX **TAPE INTACT** BBCE AUTHENTICATED",
+            "price": {
+              "value": "15000.00",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE"
+            ],
+            "condition": "Unspecified",
+            "itemCreationDate": "2026-08-28T17:36:03.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000025|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000025",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000025.jpg"
+            }
+          },
+          {
+            "title": "1987 OPC BASEBALL UNOPENED WAX BOX BBCE AUTHENTICATED",
+            "price": {
+              "value": "1500.00",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE"
+            ],
+            "condition": "Unspecified",
+            "itemCreationDate": "2026-08-28T17:52:40.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000026|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000026",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000026.jpg"
+            }
+          },
+          {
+            "title": "1987-88 O-Pee-Chee Hockey Unopened Wax Box (48 packs)",
+            "price": {
+              "value": "999.00",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2026-03-11T17:30:13.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000027|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000027",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000027.jpg"
+            }
+          },
+          {
+            "title": "1984-85 OPC HOCKEY WAX BOX BBCE AUTHENTICATED 48 PACKS **FASC**",
+            "price": {
+              "value": "2650.00",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2025-12-01T06:15:03.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000028|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000028",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000028.jpg"
+            }
+          },
+          {
+            "title": "1984-85 OPC O-Pee-Chee Hockey Box (48 Packs) BBCE Wrapped A Beauty!",
+            "price": {
+              "value": "3295.00",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE"
+            ],
+            "condition": "Unspecified",
+            "itemCreationDate": "2023-01-22T18:19:00.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000029|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000029",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000029.jpg"
+            }
+          },
+          {
+            "title": "1988-89 OPC HOCKEY WAX BOX **TAPE INTACT** BBCE AUTHENTICATED",
+            "price": {
+              "value": "1350.00",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE"
+            ],
+            "condition": "Unspecified",
+            "itemCreationDate": "2026-08-28T17:44:09.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000030|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000030",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000030.jpg"
+            }
+          },
+          {
+            "title": "1985 OPC HOCKEY BOX SEALED BY THE BBCE TAPE INTACT",
+            "price": {
+              "value": "22850.85",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE",
+              "BEST_OFFER"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2026-11-15T17:57:02.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000031|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000031",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000031.jpg"
+            }
+          },
+          {
+            "title": "1980-81 OPC HOCKEY UNOPENED WAX BOX **TAPE INTACT** BBCE AUTHENTICATED",
+            "price": {
+              "value": "16500.00",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE"
+            ],
+            "condition": "Unspecified",
+            "itemCreationDate": "2026-08-28T17:30:22.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000032|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000032",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000032.jpg"
+            }
+          },
+          {
+            "title": "1986-87 OPC HOCKEY WAX BOX BBCE AUTHENTICATED 48 PACKS",
+            "price": {
+              "value": "6000.00",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2025-02-25T06:20:08.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000033|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000033",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000033.jpg"
+            }
+          },
+          {
+            "title": "1987 OPC O-Pee-Chee Baseball wax box, BBCE FASC",
+            "price": {
+              "value": "3000.00",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE",
+              "BEST_OFFER"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2026-07-14T20:32:55.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000034|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000034",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000034.jpg"
+            }
+          },
+          {
+            "title": "1983-84 OPC HOCKEY WAX BOX *BBCE Authenticated* 48 Packs with the tape intact",
+            "price": {
+              "value": "1495.00",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2026-07-09T00:58:02.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000035|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000035",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000035.jpg"
+            }
+          },
+          {
+            "title": "1983-84 OPC O-Pee-Chee Hockey Unopened 48-Pack Wax Box TAPE INTACT BBCE",
+            "price": {
+              "value": "1749.00",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE",
+              "BEST_OFFER"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2026-09-02T01:06:35.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000036|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000036",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000036.jpg"
+            }
+          },
+          {
+            "title": "1987-88 O-PEE-CHEE (OPC) HOCKEY MINIS FACTORY PACKED BOX 48 CT (#2)",
+            "price": {
+              "value": "70.00",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE",
+              "AUCTION"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemEndDate": "2026-12-21T00:07:19.000Z",
+            "itemCreationDate": "2026-12-11T00:07:19.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000037|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000037",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000037.jpg"
+            }
+          },
+          {
+            "title": "1989-90 O-Pee-Chee HOCKEY WAX BOX 48 PACKS BBCE AUTHENTIC",
+            "price": {
+              "value": "239.99",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE",
+              "BEST_OFFER"
+            ],
+            "condition": "Unspecified",
+            "itemCreationDate": "2022-06-03T16:00:49.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000038|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000038",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000038.jpg"
+            }
+          },
+          {
+            "title": "1987-88 O-Pee-Chee NHL Wax Packs (2) Unopened Sealed Robitaille & Vernon RC OPC",
+            "price": {
+              "value": "45.00",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2026-09-28T22:17:30.000Z",
+            "categories": [
+              {
+                "categoryId": "261331",
+                "categoryName": "Sealed Trading Card Packs"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000039|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000039",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000039.jpg"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item_summary/search?q=1987%20O-Pee-Chee%20Hockey%20Box%20BBCE&limit=40&offset=40&filter=buyingOptions%3A%7BFIXED_PRICE%7CAUCTION%7D",
+      "status": 200,
+      "body": {
+        "total": 43,
+        "limit": 40,
+        "offset": 40,
+        "itemSummaries": [
+          {
+            "title": " 1987-88 O-Pee-Chee Hockey Unopened Wax Box (48 packs)(see scan)",
+            "price": {
+              "value": "1199.99",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE",
+              "BEST_OFFER"
+            ],
+            "condition": "Unspecified",
+            "itemCreationDate": "2025-09-17T12:07:41.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000040|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000040",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000040.jpg"
+            }
+          },
+          {
+            "title": "1982 O-Pee-Chee OPC Hockey NHL Sealed Box BBCE",
+            "price": {
+              "value": "3000.00",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE",
+              "BEST_OFFER"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2022-09-12T17:59:27.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000041|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000041",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000041.jpg"
+            }
+          },
+          {
+            "title": "1982 O-Pee-Chee OPC Hockey NHL Sealed Box BBCE",
+            "price": {
+              "value": "3000.00",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE",
+              "BEST_OFFER"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2022-09-12T18:01:14.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000042|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000042",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000042.jpg"
+            }
+          },
+          {
+            "title": "1987 O-Pee-Chee Baseball, Unopened Wax-Pack Box! BBCE Authenticated! (FASC)",
+            "price": {
+              "value": "2779.00",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE",
+              "BEST_OFFER"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2026-09-10T16:15:46.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000043|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000043",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000043.jpg"
+            }
+          },
+          {
+            "title": "1987-88 OPC O-Pee-Chee Hockey Mini Leaders Box (48 Packs) BBCE Wrapped Tape!",
+            "price": {
+              "value": "195.00",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2025-07-10T23:58:01.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000044|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000044",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000044.jpg"
+            }
+          },
+          {
+            "title": "1988/89 O-Pee-Chee BBCE Hockey Wax Box",
+            "price": {
+              "value": "1460.16",
+              "currency": "USD",
+              "convertedFromValue": "2100.00",
+              "convertedFromCurrency": "CAD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE",
+              "BEST_OFFER"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2026-11-17T20:23:45.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000045|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000045",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000045.jpg"
+            }
+          },
+          {
+            "title": "1985-86 O-Pee-Chee Hockey Unopened Wax Box (48 Packs) BBCE Mario Lemieux RC? ",
+            "price": {
+              "value": "16999.99",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE",
+              "BEST_OFFER"
+            ],
+            "condition": "Open Box/Used",
+            "conditionId": "3000",
+            "itemCreationDate": "2023-08-07T23:05:13.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000046|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000046",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000046.jpg"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item_summary/search?q=1987%20O-Pee-Chee%20Hockey%20Box%20BBCE&limit=40&offset=80&filter=buyingOptions%3A%7BFIXED_PRICE%7CAUCTION%7D",
+      "status": 200,
+      "body": {
+        "total": 43,
+        "limit": 40,
+        "offset": 80,
+        "itemSummaries": [
+          {
+            "title": " 1987-88 O-Pee-Chee Hockey Unopened Wax Box (48 packs)(see scan)",
+            "price": {
+              "value": "1199.99",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE",
+              "BEST_OFFER"
+            ],
+            "condition": "Unspecified",
+            "itemCreationDate": "2025-09-17T12:07:41.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000040|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000040",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000040.jpg"
+            }
+          },
+          {
+            "title": "1982 O-Pee-Chee OPC Hockey NHL Sealed Box BBCE",
+            "price": {
+              "value": "3000.00",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE",
+              "BEST_OFFER"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2022-09-12T17:59:27.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000041|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000041",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000041.jpg"
+            }
+          },
+          {
+            "title": "1982 O-Pee-Chee OPC Hockey NHL Sealed Box BBCE",
+            "price": {
+              "value": "3000.00",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE",
+              "BEST_OFFER"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2022-09-12T18:01:14.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000042|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000042",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000042.jpg"
+            }
+          },
+          {
+            "title": "1987 O-Pee-Chee Baseball, Unopened Wax-Pack Box! BBCE Authenticated! (FASC)",
+            "price": {
+              "value": "2779.00",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE",
+              "BEST_OFFER"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2026-09-10T16:15:46.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000043|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000043",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000043.jpg"
+            }
+          },
+          {
+            "title": "1987-88 OPC O-Pee-Chee Hockey Mini Leaders Box (48 Packs) BBCE Wrapped Tape!",
+            "price": {
+              "value": "195.00",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2025-07-10T23:58:01.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000044|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000044",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000044.jpg"
+            }
+          },
+          {
+            "title": "1988/89 O-Pee-Chee BBCE Hockey Wax Box",
+            "price": {
+              "value": "1460.16",
+              "currency": "USD",
+              "convertedFromValue": "2100.00",
+              "convertedFromCurrency": "CAD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE",
+              "BEST_OFFER"
+            ],
+            "condition": "New/Factory Sealed",
+            "conditionId": "1000",
+            "itemCreationDate": "2026-11-17T20:23:45.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000045|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000045",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000045.jpg"
+            }
+          },
+          {
+            "title": "1985-86 O-Pee-Chee Hockey Unopened Wax Box (48 Packs) BBCE Mario Lemieux RC? ",
+            "price": {
+              "value": "16999.99",
+              "currency": "USD"
+            },
+            "buyingOptions": [
+              "FIXED_PRICE",
+              "BEST_OFFER"
+            ],
+            "condition": "Open Box/Used",
+            "conditionId": "3000",
+            "itemCreationDate": "2023-08-07T23:05:13.000Z",
+            "categories": [
+              {
+                "categoryId": "261332",
+                "categoryName": "Sealed Trading Card Boxes"
+              },
+              {
+                "categoryId": "212",
+                "categoryName": "Sports Trading Cards"
+              },
+              {
+                "categoryId": "64482",
+                "categoryName": "Sports Mem, Cards & Fan Shop"
+              }
+            ],
+            "itemId": "v1|199900000046|0",
+            "itemWebUrl": "https://www.ebay.com/itm/199900000046",
+            "image": {
+              "imageUrl": "https://example.test/captured-ebay/199900000046.jpg"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000000%7C0",
+      "status": 200,
+      "body": {
+        "title": "1987-88 O-Pee-Chee Hockey Box BBCE Sealed (48 Packs)",
+        "price": {
+          "value": "1147.27",
+          "currency": "USD",
+          "convertedFromValue": "1650.00",
+          "convertedFromCurrency": "CAD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE",
+          "BEST_OFFER"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1987-88 O-Pee-Chee Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1987-88"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "National Hockey League (NHL)"
+          },
+          {
+            "type": "STRING",
+            "name": "Card Condition",
+            "value": "Near Mint or Better"
+          },
+          {
+            "type": "STRING",
+            "name": "Hockey Product Type",
+            "value": "Hockey Unopened Boxes/Packs"
+          }
+        ],
+        "itemCreationDate": "2026-12-03T00:27:35.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000000|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000000",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000000.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000001%7C0",
+      "status": 200,
+      "body": {
+        "title": "1987-88 O-Pee-Chee Hockey Leaders Box (48) BBCE Wrapped FASC From a Sealed Case",
+        "price": {
+          "value": "92.14",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1987-88 O-Pee-Chee Hockey Leaders Box (48) BBCE Wrapped FASC From"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1987"
+          },
+          {
+            "type": "STRING",
+            "name": "Year Manufactured",
+            "value": "1987"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "NHL"
+          },
+          {
+            "type": "STRING",
+            "name": "Team",
+            "value": "Teams"
+          },
+          {
+            "type": "STRING",
+            "name": "MPN",
+            "value": "5106684S"
+          },
+          {
+            "type": "STRING",
+            "name": "Year",
+            "value": "1987"
+          },
+          {
+            "type": "STRING",
+            "name": "Product",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Original/Reprint",
+            "value": "Original"
+          },
+          {
+            "type": "STRING",
+            "name": "Grade",
+            "value": "Authentic"
+          },
+          {
+            "type": "STRING",
+            "name": "Player",
+            "value": "Players"
+          },
+          {
+            "type": "STRING",
+            "name": "Original/Reproduction",
+            "value": "Original"
+          }
+        ],
+        "itemCreationDate": "2026-11-15T14:28:49.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000001|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000001",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000001.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000003%7C0",
+      "status": 200,
+      "body": {
+        "title": "1987-88 OPC O-Pee-Chee Hockey Mini Leaders Box (48 Pks) BBCE Wrapped Tape Intact",
+        "price": {
+          "value": "92.14",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1987-88 OPC O-Pee-Chee Hockey Mini Leaders Box (48 Pks) BBCE Wrap"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "NHL"
+          },
+          {
+            "type": "STRING",
+            "name": "Team",
+            "value": "Teams"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1987"
+          },
+          {
+            "type": "STRING",
+            "name": "MPN",
+            "value": "206749S"
+          },
+          {
+            "type": "STRING",
+            "name": "Year Manufactured",
+            "value": "1987"
+          },
+          {
+            "type": "STRING",
+            "name": "Year",
+            "value": "1987"
+          },
+          {
+            "type": "STRING",
+            "name": "Product",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Original/Reprint",
+            "value": "Original"
+          },
+          {
+            "type": "STRING",
+            "name": "Grade",
+            "value": "Authentic"
+          },
+          {
+            "type": "STRING",
+            "name": "Player",
+            "value": "Players"
+          },
+          {
+            "type": "STRING",
+            "name": "Original/Reproduction",
+            "value": "Original"
+          }
+        ],
+        "itemCreationDate": "2026-08-17T21:27:36.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000003|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000003",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000003.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000006%7C0",
+      "status": 200,
+      "body": {
+        "title": "1988 O-Pee-Chee Hockey Sticker Wax Box BBCE FASC With Book HULL LEACH RC",
+        "price": {
+          "value": "64.95",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Country of Origin",
+            "value": "Canada"
+          },
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "National Hockey League (NHL)"
+          },
+          {
+            "type": "STRING",
+            "name": "Autographed",
+            "value": "No"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1988 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "Topps"
+          },
+          {
+            "type": "STRING",
+            "name": "Features",
+            "value": "Sticker"
+          },
+          {
+            "type": "STRING",
+            "name": "Year Manufactured",
+            "value": "1988"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1987-88"
+          }
+        ],
+        "itemCreationDate": "2025-10-29T02:51:17.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000006|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000006",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000006.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000002%7C0",
+      "status": 200,
+      "body": {
+        "title": "1987-88 O-Pee-Chee Hockey Pack (From BBCE Box)",
+        "price": {
+          "value": "20.13",
+          "currency": "USD",
+          "convertedFromValue": "28.95",
+          "convertedFromCurrency": "CAD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE",
+          "BEST_OFFER"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "o-pee-chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1987-88 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "Card Condition",
+            "value": "Near Mint or Better"
+          },
+          {
+            "type": "STRING",
+            "name": "Hockey Product Type",
+            "value": "Hockey Unopened Boxes/Packs"
+          }
+        ],
+        "itemCreationDate": "2026-12-02T23:51:01.000Z",
+        "categoryId": "261331",
+        "itemId": "v1|199900000002|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000002",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000002.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000004%7C0",
+      "status": 200,
+      "body": {
+        "title": "1988 OPC O-Pee-Chee Hockey Factory Sealed Box BBCE",
+        "price": {
+          "value": "1065.00",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Card Size",
+            "value": "Standard"
+          },
+          {
+            "type": "STRING",
+            "name": "Autographed",
+            "value": "No"
+          },
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "National Hockey League (NHL)"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1988 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Year Manufactured",
+            "value": "1988"
+          },
+          {
+            "type": "STRING",
+            "name": "Material",
+            "value": "Card Stock"
+          },
+          {
+            "type": "STRING",
+            "name": "Vintage",
+            "value": "Yes"
+          },
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "Language",
+            "value": "English"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "Topps"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1988-89"
+          }
+        ],
+        "itemCreationDate": "2026-10-05T22:40:44.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000004|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000004",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000004.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000007%7C0",
+      "status": 200,
+      "body": {
+        "title": "1987 O-Pee-Chee OPC Hockey Unopened Album Stickers Box 48 Packs Tape Intact BBCE",
+        "price": {
+          "value": "109.99",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE",
+          "BEST_OFFER"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "National Hockey League (NHL)"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1987-88 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Number of Cards",
+            "value": "240"
+          },
+          {
+            "type": "STRING",
+            "name": "Number of Boxes",
+            "value": "1"
+          },
+          {
+            "type": "STRING",
+            "name": "Year Manufactured",
+            "value": "1987"
+          },
+          {
+            "type": "STRING",
+            "name": "Player/Athlete",
+            "value": "Wayne Gretzky"
+          },
+          {
+            "type": "STRING",
+            "name": "Material",
+            "value": "Paper"
+          },
+          {
+            "type": "STRING",
+            "name": "Event/Tournament",
+            "value": "Stanley Cup Finals"
+          },
+          {
+            "type": "STRING",
+            "name": "Vintage",
+            "value": "Yes"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Language",
+            "value": "English"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Team",
+            "value": "Edmonton Oilers"
+          },
+          {
+            "type": "STRING",
+            "name": "Features",
+            "value": "Sticker"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1987-88"
+          },
+          {
+            "type": "STRING",
+            "name": "Country of Origin",
+            "value": "Canada"
+          }
+        ],
+        "itemCreationDate": "2025-12-12T16:22:59.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000007|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000007",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000007.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000005%7C0",
+      "status": 200,
+      "body": {
+        "title": "1984-85 O-Pee-Chee OPC Hockey Cards Unopened Wax Box BBCE",
+        "price": {
+          "value": "1476.00",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "AUCTION"
+        ],
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "--"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "--"
+          },
+          {
+            "type": "STRING",
+            "name": "Country of Origin",
+            "value": "United States"
+          }
+        ],
+        "itemEndDate": "2026-12-15T03:30:01.000Z",
+        "itemCreationDate": "2026-12-05T03:30:01.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000005|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000005",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000005.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000009%7C0",
+      "status": 200,
+      "body": {
+        "title": "1987-88 Topps Hockey BBCE Sealed Wax Box Unopened",
+        "price": {
+          "value": "619.99",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "National Hockey League (NHL)"
+          },
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1987-88 Topps"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "Topps"
+          },
+          {
+            "type": "STRING",
+            "name": "Number of Boxes",
+            "value": "1"
+          },
+          {
+            "type": "STRING",
+            "name": "Player/Athlete",
+            "value": "Wayne Gretzky"
+          },
+          {
+            "type": "STRING",
+            "name": "Year Manufactured",
+            "value": "1987"
+          },
+          {
+            "type": "STRING",
+            "name": "Country of Origin",
+            "value": "United States"
+          },
+          {
+            "type": "STRING",
+            "name": "Vintage",
+            "value": "Yes"
+          }
+        ],
+        "itemCreationDate": "2026-08-10T19:56:50.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000009|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000009",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000009.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000008%7C0",
+      "status": 200,
+      "body": {
+        "title": "1987 O-Pee-Chee Baseball Wax Box BBCE - excellent condition.  Bonds Rookie $30k+",
+        "price": {
+          "value": "1399.99",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "Boxing"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Baseball"
+          },
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1987 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Features",
+            "value": "Rookie"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1987"
+          }
+        ],
+        "itemCreationDate": "2026-09-02T00:07:13.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000008|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000008",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000008.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000010%7C0",
+      "status": 200,
+      "body": {
+        "title": "1986/87 O-Pee-Chee Hockey Wax Box (BBCE)",
+        "price": {
+          "value": "6217.95",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE",
+          "BEST_OFFER"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Graded",
+            "value": "No"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Product",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "Original/Reprint",
+            "value": "Original"
+          },
+          {
+            "type": "STRING",
+            "name": "Team",
+            "value": "Multi"
+          },
+          {
+            "type": "STRING",
+            "name": "Year",
+            "value": "1986/87"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1986/87"
+          },
+          {
+            "type": "STRING",
+            "name": "Era",
+            "value": "Modern (1970-Now)"
+          },
+          {
+            "type": "STRING",
+            "name": "Player",
+            "value": "Multi"
+          }
+        ],
+        "itemCreationDate": "2026-08-07T12:20:00.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000010|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000010",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000010.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000011%7C0",
+      "status": 200,
+      "body": {
+        "title": "1987-88 OPC HOCKEY WAX BOX BBCE AUTHENTICATED",
+        "price": {
+          "value": "1150.00",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE"
+        ],
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "National Hockey League (NHL)"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1987-88 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1987-88"
+          },
+          {
+            "type": "STRING",
+            "name": "Country of Origin",
+            "value": "United States"
+          }
+        ],
+        "itemCreationDate": "2026-08-28T17:42:35.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000011|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000011",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000011.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000014%7C0",
+      "status": 200,
+      "body": {
+        "title": "1988-89 Topps O-Pee-Chee OPC Hockey Unopened Wax Box BBCE Sealed",
+        "price": {
+          "value": "1149.99",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "National Hockey League (NHL)"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1988-89 Topps"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "Topps"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1988-89"
+          },
+          {
+            "type": "STRING",
+            "name": "Country of Origin",
+            "value": "United States"
+          }
+        ],
+        "itemCreationDate": "2026-05-04T18:30:13.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000014|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000014",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000014.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000015%7C0",
+      "status": 200,
+      "body": {
+        "title": "1987 topps hockey wax box bbce sealed loaded with rookie cards read description",
+        "price": {
+          "value": "559.99",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Card Size",
+            "value": "Standard"
+          },
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "National Hockey League (NHL)"
+          },
+          {
+            "type": "STRING",
+            "name": "Autographed",
+            "value": "No"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1987 Topps"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "Topps"
+          },
+          {
+            "type": "STRING",
+            "name": "Year Manufactured",
+            "value": "1987"
+          },
+          {
+            "type": "STRING",
+            "name": "Features",
+            "value": "Rookie"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1987"
+          },
+          {
+            "type": "STRING",
+            "name": "Vintage",
+            "value": "Yes"
+          },
+          {
+            "type": "STRING",
+            "name": "Country of Origin",
+            "value": "United States"
+          }
+        ],
+        "itemCreationDate": "2026-10-15T13:06:53.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000015|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000015",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000015.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000012%7C0",
+      "status": 200,
+      "body": {
+        "title": "1982-83 OPC BBCE SEALED NHL Hockey Unopened Wax Box",
+        "price": {
+          "value": "1749.95",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE",
+          "BEST_OFFER"
+        ],
+        "condition": "New",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "NHL"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1982-83 O-Pee-Chee Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "Number of Cards",
+            "value": "264"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Player/Athlete",
+            "value": "Wayne Gretzky"
+          },
+          {
+            "type": "STRING",
+            "name": "Year Manufactured",
+            "value": "1982"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1982-83"
+          },
+          {
+            "type": "STRING",
+            "name": "Vintage",
+            "value": "Yes"
+          }
+        ],
+        "itemCreationDate": "2026-12-10T05:51:46.000Z",
+        "categoryId": "261330",
+        "itemId": "v1|199900000012|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000012",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000012.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000013%7C0",
+      "status": 200,
+      "body": {
+        "title": "1987-88 OPC O-Pee-Chee Hockey Mini Wax Box (48 Packs) TAPE INTACT Wayne Gretzky",
+        "price": {
+          "value": "89.00",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE",
+          "BEST_OFFER"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "National Hockey League (NHL)"
+          },
+          {
+            "type": "STRING",
+            "name": "Autographed",
+            "value": "No"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1987-88 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Number of Boxes",
+            "value": "1"
+          },
+          {
+            "type": "STRING",
+            "name": "Year Manufactured",
+            "value": "1988"
+          },
+          {
+            "type": "STRING",
+            "name": "Player/Athlete",
+            "value": "Wayne Gretzky, Everyone Else"
+          },
+          {
+            "type": "STRING",
+            "name": "Vintage",
+            "value": "No"
+          },
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "Language",
+            "value": "Bilingual"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1987-88"
+          },
+          {
+            "type": "STRING",
+            "name": "Country of Origin",
+            "value": "Canada"
+          }
+        ],
+        "itemCreationDate": "2026-11-19T14:14:08.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000013|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000013",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000013.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000016%7C0",
+      "status": 200,
+      "body": {
+        "title": "1986-87 O-Pee-Chee Hockey BBCE Sealed Wax Box Unopened",
+        "price": {
+          "value": "6199.99",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "National Hockey League (NHL)"
+          },
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1986-87 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "Topps"
+          },
+          {
+            "type": "STRING",
+            "name": "Number of Boxes",
+            "value": "1"
+          },
+          {
+            "type": "STRING",
+            "name": "Player/Athlete",
+            "value": "Wayne Gretzky"
+          },
+          {
+            "type": "STRING",
+            "name": "Country of Origin",
+            "value": "United States"
+          },
+          {
+            "type": "STRING",
+            "name": "Vintage",
+            "value": "Yes"
+          }
+        ],
+        "itemCreationDate": "2026-08-10T19:50:12.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000016|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000016",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000016.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000017%7C0",
+      "status": 200,
+      "body": {
+        "title": "1983-84 O-Pee-Chee Hockey BBCE Sealed Wax Box Unopened Factory Tape",
+        "price": {
+          "value": "1429.99",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "National Hockey League (NHL)"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1983-84 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "Topps"
+          },
+          {
+            "type": "STRING",
+            "name": "Number of Boxes",
+            "value": "1"
+          },
+          {
+            "type": "STRING",
+            "name": "Player/Athlete",
+            "value": "Wayne Gretzky"
+          },
+          {
+            "type": "STRING",
+            "name": "Year Manufactured",
+            "value": "1983"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1983-84"
+          },
+          {
+            "type": "STRING",
+            "name": "Country of Origin",
+            "value": "United States"
+          },
+          {
+            "type": "STRING",
+            "name": "Vintage",
+            "value": "Yes"
+          }
+        ],
+        "itemCreationDate": "2026-08-10T19:37:08.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000017|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000017",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000017.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000018%7C0",
+      "status": 200,
+      "body": {
+        "title": "1983-84 O-Pee-Chee Hockey Wax Box BBCE Auth Sealed ",
+        "price": {
+          "value": "1239.00",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1983-84 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1983-84"
+          }
+        ],
+        "itemCreationDate": "2026-10-30T22:53:43.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000018|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000018",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000018.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000022%7C0",
+      "status": 200,
+      "body": {
+        "title": "1988-89 O-Pee-Chee OPC Hockey Unopened Wax Box BBCE Sealed",
+        "price": {
+          "value": "1100.00",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "National Hockey League (NHL)"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1988-89 Topps"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Language",
+            "value": "French"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "Topps"
+          },
+          {
+            "type": "STRING",
+            "name": "Year Manufactured",
+            "value": "1989"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1988-89"
+          },
+          {
+            "type": "STRING",
+            "name": "Country of Origin",
+            "value": "United States"
+          }
+        ],
+        "itemCreationDate": "2026-04-07T13:21:44.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000022|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000022",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000022.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000021%7C0",
+      "status": 200,
+      "body": {
+        "title": "1987 O PEE CHEE CHEE BBCE WAX  BOX PERFECT FACTORY COND BARRY BONDS MAYBE 2 OR 3",
+        "price": {
+          "value": "1597.00",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE",
+          "BEST_OFFER"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Baseball"
+          },
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "Major League (MLB)"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "FACTORY SEALED BOX"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Language",
+            "value": "English"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-PEE-CHEE"
+          },
+          {
+            "type": "STRING",
+            "name": "Player/Athlete",
+            "value": "Barry Bonds"
+          },
+          {
+            "type": "STRING",
+            "name": "Year Manufactured",
+            "value": "1987"
+          },
+          {
+            "type": "STRING",
+            "name": "Country of Origin",
+            "value": "United States"
+          },
+          {
+            "type": "STRING",
+            "name": "Vintage",
+            "value": "Yes"
+          }
+        ],
+        "itemCreationDate": "2026-08-14T20:45:52.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000021|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000021",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000021.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000019%7C0",
+      "status": 200,
+      "body": {
+        "title": "1983-84 OPC O-Pee-Chee Hockey Box 48 Unopened Sealed Packs Gretzky BBCE MINT",
+        "price": {
+          "value": "1099.99",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE",
+          "BEST_OFFER"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Card Size",
+            "value": "Standard"
+          },
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "National Hockey League (NHL)"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1983-84 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Number of Boxes",
+            "value": "1"
+          },
+          {
+            "type": "STRING",
+            "name": "Player/Athlete",
+            "value": "Wayne Gretzky"
+          },
+          {
+            "type": "STRING",
+            "name": "Material",
+            "value": "Card Stock"
+          },
+          {
+            "type": "STRING",
+            "name": "Year Manufactured",
+            "value": "1983"
+          },
+          {
+            "type": "STRING",
+            "name": "Event/Tournament",
+            "value": "Stanley Cup Finals"
+          },
+          {
+            "type": "STRING",
+            "name": "Vintage",
+            "value": "Yes"
+          },
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Team",
+            "value": "Edmonton Oilers"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1983-84"
+          },
+          {
+            "type": "STRING",
+            "name": "Country of Origin",
+            "value": "Canada"
+          }
+        ],
+        "itemCreationDate": "2026-10-10T23:54:44.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000019|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000019",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000019.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000020%7C0",
+      "status": 200,
+      "body": {
+        "title": "1987/1988 O-PEE-CHEE HOCKEY NHL STICKER BOXES BBCE WRAPPED AUTHENTICATED!",
+        "price": {
+          "value": "187.04",
+          "currency": "USD",
+          "convertedFromValue": "269.00",
+          "convertedFromCurrency": "CAD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Card Size",
+            "value": "Standard"
+          },
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "National Hockey League (NHL)"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1987 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Year Manufactured",
+            "value": "1987"
+          },
+          {
+            "type": "STRING",
+            "name": "Player/Athlete",
+            "value": "Wayne Gretzky"
+          },
+          {
+            "type": "STRING",
+            "name": "Material",
+            "value": "Paper"
+          },
+          {
+            "type": "STRING",
+            "name": "Vintage",
+            "value": "Yes"
+          },
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "Language",
+            "value": "English"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "1987/1988"
+          },
+          {
+            "type": "STRING",
+            "name": "Features",
+            "value": "Sticker"
+          },
+          {
+            "type": "STRING",
+            "name": "Team",
+            "value": "Edmonton Oilers"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1987-88"
+          },
+          {
+            "type": "STRING",
+            "name": "Country of Origin",
+            "value": "Canada"
+          }
+        ],
+        "itemCreationDate": "2026-05-02T20:01:05.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000020|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000020",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000020.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000023%7C0",
+      "status": 200,
+      "body": {
+        "title": "1983-84 OPC HOCKEY UNOPENED WAX BOX BBCE AUTHENTICATED",
+        "price": {
+          "value": "1100.00",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE"
+        ],
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "National Hockey League (NHL)"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1983-84 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1983-84"
+          },
+          {
+            "type": "STRING",
+            "name": "Country of Origin",
+            "value": "United States"
+          }
+        ],
+        "itemCreationDate": "2026-08-28T17:32:58.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000023|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000023",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000023.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000024%7C0",
+      "status": 200,
+      "body": {
+        "title": "1985-86 OPC HOCKEY UNOPENED WAX BOX BBCE AUTHENTICATED",
+        "price": {
+          "value": "14000.00",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE"
+        ],
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "National Hockey League (NHL)"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1985-86 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1985-86"
+          },
+          {
+            "type": "STRING",
+            "name": "Country of Origin",
+            "value": "United States"
+          }
+        ],
+        "itemCreationDate": "2026-08-28T17:34:47.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000024|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000024",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000024.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000025%7C0",
+      "status": 200,
+      "body": {
+        "title": "1985-86 OPC HOCKEY UNOPENED WAX BOX **TAPE INTACT** BBCE AUTHENTICATED",
+        "price": {
+          "value": "15000.00",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE"
+        ],
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "National Hockey League (NHL)"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1985-86 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1985-86"
+          },
+          {
+            "type": "STRING",
+            "name": "Country of Origin",
+            "value": "United States"
+          }
+        ],
+        "itemCreationDate": "2026-08-28T17:36:03.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000025|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000025",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000025.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000026%7C0",
+      "status": 200,
+      "body": {
+        "title": "1987 OPC BASEBALL UNOPENED WAX BOX BBCE AUTHENTICATED",
+        "price": {
+          "value": "1500.00",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE"
+        ],
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Baseball"
+          },
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "Major League Baseball (MLB)"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1987 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1987"
+          },
+          {
+            "type": "STRING",
+            "name": "Country of Origin",
+            "value": "United States"
+          }
+        ],
+        "itemCreationDate": "2026-08-28T17:52:40.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000026|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000026",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000026.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000027%7C0",
+      "status": 200,
+      "body": {
+        "title": "1987-88 O-Pee-Chee Hockey Unopened Wax Box (48 packs)",
+        "price": {
+          "value": "999.00",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Card Size",
+            "value": "Standard"
+          },
+          {
+            "type": "STRING",
+            "name": "Autographed",
+            "value": "No"
+          },
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "National Hockey League (NHL)"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1987-88 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Year Manufactured",
+            "value": "1987"
+          },
+          {
+            "type": "STRING",
+            "name": "Vintage",
+            "value": "No"
+          },
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "Language",
+            "value": "French"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1987-88"
+          },
+          {
+            "type": "STRING",
+            "name": "Country of Origin",
+            "value": "Canada"
+          }
+        ],
+        "itemCreationDate": "2026-03-11T17:30:13.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000027|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000027",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000027.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000029%7C0",
+      "status": 200,
+      "body": {
+        "title": "1984-85 OPC O-Pee-Chee Hockey Box (48 Packs) BBCE Wrapped A Beauty!",
+        "price": {
+          "value": "3295.00",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE"
+        ],
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "NHL"
+          },
+          {
+            "type": "STRING",
+            "name": "Player",
+            "value": "Players"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "Not Available"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Product",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "MPN",
+            "value": "201603S"
+          },
+          {
+            "type": "STRING",
+            "name": "Grade",
+            "value": "Authentic"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Year",
+            "value": "1984-85"
+          },
+          {
+            "type": "STRING",
+            "name": "Original/Reprint",
+            "value": "Original"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "Not Available"
+          },
+          {
+            "type": "STRING",
+            "name": "Original/Reproduction",
+            "value": "Original"
+          },
+          {
+            "type": "STRING",
+            "name": "Team",
+            "value": "Teams"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1984-85"
+          }
+        ],
+        "itemCreationDate": "2023-01-22T18:19:00.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000029|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000029",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000029.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000028%7C0",
+      "status": 200,
+      "body": {
+        "title": "1984-85 OPC HOCKEY WAX BOX BBCE AUTHENTICATED 48 PACKS **FASC**",
+        "price": {
+          "value": "2650.00",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1984-85 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-PEE-CHEE"
+          },
+          {
+            "type": "STRING",
+            "name": "Number of Boxes",
+            "value": "1"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1984-85"
+          }
+        ],
+        "itemCreationDate": "2025-12-01T06:15:03.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000028|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000028",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000028.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000030%7C0",
+      "status": 200,
+      "body": {
+        "title": "1988-89 OPC HOCKEY WAX BOX **TAPE INTACT** BBCE AUTHENTICATED",
+        "price": {
+          "value": "1350.00",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE"
+        ],
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "National Hockey League (NHL)"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1988-89 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1988-89"
+          },
+          {
+            "type": "STRING",
+            "name": "Country of Origin",
+            "value": "United States"
+          }
+        ],
+        "itemCreationDate": "2026-08-28T17:44:09.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000030|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000030",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000030.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000032%7C0",
+      "status": 200,
+      "body": {
+        "title": "1980-81 OPC HOCKEY UNOPENED WAX BOX **TAPE INTACT** BBCE AUTHENTICATED",
+        "price": {
+          "value": "16500.00",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE"
+        ],
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "National Hockey League (NHL)"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1980-81 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1980-81"
+          },
+          {
+            "type": "STRING",
+            "name": "Country of Origin",
+            "value": "United States"
+          }
+        ],
+        "itemCreationDate": "2026-08-28T17:30:22.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000032|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000032",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000032.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000031%7C0",
+      "status": 200,
+      "body": {
+        "title": "1985 OPC HOCKEY BOX SEALED BY THE BBCE TAPE INTACT",
+        "price": {
+          "value": "22850.85",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE",
+          "BEST_OFFER"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Card Size",
+            "value": "Standard"
+          },
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "National Hockey League (NHL)"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1985-86 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "opc"
+          },
+          {
+            "type": "STRING",
+            "name": "Player/Athlete",
+            "value": "Mario Lemieux"
+          },
+          {
+            "type": "STRING",
+            "name": "Team",
+            "value": "Pittsburgh Penguins"
+          },
+          {
+            "type": "STRING",
+            "name": "Year Manufactured",
+            "value": "1985"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1985-86"
+          },
+          {
+            "type": "STRING",
+            "name": "Vintage",
+            "value": "Yes"
+          },
+          {
+            "type": "STRING",
+            "name": "Country of Origin",
+            "value": "Canada"
+          }
+        ],
+        "itemCreationDate": "2026-11-15T17:57:02.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000031|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000031",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000031.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000033%7C0",
+      "status": 200,
+      "body": {
+        "title": "1986-87 OPC HOCKEY WAX BOX BBCE AUTHENTICATED 48 PACKS",
+        "price": {
+          "value": "6000.00",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1986-87 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-PEE-CHEE"
+          },
+          {
+            "type": "STRING",
+            "name": "Number of Boxes",
+            "value": "1"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1986-87"
+          }
+        ],
+        "itemCreationDate": "2025-02-25T06:20:08.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000033|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000033",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000033.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000035%7C0",
+      "status": 200,
+      "body": {
+        "title": "1983-84 OPC HOCKEY WAX BOX *BBCE Authenticated* 48 Packs with the tape intact",
+        "price": {
+          "value": "1495.00",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1983-84 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-PEE-CHEE"
+          },
+          {
+            "type": "STRING",
+            "name": "Number of Boxes",
+            "value": "1"
+          },
+          {
+            "type": "STRING",
+            "name": "Year Manufactured",
+            "value": "1983"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1983-84"
+          },
+          {
+            "type": "STRING",
+            "name": "Country of Origin",
+            "value": "Canada"
+          }
+        ],
+        "itemCreationDate": "2026-07-09T00:58:02.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000035|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000035",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000035.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000034%7C0",
+      "status": 200,
+      "body": {
+        "title": "1987 OPC O-Pee-Chee Baseball wax box, BBCE FASC",
+        "price": {
+          "value": "3000.00",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE",
+          "BEST_OFFER"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Baseball"
+          },
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "MLB"
+          },
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1987 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1987"
+          }
+        ],
+        "itemCreationDate": "2026-07-14T20:32:55.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000034|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000034",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000034.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000036%7C0",
+      "status": 200,
+      "body": {
+        "title": "1983-84 OPC O-Pee-Chee Hockey Unopened 48-Pack Wax Box TAPE INTACT BBCE",
+        "price": {
+          "value": "1749.00",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE",
+          "BEST_OFFER"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "National Hockey League (NHL)"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1983-84 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Player/Athlete",
+            "value": "Wayne Gretzky"
+          },
+          {
+            "type": "STRING",
+            "name": "Year Manufactured",
+            "value": "1983"
+          },
+          {
+            "type": "STRING",
+            "name": "Team",
+            "value": "Edmonton Oilers"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1983-84"
+          },
+          {
+            "type": "STRING",
+            "name": "Vintage",
+            "value": "Yes"
+          }
+        ],
+        "itemCreationDate": "2026-09-02T01:06:35.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000036|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000036",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000036.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000037%7C0",
+      "status": 200,
+      "body": {
+        "title": "1987-88 O-PEE-CHEE (OPC) HOCKEY MINIS FACTORY PACKED BOX 48 CT (#2)",
+        "price": {
+          "value": "70.00",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE",
+          "AUCTION"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Card Size",
+            "value": "MINI"
+          },
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "National Hockey League (NHL)"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1987-88 O-PEE-CHEE MINIS"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-PEE-CHEE"
+          },
+          {
+            "type": "STRING",
+            "name": "Number of Boxes",
+            "value": "1"
+          },
+          {
+            "type": "STRING",
+            "name": "Year Manufactured",
+            "value": "1987"
+          },
+          {
+            "type": "STRING",
+            "name": "Material",
+            "value": "Card Stock"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1987-88"
+          },
+          {
+            "type": "STRING",
+            "name": "Country of Origin",
+            "value": "Canada"
+          }
+        ],
+        "itemEndDate": "2026-12-21T00:07:19.000Z",
+        "itemCreationDate": "2026-12-11T00:07:19.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000037|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000037",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000037.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000039%7C0",
+      "status": 200,
+      "body": {
+        "title": "1987-88 O-Pee-Chee NHL Wax Packs (2) Unopened Sealed Robitaille & Vernon RC OPC",
+        "price": {
+          "value": "45.00",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "National Hockey League (NHL)"
+          },
+          {
+            "type": "STRING",
+            "name": "Autographed",
+            "value": "No"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1987-88 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Pack"
+          },
+          {
+            "type": "STRING",
+            "name": "Number of Packs",
+            "value": "2"
+          },
+          {
+            "type": "STRING",
+            "name": "Year Manufactured",
+            "value": "1987"
+          },
+          {
+            "type": "STRING",
+            "name": "Vintage",
+            "value": "Yes"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Language",
+            "value": "English"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "o-pee-chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Features",
+            "value": "pack"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1987-88"
+          },
+          {
+            "type": "STRING",
+            "name": "Country of Origin",
+            "value": "Canada"
+          }
+        ],
+        "itemCreationDate": "2026-09-28T22:17:30.000Z",
+        "categoryId": "261331",
+        "itemId": "v1|199900000039|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000039",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000039.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000038%7C0",
+      "status": 200,
+      "body": {
+        "title": "1989-90 O-Pee-Chee HOCKEY WAX BOX 48 PACKS BBCE AUTHENTIC",
+        "price": {
+          "value": "239.99",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE",
+          "BEST_OFFER"
+        ],
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Graded",
+            "value": "No"
+          },
+          {
+            "type": "STRING",
+            "name": "Card Size",
+            "value": "Standard"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "National Hockey League (NHL)"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1989-90 Topps"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "Topps"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1989-90"
+          }
+        ],
+        "itemCreationDate": "2022-06-03T16:00:49.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000038|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000038",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000038.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000041%7C0",
+      "status": 200,
+      "body": {
+        "title": "1982 O-Pee-Chee OPC Hockey NHL Sealed Box BBCE",
+        "price": {
+          "value": "3000.00",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE",
+          "BEST_OFFER"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1985 Fleer"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-Pee-Chee"
+          }
+        ],
+        "itemCreationDate": "2022-09-12T17:59:27.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000041|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000041",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000041.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000042%7C0",
+      "status": 200,
+      "body": {
+        "title": "1982 O-Pee-Chee OPC Hockey NHL Sealed Box BBCE",
+        "price": {
+          "value": "3000.00",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE",
+          "BEST_OFFER"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1985 Fleer"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-Pee-Chee"
+          }
+        ],
+        "itemCreationDate": "2022-09-12T18:01:14.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000042|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000042",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000042.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000040%7C0",
+      "status": 200,
+      "body": {
+        "title": " 1987-88 O-Pee-Chee Hockey Unopened Wax Box (48 packs)(see scan)",
+        "price": {
+          "value": "1199.99",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE",
+          "BEST_OFFER"
+        ],
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Country of Origin",
+            "value": "Canada"
+          },
+          {
+            "type": "STRING",
+            "name": "Card Size",
+            "value": "Standard"
+          },
+          {
+            "type": "STRING",
+            "name": "Autographed",
+            "value": "No"
+          },
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "National Hockey League (NHL)"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1987-88 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Year Manufactured",
+            "value": "1987"
+          },
+          {
+            "type": "STRING",
+            "name": "Vintage",
+            "value": "No"
+          },
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "Language",
+            "value": "French"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1987-88"
+          }
+        ],
+        "itemCreationDate": "2025-09-17T12:06:40.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000040|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000040",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000040.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000044%7C0",
+      "status": 200,
+      "body": {
+        "title": "1987-88 OPC O-Pee-Chee Hockey Mini Leaders Box (48 Packs) BBCE Wrapped Tape!",
+        "price": {
+          "value": "195.00",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1987-88 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O Pee Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1987-88"
+          }
+        ],
+        "itemCreationDate": "2025-07-10T23:58:01.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000044|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000044",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000044.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000046%7C0",
+      "status": 200,
+      "body": {
+        "title": "1985-86 O-Pee-Chee Hockey Unopened Wax Box (48 Packs) BBCE Mario Lemieux RC? ",
+        "price": {
+          "value": "16999.99",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE",
+          "BEST_OFFER"
+        ],
+        "condition": "Open Box/Used",
+        "conditionId": "3000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Country of Origin",
+            "value": "Canada"
+          },
+          {
+            "type": "STRING",
+            "name": "Card Size",
+            "value": "Standard"
+          },
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "National Hockey League (NHL)"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1985-86 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Number of Boxes",
+            "value": "1"
+          },
+          {
+            "type": "STRING",
+            "name": "Year Manufactured",
+            "value": "1985"
+          },
+          {
+            "type": "STRING",
+            "name": "Player/Athlete",
+            "value": "Mario Lemieux"
+          },
+          {
+            "type": "STRING",
+            "name": "Vintage",
+            "value": "Yes"
+          },
+          {
+            "type": "STRING",
+            "name": "Event/Tournament",
+            "value": "STANLEY CUP PLAYOFFS"
+          },
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Ice Hockey"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "o-pee-chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Team",
+            "value": "Pittsburgh Penguins"
+          },
+          {
+            "type": "STRING",
+            "name": "Features",
+            "value": "Rookie, bbce, wax box, opc, o pee chee, mario lemieux"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1985-86"
+          }
+        ],
+        "itemCreationDate": "2023-08-07T23:05:13.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000046|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000046",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000046.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000045%7C0",
+      "status": 200,
+      "body": {
+        "title": "1988/89 O-Pee-Chee BBCE Hockey Wax Box",
+        "price": {
+          "value": "1460.16",
+          "currency": "USD",
+          "convertedFromValue": "2100.00",
+          "convertedFromCurrency": "CAD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE",
+          "BEST_OFFER"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "Hobby"
+          }
+        ],
+        "itemCreationDate": "2026-11-17T20:23:45.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000045|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000045",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000045.jpg"
+        }
+      }
+    },
+    {
+      "url": "https://api.ebay.com/buy/browse/v1/item/v1%7C199900000043%7C0",
+      "status": 200,
+      "body": {
+        "title": "1987 O-Pee-Chee Baseball, Unopened Wax-Pack Box! BBCE Authenticated! (FASC)",
+        "price": {
+          "value": "2779.00",
+          "currency": "USD"
+        },
+        "buyingOptions": [
+          "FIXED_PRICE",
+          "BEST_OFFER"
+        ],
+        "condition": "New/Factory Sealed",
+        "conditionId": "1000",
+        "localizedAspects": [
+          {
+            "type": "STRING",
+            "name": "Card Size",
+            "value": "Standard"
+          },
+          {
+            "type": "STRING",
+            "name": "League",
+            "value": "Major League Baseball (MLB)"
+          },
+          {
+            "type": "STRING",
+            "name": "Autographed",
+            "value": "No"
+          },
+          {
+            "type": "STRING",
+            "name": "Set",
+            "value": "1987 O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Configuration",
+            "value": "Box"
+          },
+          {
+            "type": "STRING",
+            "name": "Number of Cards",
+            "value": "252"
+          },
+          {
+            "type": "STRING",
+            "name": "Number of Boxes",
+            "value": "1"
+          },
+          {
+            "type": "STRING",
+            "name": "Year Manufactured",
+            "value": "1987"
+          },
+          {
+            "type": "STRING",
+            "name": "Player/Athlete",
+            "value": "Barry Bonds"
+          },
+          {
+            "type": "STRING",
+            "name": "Material",
+            "value": "Card Stock, Paper, Paperboard, Plastic"
+          },
+          {
+            "type": "STRING",
+            "name": "Vintage",
+            "value": "Yes"
+          },
+          {
+            "type": "STRING",
+            "name": "Sport",
+            "value": "Baseball"
+          },
+          {
+            "type": "STRING",
+            "name": "Type",
+            "value": "Sports Trading Card"
+          },
+          {
+            "type": "STRING",
+            "name": "Language",
+            "value": "English"
+          },
+          {
+            "type": "STRING",
+            "name": "Manufacturer",
+            "value": "O-Pee-Chee"
+          },
+          {
+            "type": "STRING",
+            "name": "Team",
+            "value": "Pittsburgh Pirates"
+          },
+          {
+            "type": "STRING",
+            "name": "Features",
+            "value": "Base Set"
+          },
+          {
+            "type": "STRING",
+            "name": "Season",
+            "value": "1987"
+          },
+          {
+            "type": "STRING",
+            "name": "Country of Origin",
+            "value": "Canada"
+          }
+        ],
+        "itemCreationDate": "2026-09-10T16:15:46.000Z",
+        "categoryId": "261332",
+        "itemId": "v1|199900000043|0",
+        "itemWebUrl": "https://www.ebay.com/itm/199900000043",
+        "image": {
+          "imageUrl": "https://example.test/captured-ebay/199900000043.jpg"
+        }
+      }
+    }
+  ]
+}

@@ -14,6 +14,12 @@ The normalized successor must retain optional signed source facts, including `li
 
 The visual comparison component shows the final visual decision above its existing differences. Current-market admission and the final destination card share the same structured enum. A match is not permission to bypass separate deterministic metadata or financial blockers; inconclusive remains held for review.
 
+## eBay acquisition and candidate normalization
+
+`getEbayData` collects bounded Browse queries, counts returned observations, joins repeated provider IDs, enriches unique listings, and builds the metadata ranking population. Its top-level selection is capped; `collectEbayCandidateDisplayOccurrences` and `mergeCandidateDisplayGroups` preserve the complete unique display population across selected and held partitions.
+
+`buildMetadataFieldComparisons` receives raw/decorated source rows. Manufacturer text evidence must pass those rows through `normalizeVisualSourceCandidate` before calling helpers that require `NormalizedVisualSourceCandidate.details`. A TypeScript assertion does not establish this runtime contract. The shared bounded metadata reader accepts supported scalar/array facts and known wrappers only; Other/custom recovery must not coerce arbitrary objects into strings or discard valid siblings in a JSON wrapper. Existing matching, visual, source-economics, and outer error policies remain unchanged.
+
 ## Verification
 
 Use real router calls and real signer/verifier/normalizer/scorer functions, replacing only external providers, network/model responses, and database access with synthetic fixtures. Include exact Mark McGwire PSA 10 recent and historical cases, arbitrary presentation wording, no-match/inconclusive, malformed/missing contracts, failed retry, material negative controls, and actual React server rendering. Do not mutate the shared database. Retain documented unrelated baseline failures rather than misreporting all tests as passing.

@@ -4816,10 +4816,11 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
               && meaningfulMetadataText(targetValue) && meaningfulMetadataText(candidateValue)
               && stampScoreText(targetValue) === stampScoreText(candidateValue)
               && titleDerivedStatus !== 'different') finalStatus = 'match';
+            // Text-evidence helpers require normalized details, not raw provider wrappers.
             if (category === 'sports_cards'
               && /^(?:manufacturer|brand)$/i.test(key)
               && (sportsCardManufacturerComparable(targetValue) === sportsCardManufacturerComparable(candidateValue)
-                || scoreResult(sportsCardTextEvidenceMatches(targetValue, listing as NormalizedVisualSourceCandidate, 'manufacturer')) === true)) finalStatus = 'match';
+                || scoreResult(sportsCardTextEvidenceMatches(targetValue, normalizeVisualSourceCandidate(listing), 'manufacturer')) === true)) finalStatus = 'match';
             if (category === 'sports_cards'
 	              && structuredStatus !== 'different'
 	              && ((rankingContribution?.awardedPoints ?? 0) > 0 || (fieldContribution?.awardedPoints ?? 0) > 0)) finalStatus = 'match';

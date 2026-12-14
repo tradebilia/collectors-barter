@@ -68,7 +68,7 @@ export function readMetadataValue(record: unknown, aliases: readonly string[]): 
     for (const [, value] of matches) {
       const text = meaningfulMetadataText(value);
       if (text) return text;
-      const raw = Array.isArray(value) ? value.filter(entry => typeof entry === 'string').join(', ').trim() : String(value ?? '').trim();
+      const raw = Array.isArray(value) ? value.filter(entry => typeof entry === 'string').join(', ').trim() : typeof value === 'string' ? value.trim() : '';
       if (/^other$/i.test(raw)) {
         const custom = customValue([`custom${wanted}`, ...customAliases]);
         if (custom) return custom;
@@ -154,7 +154,9 @@ export function extractCandidateStructuredMetadata(listing: unknown): TestAiMeta
       const knownDirect = CANONICAL_FIELDS.has(normalized)
         || normalized.startsWith('custom') && CANONICAL_FIELDS.has(normalized.slice(6));
       if (!WRAPPER_PRIORITY.has(normalized) && (depth > 0 || knownDirect)) {
-        const resolved = /^other$/i.test(String(child ?? '').trim()) ? readMetadataValue(record, [name]) : '';
+        const placeholder = typeof child === 'string' ? child
+          : Array.isArray(child) && child.every(entry => typeof entry === 'string') ? child.join(',') : '';
+        const resolved = /^other$/i.test(placeholder.trim()) ? readMetadataValue(record, [name]) : '';
         add(name, resolved || child, priority);
       }
     }

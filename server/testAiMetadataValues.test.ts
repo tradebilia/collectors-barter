@@ -35,6 +35,34 @@ describe('Stage 4 meaningful metadata values', () => {
 });
 
 describe('Stage 4 bounded structured projection', () => {
+  it.each([['manufacturer', 'O-Pee-Chee', 'Upper Deck'], ['platform', 'NES', 'SNES']])('preserves direct Other/custom %s array priority over contrary wrapper facts', (field, direct, wrapped) => {
+    const custom = `custom${field.charAt(0).toUpperCase()}${field.slice(1)}`;
+    for (const placeholder of ['Other', ['Other']]) {
+      const listing = { [field]: placeholder, [custom]: direct, itemDetails: { [field]: wrapped } };
+      expect(extractCandidateStructuredMetadata(listing)[field]).toBe(direct);
+    }
+  });
+  it.each(['object', 'JSON'])('ignores unsupported object metadata without losing genuine %s sibling conflicts', representation => {
+    const details = { ProviderObservation: { toString: null }, manufacturer: 'Upper Deck', numericGrade: '8.5' };
+    const listing = Object.freeze({ itemDetails: representation === 'JSON' ? JSON.stringify(details) : Object.freeze(details) });
+    const result = extractCandidateStructuredMetadata(listing);
+    expect(result.manufacturer).toBe('Upper Deck');
+    expect(result.numericGrade).toBe('8.5');
+    expect(result).not.toHaveProperty('ProviderObservation');
+    expect(findMaterialMetadataConflicts('title=1987 Hockey card;category=sports_cards;itemType=single_card;grade=7.5;fullItemDetails={"manufacturer":"O-Pee-Chee"}', listing))
+      .toEqual(expect.arrayContaining([expect.objectContaining({ field: 'manufacturer' }), expect.objectContaining({ field: 'grade' })]));
+  });
+  it('skips malformed known aliases, preserves later facts and Other/custom string arrays', () => {
+    expect(readMetadataValue({ manufacturer: { toString: null }, brand: 'Upper Deck' }, ['manufacturer', 'brand'])).toBe('Upper Deck');
+    expect(readMetadataValue({ platform: ['Other', { toString: null }], customPlatform: 'NES' }, ['platform'])).toBe('NES');
+    const result = extractCandidateStructuredMetadata({ itemDetails: {
+      manufacturer: { toString: null }, brand: 'Upper Deck', platform: ['Other'], customPlatform: 'NES',
+      numericGrade: ['Unknown', { toString: null }, '8.5'], sealed: false, quantity: 0,
+    } });
+    expect(result).toMatchObject({ brand: 'Upper Deck', platform: 'NES', numericGrade: ['Unknown', '8.5'], sealed: false });
+    expect(result).not.toHaveProperty('manufacturer');
+    expect(meaningfulMetadataText(result.quantity)).toBe('0');
+  });
   it('reads known object, named array and JSON detail wrappers without title inference', () => {
     const listing = {
       title: 'Zelda NES PSA 7.5', titleEvidence: { platform: 'SNES', grade: '9' },

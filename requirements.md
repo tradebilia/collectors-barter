@@ -14,6 +14,12 @@ Use the same structured decision through Sports Card sources, including eBay Act
 
 A verified matching completed sale within 365 days may enter valuation subject to existing financial and identity safeguards. Matching older completed sales belong to Historic Market Context, not current value. Active listings remain current-market context, never completed-sale valuation. Comics Original Art retains its existing no-visual-comparison policy. Legacy records may keep their compatibility handling; they must not be shown as new final AI decisions without an actual response.
 
+## Marketplace retrieval and metadata
+
+Successful eBay Active retrieval must retain and display every unique listing through the existing population ledger, including held candidates; overlapping query observations must not inflate the listing count. A capped top-level selection is not the full display population. Text-evidence helpers must receive normalized candidates, not asserted raw provider objects. Unsupported object-valued metadata is not identity evidence and must not erase valid neighboring manufacturer or grade facts.
+
+Preserve OPC/O-Pee-Chee equivalence and the Basketball/Hockey-only adjacent-season-year exception. Genuine manufacturer, sport, identity, grading, lot, and other material conflicts remain excluded from market use. Listing visibility does not itself establish a visual match, Current Market Context admission, or completed-sale valuation.
+
 ## Safety and delivery
 
 Every non-trivial correction requires automated regression coverage. Double-check the real route, signed transport, normalization, valuation, and rendered UI, not only a narrow helper. Do not write to the shared database, run migrations or seeds, switch repositories, push to public GitHub, publish, or change production domains for this repair. Save a dated, checked, unpublished WebDev checkpoint; the user decides when to publish.
