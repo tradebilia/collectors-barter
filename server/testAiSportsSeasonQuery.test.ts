@@ -58,4 +58,23 @@ describe('Sports season response query cache invalidation', () => {
       expect(cache.getQueryData(old)).toEqual({ visualExecution: { reasonCode: 'outer_metadata_hold', hardExclusion: true } });
     } finally { cache.clear(); }
   });
+
+  it.each([
+    ['EBAY_VISUAL_REVIEW_VERSION', 'getEbayData', 'ebay'],
+    ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'getSoldCompsData', 'sold-comps'],
+  ])('requires a fresh bottom-policy review instead of reusing the v5 response for %s', (name, endpoint, prefix) => {
+    expect(VISUAL_DECISION_CONTRACT_VERSION).toBe('visual-final-decision-v6-sports-box-bottom');
+    const input = { title: '1987 O-Pee-Chee Hockey Box BBCE', category: 'sports_cards', itemType: 'unopened_product' };
+    const key = (version: string) => [['testAI', endpoint], { input: { ...input, visualReviewVersion: version }, type: 'query' }] as const;
+    const old = key(`${prefix}-visual-final-decision-v5-sports-certification-seal-sports-season-v4`);
+    const fresh = key(readVersion(name));
+    const cache = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    const held = { visualReviewFinalDecision: 'inconclusive', boxIdentityAssessment: 'unresolved',
+      rationale: 'GRETZKY BOX BOTTOM and a cropped panel supposedly leave whole-box contents unconfirmed.' };
+    try {
+      cache.setQueryData(old, held);
+      expect(cache.getQueryData(fresh)).toBeUndefined();
+      expect(cache.getQueryData(old)).toEqual(held); // A fresh request, not a relabeled old decision.
+    } finally { cache.clear(); }
+  });
 });
