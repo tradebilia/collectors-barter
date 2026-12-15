@@ -15,6 +15,7 @@ import { assessSingleCoinIdentity, parseCoinCoreIdentities, coinSubtypeValues, C
 import { assessVintageToyFieldEvidence, VINTAGE_TOY_FIELD_ALIASES, type VintageToyEvidenceField } from './testAiVintageToyFieldEvidence';
 import { isExplicitMultiItemListing, isSportsCardSerialOrParallelNotation } from './testAiMarketplaceCandidate';
 import { titleCertificationCompany } from './testAiExplicitGradingState';
+import { assessSportsCardCertificationSeal } from './testAiSportsCardCertificationSeal';
 export type MetadataConflict = {
   field: string;
   targetValue: string;
@@ -696,12 +697,21 @@ export function findMaterialMetadataConflicts(
       .filter(observation => ['year', 'releaseyear', 'issueyear'].includes(observation.normalizedLookupLabel))
       .map(observation => meaningfulMetadataText(observation.rawScalar))
       .filter(Boolean) : [];
+  const certificationSeal = assessSportsCardCertificationSeal(targetMetadata, candidate);
   const conflicts: MetadataConflict[] = [];
+  if (certificationSeal.negativeConflict && certificationSeal.pairedCertified) {
+    conflicts.push({ field: 'factorySealed', targetValue: 'Yes (paired certification policy)',
+      candidateValue: certificationSeal.negativeConflict, reason: 'explicit opened/unsealed or contents evidence conflicts with the certified unopened-product comparison' });
+  }
+  if (certificationSeal.companyConflict) {
+    conflicts.push({ field: 'certificationCompany', targetValue: certificationSeal.targetCompany?.value ?? 'Unknown',
+      candidateValue: certificationSeal.candidateCompany?.value ?? 'Conflicting company aliases', reason: 'explicit certification-company evidence differs independently of sealing' });
+  }
   if (category === 'sports_cards') {
-    const targetCompany = firstValue(target, 'gradingCompany');
-    const candidateCompany = firstValue(candidateRecord, 'gradingCompany') || titleCertificationCompany(candidateTitle);
+    const targetCompany = certificationSeal.scoped ? certificationSeal.targetCompany?.company ?? firstValue(target, 'gradingCompany') : firstValue(target, 'gradingCompany');
+    const candidateCompany = certificationSeal.scoped ? certificationSeal.candidateCompany?.company ?? (firstValue(candidateRecord, 'gradingCompany') || titleCertificationCompany(candidateTitle)) : firstValue(candidateRecord, 'gradingCompany') || titleCertificationCompany(candidateTitle);
     if (/^bbce$/i.test(candidateCompany) && (!targetCompany || !/^(?:bbce)$/i.test(targetCompany))) {
-      conflicts.push({ field: 'certificationCompany', targetValue: targetCompany || 'None / ungraded', candidateValue: candidateCompany,
+      conflicts.push({ field: 'certificationCompany', targetValue: targetCompany || 'None / ungraded', candidateValue: 'BBCE',
         reason: 'candidate explicitly declares BBCE certification/company evidence while the target is ungraded or not BBCE-certified' });
     }
   }
@@ -753,6 +763,8 @@ export function findMaterialMetadataConflicts(
     }
   }
   for (const field of fields) {
+    // Only the comparison state is reinterpreted; provider and target facts stay intact.
+    if (certificationSeal.derived && /^(?:sealed|factorySealed|sealedStatus|sealStatus|packageStatus)$/i.test(field)) continue;
     // Preserve provider facts for display, but availability aliases are not
     // material card identity for the authorized single-card notation case.
     if (sportsCardNotationSingle && /^(?:quantity|lotquantity|itemcount|numberofitems|numberofpins)$/.test(compact(field))) continue;

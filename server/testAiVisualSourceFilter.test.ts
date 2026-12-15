@@ -6814,7 +6814,8 @@ describe("Stage 1 safe visual confirmation", () => {
     };
     const rows = buildMetadataFieldComparisons(target, candidate);
     expect(rows.find(row => row.fieldKey === 'year')).toMatchObject({ status: 'soft_difference', titleDerivedValue: '1986-87 (detected in title)' });
-    expect(rows.find(row => row.fieldKey === 'factorySealed')).toMatchObject({ candidateValue: 'Unknown', status: 'unknown' });
+    expect(rows.find(row => row.fieldKey === 'factorySealed')).toMatchObject({ targetValue: 'Yes', candidateValue: 'Yes', status: 'match' });
+    expect(rows.find(row => row.fieldKey === 'factorySealed')?.scoreExplanation).toContain('Original Factory Sealed: target=no, candidate=Unknown');
     expect(rows.find(row => row.fieldKey === 'sport')).toMatchObject({ targetValue: 'Hockey', candidateValue: 'Ice Hockey', status: 'match' });
     expect(rows.find(row => row.fieldKey === 'manufacturer')).toMatchObject({ targetValue: 'O-Pee-Chee', status: 'match' });
     expect(findMaterialMetadataConflicts(target, candidate)).toEqual([]);

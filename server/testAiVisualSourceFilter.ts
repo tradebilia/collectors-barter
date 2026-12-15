@@ -1,4 +1,5 @@
 import { sportsCardProductFormat, isSportsCardBoxProduct, normalizeSportsCardBoxIdentityAssessment, type SportsCardBoxIdentityAssessment } from "../shared/testAiSportsCardBoxPolicy";
+import { assessSportsCardCertificationSeal, sportsCardCertificationSealInstruction } from "../shared/testAiSportsCardCertificationSeal";
 import { normalizeVisualFinalDecision, visualDecisionLegacyStatus } from "../shared/testAiVisualDecision";
 import { invokeLLM, type ImageContent, type TextContent, type LlmProvider } from "./_core/llm";
 import { parseAnalyzerResponse } from "./testAiResponse";
@@ -2246,7 +2247,7 @@ export function reconcileStructuredVisualReview(review: VisualSourceReview, targ
   const evidence = decidingVisualEvidence(review);
   const sports = normalizedChoice(metadataValue(targetMetadata, "category")) === "sports_cards";
   const sportsCardSet = sports && sportsCardSetTarget(targetMetadata);
-  const graded = sports && !hasExplicitlyUngradedTarget(targetMetadata)
+  const graded = sports && !hasExplicitlyUngradedTarget(targetMetadata) && !sportsCardBoxAuthenticationOnlyTarget(targetMetadata)
     && Boolean(meaningfulMetadataText(metadataValue(targetMetadata, "grade")) || meaningfulMetadataText(metadataValue(targetMetadata, "certificationCompany")));
   const explicitlyRaw = sports && hasExplicitlyUngradedTarget(targetMetadata);
   const setDesignConfirmsIdentity = sportsCardSet && evidence?.setDesignMatches === true;
@@ -2547,9 +2548,19 @@ export function sportsCardBoxTarget(metadata: string): boolean {
     details.productFormat ?? details.format, extractTargetTitle(metadata));
 }
 
+function sportsCardBoxAuthenticationOnlyTarget(metadata: string): boolean {
+  const details = extractTargetItemDetails(metadata);
+  const declaredState = normalizedChoice(metadataValue(metadata, 'isGraded') || readMetadataValue(details, ['isGraded', 'graded', 'gradingStatus', 'gradedState']));
+  return sportsCardBoxTarget(metadata) && assessSportsCardCertificationSeal(metadata, {}).targetCompany?.company === 'bbce'
+    && !meaningfulMetadataText(metadataValue(metadata, 'grade')) && !readMetadataValue(details, ['grade', 'numericGrade', 'finalGrade', 'professionalGrade'])
+    && !['yes', 'true', '1', 'graded', 'slabbed', 'encapsulated'].includes(declaredState);
+}
+
 export function sportsCardBoxInstruction(metadata: string): string {
   if (!sportsCardBoxTarget(metadata)) return "";
-  return ' SPORTS CARD BOX IDENTITY POLICY: Product-form labels alone must never cause a hard exclusion. Box and wax box describe the same generic box form; for this application, Sports Card boxes issued before 1994 follow the conventional wax-box naming even if Wax is omitted. This convention does not prove contents, sealing, authentication, or grade. Inspect the actual offered collectible and contents, not just its printed artwork. A closer or cropped photograph of a box panel, bottom artwork, watermark, or seller presentation is not proof that a detached panel or a different item is sold. Do not infer a cut-out, empty box, missing contents, or a graded slab from wording or cropped image boundaries alone. Equally, do not assume a whole box with contents merely from matching artwork. Ungraded box presentation does not mean loose cards or an empty box. Preserve genuine collectible, contents/quantity, year/edition, manufacturer, explicit seal, authentication and grading conflicts. Return visualEvidence.boxIdentityAssessment: same_product only when the same offered product identity and compatible contents are confirmed; form_or_presentation_only when the claimed difference concerns only form terminology, crop or presentation without a confirmed identity/contents conflict; unresolved when the offered product or required contents cannot be confirmed; different_identity_or_contents only for an independently confirmed collectible or contents conflict, never from a form label alone. A MATCH requires same_product and the normal identity/grading evidence. Form-only observations or unresolved contents cannot justify NO MATCH: if full identity cannot be confirmed, return INCONCLUSIVE. Only a genuine identity/contents or other mandatory material conflict justifies NO MATCH. These rules apply in every initial and independent retry response.';
+  const authenticationOnly = sportsCardBoxAuthenticationOnlyTarget(metadata)
+    ? ' BBCE BOX AUTHENTICATION: BBCE without a declared numerical grade or explicit graded state authenticates the box; it does not establish numerical grading. Do not require or invent a numeric-grade label or grade-match pixels for this target. Missing grading state remains unknown, not newly raw. Actual declared grades/graded state and other-company conflicts remain mandatory.' : '';
+  return ' SPORTS CARD BOX IDENTITY POLICY: Product-form labels alone must never cause a hard exclusion. Box and wax box describe the same generic box form; for this application, Sports Card boxes issued before 1994 follow the conventional wax-box naming even if Wax is omitted. This convention does not prove contents, sealing, authentication, or grade. Inspect the actual offered collectible and contents, not just its printed artwork. A closer or cropped photograph of a box panel, bottom artwork, watermark, or seller presentation is not proof that a detached panel or a different item is sold. Do not infer a cut-out, empty box, missing contents, or a graded slab from wording or cropped image boundaries alone. Equally, do not assume a whole box with contents merely from matching artwork. Ungraded box presentation does not mean loose cards or an empty box. Preserve genuine collectible, contents/quantity, year/edition, manufacturer, explicit seal, authentication and grading conflicts. Return visualEvidence.boxIdentityAssessment: same_product only when the same offered product identity and compatible contents are confirmed; form_or_presentation_only when the claimed difference concerns only form terminology, crop or presentation without a confirmed identity/contents conflict; unresolved when the offered product or required contents cannot be confirmed; different_identity_or_contents only for an independently confirmed collectible or contents conflict, never from a form label alone. A MATCH requires same_product and the normal identity/grading evidence. Form-only observations or unresolved contents cannot justify NO MATCH: if full identity cannot be confirmed, return INCONCLUSIVE. Only a genuine identity/contents or other mandatory material conflict justifies NO MATCH. These rules apply in every initial and independent retry response.' + authenticationOnly;
 }
 
 function normalizedChoice(value: unknown): string {
@@ -4415,6 +4426,21 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
       awards.length = 0;
       scoringEvidence.length = 0;
     }
+    const certificationSeal = category === 'sports_cards' && component === 'factorySealed'
+      ? assessSportsCardCertificationSeal(targetMetadata, listing) : null;
+    if (certificationSeal?.derived) {
+      const originals = `Original Factory Sealed: target=${certificationSeal.originalTargetState ?? 'Unknown'}, candidate=${certificationSeal.originalCandidateState ?? 'Unknown'}.`;
+      const provenance = `Paired certification policy: target ${certificationSeal.targetCompany?.value} (${certificationSeal.targetCompany?.source}); candidate ${certificationSeal.candidateCompany?.value} (${certificationSeal.candidateCompany?.source}). Both comparison values are Yes. ${originals}`;
+      target = 'Yes'; candidate = 'Yes'; status = 'match'; titleStatus = 'unknown'; titleValue = '';
+      structured = awards.some(award => award.evidence?.some(evidence => evidence.source === 'structured'));
+      titleDerived = awards.some(award => award.evidence?.some(evidence => evidence.source === 'title'));
+      return {...row, scoreComponent: component, targetValue: target, candidateValue: candidate, status,
+        titleDerivedValue: titleValue, titleDerivedStatus: titleStatus,
+        scoreExplanation: [row.scoreExplanation, provenance].filter(Boolean).join(' '),
+        rankingContribution: { matched: awards.length > 0, structured, titleDerived,
+          potentialPoints: row.rankingContribution?.potentialPoints ?? 0, awardedPoints: awards.reduce((sum, award) => sum + award.awardedPoints, 0),
+          awards, sources: [...new Set(awards.map(award => award.source))], scoringEvidence, reasons: [provenance] }};
+    }
     return {...row,...(category==='coins'?{}:{scoreComponent:component}),targetValue:comparisonValue(target),candidateValue:comparisonValue(candidate),titleDerivedValue:titleValue,
       status,titleDerivedStatus:titleStatus,candidateField:row.candidateField,
       ...(explanation?{scoreExplanation:[row.scoreExplanation,explanation].filter(Boolean).join(' ')}:{}),
@@ -5346,8 +5372,9 @@ export function explicitGradingStateConflict(targetMetadata: string, listing: Vi
   if (isDisneyPinsMetadata(targetMetadata)) return null;
   const category = normalizedChoice(metadataValue(targetMetadata, "category"));
   if (category === 'sports_cards') {
-    const targetCompany = targetGrader(targetMetadata);
-    const candidateCompany = candidateGrader(normalizeVisualSourceCandidate(listing), category);
+    const seal = assessSportsCardCertificationSeal(targetMetadata, listing);
+    const targetCompany = seal.scoped ? seal.targetCompany?.company ?? targetGrader(targetMetadata) : targetGrader(targetMetadata);
+    const candidateCompany = seal.scoped ? seal.candidateCompany?.company ?? candidateGrader(normalizeVisualSourceCandidate(listing), category) : candidateGrader(normalizeVisualSourceCandidate(listing), category);
     if (/^bbce$/i.test(candidateCompany) && !/^bbce$/i.test(targetCompany)) {
       return `Certification company differs: target is ${targetCompany || 'not BBCE-certified'}, but the candidate explicitly declares BBCE.`;
     }
@@ -5903,9 +5930,15 @@ function sportsCardUnopenedProductConflict(targetMetadata: string, listing: Visu
   // cannot hard-hold this product before the actual identity comparison.
   // Explicit contents, sealing and authentication conflicts below still apply.
 
-  const targetSealed = sportsCardUnopenedState(targetDetails.factorySealed);
-  const candidateSealed = sportsCardUnopenedState(candidateDetails.factorySealed ?? candidateDetails.sealedStatus ?? listing.factorySealed)
-    ?? (/\b(?:opened|open\s+box|unsealed|resealed|box\s+break|pack\s+break|loose\s+pack|empty\s+box|searched\s+pack)\b/i.test(title) ? "no" : /\b(?:factory\s+sealed|original\s+shrink|wax\s+sealed)\b/i.test(title) ? "yes" : null);
+  const certificationSeal = assessSportsCardCertificationSeal(targetMetadata, listing);
+  if (certificationSeal.pairedCertified && certificationSeal.negativeConflict) {
+    return `Sports Cards / Unopened Product filter: sealed status differs; explicit opened/unsealed or contents evidence remains blocking: ${certificationSeal.negativeConflict}.`;
+  }
+  if (certificationSeal.companyConflict) {
+    return 'Sports Cards / Unopened Product filter: explicit certification-company evidence differs independently of the factory-sealed interpretation.';
+  }
+  const targetSealed = certificationSeal.targetState;
+  const candidateSealed = certificationSeal.candidateState;
   if (targetSealed && candidateSealed && targetSealed !== candidateSealed) {
     return `Sports Cards / Unopened Product filter: sealed status differs; target is ${targetSealed === "yes" ? "factory sealed" : "not factory sealed"}, but the candidate explicitly declares ${candidateSealed === "yes" ? "sealed" : "opened or unsealed"}.`;
   }
@@ -10696,16 +10729,21 @@ export function sportsCardUnopenedVisualScore(listing: VisualSourceCandidate, ta
   const year = String(firstMeaningfulValue(targetDetails.year, targetDetails.releaseYear, targetDetails.issueYear) ?? '').trim();
   add('year',10,sportsCardOriginalYearAssessment(listing,targetMetadata).predicate);
 
-  const targetCompany = sportsCardUnopenedCompany(meaningfulMetadataText(targetDetails.authenticationCompany));
-  const companyValue = readMetadataValue(candidateDetails, ['authenticationCompany']) || meaningfulMetadataText(candidate.authenticationCompany);
-  const explicitCompany = sportsCardUnopenedCompany(companyValue);
-  const candidateCompany = explicitCompany || sportsCardUnopenedCompany(undefined, candidate.title);
-  add('authenticationCompany', 10, scoreMatch(targetCompany ? (candidateCompany ? candidateCompany === targetCompany : null) : null, { value: String(explicitCompany ? companyValue : candidate.title), source: explicitCompany ? 'structured' : 'title', field: 'authenticationCompany' }));
-  const targetSealed = sportsCardUnopenedState(targetDetails.factorySealed);
+  const certificationSeal = assessSportsCardCertificationSeal(targetMetadata, listing);
+  const targetCompany = certificationSeal.targetCompany?.company;
+  // Existing title company ranking is not new authority to infer a factory seal.
+  const candidateCompany = certificationSeal.candidateCompany?.company || sportsCardUnopenedCompany(undefined, candidate.title);
+  const companyWitness = certificationSeal.candidateCompany;
+  add('authenticationCompany', 10, scoreMatch(certificationSeal.companyConflict ? false : targetCompany ? (candidateCompany ? candidateCompany === targetCompany : null) : null,
+    companyWitness || { value: candidate.title, source: 'title', field: 'authenticationCompany' }));
+  const targetSealed = certificationSeal.targetState;
   const explicitSealed = sportsCardUnopenedState(candidateDetails.factorySealed ?? candidateDetails.sealedStatus ?? candidate.factorySealed);
-  const candidateSealed = explicitSealed
-    ?? (/\b(?:factory\s+sealed|original\s+shrink|wax\s+sealed)\b/i.test(candidate.title) ? 'yes' : /\b(?:opened|open\s+box|unsealed|resealed)\b/i.test(candidate.title) ? 'no' : null);
-  add('factorySealed', 5, scoreMatch(targetSealed ? (candidateSealed ? candidateSealed === targetSealed : null) : null, { value: candidateSealed || '', source: explicitSealed ? 'structured' : 'title', field: 'factorySealed' }));
+  const candidateSealed = certificationSeal.candidateState;
+  const sealPredicate: ScorePredicate = certificationSeal.negativeConflict || certificationSeal.companyConflict ? false
+    : certificationSeal.derived ? { result: true, source: companyWitness!.source,
+      evidence: [certificationSeal.targetCompany!, companyWitness!].map((witness, index) => ({ field: `${index === 0 ? 'target' : 'candidate'}.${witness.field}`, source: witness.source, value: witness.value.slice(0, 240), path: witness.path })) }
+    : scoreMatch(targetSealed ? (candidateSealed ? candidateSealed === targetSealed : null) : null, { value: candidateSealed || '', source: explicitSealed ? 'structured' : 'title', field: 'factorySealed' });
+  add('factorySealed', 5, sealPredicate);
   const targetFasc = sportsCardUnopenedState(targetDetails.fromASealedCase);
   const explicitFasc = sportsCardUnopenedState(candidateDetails.fromASealedCase ?? candidate.fromASealedCase);
   const candidateFasc = explicitFasc
@@ -12501,6 +12539,8 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
       content.push({ type: "text", text: FINAL_VISUAL_DECISION_INSTRUCTION });
       const boxInstruction = sportsCardBoxInstruction(targetMetadata);
       if (boxInstruction) content.push({ type: "text", text: boxInstruction });
+      const certificationSealInstruction = sportsCardCertificationSealInstruction(targetMetadata, candidate.item);
+      if (certificationSealInstruction) content.push({ type: "text", text: certificationSealInstruction });
       const moviesInstruction = moviesVisualInstruction(targetMetadata);
       if (moviesInstruction) content.splice(1, 0, { type: "text", text: moviesInstruction });
       content.push({ type: "text", text: `CANDIDATE ${candidate.candidateIndex}: title=${candidate.item.title ?? "unknown"}` });
@@ -12663,6 +12703,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
           ];
       galleryContent.push({ type: "text", text: FINAL_VISUAL_DECISION_INSTRUCTION });
       if (boxInstruction) galleryContent.push({ type: "text", text: boxInstruction });
+      if (certificationSealInstruction) galleryContent.push({ type: "text", text: certificationSealInstruction });
       // Ordinary gallery escalation inherits content (and the Movies policy).
       // The independent grading branch rebuilds its prompt, so retain it there too.
       if (moviesInstruction && needsFocusedGradeEscalation && !needsDisneyAdjudication && !needsCoinAdjudication) {

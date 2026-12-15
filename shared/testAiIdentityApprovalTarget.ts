@@ -3,6 +3,7 @@ import { parseTestAiDetails, resolveTestAiDetailValue } from './testAiCriteria';
 import { canonicalVideoGameGrader } from './videoGameGraderEquivalence';
 import { isCoinSetTarget } from './testAiItemType';
 import { sportsCardProductFormat } from './testAiSportsCardBoxPolicy';
+import { assessSportsCardCertificationSeal } from './testAiSportsCardCertificationSeal';
 
 export const IDENTITY_APPROVAL_TARGET_VERSION = 'identity-target-v1' as const;
 export type IdentityApprovalTargetInput = {
@@ -109,6 +110,9 @@ export function canonicalizeIdentityApprovalTarget(input: IdentityApprovalTarget
   if ([input.itemType, details.itemType].some((value) => value !== undefined && value !== null
     && !['string', 'number', 'boolean'].includes(typeof value))) conflicts.push('malformed itemType');
   collect('itemType', [input.itemType, resolveTestAiDetailValue(details, 'itemType')]);
+  if (category === 'sports_cards' && /unopened|box set|sealed box|bundle|product/.test(fields.itemType ?? '')) {
+    aliases.certificationCompany = [...COMMON.certificationCompany, 'authenticationCompany'];
+  }
   // Single Coin core/subtype checks read these declarations independently. Bind
   // each raw alias without merging it into series or stripping explicit Type.
   // Keep this target-only extension out of the shared candidate alias catalog.
@@ -170,15 +174,16 @@ export function canonicalizeIdentityApprovalTarget(input: IdentityApprovalTarget
   if (fields.isGraded === 'no') fields.isGraded = 'raw';
   // BBCE authenticates unopened boxes; an explicitly raw box with no grade is
   // not a contradictory graded card. Keep the company bound for verification.
-  const rawBbceBox = category === 'sports_cards' && /unopened|box set|sealed box|product/.test(fields.itemType ?? '')
+  const bbceAuthenticationOnlyBox = category === 'sports_cards' && /unopened|box set|sealed box|product/.test(fields.itemType ?? '')
     && sportsCardProductFormat(fields.productFormat) === 'box'
     && /^bbce$/i.test(fields.certificationCompany ?? '') && !fields.grade
-    && (fields.isGraded === 'raw' || fields.gradedState === 'raw');
+    && fields.isGraded !== 'graded' && fields.gradedState !== 'graded';
+  const rawBbceBox = bbceAuthenticationOnlyBox && (fields.isGraded === 'raw' || fields.gradedState === 'raw');
   const states = (category === 'disney_pins' ? [] : [fields.gradedState, semantic(input.condition), semantic(details.condition), semantic(input.grade), semantic(input.certificationCompany), semantic(fields.grade), semantic(fields.certificationCompany)])
     .filter((value) => /^(?:raw|ungraded|graded|slabbed|encapsulated|none|no certification)$/.test(value))
     .map((value) => /^(?:raw|ungraded|none|no certification)$/.test(value) ? 'raw' : 'graded');
   if (fields.isGraded === 'graded' || fields.isGraded === 'raw') states.push(fields.isGraded);
-  if ((fields.grade && !/^(RAW|UNGRADED|NONE)$/.test(fields.grade)) || (!rawBbceBox && fields.certificationCompany && !/^(NONE|RAW|UNGRADED)$/.test(fields.certificationCompany))) states.push('graded');
+  if ((fields.grade && !/^(RAW|UNGRADED|NONE)$/.test(fields.grade)) || (!bbceAuthenticationOnlyBox && fields.certificationCompany && !/^(NONE|RAW|UNGRADED)$/.test(fields.certificationCompany))) states.push('graded');
   if (new Set(states).size > 1) conflicts.push('conflicting raw/graded state');
   if (states.length) fields.gradedState = states[0];
   delete fields.isGraded;
@@ -207,6 +212,9 @@ export function canonicalizeIdentityApprovalCandidateFields(categoryValue: strin
     return { fields: Object.freeze({}), conflicts: ['malformed candidate identity fields'] };
   }
   const aliases = { ...COMMON, ...(CATEGORY[category] ?? {}) };
+  if (category === 'sports_cards' && /unopened|box[ _]set|sealed[ _]box|bundle|product/.test(metadata.itemType ?? '')) {
+    aliases.certificationCompany = [...COMMON.certificationCompany, 'authenticationCompany'];
+  }
   const allowed = new Set(['itemType', 'condition', 'mediaCondition', 'hardCondition', 'customGradingCompany',
     ...Object.keys(aliases), ...Object.values(aliases).flat().filter((key) => key !== 'title')]);
   const allKnown = new Set(['itemType', 'condition', 'mediaCondition', 'hardCondition', 'customGradingCompany',
@@ -233,16 +241,22 @@ export function canonicalizeIdentityApprovalCandidateFields(categoryValue: strin
 }
 /** Partial known provider facts are neutral when absent; known contradictions cannot be approved away. */
 export function identityApprovalCandidateFieldsCompatible(target: Readonly<Record<string, string>>, candidate: Readonly<Record<string, string>>): boolean {
+  const seal = assessSportsCardCertificationSeal(`category=${target.category ?? ''}; itemType=${target.itemType ?? ''}; certificationCompany=${target.certificationCompany ?? ''}; fullItemDetails=${JSON.stringify({ ...target, factorySealed: target.sealed, condition: target.hardCondition })}`,
+    { ...candidate, condition: candidate.hardCondition });
+  if (seal.companyConflict || seal.pairedCertified && seal.negativeConflict) return false;
   if (Object.entries(candidate).some(([key, value]) => {
     const targetValue = target.category === 'movies' && key === 'movieTitle' ? target.title : target[key];
+    if (key === 'sealed' && seal.derived) return false;
     return value && targetValue && targetValue !== value && !(hardForm(targetValue) && hardForm(targetValue) === hardForm(value))
       && !(target.category === 'sports_cards' && key === 'year');
   })) return false;
   const targetForms = [target.hardCondition, target.productForm, target.packaging, target.saleForm].map(hardForm).filter(Boolean);
   const candidateForms = [candidate.hardCondition, candidate.productForm, candidate.packaging, candidate.saleForm].map(hardForm).filter(Boolean);
   if (targetForms.length && candidateForms.some((form) => !targetForms.includes(form))) return false;
-  if (target.sealed === 'yes' && (candidate.sealed === 'no' || candidateForms.some((form) => form !== 'sealed') || candidate.completeInBox === 'no')) return false;
-  if (candidate.sealed === 'yes' && (target.sealed === 'no' || targetForms.some((form) => form !== 'sealed') || target.completeInBox === 'no')) return false;
+  if (seal.derived && (target.completeInBox === 'no' || candidate.completeInBox === 'no'
+    || [...targetForms, ...candidateForms].some(form => form !== 'sealed'))) return false;
+  if (target.sealed === 'yes' && ((!seal.derived && candidate.sealed === 'no') || candidateForms.some((form) => form !== 'sealed') || candidate.completeInBox === 'no')) return false;
+  if (candidate.sealed === 'yes' && ((!seal.derived && target.sealed === 'no') || targetForms.some((form) => form !== 'sealed') || target.completeInBox === 'no')) return false;
   return true;
 }
 export function identityApprovalTargetsEquivalent(left: IdentityApprovalTargetInput, right: IdentityApprovalTargetInput): boolean {

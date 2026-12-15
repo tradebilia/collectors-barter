@@ -1,0 +1,413 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+
+const offline = vi.hoisted(() => ({
+  fetch: vi.fn(), model: vi.fn(), denied: [] as string[],
+  db: vi.fn(() => { throw new Error('Certification-seal route tests forbid database access'); }),
+}));
+vi.mock('./_core/env', () => ({ ENV: { jwtSecret: 'certification-seal-route-signing-key', appId: 'certification-seal-route' } }));
+vi.mock('./_core/llm', () => ({ invokeLLM: offline.model }));
+vi.mock('./db', () => ({ getDb: offline.db, requireDb: offline.db }));
+
+import { testAIRouter } from './testAIRouter';
+import { getVerifiedIdentityApproval, verifyCanonicalObservation } from './testAiCanonicalObservation';
+import { normalizeAnalysisMarketSales } from './testAiMarketEvidence';
+import { buildItemAuditSubmission } from '../client/src/components/test-ai/TestAiItemAudit';
+import { TestAiCandidateDisplayProvider } from '../client/src/components/TestAiCandidateStatus';
+import { TestAiCandidateMasterList } from '../client/src/components/TestAiCandidateMasterList';
+import { candidateVisualFinalDecision, VISUAL_DECISION_CONTRACT_VERSION } from '../shared/testAiVisualDecision';
+
+type Row = Record<string, any>;
+type Seal = 'No' | undefined;
+type CompanySource = 'structured' | 'title';
+const NOW = new Date('2026-12-14T03:05:00Z');
+const KEY = 'certification-seal-route-signing-key';
+const TARGET_IMAGE = 'https://example.test/certification-seal-target.jpg';
+const IMAGE = 'https://example.test/certification-seal-candidate.jpg';
+const POLICY = 'PAIRED CERTIFICATION FACTORY-SEAL POLICY';
+const BASE_DETAILS = { productName: 'O-Pee-Chee', manufacturer: 'O-Pee-Chee', sport: 'Hockey',
+  year: '1987', productFormat: 'Box', isGraded: 'No' };
+const EVIDENCE = { slabVisible: false, gradingLabelVisible: false, graderVisible: false, numericGradeVisible: false,
+  gradeMatches: true, rawOrLooseVisible: true, identityMatches: true, artworkMatches: true, dateMatches: true,
+  varietyMatches: true, boxIdentityAssessment: 'same_product' };
+const MATCH = { candidateIndex: 0, finalDecision: 'match', verdict: 'match', confidence: 'high',
+  rationale: 'Synthetic images establish the same complete O-Pee-Chee 1987 Hockey box product and compatible contents, with no slab or numeric grade. Both boxes have explicit BBCE authentication.',
+  visualDifferences: [], visualEvidence: EVIDENCE };
+const FORM_ONLY = { ...MATCH, finalDecision: 'no_match', verdict: 'mismatch',
+  rationale: 'The same complete box artwork is shown, but candidate framing and the wax-box label differ. Form labels alone do not establish different contents.',
+  visualEvidence: { ...EVIDENCE, boxIdentityAssessment: 'form_or_presentation_only' } };
+const wire = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
+const caller = () => testAIRouter.createCaller({ user: { id: 1, role: 'admin' } as any,
+  req: { headers: {} } as any, res: {} as any });
+let target: Row & { title: string; category: string; itemType: string; itemDetails: string };
+let provider: Row;
+let responses: Array<Row | null>;
+let providerCalls: number;
+let prompts: string[];
+
+function configure(targetSeal: Seal = undefined, candidateSeal: Seal = undefined,
+  candidateCompanySource: CompanySource = 'structured', targetCompanySource: CompanySource = 'structured') {
+  const targetDetails: Row = { ...BASE_DETAILS, ...(targetSeal === undefined ? {} : { factorySealed: targetSeal }) };
+  const candidateDetails: Row = { ...BASE_DETAILS, ...(candidateSeal === undefined ? {} : { factorySealed: candidateSeal }) };
+  if (targetCompanySource === 'structured') targetDetails.authenticationCompany = 'BBCE';
+  if (candidateCompanySource === 'structured') candidateDetails.authenticationCompany = 'BBCE';
+  target = { title: `1987 O-Pee-Chee Hockey Box${targetCompanySource === 'title' ? ' BBCE AUTHENTIC' : ''}`,
+    category: 'sports_cards', itemType: 'unopened_product',
+    ...(targetCompanySource === 'structured' ? { certificationCompany: 'BBCE' } : {}),
+    itemDetails: JSON.stringify(targetDetails) };
+  provider = { title: `1986-87 O-PEE-CHEE HOCKEY WAX BOX${candidateCompanySource === 'title' ? ' BBCE AUTHENTIC' : ''}`,
+    itemId: '176198607019', url: 'https://www.ebay.com/itm/176198607019',
+    soldPrice: '3850.00', soldCurrency: 'USD', buyingFormat: 'buyItNow', listingType: 'sold',
+    endedAt: '2026-11-30', thumbnailUrl: IMAGE, fullResThumbnailUrl: IMAGE,
+    itemDetails: candidateDetails,
+    ...(candidateCompanySource === 'structured' ? { certificationCompany: 'BBCE' } : {}) };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks(); offline.denied.length = 0;
+  vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW);
+  vi.stubEnv('SOLD_COMPS_API_KEY', 'certification-seal-route-api-key'); vi.stubEnv('SOLID_COMPS_API_KEY', ''); vi.stubEnv('DATABASE_URL', '');
+  for (const method of ['log', 'info', 'warn', 'error'] as const) vi.spyOn(console, method).mockImplementation(() => {});
+  configure(); responses = [structuredClone(MATCH)]; providerCalls = 0; prompts = [];
+  offline.fetch.mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(typeof input === 'object' && 'url' in input ? input.url : String(input));
+    if (url.origin === 'https://api.sold-comps.com' && url.pathname === '/v1/scrape'
+      && (init?.method === undefined || init.method === 'GET')
+      && new Headers(init?.headers).get('Authorization') === 'Bearer certification-seal-route-api-key') {
+      return new Response(JSON.stringify({ items: ++providerCalls === 1 ? [structuredClone(provider)] : [] }), { status: 200 });
+    }
+    offline.denied.push(`unconfigured HTTP ${url.origin}${url.pathname}`); throw new Error('Only mocked provider HTTP is allowed');
+  });
+  vi.stubGlobal('fetch', offline.fetch);
+  offline.model.mockImplementation(async (request: Row) => {
+    const parts = request.messages[0].content as Row[];
+    const text = parts.filter(part => part.type === 'text').map(part => part.text).join('\n');
+    prompts.push(text);
+    const images = parts.filter(part => part.type === 'image_url');
+    expect(images.map(part => part.image_url.url)).toEqual([TARGET_IMAGE, IMAGE]);
+    expect(text).toContain(provider.title); expect(text).toContain(target.title);
+    const index = text.match(/CANDIDATE (\d+): title=/)?.[1]; expect(index).toBeDefined();
+    const response = responses.length > 1 ? responses.shift()! : responses[0];
+    return { choices: [{ message: { content: JSON.stringify({ reviews: response === null ? [] : [{ ...response, candidateIndex: Number(index) }] }) } }] };
+  });
+});
+afterEach(() => {
+  try { expect(offline.denied).toEqual([]); expect(offline.db).not.toHaveBeenCalled(); }
+  finally { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); }
+});
+
+async function route() {
+  const originalTarget = structuredClone(target), originalProvider = structuredClone(provider);
+  const packet = wire(await caller().getSoldCompsData({ ...target, imageUrl: TARGET_IMAGE, approvalTarget: target,
+    approvalTargetImageReference: TARGET_IMAGE,
+    visualReviewVersion: `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4` } as any)) as Row;
+  expect(packet.error).toBeNull(); expect(packet.audit.ledger).toHaveLength(1);
+  expect(target).toEqual(originalTarget); expect(provider).toEqual(originalProvider);
+  const row = packet.audit.ledger[0] as Row;
+  const runId = 'paired-certification-seal-real-item-a';
+  const intake = buildItemAuditSubmission([{ id: 'sold_comps', label: 'eBay Sold-Comps', kind: 'market_completed', packet }], runId);
+  expect(intake.submitted).toHaveLength(1);
+  const calls = { fetch: offline.fetch.mock.calls.length, model: offline.model.mock.calls.length };
+  const audit = await caller().auditItemValuation(wire({ item: { ...target, approvalTargetImageReference: TARGET_IMAGE }, sales: intake.submitted }));
+  expect(offline.fetch).toHaveBeenCalledTimes(calls.fetch); expect(offline.model).toHaveBeenCalledTimes(calls.model);
+  const profile = audit.snapshot.profile;
+  const html = renderToStaticMarkup(createElement(TestAiCandidateDisplayProvider, { side: 'item_a', outcome: {
+    side: 'item_a', requestRunId: runId, submitted: wire(intake.submitted), analysisRunId: audit.analysisRunId, finalRows: profile.comparables },
+    children: createElement(TestAiCandidateMasterList, { listings: [row], sourceLabel: 'eBay Sold-Comps', targetImageUrl: TARGET_IMAGE }) }));
+  return { packet, row, intake, profile, html };
+}
+
+function assertPairedPrompt() {
+  expect(prompts.length).toBeGreaterThan(0);
+  for (const text of prompts) {
+    expect(text).toContain(POLICY);
+    const policy = text.slice(text.indexOf(POLICY));
+    expect(policy).toMatch(/target[^\n]*BBCE/i);
+    expect(policy).toMatch(/candidate[^\n]*BBCE/i);
+    expect(policy).toMatch(/factory.?seal/i);
+  }
+}
+function assertRealSealAward(row: Row, source: CompanySource) {
+  const awards = (row.metadataScoreAwards ?? []).filter((award: Row) => award.field === 'factorySealed');
+  expect(awards, JSON.stringify(row.metadataFieldComparisons)).toHaveLength(1);
+  expect(awards[0]).toMatchObject({ field: 'factorySealed', awardedPoints: 5, source });
+  expect(awards[0].evidence).toEqual(expect.arrayContaining([expect.objectContaining({ source, value: expect.stringMatching(/BBCE/i) })]));
+  const comparisons = row.metadataFieldComparisons.filter((field: Row) => field.fieldKey === 'factorySealed');
+  expect(comparisons).toHaveLength(1);
+  expect(comparisons[0]).toMatchObject({ targetValue: 'Yes', candidateValue: 'Yes', status: 'match',
+    rankingContribution: { awardedPoints: 5, matched: true } });
+  expect(comparisons[0].rankingContribution.awards).toHaveLength(1);
+  expect(comparisons[0].rankingContribution.scoringEvidence).toEqual(expect.arrayContaining([
+    expect.objectContaining({ awardField: 'factorySealed', source, awardedPoints: 5 }) ]));
+  expect(comparisons[0].scoreExplanation).toMatch(/paired certification/i);
+  expect(comparisons[0].scoreExplanation).toMatch(/target.*BBCE/i);
+  expect(comparisons[0].scoreExplanation).toMatch(/candidate.*BBCE/i);
+  expect(comparisons[0].scoreExplanation).toMatch(/original.*factory sealed/i);
+  expect(awards[0].evidence).toEqual(expect.arrayContaining([
+    expect.objectContaining({ field: expect.stringMatching(/^target\./), value: expect.stringMatching(/BBCE/i) }),
+    expect.objectContaining({ field: expect.stringMatching(/^candidate\./), value: expect.stringMatching(/BBCE/i) }),
+  ]));
+}
+function assertMatchAdmission(result: Awaited<ReturnType<typeof route>>) {
+  const { row, profile, html } = result;
+  expect(row).toMatchObject({ price: 3850, visualReviewFinalDecision: 'match', visualReviewStatus: 'match',
+    visualExecution: { state: 'completed', hardExclusion: false }, identityApproval: { status: 'approved', origin: 'server_final_visual' } });
+  expect(candidateVisualFinalDecision(row)).toBe('match');
+  expect(row.visualEvidence.boxIdentityAssessment).toBe('same_product');
+  expect(verifyCanonicalObservation(wire(row), { now: NOW, signingKey: KEY }).verified).toBe(true);
+  const payload = JSON.parse(Buffer.from(row.provenanceToken.split('.')[0], 'base64url').toString('utf8'));
+  expect(payload.facts.visualReviewFinalDecision).toBe('match');
+  expect(payload.identityApproval.decidingEvidence.boxIdentityAssessment).toBe('same_product');
+  const normalized = normalizeAnalysisMarketSales(wire([row]), NOW, { target: { ...target, approvalTargetImageReference: TARGET_IMAGE }, signingKey: KEY });
+  expect(candidateVisualFinalDecision(normalized[0])).toBe('match');
+  expect(getVerifiedIdentityApproval(normalized[0], { ...target, approvalTargetImageReference: TARGET_IMAGE })).not.toBeNull();
+  expect(profile.primaryValue, JSON.stringify({ approvalFailure: row.approvalFailure, use: profile.comparables[0]?.valuationUse })).toBe(3850);
+  expect(profile.authoritativeSaleCount).toBe(1);
+  expect(profile.comparables[0].valuationUse?.use.code).toBe('CURRENT_SALES_PRIMARY');
+  expect(html).toContain('USED IN VALUATION'); expect(html).not.toContain('NOT USED — HARD EXCLUSION');
+  expect(html.match(/data-final-decision-code="CURRENT_SALES_PRIMARY"/g)).toHaveLength(1);
+  return payload;
+}
+async function assertHardHeld() {
+  const result = await route();
+  expect(offline.model, JSON.stringify(result.row)).not.toHaveBeenCalled();
+  expect(result.row.visualExecution).toMatchObject({ state: 'not_dispatched', hardExclusion: true });
+  expect(result.row.identityApproval).toBeUndefined(); expect(result.packet.audit.valuationEligible).toBe(0);
+  expect(result.profile.primaryValue).toBeNull(); expect(result.profile.authoritativeSaleCount).toBe(0);
+  expect(result.profile.comparables[0].valuationUse?.use.code).not.toBe('CURRENT_SALES_PRIMARY');
+  expect(result.profile.comparables[0].valuationUse?.use.code).not.toBe('CURRENT_MARKET_CONTEXT');
+  expect(result.profile.comparables[0].valuationUse?.use.code).not.toBe('HISTORIC_MARKET_CONTEXT');
+  expect(result.html).toContain('NOT USED — HARD EXCLUSION'); expect(result.html).not.toContain('USED IN VALUATION');
+  return result;
+}
+
+// Only external provider/model responses and forbidden DB access are mocked.
+// Synthetic model MATCH fixtures do not claim that a live model has reviewed these images.
+describe('paired Sports Card certification seal through actual Sold-Comps, signed intake, audit and SSR (offline)', () => {
+  const pairedCases = [undefined, 'No'].flatMap(targetSeal => [undefined, 'No'].flatMap(candidateSeal =>
+    (['structured', 'title'] as const).map(source => ({ targetSeal: targetSeal as Seal, candidateSeal: candidateSeal as Seal, source }))));
+  it.each(pairedCases)('derives both Yes once for target=$targetSeal candidate=$candidateSeal with $source BBCE evidence', async ({ targetSeal, candidateSeal, source }) => {
+    configure(targetSeal, candidateSeal, source);
+    const result = await route();
+    expect(offline.model, JSON.stringify(result.row)).toHaveBeenCalledTimes(1);
+    assertPairedPrompt(); assertRealSealAward(result.row, source);
+    const payload = assertMatchAdmission(result);
+    if (targetSeal === 'No') expect(payload.identityApproval.targetFields.sealed).toBe('no');
+    else expect(payload.identityApproval.targetFields.sealed).toBeUndefined();
+    if (candidateSeal === 'No') {
+      expect(result.row.rawMetadata.itemDetails.factorySealed).toBe('No');
+      expect(result.row.providerMetadata.itemDetails.factorySealed).toBe('No');
+    }
+  });
+
+  it('accepts established BBCE Authentic title evidence on both sides without globally changing target No', async () => {
+    configure('No', 'No', 'title', 'title');
+    const result = await route();
+    expect(offline.model, JSON.stringify(result.row)).toHaveBeenCalledTimes(1);
+    assertPairedPrompt(); assertRealSealAward(result.row, 'title');
+    const payload = assertMatchAdmission(result);
+    expect(payload.identityApproval.targetFields.sealed).toBe('no');
+    expect(JSON.parse(target.itemDetails).factorySealed).toBe('No');
+  });
+
+  it.each(['structured', 'title'] as const)('admits BBCE Box authentication without isGraded or numeric grade on either side using %s witnesses', async source => {
+    configure('No', 'No', source, source);
+    const details = JSON.parse(target.itemDetails); delete details.isGraded;
+    target.itemDetails = JSON.stringify(details); delete provider.itemDetails.isGraded;
+    expect(JSON.parse(target.itemDetails)).toMatchObject({ productFormat: 'Box' });
+    expect(provider.itemDetails).toMatchObject({ productFormat: 'Box' });
+    expect(JSON.parse(target.itemDetails)).not.toHaveProperty('isGraded');
+    expect(provider.itemDetails).not.toHaveProperty('isGraded');
+    expect(JSON.parse(target.itemDetails)).not.toHaveProperty('grade');
+    expect(provider.itemDetails).not.toHaveProperty('grade');
+    const result = await route();
+    expect(offline.model, JSON.stringify(result.row)).toHaveBeenCalledTimes(1);
+    assertPairedPrompt(); assertRealSealAward(result.row, source);
+    const payload = assertMatchAdmission(result);
+    expect(payload.identityApproval.targetFields.sealed).toBe('no');
+    expect(result.row.rawMetadata.itemDetails).not.toHaveProperty('isGraded');
+    expect(result.row.providerMetadata.itemDetails).not.toHaveProperty('isGraded');
+  });
+
+  it.each([{ company: 'BBCE', grade: '10' }, { company: 'PSA', grade: undefined }])(
+    'does not waive required grading for $company Box with grade=$grade and missing isGraded on both sides', async ({ company, grade }) => {
+      configure('No', 'No');
+      const details = JSON.parse(target.itemDetails); delete details.isGraded;
+      details.authenticationCompany = company;
+      if (grade !== undefined) details.grade = grade;
+      target.itemDetails = JSON.stringify(details); target.certificationCompany = company;
+      delete provider.itemDetails.isGraded;
+      provider.itemDetails.authenticationCompany = company; provider.certificationCompany = company;
+      if (grade !== undefined) provider.itemDetails.grade = grade;
+      const result = await route();
+      expect(candidateVisualFinalDecision(result.row), JSON.stringify(result.row)).not.toBe('match');
+      expect(result.row.identityApproval).toBeUndefined();
+      expect(result.profile.primaryValue).toBeNull(); expect(result.profile.authoritativeSaleCount).toBe(0);
+      expect(result.profile.comparables[0].valuationUse?.use.code).not.toBe('CURRENT_SALES_PRIMARY');
+      expect(result.html).not.toContain('USED IN VALUATION');
+    });
+
+  it.each([true, 'Yes', '1'])('does not infer a factory seal from boolean/numeric-only company value %s on both sides', async company => {
+    configure('No', 'No');
+    const details = JSON.parse(target.itemDetails); details.authenticationCompany = company;
+    target.itemDetails = JSON.stringify(details); delete target.certificationCompany;
+    provider.itemDetails.authenticationCompany = company; provider.certificationCompany = company;
+    expect(target.title).not.toMatch(/BBCE/i); expect(provider.title).not.toMatch(/BBCE/i);
+    const { row } = await route();
+    const comparisons = (row.metadataFieldComparisons ?? []).filter((field: Row) => field.fieldKey === 'factorySealed');
+    expect(comparisons, JSON.stringify(row)).toHaveLength(1);
+    expect(comparisons[0].targetValue).not.toBe('Yes');
+    expect(comparisons[0].candidateValue).not.toBe('Yes');
+    expect(comparisons[0].scoreExplanation ?? '').not.toMatch(/paired certification/i);
+    expect((row.metadataScoreAwards ?? []).filter((award: Row) => award.field === 'factorySealed')
+      .flatMap((award: Row) => award.evidence ?? []).some((evidence: Row) => /^target\.|^candidate\./.test(evidence.field ?? ''))).toBe(false);
+    for (const text of prompts) expect(text).toContain('There is no qualifying certified-pair seal inference');
+  });
+
+  it('uses actual top-level certificationCompany witnesses for both the existing company award and seal award', async () => {
+    configure('No', 'No');
+    const details = JSON.parse(target.itemDetails); delete details.authenticationCompany;
+    target.itemDetails = JSON.stringify(details); delete provider.itemDetails.authenticationCompany;
+    const result = await route(); assertPairedPrompt(); assertRealSealAward(result.row, 'structured'); assertMatchAdmission(result);
+    const companyAwards = result.row.metadataScoreAwards.filter((award: Row) => award.field === 'authenticationCompany');
+    expect(companyAwards).toHaveLength(1);
+    expect(companyAwards[0]).toMatchObject({ awardedPoints: 10, source: 'structured' });
+    expect(companyAwards[0].evidence).toEqual(expect.arrayContaining([
+      expect.objectContaining({ field: 'certificationCompany', value: 'BBCE', source: 'structured' }) ]));
+  });
+
+  it('rebuilds the paired policy and both actual company witnesses for the independent deciding retry', async () => {
+    configure('No', undefined, 'title'); responses = [FORM_ONLY, MATCH];
+    const result = await route();
+    expect(offline.model).toHaveBeenCalledTimes(2); assertPairedPrompt();
+    expect(prompts).toHaveLength(2); expect(prompts[1]).not.toBe(prompts[0]);
+    expect(result.row.visualExecution.attempts).toMatchObject([{ stage: 'initial', outcome: 'usable_review' },
+      { stage: 'high_resolution_retry', outcome: 'usable_review' }]);
+    expect(result.row.visualExecution.identity).toMatchObject({ finalDecision: 'match', decidingAttemptOrdinal: 2 });
+    expect(result.row.visualAudit).toMatchObject({ retryStatus: 'performed', finalPass: 'high_resolution_retry' });
+    assertRealSealAward(result.row, 'title'); assertMatchAdmission(result);
+  });
+
+  it('keeps original target No cryptographically bound and rejects No-to-Yes tampering in the actual intake', async () => {
+    configure('No', 'No'); const result = await route();
+    const payload = assertMatchAdmission(result); expect(payload.identityApproval.targetFields.sealed).toBe('no');
+    const changedTarget = { ...target, itemDetails: JSON.stringify({ ...JSON.parse(target.itemDetails), factorySealed: 'Yes' }),
+      approvalTargetImageReference: TARGET_IMAGE };
+    const normalized = normalizeAnalysisMarketSales(wire([result.row]), NOW, { target: { ...target, approvalTargetImageReference: TARGET_IMAGE }, signingKey: KEY });
+    expect(getVerifiedIdentityApproval(normalized[0], changedTarget)).toBeNull();
+    const calls = { fetch: offline.fetch.mock.calls.length, model: offline.model.mock.calls.length };
+    const audit = await caller().auditItemValuation(wire({ item: changedTarget, sales: result.intake.submitted }));
+    expect(offline.fetch).toHaveBeenCalledTimes(calls.fetch); expect(offline.model).toHaveBeenCalledTimes(calls.model);
+    expect(audit.snapshot.profile.primaryValue).toBeNull(); expect(audit.snapshot.profile.authoritativeSaleCount).toBe(0);
+    expect(audit.snapshot.profile.comparables[0].valuationUse?.sourceAdmission.blockerCodes).toContain('REQUIRED_APPROVAL_MISSING');
+    expect(audit.snapshot.profile.comparables[0].valuationUse?.use.code).not.toBe('CURRENT_SALES_PRIMARY');
+  });
+
+  const contrary = ['Opened', 'Resealed', 'Unsealed', 'Broken Seal', 'Empty Box', 'Loose Pack'];
+  it.each(contrary.flatMap(evidence => ['No', 'Yes'].map(factorySealed => ({ evidence, factorySealed }))))(
+    'hard-holds paired BBCE candidate $evidence despite structured factorySealed=$factorySealed before model', async ({ evidence, factorySealed }) => {
+      configure('No', 'No'); provider.title += ` ${evidence}`; provider.itemDetails.factorySealed = factorySealed;
+      const { row } = await assertHardHeld();
+      expect((row.metadataScoreAwards ?? []).filter((award: Row) => award.field === 'factorySealed' && award.awardedPoints > 0)).toHaveLength(0);
+    });
+  it.each(['Opened', 'Resealed', 'Unsealed', 'Broken Seal'])('hard-holds actual $evidence target evidence despite paired BBCE', async evidence => {
+    configure('No', 'No'); target.title += ` ${evidence}`; await assertHardHeld();
+  });
+
+  it.each(['target', 'candidate'].flatMap(side => ['re-sealed', 'broken factory seal'].map(evidence => ({ side, evidence }))))(
+    'hard-holds paired BBCE $side title evidence $evidence before model', async ({ side, evidence }) => {
+      configure('No', 'No');
+      if (side === 'target') target.title += ` ${evidence}`;
+      else provider.title += ` ${evidence}`;
+      const { row } = await assertHardHeld();
+      expect((row.metadataScoreAwards ?? []).filter((award: Row) => award.field === 'factorySealed' && award.awardedPoints > 0)).toHaveLength(0);
+    });
+
+  it.each(['target', 'candidate'].flatMap(side => [
+    { field: 'packageType', value: 'empty box' }, { field: 'productForm', value: 'opened' },
+  ].map(evidence => ({ side, ...evidence }))))(
+    'hard-holds actual structured $side $field=$value despite paired BBCE before model', async ({ side, field, value }) => {
+      configure('No', 'No');
+      if (side === 'target') target.itemDetails = JSON.stringify({ ...JSON.parse(target.itemDetails), [field]: value });
+      else provider.itemDetails[field] = value;
+      const { row } = await assertHardHeld();
+      expect((row.metadataScoreAwards ?? []).filter((award: Row) => award.field === 'factorySealed' && award.awardedPoints > 0)).toHaveLength(0);
+    });
+
+  it.each(['target', 'candidate'] as const)('does not hard-hold a valid paired BBCE box for negated not re-sealed $side wording', async side => {
+    configure('No', 'No');
+    if (side === 'target') target.title += ' not re-sealed';
+    else provider.title += ' not re-sealed';
+    const result = await route();
+    expect(offline.model, JSON.stringify(result.row)).toHaveBeenCalledTimes(1);
+    assertPairedPrompt(); assertRealSealAward(result.row, 'structured'); assertMatchAdmission(result);
+  });
+
+  it('hard-holds independently differing authentication companies even when both certify their products', async () => {
+    configure('No', 'No'); provider.itemDetails.authenticationCompany = 'RVP'; provider.certificationCompany = 'RVP';
+    await assertHardHeld();
+  });
+  it('retains the BBCE-candidate versus non-BBCE-target blocker', async () => {
+    configure('No', 'No', 'title'); delete target.certificationCompany;
+    target.itemDetails = JSON.stringify({ ...BASE_DETAILS, factorySealed: 'No' }); await assertHardHeld();
+  });
+  it('does not infer a seal from target certification alone to erase an independent Yes-versus-No conflict', async () => {
+    configure('No', 'No'); target.itemDetails = JSON.stringify({ ...JSON.parse(target.itemDetails), factorySealed: 'Yes' });
+    delete provider.certificationCompany; delete provider.itemDetails.authenticationCompany; await assertHardHeld();
+  });
+  it('keeps an independent FASC mismatch hard-held without valuation or context', async () => {
+    configure('No', 'No'); target.itemDetails = JSON.stringify({ ...JSON.parse(target.itemDetails), fromASealedCase: 'Yes' });
+    provider.itemDetails.fromASealedCase = 'No'; await assertHardHeld();
+  });
+  it('keeps independent graded-versus-raw product evidence hard-held despite paired certification', async () => {
+    configure('No', 'No'); provider.itemDetails.isGraded = 'Yes'; provider.itemDetails.grade = '10';
+    await assertHardHeld();
+  });
+
+  it.each([undefined, 'unresolved', 'form_or_presentation_only', 'invented_assessment'])(
+    'does not fabricate a final match or valuation from paired certification with invalid box assessment %s', async basis => {
+      configure('No', 'No'); responses = [{ ...MATCH, visualEvidence: { ...EVIDENCE, boxIdentityAssessment: basis } }];
+      const result = await route(); expect(offline.model).toHaveBeenCalledTimes(2); assertPairedPrompt();
+      expect(candidateVisualFinalDecision(result.row)).toBe('inconclusive'); expect(result.row.identityApproval).toBeUndefined();
+      expect(result.profile.primaryValue).toBeNull(); expect(result.profile.authoritativeSaleCount).toBe(0);
+      expect(result.html).not.toContain('USED IN VALUATION');
+    });
+  it('does not fabricate a final match when the initial model response contains no review', async () => {
+    configure('No', 'No'); responses = [null]; const result = await route();
+    expect(offline.model).toHaveBeenCalledTimes(1); assertPairedPrompt();
+    expect(candidateVisualFinalDecision(result.row)).toBe('inconclusive'); expect(result.row.identityApproval).toBeUndefined();
+    expect(result.profile.primaryValue).toBeNull(); expect(result.profile.authoritativeSaleCount).toBe(0);
+    expect(result.html).not.toContain('USED IN VALUATION');
+  });
+  it('does not fabricate a final match when the independent deciding retry contains no review', async () => {
+    configure('No', 'No'); responses = [FORM_ONLY, null]; const result = await route();
+    expect(offline.model).toHaveBeenCalledTimes(2); assertPairedPrompt();
+    expect(candidateVisualFinalDecision(result.row)).toBe('inconclusive'); expect(result.row.identityApproval).toBeUndefined();
+    expect(result.profile.primaryValue).toBeNull(); expect(result.profile.authoritativeSaleCount).toBe(0);
+    expect(result.html).not.toContain('USED IN VALUATION');
+  });
+  it('does not fabricate a final match when the independent deciding review fails', async () => {
+    configure('No', 'No'); responses = [FORM_ONLY]; const implementation = offline.model.getMockImplementation()!;
+    offline.model.mockImplementationOnce(implementation).mockRejectedValueOnce(new Error('Offline deciding review failed'));
+    const result = await route(); expect(offline.model).toHaveBeenCalledTimes(2);
+    expect(candidateVisualFinalDecision(result.row)).toBe('inconclusive'); expect(result.row.identityApproval).toBeUndefined();
+    expect(result.profile.primaryValue).toBeNull(); expect(result.profile.authoritativeSaleCount).toBe(0);
+    expect(result.html).not.toContain('USED IN VALUATION');
+  });
+  it('does not let paired certification bypass independent non-USD financial safeguards', async () => {
+    configure('No', 'No'); provider.soldCurrency = 'GBP'; const result = await route();
+    expect(result.profile.primaryValue).toBeNull(); expect(result.profile.authoritativeSaleCount).toBe(0);
+    expect(result.profile.comparables[0].valuationUse?.use.code).not.toBe('CURRENT_SALES_PRIMARY');
+    expect(result.html).not.toContain('USED IN VALUATION');
+  });
+  it('keeps paired-certified old completed sales in historic context, never current valuation', async () => {
+    configure('No', undefined, 'title'); provider.endedAt = '2024-11-30'; const result = await route();
+    assertPairedPrompt(); assertRealSealAward(result.row, 'title');
+    expect(candidateVisualFinalDecision(result.row)).toBe('match');
+    expect(verifyCanonicalObservation(wire(result.row), { now: NOW, signingKey: KEY }).verified).toBe(true);
+    expect(result.profile.primaryValue).toBeNull(); expect(result.profile.authoritativeSaleCount).toBe(0);
+    expect(result.profile.comparables[0].valuationUse?.use.code).toBe('HISTORIC_MARKET_CONTEXT');
+    expect(result.html).toContain('HISTORIC MARKET CONTEXT'); expect(result.html).not.toContain('USED IN VALUATION');
+  });
+});

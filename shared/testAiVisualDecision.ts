@@ -1,6 +1,6 @@
 /** One identity decision. Explanatory observations never override this enum. */
 export type VisualFinalDecision = 'match' | 'no_match' | 'inconclusive';
-export const VISUAL_DECISION_CONTRACT_VERSION = 'visual-final-decision-v4-sports-box-identity';
+export const VISUAL_DECISION_CONTRACT_VERSION = 'visual-final-decision-v5-sports-certification-seal';
 
 export function normalizeVisualFinalDecision(value: unknown): VisualFinalDecision {
   return value === 'match' || value === 'no_match' ? value : 'inconclusive';

@@ -31,8 +31,7 @@ const UNCERTAIN_TITLE_SUFFIX = /^\s*(?:style|like|candidate|ready|possible|maybe
  */
 export function titleCertificationCompany(title: unknown): string {
   const text = typeof title === 'string' ? title : '';
-  if (/\bBBCE\b\s+(?:type\s+intact|certified?|tape\s+intact)\b|\bBaseball\s+Card\s+Exchange\b/i.test(text)) return 'BBCE';
-  for (const match of text.matchAll(/\bBBCE\s+authentic(?:ated|ation)?\b/gi)) {
+  for (const match of text.matchAll(/\bBBCE\s+(?:type\s+intact|certified?|tape\s+intact|authentic(?:ated|ation)?)\b|\bBaseball\s+Card\s+Exchange\b/gi)) {
     const start = match.index ?? 0;
     if (!NEGATED.test(text.slice(0, start))
       && !UNCERTAIN_TITLE_SUFFIX.test(text.slice(start + match[0].length))) return 'BBCE';
