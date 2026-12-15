@@ -1,12 +1,47 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   API_PROVIDER_IDS,
   getBatchEligibleApiProviderIds,
   getApiProviderHealthOverview,
   runAllEligibleApiProviderHealthChecks,
   runApiProviderHealthCheck,
+  type ApiProviderId,
 } from "./apiProviderHealth";
 import { PERMISSION_PENDING_MARKET_SOURCES } from "../shared/permissionPendingMarketSources";
+import { requireDb } from "./db";
+
+vi.mock("./db", () => ({
+  requireDb: vi.fn(() => { throw new Error("Database access is forbidden in provider health tests."); }),
+}));
+
+// Freeze the pre-removal registry independently of the implementation so an
+// unrelated provider removal, addition, or reorder cannot pass unnoticed.
+const BASELINE_API_PROVIDER_IDS = [
+  "manus_forge", "manus_oauth", "openai_direct_reserved", "psa_direct_reserved", "gocollect_reserved",
+  "ebay", "sold_comps", "parse_bot", "pcgs", "hipstamp", "pokemon_price_tracker", "the_card_api", "cardsight_ai",
+  "lelands", "pristine_auction", "market_news_rss", "rawg", "igdb", "discogs", "smithsonian", "tcgdex", "wikidata",
+  "apify_whatnot", "resend", "twilio_verify", "ipqs", "paypal", "stripe_test", "daily",
+  "usps", "ups", "fedex", "dhl", "cloudflare_r2_media", "cloudflare_r2_static",
+  "facebook_oauth", "linkedin_oauth", "etsy_oauth", "specialist_ngc",
+  "specialist_rumsey", "specialist_cherrystone", "specialist_raritan", "specialist_omega_auctions",
+  "specialist_theriaults", "specialist_propstore", "specialist_poster_auctions", "specialist_comicconnect", "specialist_heritage",
+  "specialist_university_archives", "specialist_swann", "specialist_rr_auction", "specialist_alexander_historical",
+  "specialist_goldin", "specialist_hakes", "specialist_lcg",
+] as const;
+const REMOVED_PARSE_BOT_PROVIDER_IDS = ["parse_bot", "lelands", "pristine_auction"] as const;
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn(() => { throw new Error("Real HTTP is forbidden in provider health tests; inject a mock fetchImpl."); }));
+});
+
+afterEach(() => {
+  try {
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    expect(requireDb).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 describe("Admin API provider health registry", () => {
   it("lists every registered provider exactly once, including market data, catalog data, shipping, storage, and member connections", () => {
@@ -15,11 +50,75 @@ describe("Admin API provider health registry", () => {
     expect(new Set(overview.map((provider) => provider.id)).size).toBe(API_PROVIDER_IDS.length);
     expect(overview.map((provider) => provider.id)).toEqual(expect.arrayContaining([
       "manus_forge", "manus_oauth", "openai_direct_reserved", "psa_direct_reserved", "gocollect_reserved",
-      "ebay", "sold_comps", "parse_bot", "pcgs", "hipstamp", "pokemon_price_tracker", "the_card_api", "cardsight_ai",
+      "ebay", "sold_comps", "pcgs", "hipstamp", "pokemon_price_tracker", "the_card_api", "cardsight_ai",
       "market_news_rss", "rawg", "igdb", "discogs", "smithsonian", "tcgdex", "wikidata",
       "usps", "ups", "fedex", "dhl", "cloudflare_r2_media", "cloudflare_r2_static",
       "facebook_oauth", "linkedin_oauth", "etsy_oauth",
     ]));
+  });
+
+  it("retains exactly the baseline health IDs minus only the three Parse.bot-backed entries", () => {
+    const retainedIds = BASELINE_API_PROVIDER_IDS.filter((id) => !REMOVED_PARSE_BOT_PROVIDER_IDS.some((removedId) => removedId === id));
+    expect(retainedIds).toHaveLength(52);
+    expect([...API_PROVIDER_IDS]).toEqual(retainedIds);
+    expect(getApiProviderHealthOverview({}).map((provider) => provider.id)).toEqual(retainedIds);
+    expect(getApiProviderHealthOverview({ PARSE_BOT_API_KEY: "synthetic-parse-key" }).map((provider) => provider.id)).toEqual(retainedIds);
+  });
+
+  it.each(REMOVED_PARSE_BOT_PROVIDER_IDS)("rejects the removed %s health ID without any HTTP request even with a configured Parse.bot key", async (providerId) => {
+    const fetchImpl = vi.fn<typeof fetch>();
+    // Exercise stale/runtime callers even though the ID is no longer in the type.
+    await expect(runApiProviderHealthCheck(providerId as ApiProviderId, {
+      env: { PARSE_BOT_API_KEY: "synthetic-parse-key" },
+      fetchImpl,
+    })).rejects.toThrow("Unknown API provider health check.");
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("cannot enable a Parse.bot batch request or forward its key when PARSE_BOT_API_KEY is configured", async () => {
+    const env = { PARSE_BOT_API_KEY: "synthetic-parse-key" };
+    const publicProviderIds = ["market_news_rss", "tcgdex", "wikidata"];
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response(JSON.stringify([]), { status: 200 }));
+    expect(getBatchEligibleApiProviderIds(env)).toEqual(publicProviderIds);
+    const result = await runAllEligibleApiProviderHealthChecks({ env, fetchImpl, concurrency: 2 });
+    expect(result.testedProviderIds).toEqual(publicProviderIds);
+    expect(result.results.map((provider) => provider.id)).toEqual(publicProviderIds);
+    expect(result.results.every((provider) => provider.status === "working")).toBe(true);
+    for (const ids of [result.testedProviderIds, result.skippedAccountConnectionProviderIds, result.skippedNotConfiguredProviderIds, result.skippedInactiveProviderIds]) {
+      for (const removedId of REMOVED_PARSE_BOT_PROVIDER_IDS) expect(ids).not.toContain(removedId);
+    }
+    expect(fetchImpl.mock.calls.length).toBeGreaterThan(0);
+    for (const [input, init] of fetchImpl.mock.calls) {
+      expect(String(input)).not.toMatch(/parse[.]bot/i);
+      expect(JSON.stringify(init)).not.toContain(env.PARSE_BOT_API_KEY);
+      expect(new Headers(init?.headers).has("X-API-Key")).toBe(false);
+    }
+  });
+
+  it("retains reserved direct credentials and keeps PSA inactive without any HTTP request", async () => {
+    const env = {
+      PARSE_BOT_API_KEY: "synthetic-parse-key",
+      PSA_API_TOKEN: "synthetic-psa-token",
+      TRADEBILIA_OPENAI_API_KEY: "synthetic-openai-key",
+      GO_COLLECT_API_KEY: "synthetic-gocollect-key",
+    };
+    const fetchImpl = vi.fn<typeof fetch>();
+    const overview = getApiProviderHealthOverview(env);
+    for (const id of ["psa_direct_reserved", "openai_direct_reserved", "gocollect_reserved"] as const) {
+      expect(overview.find((provider) => provider.id === id)).toMatchObject({
+        configured: true, status: "not_active", testMode: "not_active", canTest: false, canTestInBatch: false,
+      });
+      expect(getBatchEligibleApiProviderIds(env)).not.toContain(id);
+      expect(await runApiProviderHealthCheck(id, { env, fetchImpl })).toMatchObject({ status: "not_active", canTest: false, canTestInBatch: false });
+    }
+    const psa = overview.find((provider) => provider.id === "psa_direct_reserved");
+    expect(psa).toMatchObject({
+      name: "PSA direct key (reserved)",
+      group: "Market data",
+      description: "A PSA credential is retained, but a direct PSA integration is not active in the sandbox.",
+    });
+    expect(psa?.description).not.toMatch(/parse[.]bot/i);
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it("marks unavailable credentials as setup required without exposing a credential value", () => {

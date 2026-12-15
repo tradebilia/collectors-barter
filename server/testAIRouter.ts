@@ -13,7 +13,6 @@ import { lookupUspsTracking } from "./uspsTracking";
 import { lookupUpsTracking } from "./upsTracking";
 import { lookupFedexTracking } from "./fedexTracking";
 import { lookupDhlTracking } from "./dhlTracking";
-import { lookupPriceCharting, lookupPriceChartingBigMovers, lookupPriceChartingCardBySlugs, lookupPriceChartingCoin, lookupPriceChartingVideoGame, lookupPwccSales, lookupSgcCertification, searchPriceChartingVideoGames } from './parseMarketData';
 import { lookupPcgsAuctionResults, lookupPcgsCertification } from './pcgsMarketData';
 import { lookupNgcCertification } from './ngcCertification';
 import { lookupNumistaCoin } from './numistaMetadata';
@@ -40,7 +39,7 @@ import { auditItemValuation, itemAuditTargetSchema } from './testAiItemAudit';
 import { prepareSourceTransactionIdentity } from './testAiEconomicIntegrity';
 import { mapNamedSourceEconomics, mapNamedSourcePartitions } from './testAiSourceEconomics';
 import { dedupeCardsightProviderRows, removeOverlappingCardsightProviderRows } from '../shared/testAiSourceDisplay';
-import { numistaCoinGuideQuote, priceChartingCoinGuideQuote, priceChartingVideoGameGuideQuote } from './testAiGuideEvidence';
+import { numistaCoinGuideQuote } from './testAiGuideEvidence';
 import { ANALYZER_NARRATIVE_RESPONSE_FORMAT, buildDeterministicNarrativeFallback, parseAnalyzerResponse, parseEvidenceBoundNarrative } from './testAiResponse';
 import { fetchMarketNewsForItems, getMarketNewsFeedRegistry } from './marketNewsFeeds';
 import { applyHighConfidenceVisualFields, buildFieldCompletionPrompt, extractFieldCompletionText, FIELD_COMPLETION_RESPONSE_FORMAT, FIELD_COMPLETION_SYSTEM, getFieldTableForItem, normalizeFieldCompletion, parseFieldCompletionJson, type FieldCompletionResult } from './testAiFieldCompletion';
@@ -64,10 +63,7 @@ import { lookupCardsightAi, splitCardsightMarketplacePartitions } from './cardsi
 import { evaluateSoldCompPriceSafety, HIGH_VALUE_SOLD_COMP_MAX_RATIO, HIGH_VALUE_SOLD_COMP_MIN_RATIO, HIGH_VALUE_SOLD_COMP_TRADE_VALUE_THRESHOLD } from '../shared/testAiSoldCompSafety';
 import { normalizeEbayMarketplaceCandidate } from './ebayMarketplaceCandidate';
 import { toEbayActiveVisualFilterResponse } from './ebayActiveResponseDto';
-import { lookupCollectAuctions, lookupLelandsAuctions, lookupPristineAuctions } from './parseAuctionMarketData';
 import { lookupSiriusSportsAuctions } from './siriusSportsAuctionMarketData';
-import { lookupComcListings } from './parseComcMarketData';
-import { lookupParse130PointSales } from './parse130PointMarketData';
 import { lookupComicConnectSold } from './comicConnectMarketData';
 import { lookupSpecialistMarketplace } from './specialistMarketplaceMarketData';
 import { consumePayPalComparisonInspection } from './paypalInspection';
@@ -1559,20 +1555,6 @@ export function normalizeCgcComicsResponse(certNumber: string, certPayload: any,
       raw: population,
     },
   };
-}
-
-export function formatParseBotApiError(payload: any, status: number, sourceLabel: string): string {
-  const providerError = payload?.error;
-  const providerMessage = typeof providerError === 'string'
-    ? providerError
-    : providerError && typeof providerError === 'object'
-      ? providerError.message || providerError.error || null
-      : null;
-  const message = typeof payload?.message === 'string' ? payload.message : providerMessage;
-  if (status === 402 || /usage limit exceeded|all your credits/i.test(String(message ?? ''))) {
-    return `${sourceLabel} is temporarily unavailable because the Parse.bot monthly credit limit has been reached (HTTP 402). No certificate data was returned.`;
-  }
-  return `${sourceLabel} API error${status ? ` (HTTP ${status})` : ''}: ${message || 'Certificate not found'}`;
 }
 
 // Extract issue number from a listing title (e.g., "Daredevil #168 CGC 9.8" -> "168")
@@ -3492,149 +3474,6 @@ export const testAIRouter = router({
       };
     }),
 
-  // Lelands completed-auction archive — sandbox-only and read-only.
-  getLelandsAuctionData: protectedProcedure
-    .input(z.object({
-      title: z.string(), category: z.string(), grade: z.string().nullish(), condition: z.string().nullish(),
-      certificationCompany: z.string().nullish(), itemDetails: z.string().nullish(), itemType: z.string().nullish(), imageUrl: z.string().url().optional(),
-      visualProvider: z.enum(['manus_forge', 'openai']).optional(),
-    }))
-    .query(async ({ ctx, input }) => {
-      if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
-      const collectionLotBlock = collectionLotGuard(input);
-      if (collectionLotBlock) return collectionLotBlock;
-      const result = await lookupLelandsAuctions(input);
-      if (!result.sales.length) {
-        if (result.status !== 'success' || !result.context.length) return result;
-        const targetMetadata = buildVisualTargetMetadata({ title: input.title, category: input.category, itemType: input.itemType,
-          grade: input.grade, certificationCompany: input.certificationCompany, itemDetails: input.itemDetails });
-        if (isAutographSignedItemTarget(targetMetadata)) {
-          const visualFilter = await filterVisualSourceCandidates({
-            visualProvider: input.visualProvider,
-            sourceRole: 'marketplace',
-            sourceLabel: 'Lelands completed auction context records',
-            targetImageUrl: input.imageUrl,
-            targetMetadata,
-            listings: result.context,
-          });
-          const contextRows = [...visualFilter.listings, ...(visualFilter.contextListings ?? [])]
-            .map((sale: any) => mapNamedSourceEconomics('lelands', sale, { partition: 'context', role: 'signed_item_relevance' }));
-          return { ...result,
-            context: attachCanonicalProvenance('lelands', contextRows, { query: input.title }),
-            visualFilter,
-          };
-        }
-        return { ...result,
-          context: attachCanonicalProvenance('lelands', result.context.map((sale: any) => mapNamedSourceEconomics('lelands', sale, { partition: 'context' })), { query: input.title }),
-        };
-      }
-      const visualFilter = await filterVisualSourceCandidates({
-        visualProvider: input.visualProvider,
-              sourceRole: 'marketplace',
-        sourceLabel: 'Lelands completed auction records', targetImageUrl: input.imageUrl,
-        targetMetadata: buildVisualTargetMetadata({ title: input.title, category: input.category, itemType: input.itemType, grade: input.grade, certificationCompany: input.certificationCompany, itemDetails: input.itemDetails }),
-        listings: result.sales,
-      });
-      return {
-        ...result,
-        sales: attachCanonicalProvenance('lelands', mapNamedSourcePartitions('lelands', visualFilter).sales, { query: input.title }),
-        context: attachCanonicalProvenance('lelands', [...result.context.map((sale: any) => mapNamedSourceEconomics('lelands', sale, { partition: 'context' })),
-          ...mapNamedSourcePartitions('lelands', visualFilter).context], { query: input.title }),
-        visualFilter,
-      };
-    }),
-
-  // Pristine Auction sports-card archive — sandbox-only and read-only.
-  getPristineAuctionData: protectedProcedure
-    .input(z.object({
-      title: z.string(), category: z.string(), grade: z.string().nullish(), condition: z.string().nullish(),
-      certificationCompany: z.string().nullish(), itemDetails: z.string().nullish(), itemType: z.string().nullish(), imageUrl: z.string().url().optional(),
-      visualProvider: z.enum(['manus_forge', 'openai']).optional(),
-    }))
-    .query(async ({ ctx, input }) => {
-      if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
-      const collectionLotBlock = collectionLotGuard(input);
-      if (collectionLotBlock) return collectionLotBlock;
-      const result = await lookupPristineAuctions(input);
-      if (!result.sales.length) {
-        if (result.status !== 'success' || !result.context.length) return result;
-        const targetMetadata = buildVisualTargetMetadata({ title: input.title, category: input.category, itemType: input.itemType,
-          grade: input.grade, certificationCompany: input.certificationCompany, itemDetails: input.itemDetails });
-        if (isAutographSignedItemTarget(targetMetadata)) {
-          const visualFilter = await filterVisualSourceCandidates({
-            visualProvider: input.visualProvider,
-            sourceRole: 'marketplace',
-            sourceLabel: 'Pristine Auction context records',
-            targetImageUrl: input.imageUrl,
-            targetMetadata,
-            listings: result.context,
-          });
-          const contextRows = [...visualFilter.listings, ...(visualFilter.contextListings ?? [])]
-            .map((sale: any) => mapNamedSourceEconomics('pristine_auction', sale, { partition: 'context', role: 'signed_item_relevance' }));
-          return { ...result,
-            context: attachCanonicalProvenance('pristine_auction', contextRows, { query: input.title }),
-            visualFilter,
-          };
-        }
-        return { ...result,
-          context: attachCanonicalProvenance('pristine_auction', result.context.map((sale: any) => mapNamedSourceEconomics('pristine_auction', sale, { partition: 'context' })), { query: input.title }),
-        };
-      }
-      const visualFilter = await filterVisualSourceCandidates({
-        visualProvider: input.visualProvider,
-              sourceRole: 'marketplace',
-        sourceLabel: 'Pristine Auction completed records', targetImageUrl: input.imageUrl,
-        targetMetadata: buildVisualTargetMetadata({ title: input.title, category: input.category, itemType: input.itemType, grade: input.grade, certificationCompany: input.certificationCompany, itemDetails: input.itemDetails }),
-        listings: result.sales,
-      });
-      return {
-        ...result,
-        sales: attachCanonicalProvenance('pristine_auction', mapNamedSourcePartitions('pristine_auction', visualFilter).sales, { query: input.title }),
-        context: attachCanonicalProvenance('pristine_auction', [...result.context.map((sale: any) => mapNamedSourceEconomics('pristine_auction', sale, { partition: 'context' })),
-          ...mapNamedSourcePartitions('pristine_auction', visualFilter).context], { query: input.title }),
-        visualFilter,
-      };
-    }),
-
-  // Collect Auctions completed archive via Parse.bot — bounded, read-only.
-  getCollectAuctionData: protectedProcedure
-    .input(z.object({
-      title: z.string(), category: z.string(), grade: z.string().nullish(), condition: z.string().nullish(),
-      certificationCompany: z.string().nullish(), itemDetails: z.string().nullish(), itemType: z.string().nullish(), imageUrl: z.string().url().optional(),
-      visualProvider: z.enum(['manus_forge', 'openai']).optional(),
-    }))
-    .query(async ({ ctx, input }) => {
-      if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
-      const collectionLotBlock = collectionLotGuard(input);
-      if (collectionLotBlock) return collectionLotBlock;
-      const result = await lookupCollectAuctions(input);
-      if (!result.sales.length) return result;
-      const targetMetadata = buildVisualTargetMetadata({ title: input.title, category: input.category, itemType: input.itemType, grade: input.grade, certificationCompany: input.certificationCompany, itemDetails: input.itemDetails });
-      const visualFilter = await filterVisualSourceCandidates({
-        visualProvider: input.visualProvider,
-              sourceRole: 'marketplace',
-        sourceLabel: 'Collect Auctions completed records', targetImageUrl: input.imageUrl,
-        targetMetadata,
-        listings: result.sales,
-      });
-      const collectSales = visualFilter.listings;
-      const collectContext = visualFilter.contextListings ?? [];
-      return {
-        ...result,
-        sales: attachCanonicalProvenance('collect_auction', collectSales.map((sale: any) => ({
-          ...sale, saleId: sale.lotId ?? sale.url ?? null, saleStatus: sale.completed ? 'completed' : sale.saleStatus,
-          completedStatusBasis: sale.completed ? 'Collect Auctions completed-sale archive via Parse.bot' : null,
-          priceBasis: 'realized', buyerPremium: 'unknown',
-        })), { query: input.title }),
-        context: attachCanonicalProvenance('collect_auction', collectContext.map((sale: any) => ({
-          ...sale, saleId: sale.lotId ?? sale.url ?? null, saleStatus: sale.completed ? 'completed' : sale.saleStatus,
-          completedStatusBasis: sale.completed ? 'Collect Auctions completed-sale archive via Parse.bot' : null,
-          priceBasis: 'realized', buyerPremium: 'unknown',
-        })), { query: input.title }),
-        visualFilter,
-      };
-    }),
-
   // Sirius Sports Auctions public prices-realized archive — bounded, read-only.
   getSiriusSportsAuctionData: protectedProcedure
     .input(z.object({
@@ -3665,18 +3504,6 @@ export const testAIRouter = router({
         ...sale, saleId: sale.lotId ?? sale.url ?? null, saleStatus: sale.completed ? 'completed' : sale.saleStatus,
         completedStatusBasis: sale.completed ? 'Sirius closed-lot prices-realized archive' : null, priceBasis: 'realized', buyerPremium: sale.buyerPremiumIncluded === true ? 'included' : 'unknown',
       })), { query: input.title }), visualFilter };
-    }),
-  // COMC active marketplace inventory through Parse.bot — bounded, read-only, context-only.
-  getComcData: protectedProcedure
-    .input(z.object({
-      title: z.string(), category: z.string(), grade: z.string().nullish(), condition: z.string().nullish(),
-      certificationCompany: z.string().nullish(), itemDetails: z.string().nullish(), itemType: z.string().nullish(),
-    }))
-    .query(async ({ ctx, input }) => {
-      if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
-      const collectionLotBlock = collectionLotGuard(input);
-      if (collectionLotBlock) return collectionLotBlock;
-      return lookupComcListings(input);
     }),
 
   // ComicConnect sold archive — bounded, read-only, context-only until source economics are resolved.
@@ -5258,153 +5085,6 @@ export const testAIRouter = router({
       }
     }),
 
-  // Parse.bot CGC Comics certification + population lookup — sandbox-only, read-only.
-  getCgcComicsData: protectedProcedure
-    .input(z.object({ certNumber: z.string().trim().min(1).max(32) }))
-    .query(async ({ ctx, input }) => {
-      if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
-      const parseApiKey = process.env.PARSE_BOT_API_KEY;
-      if (!parseApiKey) return { certNumber: input.certNumber, status: 'error' as const, message: 'Parse.bot API key not configured', data: null };
-      const baseUrl = 'https://api.parse.bot/scraper/3a2cb4f8-561b-43c2-92a6-3986d587afd8';
-      try {
-        const headers = { 'X-API-Key': parseApiKey };
-        const certResponse = await fetch(`${baseUrl}/get_cert?cert_number=${encodeURIComponent(input.certNumber)}`, { headers });
-        const certPayload = await certResponse.json() as any;
-        if (!certResponse.ok || certPayload?.status === 'error' || certPayload?.error) {
-          return { certNumber: input.certNumber, status: 'error' as const, message: formatParseBotApiError(certPayload, certResponse.status, 'Parse.bot CGC Comics'), data: null };
-        }
-        const cert = certPayload?.data ?? certPayload;
-        let populationPayload: any = {};
-        const masterId = cert?.master_id ?? cert?.masterId;
-        const collectibleType = cert?.collectible_type ?? cert?.collectibleType;
-        const populationQuery = masterId
-          ? `master_id=${encodeURIComponent(String(masterId))}${collectibleType ? `&collectible_type=${encodeURIComponent(String(collectibleType))}` : ''}`
-          : `cert_number=${encodeURIComponent(input.certNumber)}`;
-        const populationResponse = await fetch(`${baseUrl}/get_comic_grades?${populationQuery}`, { headers });
-        if (populationResponse.ok) populationPayload = await populationResponse.json() as any;
-        return { certNumber: input.certNumber, status: 'success' as const, data: normalizeCgcComicsResponse(input.certNumber, certPayload, populationPayload) };
-      } catch (err: any) {
-        return { certNumber: input.certNumber, status: 'error' as const, message: `Failed to fetch CGC Comics data: ${err?.message || 'Unknown provider error'}`, data: null };
-      }
-    }),
-
-  // Fetch PSA cert details + population breakdown via Parse.bot API
-  getPSAData: protectedProcedure
-    .input(z.object({
-      certNumber: z.string(),
-    }))
-    .query(async ({ ctx, input }) => {
-      if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
-      
-      const parseApiKey = process.env.PARSE_BOT_API_KEY;
-      if (!parseApiKey) return { 
-        certNumber: input.certNumber, 
-        status: 'error', 
-        message: 'Parse.bot API key not configured',
-        data: null,
-      };
-
-      try {
-        // Call Parse.bot get_cert_full endpoint for combined cert + population data
-        const certFullUrl = `https://api.parse.bot/scraper/311daf8c-242f-4c68-af70-b50617fd1d13/get_cert_full?cert_number=${encodeURIComponent(input.certNumber)}`;
-        const certFullRes = await fetch(certFullUrl, {
-          headers: { 'X-API-Key': parseApiKey },
-        });
-        const certFullData = await certFullRes.json() as any;
-
-        if (!certFullRes.ok || !certFullData) {
-          return {
-            certNumber: input.certNumber,
-            status: 'error',
-            message: formatParseBotApiError(certFullData, certFullRes.status, 'Parse.bot PSA'),
-            data: null,
-          };
-        }
-
-        // Call Parse.bot get_cert_sales endpoint for recent comparable sales
-        const certSalesUrl = `https://api.parse.bot/scraper/311daf8c-242f-4c68-af70-b50617fd1d13/get_cert_sales?cert_number=${encodeURIComponent(input.certNumber)}`;
-        const certSalesRes = await fetch(certSalesUrl, {
-          headers: { 'X-API-Key': parseApiKey },
-        });
-        const certSalesData = await certSalesRes.json() as any;
-
-        // Parse.bot wraps the response under a "data" key: { status: "success", data: { ... } }
-        const card = certFullData?.data ?? certFullData;
-
-        // Extract population breakdown from cert_full response
-        const populationData = {
-          Grade1: card.Grade1 ?? 0,
-          Grade1Q: card.Grade1Q ?? 0,
-          Grade1_5: card.Grade1_5 ?? 0,
-          Grade1_5Q: card.Grade1_5Q ?? 0,
-          Grade2: card.Grade2 ?? 0,
-          Grade2Q: card.Grade2Q ?? 0,
-          Grade2_5: card.Grade2_5 ?? 0,
-          Grade3: card.Grade3 ?? 0,
-          Grade3Q: card.Grade3Q ?? 0,
-          Grade3_5: card.Grade3_5 ?? 0,
-          Grade4: card.Grade4 ?? 0,
-          Grade4Q: card.Grade4Q ?? 0,
-          Grade4_5: card.Grade4_5 ?? 0,
-          Grade5: card.Grade5 ?? 0,
-          Grade5Q: card.Grade5Q ?? 0,
-          Grade5_5: card.Grade5_5 ?? 0,
-          Grade6: card.Grade6 ?? 0,
-          Grade6Q: card.Grade6Q ?? 0,
-          Grade6_5: card.Grade6_5 ?? 0,
-          Grade7: card.Grade7 ?? 0,
-          Grade7Q: card.Grade7Q ?? 0,
-          Grade7_5: card.Grade7_5 ?? 0,
-          Grade8: card.Grade8 ?? 0,
-          Grade8Q: card.Grade8Q ?? 0,
-          Grade8_5: card.Grade8_5 ?? 0,
-          Grade9: card.Grade9 ?? 0,
-          Grade9Q: card.Grade9Q ?? 0,
-          Grade10: card.Grade10 ?? 0,
-          GradeTotal: card.GradeTotal ?? 0,
-          Total: card.Total ?? 0,
-        };
-
-        // Extract recent sales from cert_sales response (array of sales objects)
-        // cert_sales response: { status: "success", data: { sales: [...] } }
-        const salesArr = certSalesData?.data?.sales ?? certSalesData?.data ?? certSalesData;
-        const recentSales = Array.isArray(salesArr) ? salesArr.slice(0, 3).map((sale: any) => ({
-          dateSold: sale.date_sold,
-          price: sale.price,
-          title: sale.title,
-          url: sale.url,
-        })) : [];
-
-        return {
-          certNumber: input.certNumber,
-          status: 'success',
-          data: {
-            cardTitle: card.card_title,
-            grade: card.grade,
-            year: card.year,
-            brand: card.brand,
-            subject: card.subject,
-            cardNumber: card.card_number,
-            variety: card.variety,
-            specId: card.spec_id,
-            psaEstimate: card.psa_estimate,
-            frontImageUrl: card.front_image_url,
-            backImageUrl: card.back_image_url,
-            frontImageUrls: card.images ?? [],
-            population: populationData,
-            recentSales,
-          },
-        };
-      } catch (err: any) {
-        return {
-          certNumber: input.certNumber,
-          status: 'error',
-          message: `Failed to fetch PSA data: ${err.message}`,
-          data: null,
-        };
-      }
-    }),
-
   // Placeholder for other grading companies (CGC, BGS, etc.) — future implementation
   getPopulationReport: protectedProcedure
     .input(z.object({
@@ -5421,14 +5101,6 @@ export const testAIRouter = router({
         message: `Population report scraper for ${input.gradingCompany} not yet built. Cert ID: ${input.certId}`,
         data: null,
       };
-    }),
-
-  // Parse.bot SGC certificate lookup — administrator-only and read-only.
-  getSgcData: protectedProcedure
-    .input(z.object({ certNumber: z.string().trim().min(7).max(20) }))
-    .query(async ({ ctx, input }) => {
-      if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
-      return lookupSgcCertification(input.certNumber);
     }),
 
   // Official PCGS CoinFacts certification lookup — administrator-only and read-only.
@@ -5530,176 +5202,6 @@ export const testAIRouter = router({
       return { ...result, ...guide };
     }),
 
-  // Parse.bot PriceCharting Pokémon market data — administrator-only and read-only.
-  getPriceChartingData: protectedProcedure
-    .input(z.object({ query: z.string().trim().min(2).max(240) }))
-    .query(async ({ ctx, input }) => {
-      if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
-      return lookupPriceCharting(input.query);
-    }),
-  getPriceChartingCoinData: protectedProcedure
-    .input(z.object({
-      year: z.string().trim().regex(/^(?:17|18|19|20)\d{2}$/, 'Enter a four-digit coin year.'),
-      variety: z.string().trim().min(1).max(120),
-      mintMark: z.string().trim().regex(/^[A-Za-z]$/, 'Enter a one-letter mint mark.').optional(),
-      // Binding metadata only: never sent to the upstream coin search query.
-      guideTarget: z.object({
-        title: z.string().trim().max(240), category: z.string().trim().max(80),
-        grade: z.string().trim().max(50).optional(), condition: z.string().trim().max(50).optional(),
-        itemType: z.string().trim().max(120).optional(), certificationCompany: z.string().trim().max(120).optional(),
-        itemDetails: z.string().max(8_000).optional(),
-      }).optional(),
-    }))
-    .query(async ({ ctx, input }) => {
-      if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
-      const search = { year: input.year, variety: input.variety, mintMark: input.mintMark };
-      const result = await lookupPriceChartingCoin(search);
-      const guide = input.guideTarget
-        ? priceChartingCoinGuideQuote(result, input.guideTarget, search)
-        : { guideAnchor: null, guideWarnings: ['A bound coin target is required for fallback guide provenance.'] };
-      return { ...result, ...guide };
-    }),
-  getPriceChartingVideoGameData: protectedProcedure
-    .input(z.object({
-      upc: z.string().trim().regex(/^\d{8,14}$/, 'Enter an 8- to 14-digit video-game UPC/barcode.'),
-      guideTarget: z.object({ title: z.string().trim().max(240), category: z.string().trim().max(80), grade: z.string().trim().max(50).optional(), condition: z.string().trim().max(50).optional(), itemType: z.string().trim().max(120).optional(), certificationCompany: z.string().trim().max(120).optional(), itemDetails: z.string().max(8_000).optional() }).optional(),
-    }))
-    .query(async ({ ctx, input }) => {
-      if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
-      const result = await lookupPriceChartingVideoGame(input.upc);
-      const guide = input.guideTarget
-        ? priceChartingVideoGameGuideQuote(result, input.guideTarget)
-        : { guideAnchor: null, guideWarnings: ['A bound Video Game target is required for fallback guide provenance.'] };
-      return { ...result, ...guide };
-    }),
-  // UPC remains the exact path. Games without a barcode receive bounded title
-  // candidates that must pass exact identity checks and, when ambiguous, an
-  // explicit reviewer selection in the Test AI sandbox.
-  searchPriceChartingVideoGames: protectedProcedure
-    .input(z.object({
-      query: z.string().trim().min(2).max(240),
-      fallbackQuery: z.string().trim().min(2).max(240).optional(),
-      platform: z.string().trim().min(1).max(120).optional(),
-      guideTarget: z.object({ title: z.string().trim().max(240), category: z.string().trim().max(80), grade: z.string().trim().max(50).optional(), condition: z.string().trim().max(50).optional(), itemType: z.string().trim().max(120).optional(), certificationCompany: z.string().trim().max(120).optional(), itemDetails: z.string().max(8_000).optional() }).optional(),
-    }))
-    .query(async ({ ctx, input }) => {
-      if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
-      const result = await searchPriceChartingVideoGames(input);
-      const selected = result.status === 'success' && result.data && !result.data.selectionRequired
-        ? result.data.compatibleCandidates?.[0] ?? null : null;
-      const associatedUpc = selected?.associatedUpcs
-        ?.map((value: unknown) => String(value).replace(/\D/g, ''))
-        .find((value: string) => /^\d{8,14}$/.test(value)) ?? null;
-      const detail = associatedUpc ? await lookupPriceChartingVideoGame(associatedUpc) : null;
-      const detailPrices = detail?.data?.prices && Object.keys(detail.data.prices).length > 0 ? detail.data.prices : null;
-      const mergedDetail = detail?.status === 'success' && detail.data
-        ? { ...selected, ...detail.data, prices: detailPrices ?? selected?.prices ?? {} }
-        : null;
-      const detailResult = detail?.status === 'success' && mergedDetail
-        ? { status: 'success' as const, upc: detail.upc, data: mergedDetail }
-        : null;
-      const guide = input.guideTarget && detailResult?.status === 'success'
-        ? priceChartingVideoGameGuideQuote(detailResult, input.guideTarget)
-        : input.guideTarget && selected
-          ? { guideAnchor: null, guideWarnings: ['The selected PriceCharting candidate had no usable associated UPC for its detail lookup.'] }
-          : { guideAnchor: null, guideWarnings: [] };
-      const detailMessage = selected && !detail
-        ? 'The selected PriceCharting candidate was identified, but no associated UPC was available for its condition-price detail lookup.'
-        : detail?.status === 'error' ? detail.message : null;
-      return {
-        ...result,
-        data: result.data ? {
-          ...result.data,
-          selectedCandidate: selected,
-          detail: mergedDetail,
-          detailStatus: detail?.status ?? 'not_requested',
-          detailMessage,
-        } : result.data,
-        ...guide,
-      };
-    }),
-  getPriceChartingCardDetail: protectedProcedure
-    .input(z.object({ setSlug: z.string().trim().min(1).max(180), cardSlug: z.string().trim().min(1).max(240) }))
-    .query(async ({ ctx, input }) => {
-      if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
-      return lookupPriceChartingCardBySlugs(input.setSlug, input.cardSlug);
-    }),
-  getPriceChartingBigMovers: protectedProcedure
-    .query(async ({ ctx }) => {
-      if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
-      return lookupPriceChartingBigMovers();
-    }),
-
-  // Parse.bot 130point sold-card search — administrator-only and read-only.
-  get130PointData: protectedProcedure
-    .input(z.object({ query: z.string().trim().max(240).optional(), title: z.string().trim().max(240).optional(), category: z.string().trim(), grade: z.string().trim().max(32).optional(), condition: z.string().trim().max(80).optional(), certificationCompany: z.string().trim().max(80).optional(), itemType: z.string().trim().max(80).optional(), itemDetails: z.string().optional(), imageUrl: z.string().url().optional(), visualProvider: z.enum(['manus_forge', 'openai']).optional() }))
-    .query(async ({ ctx, input }) => {
-      if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
-      const collectionLotBlock = collectionLotGuard(input);
-      if (collectionLotBlock) return collectionLotBlock;
-      const result = await lookupParse130PointSales(input);
-      if (result.status !== 'success' || !result.data) return result;
-      const targetMetadata = buildVisualTargetMetadata({ title: input.title ?? input.query, category: input.category, itemType: input.itemType, grade: input.grade, certificationCompany: input.certificationCompany, itemDetails: input.itemDetails });
-      const visualFilter = await filterVisualSourceCandidates({
-        visualProvider: input.visualProvider,
-              sourceRole: 'marketplace',
-        sourceLabel: '130point sold listings',
-        targetImageUrl: input.imageUrl,
-        targetMetadata,
-        listings: result.data.items.map((item: any) => ({ ...item, imageUrl: visualSourceCandidateImage(item) })),
-      });
-      const sourceItems = isAutographSignedItemTarget(targetMetadata)
-        ? [...visualFilter.listings, ...(visualFilter.contextListings ?? [])]
-        : visualFilter.listings;
-      return {
-        ...result,
-        data: {
-          ...result.data,
-          items: attachCanonicalProvenance('130point', sourceItems.map((sale: any) => ({
-            ...sale,
-            saleId: sale.id ?? sale.url ?? null,
-            saleStatus: 'completed',
-            completedStatusBasis: '130point completed-sale search result',
-            priceBasis: 'sold',
-          })), { query: result.query }),
-        },
-        visualFilter,
-      };
-    }),
-
-  getPwccSales: protectedProcedure
-    .input(z.object({
-      query: z.string().trim().min(2).max(240),
-      title: z.string().trim().max(240).optional(),
-      category: z.string().trim().max(80).optional(),
-      grade: z.string().trim().max(32).optional(),
-      certificationCompany: z.string().trim().max(80).optional(),
-      itemType: z.string().trim().max(80).optional(),
-      itemDetails: z.string().optional(),
-      imageUrl: z.string().url().optional(),
-      visualProvider: z.enum(['manus_forge', 'openai']).optional(),
-    }))
-    .query(async ({ ctx, input }) => {
-      if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
-      const collectionLotBlock = collectionLotGuard(input);
-      if (collectionLotBlock) return collectionLotBlock;
-      const result = await lookupPwccSales(input.query);
-      if (result.status !== 'success' || !result.data) return result;
-      const targetMetadata = buildVisualTargetMetadata({ title: input.title ?? input.query, category: input.category, itemType: input.itemType, grade: input.grade, certificationCompany: input.certificationCompany, itemDetails: input.itemDetails });
-      const visualFilter = await filterVisualSourceCandidates({
-        visualProvider: input.visualProvider,
-              sourceRole: 'marketplace',
-        sourceLabel: 'PWCC / Fanatics Collect sold listings',
-        targetImageUrl: input.imageUrl,
-        targetMetadata,
-        listings: result.data.items.map((item: any) => ({ ...item, imageUrl: visualSourceCandidateImage(item) })),
-      });
-      const sourceItems = isAutographSignedItemTarget(targetMetadata)
-        ? [...visualFilter.listings, ...(visualFilter.contextListings ?? [])]
-        : visualFilter.listings;
-      return { ...result, data: { ...result.data, items: sourceItems }, visualFilter };
-    }),
-
   // Wikidata public metadata lookup — administrator-only, read-only, and not a valuation source.
   getWikidataMetadata: protectedProcedure
     .input(z.object({ query: z.string().trim().min(2).max(180), category: z.enum(['movies', 'autographs']) }))
@@ -5770,102 +5272,6 @@ export const testAIRouter = router({
     .query(async ({ ctx, input }) => {
       if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
       return lookupRawgGameMetadata(input.title, { releaseYear: input.releaseYear, platform: input.platform });
-    }),
-
-  // Parse.bot Beckett (BGS) graded card lookup
-  getBeckettData: protectedProcedure
-    .input(z.object({
-      certNumber: z.string(),
-    }))
-    .query(async ({ ctx, input }) => {
-      if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
-
-      const parseApiKey = process.env.PARSE_BOT_API_KEY;
-      if (!parseApiKey) return {
-        certNumber: input.certNumber,
-        status: 'error',
-        message: 'Parse.bot API key not configured',
-        data: null,
-      };
-
-      try {
-        // Call Parse.bot get_graded_card_details endpoint for BGS cert lookup
-        const beckettUrl = `https://api.parse.bot/scraper/25ac7096-3092-4807-a4fa-f2a9ac2bf840/get_graded_card_details?cert_number=${encodeURIComponent(input.certNumber)}`;
-        const beckettRes = await fetch(beckettUrl, {
-          headers: { 'X-API-Key': parseApiKey },
-        });
-        const beckettData = await beckettRes.json() as any;
-
-        if (!beckettRes.ok || !beckettData) {
-          return {
-            certNumber: input.certNumber,
-            status: 'error',
-            message: formatParseBotApiError(beckettData, beckettRes.status, 'Parse.bot Beckett'),
-            data: null,
-          };
-        }
-
-        // Parse.bot wraps the response under a "data" key: { status: "success", data: { ... } }
-        const card = beckettData?.data ?? beckettData;
-
-        // Also fetch price guide data using the player/card name if available
-        let priceGuideData: any = null;
-        const searchQuery = card.player_name || card.set_name;
-        if (searchQuery) {
-          try {
-            const priceUrl = `https://api.parse.bot/scraper/25ac7096-3092-4807-a4fa-f2a9ac2bf840/search_price_guide?query=${encodeURIComponent(searchQuery)}`;
-            const priceRes = await fetch(priceUrl, {
-              headers: { 'X-API-Key': parseApiKey },
-            });
-            if (priceRes.ok) {
-              const priceJson = await priceRes.json() as any;
-              priceGuideData = priceJson?.data ?? priceJson;
-            }
-          } catch {
-            // Price guide is optional — don't fail the whole request
-          }
-        }
-
-        return {
-          certNumber: input.certNumber,
-          status: 'success',
-          data: {
-            // Core card identity
-            playerName: card.player_name,
-            setName: card.set_name,
-            cardNumber: card.card_number,
-            sport: card.sport,
-            year: card.year,
-            manufacturer: card.manufacturer,
-            // BGS grading details
-            finalGrade: card.final_grade,
-            labelColor: card.label ?? card.label_color ?? null,  // API returns "label" not "label_color"
-            dateGraded: card.date_graded,
-            // BGS Sub-grades (the key differentiator vs PSA)
-            subGrades: {
-              centering: card.centering_grade ?? null,
-              corners: card.corners_grade ?? null,
-              edges: card.edges_grade ?? null,
-              surface: card.surface_grade ?? null,
-              autograph: card.autograph_grade ?? null,
-            },
-            // Population data
-            popHigher: card.pop_higher ?? null,          // How many graded higher than this cert
-            popTotal: card.pop_report_total ?? null,     // Total graded at this grade
-            gradingCategory: card.grading_category ?? 'BGS',
-            frontImageUrl: card.front_image_url ?? null,
-            // Price guide (optional, from separate call)
-            priceGuide: priceGuideData,
-          },
-        };
-      } catch (err: any) {
-        return {
-          certNumber: input.certNumber,
-          status: 'error',
-          message: `Failed to fetch Beckett data: ${err.message}`,
-          data: null,
-        };
-      }
     }),
 
   // Run AI trade analysis between two items

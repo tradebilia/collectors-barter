@@ -5800,8 +5800,8 @@ describe("visual source filter", () => {
     const routerSource = readFileSync(resolve(import.meta.dirname, "./testAIRouter.ts"), "utf8");
     const clientSource = readFileSync(resolve(import.meta.dirname, "../client/src/pages/TestAI.tsx"), "utf8");
     expect(routerSource).toContain("sourceLabel: 'eBay active listings'");
-    expect(routerSource).toContain("sourceLabel: '130point sold listings'");
-    expect(routerSource).toContain("sourceLabel: 'PWCC / Fanatics Collect sold listings'");
+    expect(routerSource).not.toContain("sourceLabel: '130point sold listings'");
+    expect(routerSource).not.toContain("sourceLabel: 'PWCC / Fanatics Collect sold listings'");
     expect(routerSource).toContain("buildVisualTargetMetadata");
     expect(routerSource).toContain("category: input.category");
     expect(routerSource).toContain("itemDetails: input.itemDetails");

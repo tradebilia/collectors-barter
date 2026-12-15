@@ -4,8 +4,8 @@ import type { ComparableTarget } from './testAiComparableEngine';
 // Lookup boundary only: the router, metadata scorer, named economics mapping,
 // signer, verifier, normalizer and final comparable engine are NOT mocked.
 const boundaries = vi.hoisted(() => ({
-  specialist: vi.fn(), card: vi.fn(), cardsight: vi.fn(), lelands: vi.fn(),
-  pristine: vi.fn(), comic: vi.fn(), llm: vi.fn(), fetch: vi.fn(),
+  specialist: vi.fn(), card: vi.fn(), cardsight: vi.fn(),
+  comic: vi.fn(), llm: vi.fn(), fetch: vi.fn(),
 }));
 vi.mock('./_core/env', () => ({ ENV: {
   jwtSecret: 'toy-carded-route-synthetic-signing-key-not-a-service-credential',
@@ -14,10 +14,6 @@ vi.mock('./_core/env', () => ({ ENV: {
 vi.mock('./_core/llm', () => ({ invokeLLM: boundaries.llm }));
 vi.mock('./theCardApi', () => ({ lookupTheCardApi: boundaries.card }));
 vi.mock('./cardsightAi', () => ({ lookupCardsightAi: boundaries.cardsight, splitCardsightMarketplacePartitions: (listings: any[]) => ({ primary: listings, secondary: [] }) }));
-vi.mock('./parseAuctionMarketData', () => ({
-  lookupLelandsAuctions: boundaries.lelands, lookupPristineAuctions: boundaries.pristine,
-  lookupCollectAuctions: () => { throw new Error('Collect acquisition forbidden in toy route test'); },
-}));
 vi.mock('./comicConnectMarketData', () => ({ lookupComicConnectSold: boundaries.comic }));
 vi.mock('./specialistMarketplaceMarketData', () => ({ lookupSpecialistMarketplace: boundaries.specialist }));
 import { testAIRouter } from './testAIRouter';
@@ -148,7 +144,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW);
   for (const lookup of [boundaries.specialist, boundaries.card, boundaries.cardsight,
-    boundaries.lelands, boundaries.pristine, boundaries.comic]) {
+    boundaries.comic]) {
     lookup.mockImplementation(() => { throw new Error('Unconfigured provider acquisition forbidden'); });
   }
   boundaries.llm.mockImplementation(() => { throw new Error('All model operations forbidden'); });
@@ -158,7 +154,7 @@ beforeEach(() => {
 afterEach(() => {
   try {
     expect(boundaries.llm).not.toHaveBeenCalled(); expect(boundaries.fetch).not.toHaveBeenCalled();
-    for (const lookup of [boundaries.card, boundaries.cardsight, boundaries.lelands, boundaries.pristine, boundaries.comic]) {
+    for (const lookup of [boundaries.card, boundaries.cardsight, boundaries.comic]) {
       expect(lookup).not.toHaveBeenCalled();
     }
   } finally { vi.unstubAllGlobals(); vi.useRealTimers(); }

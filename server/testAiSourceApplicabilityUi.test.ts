@@ -76,9 +76,9 @@ describe('manual Test AI selector boundary', () => {
     expect(source).toContain("'video games:mercari_sold_comps': 'match'");
     expect(source).toContain("'video games:goldin': 'match'");
     expect(source).toContain("'sports cards:the_card_api': 'match'");
-    expect(source).toContain("id: 'comc_parse'");
-    expect(source).toContain('Active COMC asking-price inventory only');
-    expect(source).toContain('Analyzer: NO — active asking-price context only.');
+    expect(source).not.toContain("id: 'comc_parse'");
+    expect(source).not.toContain('Active COMC asking-price inventory only');
+    expect(source).not.toContain('Analyzer: NO — active asking-price context only.');
     expect(source).toContain("'comics:comic_book_realm': 'match'");
     expect(source).toContain("'comics:comicconnect': 'match'");
     expect(source).toContain("'comics:goldin': 'match'");
@@ -319,10 +319,10 @@ describe('manual Test AI selector boundary', () => {
   it('does not start hidden certificate enrichment before a source is selected', () => {
     expect(source).toContain('leftSourcesEnabled.size > 0 && !!leftItem?.certId');
     expect(source).toContain('rightSourcesEnabled.size > 0 && !!rightItem?.certId');
-    expect(source).toContain('leftSourcesEnabled.size > 0 && !!leftItem?.certId && leftItem?.gradingCompany === \'BGS\'');
-    expect(source).toContain('rightSourcesEnabled.size > 0 && !!rightItem?.certId && rightItem?.gradingCompany === \'BGS\'');
-    expect(source).toContain('leftSourcesEnabled.size > 0 && !!leftItem?.certId && leftItem?.gradingCompany === \'CGC\'');
-    expect(source).toContain('rightSourcesEnabled.size > 0 && !!rightItem?.certId && rightItem?.gradingCompany === \'CGC\'');
+    expect(source).not.toContain('leftSourcesEnabled.size > 0 && !!leftItem?.certId && leftItem?.gradingCompany === \'BGS\'');
+    expect(source).not.toContain('rightSourcesEnabled.size > 0 && !!rightItem?.certId && rightItem?.gradingCompany === \'BGS\'');
+    expect(source).not.toContain('leftSourcesEnabled.size > 0 && !!leftItem?.certId && leftItem?.gradingCompany === \'CGC\'');
+    expect(source).not.toContain('rightSourcesEnabled.size > 0 && !!rightItem?.certId && rightItem?.gradingCompany === \'CGC\'');
     expect(source).toContain('leftSourcesEnabled.size > 0 && !!leftItem?.certId && leftItem?.gradingCompany === \'PCGS\'');
     expect(source).toContain('rightSourcesEnabled.size > 0 && !!rightItem?.certId && rightItem?.gradingCompany === \'PCGS\'');
   });
@@ -415,7 +415,7 @@ describe('manual Test AI selector boundary', () => {
     expect(source).toContain('function AnalyzerUseLine');
     expect(source).toContain('explicit sold status and price passed the archive gate');
     expect(source).toContain('active or fixed-price data cannot establish completed-sale valuation');
-    expect(source).toContain('historical or undated data is retained for context');
+    expect(source).not.toContain('historical or undated data is retained for context');
     expect(source).toContain('identity mismatch prevents direct valuation');
     expect(source).toContain('Exclusion reason:');
     expect(source).toContain("const acceptedValuationListings = rankedListings.filter((listing: any) => listing.evidenceDisposition === 'valuation_eligible' && Number(listing.price) > 0);");
@@ -510,9 +510,9 @@ describe('manual Test AI selector boundary', () => {
     expect(source).toContain('visualReviewAcceptedRecords(\n        sales.filter');
     expect(source).toContain("const accepted = listings.filter((listing: any) => listing.evidenceDisposition === 'valuation_eligible' && Number(listing.price) > 0);");
     expect(source).toContain('const contextRecords = buildMercariAnalysisSales({ listings: retained }, true)');
-    expect(source).toContain('visualReviewAcceptedRecords(\n        sales.filter((sale: any) => Number(sale.price ?? sale.finalPrice) > 0),\n        oneThirtyPointData');
-    expect(source).toContain('visualReviewAcceptedRecords(\n        sales.filter((sale: any) => Number(sale.price ?? sale.finalPrice) > 0),\n        pwccEvidenceData');
-    expect(source).toContain('Identity-matched active asking price; not a completed sale.');
+    expect(source).not.toContain('visualReviewAcceptedRecords(\n        sales.filter((sale: any) => Number(sale.price ?? sale.finalPrice) > 0),\n        oneThirtyPointData');
+    expect(source).not.toContain('visualReviewAcceptedRecords(\n        sales.filter((sale: any) => Number(sale.price ?? sale.finalPrice) > 0),\n        pwccEvidenceData');
+    expect(source).not.toContain('Identity-matched active asking price; not a completed sale.');
     expect(source).toContain('AI image checks are running. Asking-price context remains available while the bounded review completes.');
     expect(source).toContain('const recordCount = records.length > 0 ? records.length : acceptedCount;');
     expect(source).toContain("currency: record?.currency ?? record?.soldCurrency ?? null");
@@ -684,7 +684,7 @@ describe('manual Test AI selector boundary', () => {
   });
 
   it('distinguishes direct comparables from current-value evidence in visual-match wording', () => {
-    expect(source).toContain('Identity-matched active asking price; not a completed sale.');
+    expect(source).not.toContain('Identity-matched active asking price; not a completed sale.');
     expect(source).toContain('Identity-matched active asking listings; useful market context, not completed sales.');
     expect(source).toContain('Source eligible — final use assessed separately');
     expect(source).toContain('<TestAiCandidateStatus listing={listing} />');

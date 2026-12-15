@@ -108,7 +108,7 @@ describe('TestAiWorkStatus query and mutation filters', () => {
   it('does not show source compilation for background requests when no source is selected', async () => {
     const background = deferred<unknown>();
     const pending = queryClient.fetchQuery({
-      queryKey: [['testAI', 'getPSAData'], { input: { certNumber: '123' }, type: 'query' }],
+      queryKey: [['testAI', 'getPcgsData'], { input: { certNumber: '123' }, type: 'query' }],
       queryFn: () => background.promise,
     });
     await renderWork(false);

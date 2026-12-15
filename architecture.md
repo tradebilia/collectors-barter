@@ -46,6 +46,10 @@ The shared Sports Card season sport resolver respects explicit sport before titl
 
 The eBay Active and Sold-Comps client visual-review query discriminators both use `sports-season-v4` after the title-only/native evidence repair. Both comparison sides and their empty/disabled inputs carry the source-specific version. This changes query-cache identity only, preventing reuse of a pre-fix ledger without modifying provider queries or review budgets.
 
+## Parse.bot integrations
+
+The eleven exclusively Parse.bot-backed sandbox sources are removed from the UI source registry and eligibility table, request hooks/panels, backend procedures and provider-health probes. Their dedicated HTTP adapters are removed; no replacement integration is added. Independent sources and their router procedures remain unchanged, including the Sirius auction renderer previously shared with Parse.bot auction feeds. Grading-company metadata, visual comparison, canonical provenance/legacy record interpretation, signed financial safeguards and stored data are not removed. Shared production secret settings and historical handoff content are preserved. Regression checks compare retained source definitions/procedures against the pre-removal baseline and exercise independent routes without live network or database access.
+
 ## Verification
 
 Use real router calls and real signer/verifier/normalizer/scorer functions, replacing only external providers, network/model responses, and database access with synthetic fixtures. Include exact Mark McGwire PSA 10 recent and historical cases, arbitrary presentation wording, no-match/inconclusive, malformed/missing contracts, failed retry, material negative controls, and actual React server rendering. Do not mutate the shared database. Retain documented unrelated baseline failures rather than misreporting all tests as passing.

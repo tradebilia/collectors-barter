@@ -29,14 +29,11 @@ export const API_PROVIDER_IDS = [
   "gocollect_reserved",
   "ebay",
   "sold_comps",
-  "parse_bot",
   "pcgs",
   "hipstamp",
   "pokemon_price_tracker",
   "the_card_api",
   "cardsight_ai",
-  "lelands",
-  "pristine_auction",
   "market_news_rss",
   "rawg",
   "igdb",
@@ -207,14 +204,6 @@ async function probeEbay({ env, fetchImpl }: ProbeContext): Promise<ProbeSuccess
   return { message: "Application token accepted and Browse API returned market data.", httpStatus: browse.response.status, recordsVerified: recordCount(browse.payload) };
 }
 
-async function probeParseBot({ env, fetchImpl }: ProbeContext): Promise<ProbeSuccess> {
-  const response = await requestJson(fetchImpl, "https://api.parse.bot/scraper/bbbbdc36-6d99-4a7a-8115-cf766b2497e3/search_pokemon_cards?query=charizard", {
-    headers: { "X-API-Key": env.PARSE_BOT_API_KEY! },
-  });
-  requireResponse(response.response, "Parse.bot");
-  return { message: "Market-data scraper returned a sample catalog response.", httpStatus: response.response.status, recordsVerified: recordCount(response.payload) };
-}
-
 async function probeSoldComps({ env, fetchImpl }: ProbeContext): Promise<ProbeSuccess> {
   const apiKey = env.SOLD_COMPS_API_KEY || env.SOLID_COMPS_API_KEY;
   const response = await requestJson(fetchImpl, "https://api.sold-comps.com/v1/scrape?keyword=charizard&count=1&sortOrder=endedRecently&ebaySite=ebay.com", {
@@ -263,20 +252,6 @@ async function probeCardsightAi({ env, fetchImpl }: ProbeContext): Promise<Probe
   });
   requireResponse(response.response, "Cardsight.ai");
   return { message: "Bounded card-catalog search returned a read-only card-market response.", httpStatus: response.response.status, recordsVerified: recordCount(response.payload) };
-}
-async function probeLelands({ env, fetchImpl }: ProbeContext): Promise<ProbeSuccess> {
-  const response = await requestJson(fetchImpl, "https://api.parse.bot/scraper/d219970c-feb5-4d1a-a22e-9146392618be/search_sales?query=Mickey%20Mantle&limit=1&sort=best&offset=0", {
-    headers: { Accept: "application/json", "X-API-Key": env.PARSE_BOT_API_KEY! },
-  });
-  requireResponse(response.response, "Parse.bot Lelands");
-  return { message: "Lelands completed-auction search returned a bounded read-only response.", httpStatus: response.response.status, recordsVerified: recordCount(response.payload) };
-}
-async function probePristineAuction({ env, fetchImpl }: ProbeContext): Promise<ProbeSuccess> {
-  const response = await requestJson(fetchImpl, "https://api.parse.bot/scraper/90fb8e63-d89d-4d24-8445-c25ef960c168/search_lots?query=Michael%20Jordan&status=completed&page=1", {
-    headers: { Accept: "application/json", "X-API-Key": env.PARSE_BOT_API_KEY! },
-  });
-  requireResponse(response.response, "Parse.bot Pristine Auction");
-  return { message: "Pristine completed-lot search returned a bounded read-only response.", httpStatus: response.response.status, recordsVerified: recordCount(response.payload) };
 }
 async function probeMarketNews({ fetchImpl }: ProbeContext): Promise<ProbeSuccess> {
   const representatives = [...new Map(getMarketNewsFeedRegistry().map((feed) => [feed.category, feed])).values()];
@@ -460,18 +435,15 @@ const PROVIDERS: ApiProviderDefinition[] = [
   { id: "manus_forge", name: "Manus Forge", group: "AI & platform", description: "Vision, field-completion, image comparison, and analyzer model access.", testMode: "credential", configured: (env) => configured(env, "BUILT_IN_FORGE_API_KEY"), check: probeForge },
   { id: "manus_oauth", name: "Manus OAuth", group: "AI & platform", description: "Platform-managed sign-in and session infrastructure. Individual account sign-in verifies the end-to-end connection.", testMode: "configuration", configured: (env) => configured(env, "VITE_APP_ID", "OAUTH_SERVER_URL"), requiresAccountConnection: true },
   { id: "openai_direct_reserved", name: "OpenAI direct key (reserved)", group: "AI & platform", description: "A direct key is configured, but current runtime code uses Manus Forge instead.", testMode: "not_active", configured: (env) => configured(env, "TRADEBILIA_OPENAI_API_KEY") },
-  { id: "psa_direct_reserved", name: "PSA direct key (reserved)", group: "Market data", description: "A PSA credential is retained, but the sandbox currently uses the Parse.bot PSA source rather than a direct PSA integration.", testMode: "not_active", configured: (env) => configured(env, "PSA_API_TOKEN") },
+  { id: "psa_direct_reserved", name: "PSA direct key (reserved)", group: "Market data", description: "A PSA credential is retained, but a direct PSA integration is not active in the sandbox.", testMode: "not_active", configured: (env) => configured(env, "PSA_API_TOKEN") },
   { id: "gocollect_reserved", name: "GoCollect key (reserved)", group: "Market data", description: "A GoCollect credential is retained, but no active application adapter currently requests the GoCollect API.", testMode: "not_active", configured: (env) => configured(env, "GO_COLLECT_API_KEY") },
   { id: "ebay", name: "eBay Browse", group: "Market data", description: "Active-listing context and account-linking support.", testMode: "data", configured: (env) => configured(env, "EBAY_PROD_CLIENT_ID", "EBAY_PROD_CLIENT_SECRET"), check: probeEbay },
   { id: "sold_comps", name: "Sold-Comps", group: "Market data", description: "Completed-sale lookup used only when its separate credential is configured.", testMode: "data", configured: (env) => Boolean(env.SOLD_COMPS_API_KEY?.trim() || env.SOLID_COMPS_API_KEY?.trim()), check: probeSoldComps },
-  { id: "parse_bot", name: "Parse.bot", group: "Market data", description: "PSA, SGC, BGS, CGC Comics, PriceCharting Pokémon/TCG, US coin, video-game UPC, market-mover context, 130point, and PWCC/Fanatics read-only data.", testMode: "data", configured: (env) => configured(env, "PARSE_BOT_API_KEY"), check: probeParseBot },
   { id: "pcgs", name: "PCGS CoinFacts + APR", group: "Market data", description: "Coin certification, population report, guide value, and certification-matched historical Auction Prices Realized; qualifying dated sales may support analyzer valuation.", testMode: "credential", configured: (env) => configured(env, "PCGS_API_TOKEN"), check: probePcgs },
   { id: "hipstamp", name: "HIPStamp", group: "Market data", description: "Stamp active listings, current asking-price and supply context only.", testMode: "data", configured: (env) => configured(env, "HIPSTAMP_API_KEY"), check: probeHipstamp },
   { id: "pokemon_price_tracker", name: "Pokémon Price Tracker", group: "Market data", description: "Pokémon identity, market, history, and plan-gated population context in Test AI.", testMode: "data", configured: (env) => configured(env, "POKEMON_PRICE_TRACKER_API_KEY"), check: probePokemonPriceTracker },
   { id: "the_card_api", name: "The Card API", group: "Market data", description: "Sports-card and Pokémon/TCG completed-sale research plus plan-gated catalog identity in Test AI.", testMode: "data", configured: (env) => configured(env, "THE_CARD_API_KEY"), check: probeTheCardApi },
   { id: "cardsight_ai", name: "Cardsight.ai", group: "Market data", description: "Sports-card and Pokémon/TCG catalog, exact-parallel pricing, active-market, and population context in Test AI.", testMode: "data", configured: (env) => configured(env, "CARDSIGHT_API_KEY"), check: probeCardsightAi },
-  { id: "lelands", name: "Lelands via Parse.bot", group: "Market data", description: "Read-only completed sports-card, memorabilia, and autograph auction archive in Test AI.", testMode: "data", configured: (env) => configured(env, "PARSE_BOT_API_KEY"), check: probeLelands },
-  { id: "pristine_auction", name: "Pristine Auction via Parse.bot", group: "Market data", description: "Read-only completed sports-card lots with detail-level sold and price fields in Test AI.", testMode: "data", configured: (env) => configured(env, "PARSE_BOT_API_KEY"), check: probePristineAuction },
   { id: "market_news_rss", name: "Market news RSS registry", group: "Market data", description: "222 category-specific RSS/Atom feeds used as contextual market news, not valuation evidence.", testMode: "data", configured: () => true, check: probeMarketNews },
   { id: "rawg", name: "RAWG", group: "Catalog reference", description: "Video-game factual catalog metadata.", testMode: "data", configured: (env) => configured(env, "RAWG_API_KEY"), check: probeRawg },
   { id: "igdb", name: "IGDB / Twitch", group: "Catalog reference", description: "Video-game release, platform, publisher, and genre facts.", testMode: "data", configured: (env) => configured(env, "TWITCH_CLIENT_ID", "TWITCH_CLIENT_SECRET"), check: probeIgdb },

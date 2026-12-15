@@ -18,7 +18,8 @@ import { useTestAiContentState, useTestAiSourceDisplayData } from '../client/src
 import { buildSoldCompsApprovalInput } from '../shared/testAiSoldCompsTransport';
 import { isCollectionLotItemType, isCoinSetTarget, COIN_SET_WHOLE_PRODUCT_POLICY } from '../shared/testAiItemType';
 import { PERMISSION_PENDING_MARKET_SOURCES } from '../shared/permissionPendingMarketSources';
-import { SANDBOX_SPECIALIST_SOURCES } from '../shared/sandboxSpecialistSources';
+import { SANDBOX_SPECIALIST_SOURCES, isSandboxSpecialistSourceApplicable } from '../shared/sandboxSpecialistSources';
+import { VISUAL_DECISION_CONTRACT_VERSION } from '../shared/testAiVisualDecision';
 import { isSandboxSiteBlockedSource } from '../shared/sandboxBlockedSources';
 
 type Side = 'left' | 'right';
@@ -57,16 +58,16 @@ const settled: Record<Side, Item> = {
 const standaloneInputs: Record<Side, Input> = {
   left: { title: '2016-W Silver Eagle $1 PCGS MS70', category: 'coins', itemType: 'single_coin', grade: 'MS70', condition: 'Mint State', certificationCompany: 'PCGS',
     itemDetails: '{"year":"2016","denomination":"$1","variety":"Silver Eagle","country":"United States","isGraded":"Yes","mintMark":"W","savedOnly":"left metadata","coinName":"2016-W Silver Eagle $1","pcgsNo":"601234","certificateNumber":"12345678"}',
-    imageUrl: 'https://synthetic.invalid/left-front.jpg', includeVisualReview: true, visualProvider: 'openai', statedTradeValue: 175, coinSetPolicyVersion: undefined },
+    imageUrl: 'https://synthetic.invalid/left-front.jpg', includeVisualReview: true, visualProvider: 'openai', statedTradeValue: 175, coinSetPolicyVersion: undefined, visualReviewVersion: `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4` },
   right: { title: '1903-O Morgan Dollar PCGS MS65', category: 'coins', itemType: 'single_coin', grade: 'MS65', condition: 'Uncirculated', certificationCompany: 'PCGS',
     itemDetails: '{"year":"1903","denomination":"$1","variety":"Morgan","country":"United States","isGraded":"Yes","mintMark":"O","savedOnly":"right metadata","coinName":"1903-O Morgan Dollar","pcgsNo":"7284","certificateNumber":"87654321"}',
-    imageUrl: 'https://synthetic.invalid/right-front.jpg', includeVisualReview: true, visualProvider: 'openai', statedTradeValue: 325, coinSetPolicyVersion: undefined },
+    imageUrl: 'https://synthetic.invalid/right-front.jpg', includeVisualReview: true, visualProvider: 'openai', statedTradeValue: 325, coinSetPolicyVersion: undefined, visualReviewVersion: `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4` },
 };
 const fallbackInputs: Record<Side, Input> = {
   left: { title: 'Saved 2015 Silver Eagle PCGS MS68', category: 'coins', itemType: 'single_coin', grade: 'MS68', condition: 'Mint State', certificationCompany: 'PCGS',
-    itemDetails: saved.left.itemDetails, imageUrl: 'https://synthetic.invalid/left-front.jpg', includeVisualReview: true, visualProvider: 'openai', statedTradeValue: 175, coinSetPolicyVersion: undefined },
+    itemDetails: saved.left.itemDetails, imageUrl: 'https://synthetic.invalid/left-front.jpg', includeVisualReview: true, visualProvider: 'openai', statedTradeValue: 175, coinSetPolicyVersion: undefined, visualReviewVersion: `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4` },
   right: { title: 'Saved 1902 Morgan PCGS MS63', category: 'coins', itemType: 'single_coin', grade: 'MS63', condition: 'Uncirculated', certificationCompany: 'PCGS',
-    itemDetails: saved.right.itemDetails, imageUrl: 'https://synthetic.invalid/right-front.jpg', includeVisualReview: true, visualProvider: 'openai', statedTradeValue: 325, coinSetPolicyVersion: undefined },
+    itemDetails: saved.right.itemDetails, imageUrl: 'https://synthetic.invalid/right-front.jpg', includeVisualReview: true, visualProvider: 'openai', statedTradeValue: 325, coinSetPolicyVersion: undefined, visualReviewVersion: `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4` },
 };
 function deferred(): Deferred {
   let fulfill!: Deferred['resolve']; let fail!: Deferred['reject'];
@@ -88,10 +89,10 @@ let analysisProps: Record<string, any> | undefined;
 let observations: Array<{ route: string; input: Input; options: Options; result: UseQueryResult<any> }>;
 const inertResult = Object.freeze({ data: undefined, error: null, status: 'pending', fetchStatus: 'idle', isFetching: false, isLoading: false, isPending: true, isError: false, isSuccess: false, isFetched: false, refetch: () => { throw new Error('Unexpected inert-route refetch'); } });
 const routeNames = [
-  'getMyInventory', 'getAllSandboxItems', 'getPSAData', 'getBeckettData', 'getCgcComicsData', 'getPcgsData', 'getEbayData', 'getHipstampData',
-  'getPokemonPriceTrackerData', 'getTheCardApiData', 'getCardsightAiData', 'getComcData', 'getLelandsAuctionData', 'getPristineAuctionData',
-  'getCollectAuctionData', 'getSiriusSportsAuctionData', 'getComicConnectData', 'getPcgsAuctionData', 'getSoldCompsData',
-  'getMercariSoldCompsData', 'getTcgplayerSoldCompsData', 'get130PointData',
+  'getMyInventory', 'getAllSandboxItems', 'getPcgsData', 'getEbayData', 'getHipstampData',
+  'getPokemonPriceTrackerData', 'getTheCardApiData', 'getCardsightAiData',
+  'getSiriusSportsAuctionData', 'getComicConnectData', 'getPcgsAuctionData', 'getSoldCompsData',
+  'getMercariSoldCompsData', 'getTcgplayerSoldCompsData',
 ] as const;
 function queryKey(route: string, input: Input) { return ['testAI', route, input] as const; }
 function transportQuery(route: string, input: Input, options: Options) {
@@ -139,7 +140,7 @@ const inertUI = () => null;
  * hook-call replacement, copied query expression, or manual sequencing mirror. */
 function extractActualMain(text: string, dependencies: Record<string, unknown>) {
   const source = ts.createSourceFile('TestAI.tsx', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const wanted = new Set(['TestAI', 'DataColumn', 'getTestAiSourceLabel', 'testAiDetails', 'useSourceOutcomeData', 'isCgcCompany', 'normalizeCoverageCategory', 'DATA_SOURCES', 'PERMISSION_PENDING_SOURCE_REGISTRY']);
+  const wanted = new Set(['TestAI', 'DataColumn', 'getTestAiSourceLabel', 'testAiDetails', 'useSourceOutcomeData', 'normalizeCoverageCategory', 'DATA_SOURCES', 'PERMISSION_PENDING_SOURCE_REGISTRY', 'EBAY_VISUAL_REVIEW_VERSION', 'SOLD_COMPS_VISUAL_REVIEW_VERSION']);
   const selected = source.statements.filter(node => {
     if (ts.isFunctionDeclaration(node)) return Boolean(node.name && wanted.has(node.name.text));
     return ts.isVariableStatement(node) && node.declarationList.declarations.some(declaration => ts.isIdentifier(declaration.name) && wanted.has(declaration.name.text));
@@ -187,15 +188,15 @@ beforeAll(async () => {
     useRef: React.useRef, useLayoutEffect: React.useLayoutEffect, useTestAiContentState, useTestAiSourceDisplayData, useTestAiPcgsSearchTarget,
     trpc, useAuth: () => ({ user: { id: 1, role: 'admin' }, loading: false }), useLocation: () => ['/test-ai', () => { throw new Error('Unexpected navigation'); }],
     isCollectionLotItemType, isCoinSetTarget, COIN_SET_WHOLE_PRODUCT_POLICY, buildSoldCompsApprovalInput,
-    PERMISSION_PENDING_MARKET_SOURCES, SANDBOX_SPECIALIST_SOURCES, isSandboxSiteBlockedSource,
+    PERMISSION_PENDING_MARKET_SOURCES, SANDBOX_SPECIALIST_SOURCES, isSandboxSpecialistSourceApplicable, VISUAL_DECISION_CONTRACT_VERSION, isSandboxSiteBlockedSource,
     ItemPanel, SourceSelector, AIAnalysisSection, Spinner: inertUI, TestAiWorkStatus: inertUI, MarketNewsSection: inertUI, SourceCoverageTracker: inertUI,
     EvidenceNormalizationSummary, EbayActiveSection, TestAiCandidateDisplayProvider: CandidateDisplayProvider, QueryTrace: inertUI,
-    HipstampSection: inertUI, PokemonPriceTrackerSection: inertUI, TheCardApiSection: inertUI, CardsightAiSection: inertUI, ComcSection: inertUI,
-    ParseAuctionSection: inertUI, ComicConnectSection: inertUI, SoldCompsSection: inertUI, AdditionalSoldCompsSection: inertUI,
-    PlaceholderSection: inertUI, CgcComicsSection: inertUI, PSASection: inertUI, BeckettSection: inertUI, SgcSection: inertUI, PcgsSection: inertUI,
-    PriceChartingSection: inertUI, OneThirtyPointSection: inertUI, TcgDexSection: inertUI, IgdbSection: inertUI, RawgSection: inertUI,
+    HipstampSection: inertUI, PokemonPriceTrackerSection: inertUI, TheCardApiSection: inertUI, CardsightAiSection: inertUI,
+    AuctionMarketData: inertUI, ComicConnectSection: inertUI, SoldCompsSection: inertUI, AdditionalSoldCompsSection: inertUI,
+    PlaceholderSection: inertUI, PcgsSection: inertUI, CertificateImageSection: inertUI,
+    TcgDexSection: inertUI, IgdbSection: inertUI, RawgSection: inertUI,
     DiscogsSection: inertUI, WikidataSection: inertUI, SmithsonianSection: inertUI, NumistaSection: inertUI, ComicBookRealmSection: inertUI,
-    PwccSection: inertUI, SandboxSpecialistSection: inertUI,
+    SandboxSpecialistSection: inertUI,
   });
 });
 beforeEach(() => {
@@ -264,6 +265,19 @@ describe('actual entire TestAI PCGS-first eBay sequencing', () => {
     await respond(certCall(side), good[side]); assertMarket(side);
     expect(columns[side]!.searchItem).toEqual(settled[side]);
     expect(columns[side]!.item).toEqual(saved[side]);
+    expect(dispatches.map(call => call.route)).toEqual(['getPcgsData', 'getEbayData']);
+  });
+
+  it.each<Side>(['left', 'right'])('%s drops stale Parse.bot selections without clearing the retained eBay selection', async side => {
+    await renderPage(); if (side === 'right') await twoItems(true);
+    await choose(side);
+    const retired = ['comc_parse', 'lelands', 'pristine_auction', 'collect_auction', 'cgc', 'psa', 'bgs', 'sgc', 'pwcc', 'pricecharting', 'one_thirty_point'];
+    await sources(side, [...retired, 'ebay_active']);
+    expect(selectors[side]!.enabled).toEqual(new Set(['ebay_active']));
+    assertWaiting(side);
+    await respond(certCall(side), good[side]);
+    assertMarket(side);
+    expect(columns[side]!.enabledSources).toEqual(new Set(['ebay_active']));
     expect(dispatches.map(call => call.route)).toEqual(['getPcgsData', 'getEbayData']);
   });
 

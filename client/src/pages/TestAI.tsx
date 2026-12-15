@@ -1,6 +1,5 @@
 import { TestAiRetrievalLadder } from '../components/TestAiRetrievalLadder';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { skipToken } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { trpc } from "@/lib/trpc";
 import { useTestAiContentState, useTestAiSourceDisplayData } from '@/hooks/useTestAiUiStability';
 import { useTestAiPcgsSearchTarget } from '@/hooks/useTestAiPcgsSearchTarget';
@@ -28,14 +27,13 @@ import { currentMarketContextAdmission, isPositiveOriginalArtSoldContextPrice } 
 import { candidateVisualFinalDecision, VISUAL_DECISION_CONTRACT_VERSION } from '@shared/testAiVisualDecision';
 import { numistaRawConditionReference } from '@/lib/numistaRawConditionReference';
 import { toast } from 'sonner';
-import { buildComicsOriginalArtQueries, buildPriceChartingVideoGameSearchInput, buildStructuredItemQuery, isComicsOriginalArt, normalizeTestAiGrade, parseTestAiDetails, resolveTestAiGradingCompany, resolveTestAiManufacturer } from '@shared/testAiCriteria';
+import { buildComicsOriginalArtQueries, buildStructuredItemQuery, isComicsOriginalArt, normalizeTestAiGrade, parseTestAiDetails, resolveTestAiGradingCompany, resolveTestAiManufacturer } from '@shared/testAiCriteria';
 import { buildMarketplaceSearchDefinition } from '@shared/marketplaceSearchDefinition';
 import { getEligibleTestAiSources, TEST_AI_SOURCE_APPLICABILITY, type TestAiSourceId } from '@shared/testAiSourceApplicability';
 import { TEST_AI_VALUE_UNAVAILABLE_MESSAGE, nullableTestAiPrice, guideAnchorFields, normalizeTestAiEvidence, selectPreferredGuideAnchor, type AnalyzerRecordDetail, type EvidenceSourceObservation, type NormalizedEvidenceSummary } from '@shared/testAiEvidenceNormalization';
 import { bucketPcgsAuctionRows } from '@shared/testAiPcgsAuctionBuckets';
 import { normalizeTestAiSelectedItem } from '@shared/testAiSelectedItem';
-import { selectExactPriceChartingCoinGuide } from '@shared/priceChartingCoinGuide';
-import { buildCoinGuideLookupInput, guideTargetInput } from '@shared/testAiGuideTarget';
+import { guideTargetInput } from '@shared/testAiGuideTarget';
 import { PERMISSION_PENDING_MARKET_SOURCES } from '@shared/permissionPendingMarketSources';
 import { isSandboxSpecialistSourceApplicable, SANDBOX_SPECIALIST_SOURCES, type SandboxSpecialistSource } from '@shared/sandboxSpecialistSources';
 import { isSandboxSiteBlockedSource } from '@shared/sandboxBlockedSources';
@@ -182,15 +180,7 @@ const DATA_SOURCES: Record<string, DataSourceDefinition> = {
     status: 'live' as const,
     description: 'Read-only Sports Cards and Pokémon/TCG completed-sales research with plan-gated catalog identity — sandbox-only; confirmed records still pass Tradebilia comparable gates',
   },
-  comc_parse: {
-    id: 'comc_parse',
-    label: 'COMC Listings (via Parse.bot)',
-    group: 'Marketplace',
-    icon: '🛍️',
-    provides: ['current_prices', 'item_details'],
-    status: 'live' as const,
-    description: 'Read-only active COMC inventory via Parse.bot for Sports Cards and Pokémon; asking prices, seller availability, grading, and variants are context only — not completed-sale evidence',
-  },
+
   cardsight_ai: {
     id: 'cardsight_ai',
     label: 'Cardsight.ai Market Data',
@@ -200,74 +190,13 @@ const DATA_SOURCES: Record<string, DataSourceDefinition> = {
     status: 'live' as const,
     description: 'Read-only catalog, exact-parallel pricing, active listings, and population context for Sports Cards and Pokémon/TCG — sandbox-only; only gated auction records may enter comparable review',
   },
-  lelands: {
-    id: 'lelands',
-    label: 'Parse.bot Lelands Auctions',
-    group: 'Marketplace',
-    icon: '🏟️',
-    provides: ['historic_prices', 'recent_sales'],
-    status: 'live' as const,
-    description: 'Read-only Lelands past-auction archive for Sports Cards and Autographs; only explicit sold, dated, identity-matched records may support sandbox valuation',
-  },
-  pristine_auction: {
-    id: 'pristine_auction',
-    label: 'Parse.bot Pristine Auction',
-    group: 'Marketplace',
-    icon: '🏆',
-    provides: ['historic_prices', 'recent_sales'],
-    status: 'live' as const,
-    description: 'Read-only completed Pristine sports-card lots; detail-level sold, dated, price-normalized records remain subject to identity and visual gates',
-  },
-  collect_auction: {
-    id: 'collect_auction',
-    label: 'Parse.bot Collect Auctions',
-    group: 'Marketplace',
-    icon: '🧢',
-    provides: ['historic_prices', 'recent_sales'],
-    status: 'live' as const,
-    description: 'Read-only completed Collect Auctions sports-card lots via Parse.bot; explicit sold, dated, identity/grade-matched records may support sandbox valuation',
-  },
+
   sirius_sports_auctions: {
     id: 'sirius_sports_auctions', label: 'Sirius Sports Auctions', group: 'Marketplace', icon: '⚾',
     provides: ['historic_prices', 'recent_sales'], status: 'live' as const,
     description: 'Read-only Sirius public prices-realized archive for Sports Cards; closed, dated, final-price, identity/grade-matched lots may support sandbox valuation',
   },
-  cgc: {
-    id: 'cgc',
-    label: 'Parse.bot CGC Comics',
-    group: 'Grading',
-    icon: '🏅',
-    provides: ['item_details', 'cert_info', 'population_report'],
-    status: 'live' as const,
-    description: 'CGC Comics certificate verification, grade, label details, and population context — sandbox-only',
-  },
-  psa: {
-    id: 'psa',
-    label: 'Parse.bot (PSA Data)',
-    group: 'Grading',
-    icon: '🧩',
-    provides: ['item_details', 'cert_info', 'population_report', 'recent_sales'],
-    status: 'live' as const,
-    description: 'PSA cert details, grade, full population breakdown (Grade 1-10), recent sales — powered by Parse.bot API (not official PSA API)',
-  },
-  bgs: {
-    id: 'bgs',
-    label: 'Parse.bot (Beckett Data)',
-    group: 'Grading',
-    icon: '🧩',
-    provides: ['item_details', 'cert_info', 'population_report'],
-    status: 'live' as const,
-    description: 'BGS cert details, final grade, all 4 sub-grades, label color, population — powered by Parse.bot API',
-  },
-  sgc: {
-    id: 'sgc',
-    label: 'Parse.bot (SGC Data)',
-    group: 'Grading',
-    icon: '🧩',
-    provides: ['item_details', 'cert_info', 'population_report'],
-    status: 'live' as const,
-    description: 'SGC cert details, grade, designation, population and higher-population count — powered by Parse.bot API',
-  },
+
   pcgs: {
     id: 'pcgs',
     label: 'PCGS CoinFacts',
@@ -313,15 +242,7 @@ const DATA_SOURCES: Record<string, DataSourceDefinition> = {
     status: 'live' as const,
     description: 'Public CGC Analyzer grade-specific guide estimates, last-sale dates, and recorded-sale counts — guide anchor only; never an individual sold comparable',
   },
-  pwcc: {
-    id: 'pwcc',
-    label: 'PWCC / Fanatics Collect',
-    group: 'Marketplace',
-    icon: '🧩',
-    provides: ['historic_prices', 'item_details'],
-    status: 'live' as const,
-    description: 'Read-only PWCC / Fanatics Collect sold graded-card listings via Parse.bot; dated records are research context, not a current-value average',
-  },
+
   heritage: {
     id: 'heritage',
     label: 'Heritage Auctions',
@@ -340,24 +261,7 @@ const DATA_SOURCES: Record<string, DataSourceDefinition> = {
     status: 'placeholder' as const,
     description: 'Graded comic sale analytics and trends (scraper coming soon)',
   },
-  pricecharting: {
-    id: 'pricecharting',
-    label: 'Parse.bot (PriceCharting)',
-    group: 'Marketplace',
-    icon: '🧩',
-    provides: ['item_details', 'current_prices', 'historic_prices'],
-    status: 'live' as const,
-    description: 'Read-only Pokémon/compatible TCG, US coin, exact-UPC or title-and-platform video-game, and cross-category market-mover context via Parse.bot PriceCharting',
-  },
-  one_thirty_point: {
-    id: 'one_thirty_point',
-    label: 'Parse.bot (130point Sales)',
-    group: 'Marketplace',
-    icon: '🧩',
-    provides: ['historic_prices', 'price_metrics'],
-    status: 'live' as const,
-    description: 'Read-only sold trading-card comps across eBay, Goldin, Heritage and more — powered by Parse.bot 130point API',
-  },
+
   wikidata: {
     id: 'wikidata',
     label: 'Wikidata Metadata',
@@ -473,10 +377,6 @@ function getItemManufacturer(item: SelectedItem): string {
   } catch {
     return '';
   }
-}
-
-function isCgcCompany(company?: string | null): boolean {
-  return (company ?? '').trim().toUpperCase().replace(/\s+(COMICS|CARDS)$/, '') === 'CGC';
 }
 
 // Historical manual source-test outcomes, retained for audit only.
@@ -623,20 +523,13 @@ function SourceCoverageTracker() {
   </section>;
 }
 
-function getPriceChartingVideoGameUpc(item: SelectedItem | null): string | null {
-  if (!item) return null;
-  const details = testAiDetails(item);
-  const raw = details.upc ?? details.UPC ?? details.barcode ?? details.barCode ?? details.ean ?? details.EAN ?? details.gtin ?? details.GTIN ?? details.productUpc ?? '';
-  const upc = String(raw).replace(/\D/g, '');
-  return /^\d{8,14}$/.test(upc) ? upc : null;
-}
-
-function getPriceChartingVideoGameSearchIdentity(item: SelectedItem | null): { title: string; platform: string } | null {
-  if (!item) return null;
-  const details = parseTestAiDetails(item.itemDetails);
-  const title = String(details.gameTitle || details.videoGameTitle || details.title || item.title).trim();
-  const platform = String(details.platform || details.console || details.system || '').trim();
-  return title.length >= 2 && platform ? { title, platform } : null;
+function CertificateImageSection({ item, side }: { item: SelectedItem; side: 'left' | 'right' }) {
+  const accentColor = side === 'left' ? 'text-cyan-300' : 'text-amber-300';
+  const [effectiveCertId, setEffectiveCertId] = useState(item.certId || '');
+  const [ocrReview, setOcrReview] = useState<{ certId: string | null; gradingCompany: string | null; confidence: string; evidence: string; needsReview: boolean } | null>(null);
+  useEffect(() => { setEffectiveCertId(item.certId || ''); setOcrReview(null); }, [item.certId, item.primaryPhotoUrl]);
+  const readCertMutation = trpc.testAI.readCertificationFromImage.useMutation({ onSuccess: (result) => { if (result.status === 'success') { setOcrReview(result.data); if (result.data.certId && result.data.confidence !== 'low') setEffectiveCertId(result.data.certId); } } });
+  return <div className="bg-gray-800/30 rounded-lg p-3 border border-dashed border-gray-700/40 space-y-2"><p className={`text-[11px] font-bold uppercase ${accentColor}`}>Certificate ID from image</p><p className="text-gray-500 text-[10px]">{effectiveCertId ? `Certificate ID read: ${effectiveCertId}. Image text is not provider verification.` : 'No certificate ID is stored on this listing. Read the image label for manual review; this does not verify certification.'}</p>{item.primaryPhotoUrl && <button type="button" onClick={() => readCertMutation.mutate({ imageUrl: item.primaryPhotoUrl!, category: item.category, expectedCompany: item.gradingCompany })} disabled={readCertMutation.isPending} className="rounded bg-indigo-600 px-2 py-1 text-[10px] text-white disabled:opacity-50">{readCertMutation.isPending ? 'Reading label…' : 'Read certificate ID from image'}</button>}{readCertMutation.data?.status === 'error' && <p className="text-red-400 text-[10px]">{readCertMutation.data.message}</p>}{ocrReview && <p className="text-gray-400 text-[10px]">{ocrReview.evidence} {ocrReview.certId ? `Candidate ID: ${ocrReview.certId} (${ocrReview.confidence} confidence).` : 'No readable ID was found.'}</p>}</div>;
 }
 
 // ─── Source Selector ─────────────────────────────────────────────────────────
@@ -647,8 +540,6 @@ function SourceSelector({ enabled, onChange, side, item }: {
   item: SelectedItem | null;
 }) {
   const accentColor = side === 'left' ? 'text-cyan-300' : 'text-amber-300';
-  const priceChartingVideoGameUpc = getPriceChartingVideoGameUpc(item);
-  const priceChartingVideoGameSearchIdentity = getPriceChartingVideoGameSearchIdentity(item);
   const applicableSourceIds = new Set<TestAiSourceId>(
     item
       ? getEligibleTestAiSources({
@@ -685,12 +576,8 @@ function SourceSelector({ enabled, onChange, side, item }: {
                 const testResult = coverageKey && SOURCE_COVERAGE_CONFIRMED_MATCHES.has(coverageKey) ? SOURCE_TEST_RESULTS[coverageKey] : undefined;
                 const isPermissionPending = source.status === 'permission_pending';
                 const isDeferred = source.status === 'deferred';
-                const missingPriceChartingVideoGameIdentity = source.id === 'pricecharting'
-                  && item?.category.trim().toLowerCase().replace(/[_-]+/g, ' ') === 'video games'
-                  && !priceChartingVideoGameUpc
-                  && !priceChartingVideoGameSearchIdentity;
                 const numistaCoinSetDisabled = source.id === 'numista' && !!item && isCoinSetTarget(item.category, item.itemType);
-                const isSelectable = !isCollectionLotItemType(item?.itemType) && !isPermissionPending && !isDeferred && !missingPriceChartingVideoGameIdentity && !numistaCoinSetDisabled;
+                const isSelectable = !isCollectionLotItemType(item?.itemType) && !isPermissionPending && !isDeferred && !numistaCoinSetDisabled;
                 const pendingTestLabel = source.liveTestStatus === 'verified'
                   ? 'item test passed'
                   : source.liveTestStatus === 'partial'
@@ -728,8 +615,8 @@ function SourceSelector({ enabled, onChange, side, item }: {
                     key={source.id}
                     onClick={() => isSelectable && toggle(source.id as SourceId)}
                     disabled={!isSelectable}
-                    title={`${source.description}${isApplicable ? ' Applicable to the loaded item.' : ''}${testResult === 'match' ? ' Confirmed match for this category/source test.' : ''}${testResult === 'mismatch' ? ' Confirmed mismatch for this category/source test.' : ''}${isPermissionPending ? ' Remote lookup remains disabled.' : ''}${isDeferred ? ' It is not applicable or activatable.' : ''}${missingPriceChartingVideoGameIdentity ? ' Add either a valid 8–14 digit UPC/barcode or structured Game Title and Platform before PriceCharting can be used for this video game.' : ''}${numistaCoinSetDisabled ? ' Numista supports single coins only; Coin Set targets are excluded.' : ''}`}
-                    aria-label={`${source.label}${isApplicable ? ' — applicable to loaded item' : ''}${testResult === 'match' ? ' — confirmed match' : ''}${testResult === 'mismatch' ? ' — confirmed mismatch' : ''}${isPermissionPending ? ' — permission pending and disabled' : ''}${isDeferred ? ' — deferred by owner and disabled' : ''}${missingPriceChartingVideoGameIdentity ? ' — disabled until a UPC or structured Game Title and Platform are supplied' : ''}${numistaCoinSetDisabled ? ' — disabled for Coin Set targets; Numista supports single coins only' : ''}`}
+                    title={`${source.description}${isApplicable ? ' Applicable to the loaded item.' : ''}${testResult === 'match' ? ' Confirmed match for this category/source test.' : ''}${testResult === 'mismatch' ? ' Confirmed mismatch for this category/source test.' : ''}${isPermissionPending ? ' Remote lookup remains disabled.' : ''}${isDeferred ? ' It is not applicable or activatable.' : ''}${numistaCoinSetDisabled ? ' Numista supports single coins only; Coin Set targets are excluded.' : ''}`}
+                    aria-label={`${source.label}${isApplicable ? ' — applicable to loaded item' : ''}${testResult === 'match' ? ' — confirmed match' : ''}${testResult === 'mismatch' ? ' — confirmed mismatch' : ''}${isPermissionPending ? ' — permission pending and disabled' : ''}${isDeferred ? ' — deferred by owner and disabled' : ''}${numistaCoinSetDisabled ? ' — disabled for Coin Set targets; Numista supports single coins only' : ''}`}
                     className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border transition-all disabled:cursor-not-allowed ${sourceClassName}`}
                   >
                     <span>{source.icon}</span>
@@ -1609,353 +1496,6 @@ function HipstampSection({ item, side }: { item: SelectedItem; side: 'left' | 'r
   );
 }
 
-// ─── PSA Population Report Section ──────────────────────────────────────────
-function CgcComicsSection({ item, side }: { item: SelectedItem; side: 'left' | 'right' }) {
-  const accentColor = side === 'left' ? 'text-cyan-300' : 'text-amber-300';
-  const [effectiveCertId, setEffectiveCertId] = useState(item.certId || '');
-  const [ocrReview, setOcrReview] = useState<{ certId: string | null; gradingCompany: string | null; confidence: string; evidence: string; needsReview: boolean } | null>(null);
-  useEffect(() => { setEffectiveCertId(item.certId || ''); setOcrReview(null); }, [item.certId, item.primaryPhotoUrl]);
-  const readCertMutation = trpc.testAI.readCertificationFromImage.useMutation({ onSuccess: (result) => { if (result.status === 'success') { setOcrReview(result.data); if (result.data.certId && result.data.confidence !== 'low') setEffectiveCertId(result.data.certId); } } });
-  const { data, isLoading } = trpc.testAI.getCgcComicsData.useQuery(
-    { certNumber: effectiveCertId },
-    { enabled: item.category.toLowerCase().replace(/[_-]+/g, ' ') === 'comics' && isCgcCompany(item.gradingCompany) && !!effectiveCertId },
-  );
-  if (!effectiveCertId) return <div className="bg-gray-800/30 rounded-lg p-3 border border-dashed border-gray-700/40 space-y-2"><p className={`text-[11px] font-bold uppercase ${accentColor}`}>🧩 CGC Comics Report</p><p className="text-gray-500 text-[10px]">No certificate ID is stored on this listing. The source cannot query Parse.bot until an ID is available.</p>{item.primaryPhotoUrl && <button type="button" onClick={() => readCertMutation.mutate({ imageUrl: item.primaryPhotoUrl!, category: item.category, expectedCompany: item.gradingCompany })} disabled={readCertMutation.isPending} className="rounded bg-indigo-600 px-2 py-1 text-[10px] text-white disabled:opacity-50">{readCertMutation.isPending ? 'Reading label…' : 'Read certificate ID from image'}</button>}{readCertMutation.data?.status === 'error' && <p className="text-red-400 text-[10px]">{readCertMutation.data.message}</p>}{ocrReview && <p className="text-gray-400 text-[10px]">{ocrReview.evidence} {ocrReview.certId ? `Candidate ID: ${ocrReview.certId} (${ocrReview.confidence} confidence).` : 'No readable ID was found.'}</p>}</div>;
-  return <div className="bg-gray-800/30 rounded-lg p-3 border border-gray-700/20 space-y-3">
-    <div className="flex items-center justify-between"><p className={`text-[11px] font-bold uppercase ${accentColor}`}>🧩 CGC Comics Report (Parse.bot)</p>{isLoading && <Spinner className="w-3 h-3" />}</div>
-    <MarketplaceQueryBanner item={item} query={`certificate=${effectiveCertId}`} isLoading={isLoading} />
-    <p className="text-gray-500 text-[10px]">Read-only sandbox evidence for certificate {effectiveCertId}: identity, grade, label details, and population context.</p>
-    {data?.status === 'error' && <div className="bg-red-900/20 border border-red-700/30 rounded p-2"><p className="text-red-400 text-[10px]">{data.message}</p></div>}
-    {data?.status === 'success' && data.data && <div className="space-y-2">
-      <div className="bg-gray-900/40 rounded p-2 space-y-1"><p className="text-white text-[12px] font-semibold">{String(data.data.title || 'Title unavailable')}{data.data.issueNumber ? ` #${String(data.data.issueNumber)}` : ''}</p><p className="text-gray-400 text-[10px]">{[data.data.year, data.data.publisher, data.data.variant].filter(Boolean).map(String).join(' · ') || 'Issue metadata unavailable'}</p><div className="grid grid-cols-3 gap-2 text-[10px] mt-2"><div><p className="text-gray-500 text-[9px] uppercase">Grade</p><p className="text-cyan-300 font-bold text-[13px]">{String(data.data.grade || 'N/A')}</p></div><div><p className="text-gray-500 text-[9px] uppercase">Label</p><p className="text-gray-200">{String(data.data.labelCategory || 'N/A')}</p></div><div><p className="text-gray-500 text-[9px] uppercase">Pages</p><p className="text-gray-200">{String(data.data.pageQuality || 'N/A')}</p></div></div></div>
-      <div className="bg-gray-900/40 rounded p-2"><p className="text-gray-400 text-[10px] font-semibold uppercase">Population context</p><p className="text-gray-500 text-[9px] mt-1">Total graded: <span className="text-white">{typeof data.data.population.total === 'number' ? data.data.population.total.toLocaleString() : String(data.data.population.total || 'Unavailable')}</span></p>{data.data.population.gradeCounts.length > 0 && <div className="grid grid-cols-2 gap-1 mt-2">{data.data.population.gradeCounts.map((entry: any, index: number) => { const gradeMap = entry.grades && typeof entry.grades === 'object' ? entry.grades : {}; const rowTotal = entry.count ?? entry.total ?? Object.values(gradeMap).reduce((sum: number, value: any) => sum + (Number(value) || 0), 0); return <div key={index} className="rounded bg-gray-800/60 px-1.5 py-1 text-[9px] text-gray-300">{String(entry.label || entry.category || entry.grade || entry.name || `Grade ${index + 1}`)}: <span className="text-white">{String(rowTotal || '—')}</span></div>; })}</div>}</div>
-      {Boolean(data.data.keyComments || data.data.artComments) && <p className="text-[9px] text-violet-200">{[data.data.keyComments, data.data.artComments].filter(Boolean).map(String).join(' · ')}</p>}
-      <p className="text-[9px] text-gray-600">Population is context only; completed sales remain authoritative valuation evidence.</p>
-    </div>}
-  </div>;
-}
-
-function PSASection({ item, side }: { item: SelectedItem; side: 'left' | 'right' }) {
-  const accentColor = side === 'left' ? 'text-cyan-300' : 'text-amber-300';
-  const { data, isLoading } = trpc.testAI.getPSAData.useQuery(
-    { certNumber: item.certId || '' },
-    { enabled: !!item.certId }
-  );
-
-  if (!item.certId) {
-    return (
-      <div className="bg-gray-800/30 rounded-lg p-3 border border-dashed border-gray-700/40 space-y-2">
-        <p className={`text-[11px] font-bold uppercase ${accentColor}`}>🧩 Parse.bot (PSA Data)</p>
-        <p className="text-gray-500 text-[10px]">Enter a PSA cert number to fetch population data</p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="bg-gray-800/30 rounded-lg p-3 border border-gray-700/20 space-y-3">
-      <div className="flex items-center justify-between">
-        <p className={`text-[11px] font-bold uppercase ${accentColor}`}>🧩 PSA Population Report (via Parse.bot)</p>
-        {isLoading && <Spinner className="w-3 h-3" />}
-      </div>
-      <MarketplaceQueryBanner item={item} query={`certificate=${item.certId}`} isLoading={isLoading} />
-      <p className="text-gray-500 text-[10px]">Data type: Cert details, full grade breakdown, recent sales</p>
-      
-      {data?.status === 'error' && (
-        <div className="bg-red-900/20 border border-red-700/30 rounded p-2">
-          <p className="text-red-400 text-[10px]">{data.message}</p>
-        </div>
-      )}
-      
-      {data?.status === 'success' && data.data && (
-        <div className="space-y-3">
-          {/* Card Info */}
-          <div className="bg-gray-900/40 rounded p-2 space-y-1">
-            <p className="text-white text-[12px] font-semibold">{data.data.cardTitle}</p>
-            <div className="grid grid-cols-3 gap-2 text-[10px] mt-1">
-              <div>
-                <p className="text-gray-500 text-[9px] uppercase mb-0.5">Grade</p>
-                <p className="text-cyan-300 font-semibold">{data.data.grade}</p>
-              </div>
-              <div>
-                <p className="text-gray-500 text-[9px] uppercase mb-0.5">PSA Estimate</p>
-                <p className="text-green-400 font-semibold">{data.data.psaEstimate || 'N/A'}</p>
-              </div>
-              <div>
-                <p className="text-gray-500 text-[9px] uppercase mb-0.5">Year</p>
-                <p className="text-white font-semibold">{data.data.year || 'N/A'}</p>
-              </div>
-            </div>
-            <div className="grid grid-cols-3 gap-2 text-[10px] mt-1">
-              <div>
-                <p className="text-gray-500 text-[9px] uppercase mb-0.5">Brand</p>
-                <p className="text-white font-semibold truncate">{data.data.brand || 'N/A'}</p>
-              </div>
-              <div>
-                <p className="text-gray-500 text-[9px] uppercase mb-0.5">Subject</p>
-                <p className="text-white font-semibold truncate">{data.data.subject || 'N/A'}</p>
-              </div>
-              <div>
-                <p className="text-gray-500 text-[9px] uppercase mb-0.5">Card #</p>
-                <p className="text-white font-semibold">{data.data.cardNumber || 'N/A'}</p>
-              </div>
-            </div>
-            {data.data.variety && (
-              <div className="mt-1">
-                <p className="text-gray-500 text-[9px] uppercase mb-0.5">Variety</p>
-                <p className="text-white text-[10px]">{data.data.variety}</p>
-              </div>
-            )}
-            {/* Card Images */}
-            {(data.data.frontImageUrl || data.data.backImageUrl) && (
-              <div className="flex gap-2 mt-2">
-                {data.data.frontImageUrl && (
-                  <img src={data.data.frontImageUrl} alt="Front" className="h-20 rounded border border-gray-700/40 object-contain" />
-                )}
-                {data.data.backImageUrl && (
-                  <img src={data.data.backImageUrl} alt="Back" className="h-20 rounded border border-gray-700/40 object-contain" />
-                )}
-              </div>
-            )}
-          </div>
-          
-          {/* Population Breakdown */}
-          <div className="bg-gray-900/40 rounded p-2 space-y-2">
-            <p className="text-gray-400 text-[10px] font-semibold uppercase">Population Breakdown</p>
-            <div className="grid grid-cols-5 gap-1 text-[9px]">
-              {[
-                { label: '10', value: data.data.population.Grade10 },
-                { label: '9', value: data.data.population.Grade9 },
-                { label: '8', value: data.data.population.Grade8 },
-                { label: '7', value: data.data.population.Grade7 },
-                { label: '6', value: data.data.population.Grade6 },
-                { label: '5', value: data.data.population.Grade5 },
-                { label: '4', value: data.data.population.Grade4 },
-                { label: '3', value: data.data.population.Grade3 },
-                { label: '2', value: data.data.population.Grade2 },
-                { label: '1', value: data.data.population.Grade1 },
-              ].map(g => (
-                <div key={g.label} className="bg-gray-800/60 rounded p-1 text-center">
-                  <p className="text-gray-500 text-[8px] mb-0.5">PSA {g.label}</p>
-                  <p className={`font-semibold ${g.value > 0 ? 'text-white' : 'text-gray-600'}`}>{g.value.toLocaleString()}</p>
-                </div>
-              ))}
-            </div>
-            <div className="grid grid-cols-2 gap-2 text-[10px] mt-2">
-              <div className="bg-gray-800/60 rounded p-1.5 text-center">
-                <p className="text-gray-500 text-[9px] uppercase mb-0.5">Total Graded</p>
-                <p className="text-white font-semibold">{data.data.population.GradeTotal.toLocaleString()}</p>
-              </div>
-              <div className="bg-gray-800/60 rounded p-1.5 text-center">
-                <p className="text-gray-500 text-[9px] uppercase mb-0.5">All (incl. Auth)</p>
-                <p className="text-white font-semibold">{data.data.population.Total.toLocaleString()}</p>
-              </div>
-            </div>
-          </div>
-          
-          {/* Recent Sales */}
-          {data.data.recentSales && data.data.recentSales.length > 0 ? (
-            <div className="bg-gray-900/40 rounded p-2 space-y-1">
-              <p className="text-gray-400 text-[10px] font-semibold uppercase">Recent Sales (Parse.bot)</p>
-              {data.data.recentSales.map((sale: any, i: number) => (
-                <div key={i} className="flex items-center justify-between gap-2 py-1 border-b border-gray-700/20 last:border-b-0">
-                  <div className="min-w-0">
-                    <a href={sale.url} target="_blank" rel="noopener noreferrer" className="text-[10px] text-blue-400 hover:underline truncate block">{sale.title || 'View listing'}</a>
-                    <p className="text-[9px] text-gray-500">{sale.dateSold}</p>
-                  </div>
-                  <p className="text-green-400 font-semibold text-[11px] flex-shrink-0">{formatWholeDollar(sale.price)}</p>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="bg-gray-900/40 rounded p-2">
-              <p className="text-gray-500 text-[10px]">No recent sales data available</p>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ─── Placeholder Section ─────────────────────────────────────────────────────
-// ─── Beckett Section ─────────────────────────────────────────────────────────
-function BeckettSection({ item, side }: { item: SelectedItem; side: 'left' | 'right' }) {
-  const accentColor = side === 'left' ? 'text-cyan-300' : 'text-amber-300';
-  const { data, isLoading } = trpc.testAI.getBeckettData.useQuery(
-    { certNumber: item.certId || '' },
-    { enabled: !!item.certId }
-  );
-
-  if (!item.certId) {
-    return (
-      <div className="bg-gray-800/30 rounded-lg p-3 border border-dashed border-gray-700/40 space-y-2">
-        <p className={`text-[11px] font-bold uppercase ${accentColor}`}>🧩 Parse.bot (Beckett Data)</p>
-        <p className="text-gray-500 text-[10px]">Enter a BGS cert number to fetch grading details</p>
-      </div>
-    );
-  }
-
-  // Label color badge styling
-  const labelColorClass = (label: string | null) => {
-    if (!label) return 'bg-gray-700 text-gray-300';
-    const l = label.toLowerCase();
-    if (l === 'gold') return 'bg-yellow-600/80 text-yellow-100';
-    if (l === 'black') return 'bg-gray-900 text-white border border-gray-600';
-    if (l === 'silver') return 'bg-gray-400/80 text-gray-900';
-    return 'bg-gray-700 text-gray-300';
-  };
-
-  return (
-    <div className="bg-gray-800/30 rounded-lg p-3 border border-gray-700/20 space-y-3">
-      <div className="flex items-center justify-between">
-        <p className={`text-[11px] font-bold uppercase ${accentColor}`}>🧩 BGS Grading Report (via Parse.bot)</p>
-        {isLoading && <Spinner className="w-3 h-3" />}
-      </div>
-      <MarketplaceQueryBanner item={item} query={`certificate=${item.certId}`} isLoading={isLoading} />
-      <p className="text-gray-500 text-[10px]">Data type: Cert details, final grade, sub-grades, label color, population</p>
-
-      {data?.status === 'error' && (
-        <div className="bg-red-900/20 border border-red-700/30 rounded p-2">
-          <p className="text-red-400 text-[10px]">{data.message}</p>
-        </div>
-      )}
-
-      {data?.status === 'success' && data.data && (
-        <div className="space-y-3">
-          {/* Card Identity */}
-          <div className="bg-gray-900/40 rounded p-2 space-y-1">
-            <p className="text-white text-[12px] font-semibold">{data.data.playerName}</p>
-            <p className="text-gray-400 text-[10px]">{data.data.setName}</p>
-            <div className="grid grid-cols-3 gap-2 text-[10px] mt-1">
-              <div>
-                <p className="text-gray-500 text-[9px] uppercase mb-0.5">Final Grade</p>
-                <p className="text-cyan-300 font-bold text-[13px]">{data.data.finalGrade}</p>
-              </div>
-              <div>
-                <p className="text-gray-500 text-[9px] uppercase mb-0.5">Label</p>
-                <span className={`text-[9px] font-semibold px-1.5 py-0.5 rounded uppercase ${labelColorClass(data.data.labelColor)}`}>
-                  {data.data.labelColor || 'N/A'}
-                </span>
-              </div>
-              <div>
-                <p className="text-gray-500 text-[9px] uppercase mb-0.5">Sport</p>
-                <p className="text-white font-semibold">{data.data.sport || 'N/A'}</p>
-              </div>
-            </div>
-            <div className="grid grid-cols-3 gap-2 text-[10px] mt-1">
-              <div>
-                <p className="text-gray-500 text-[9px] uppercase mb-0.5">Card #</p>
-                <p className="text-white font-semibold">{data.data.cardNumber || 'N/A'}</p>
-              </div>
-              <div>
-                <p className="text-gray-500 text-[9px] uppercase mb-0.5">Year</p>
-                <p className="text-white font-semibold">{data.data.year || 'N/A'}</p>
-              </div>
-              <div>
-                <p className="text-gray-500 text-[9px] uppercase mb-0.5">Date Graded</p>
-                <p className="text-white font-semibold text-[9px]">{data.data.dateGraded ? new Date(data.data.dateGraded).toLocaleDateString() : 'N/A'}</p>
-              </div>
-            </div>
-            {/* Card Image */}
-            {data.data.frontImageUrl && !data.data.frontImageUrl.includes('no-image') && (
-              <div className="mt-2">
-                <img src={data.data.frontImageUrl} alt="Card" className="h-20 rounded border border-gray-700/40 object-contain" />
-              </div>
-            )}
-          </div>
-
-          {/* BGS Sub-Grades — the key differentiator */}
-          <div className="bg-gray-900/40 rounded p-2 space-y-2">
-            <p className="text-gray-400 text-[10px] font-semibold uppercase">BGS Sub-Grades</p>
-            <div className="grid grid-cols-2 gap-1.5 text-[10px]">
-              {[
-                { label: 'Centering', value: data.data.subGrades?.centering },
-                { label: 'Corners', value: data.data.subGrades?.corners },
-                { label: 'Edges', value: data.data.subGrades?.edges },
-                { label: 'Surface', value: data.data.subGrades?.surface },
-              ].map(sg => {
-                const isNA = !sg.value || sg.value === '0.0' || sg.value === '0';
-                return (
-                  <div key={sg.label} className="bg-gray-800/60 rounded p-1.5 flex items-center justify-between">
-                    <p className="text-gray-400 text-[9px]">{sg.label}</p>
-                    <p className={`font-bold text-[12px] ${
-                      isNA ? 'text-gray-600' :
-                      sg.value === '10.0' || sg.value === '10' ? 'text-yellow-400' :
-                      parseFloat(sg.value!) >= 9.5 ? 'text-green-400' :
-                      parseFloat(sg.value!) >= 9 ? 'text-cyan-300' :
-                      'text-white'
-                    }`}>{isNA ? 'N/A' : sg.value}</p>
-                  </div>
-                );
-              })}
-            </div>
-            {data.data.subGrades?.autograph && data.data.subGrades.autograph !== '0.0' && (
-              <div className="bg-gray-800/60 rounded p-1.5 flex items-center justify-between">
-                <p className="text-gray-400 text-[9px]">Autograph</p>
-                <p className="text-cyan-300 font-bold text-[12px]">{data.data.subGrades.autograph}</p>
-              </div>
-            )}
-          </div>
-
-          {/* Population Data */}
-          <div className="bg-gray-900/40 rounded p-2 space-y-1">
-            <p className="text-gray-400 text-[10px] font-semibold uppercase">Population Data</p>
-            <div className="grid grid-cols-2 gap-2 text-[10px]">
-              <div className="bg-gray-800/60 rounded p-1.5 text-center">
-                <p className="text-gray-500 text-[9px] uppercase mb-0.5">Graded Higher</p>
-                <p className="text-white font-semibold">{data.data.popHigher?.toLocaleString() ?? 'N/A'}</p>
-              </div>
-              <div className="bg-gray-800/60 rounded p-1.5 text-center">
-                <p className="text-gray-500 text-[9px] uppercase mb-0.5">Total at Grade</p>
-                <p className="text-white font-semibold">{data.data.popTotal?.toLocaleString() ?? 'N/A'}</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function SgcSection({ item, side }: { item: SelectedItem; side: 'left' | 'right' }) {
-  const accentColor = side === 'left' ? 'text-cyan-300' : 'text-amber-300';
-  const { data, isLoading } = trpc.testAI.getSgcData.useQuery(
-    { certNumber: item.certId || '' },
-    { enabled: !!item.certId },
-  );
-
-  if (!item.certId) return (
-    <div className="bg-gray-800/30 rounded-lg p-3 border border-dashed border-gray-700/40 space-y-2">
-      <p className={`text-[11px] font-bold uppercase ${accentColor}`}>🧩 Parse.bot (SGC Data)</p>
-      <p className="text-gray-500 text-[10px]">Enter an SGC certification number to retrieve its grading and population details.</p>
-    </div>
-  );
-
-  return (
-    <div className="bg-gray-800/30 rounded-lg p-3 border border-gray-700/20 space-y-3">
-      <div className="flex items-center justify-between">
-        <p className={`text-[11px] font-bold uppercase ${accentColor}`}>🧩 SGC Certification (via Parse.bot)</p>
-        {isLoading && <Spinner className="w-3 h-3" />}
-      </div>
-      <MarketplaceQueryBanner item={item} query={`certificate=${item.certId}`} isLoading={isLoading} />
-      <p className="text-gray-500 text-[10px]">Read-only cert details, grade, designation, and population data</p>
-      {data?.status === 'error' && <p className="rounded border border-red-700/30 bg-red-900/20 p-2 text-[10px] text-red-400">{data.message}</p>}
-      {data?.status === 'success' && data.data && (
-        <div className="space-y-2 rounded bg-gray-900/40 p-2">
-          <p className="text-[12px] font-semibold text-white">{data.data.subject || data.data.description || 'SGC certified item'}</p>
-          <p className="text-[10px] text-gray-400">{[data.data.cardSet, data.data.cardNumber, data.data.sport].filter(Boolean).join(' · ') || 'Item details not provided'}</p>
-          <div className="grid grid-cols-4 gap-2 text-[10px]">
-            <div><p className="text-[9px] uppercase text-gray-500">Grade</p><p className="font-bold text-cyan-300">{data.data.grade || 'N/A'}</p></div>
-            <div><p className="text-[9px] uppercase text-gray-500">Designation</p><p className="font-semibold text-white">{data.data.gradeDesignation || 'N/A'}</p></div>
-            <div><p className="text-[9px] uppercase text-gray-500">Population</p><p className="font-semibold text-white">{data.data.population ?? 'N/A'}</p></div>
-            <div><p className="text-[9px] uppercase text-gray-500">Higher</p><p className="font-semibold text-white">{data.data.popHigher ?? 'N/A'}</p></div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
 function PcgsSection({ item, side, auctionData, auctionLoading }: { item: SelectedItem; side: 'left' | 'right'; auctionData?: any; auctionLoading?: boolean }) {
   const accentColor = side === 'left' ? 'text-cyan-300' : 'text-amber-300';
   const { data, isLoading } = trpc.testAI.getPcgsData.useQuery(
@@ -2035,122 +1575,6 @@ function PcgsSection({ item, side, auctionData, auctionLoading }: { item: Select
         </div>
         {auctionData?.status === 'success' && <details className="rounded border border-gray-700/30 bg-gray-950/40 p-2"><summary className="cursor-pointer text-[9px] text-gray-300">All returned auction fields</summary><pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words text-[8px] text-gray-400">{JSON.stringify(auctionData.data, null, 2)}</pre></details>}
       </div>
-    </div>
-  );
-}
-
-const PriceChartingVideoGameDataContext = createContext<any | undefined>(undefined);
-
-function PriceChartingSection({ item, side, cardData, coinData, videoGameData, slugData, moversData }: { item: SelectedItem; side: 'left' | 'right'; cardData?: any; coinData?: any; videoGameData?: any; slugData?: any; moversData?: any }) {
-  const accentColor = side === 'left' ? 'text-cyan-300' : 'text-amber-300';
-  const details = useMemo(() => parseTestAiDetails(item.itemDetails), [item.itemDetails]);
-  const normalizedCategory = item.category.trim().toLowerCase().replace(/[_-]+/g, ' ');
-  const isVideoGame = normalizedCategory === 'video games';
-  const isCoin = normalizedCategory === 'coins';
-  const isPokemonOrTcg = normalizedCategory === 'pokemon';
-  const sharedVideoGameData = useContext(PriceChartingVideoGameDataContext);
-  const effectiveVideoGamePacket = videoGameData ?? sharedVideoGameData;
-  const coinQueryInput = useMemo(() => buildPriceChartingCoinInput(item), [item]);
-  const hasCoinQueryInput = isPriceChartingCoinSearchReady(coinQueryInput);
-  const coinQuery = trpc.testAI.getPriceChartingCoinData.useQuery(coinQueryInput, { enabled: isCoin && hasCoinQueryInput, retry: false, staleTime: 0, refetchOnMount: 'always' });
-  const priceChartingVideoGameUpc = getPriceChartingVideoGameUpc(item);
-  const videoGameSearchInput = useMemo(() => buildPriceChartingVideoGameSearchInput(item.itemDetails, item.title), [item.itemDetails, item.title]);
-  const videoGameGuideTarget = useMemo(() => guideTargetInput(item), [item]);
-  const canSearchVideoGamesByTitle = videoGameSearchInput.query.length >= 2 && Boolean(videoGameSearchInput.platform);
-  const videoGameQuery = trpc.testAI.getPriceChartingVideoGameData.useQuery(effectiveVideoGamePacket === undefined && priceChartingVideoGameUpc ? { upc: priceChartingVideoGameUpc, guideTarget: videoGameGuideTarget } : skipToken, { enabled: isVideoGame && effectiveVideoGamePacket === undefined && Boolean(priceChartingVideoGameUpc) });
-  const videoGameCandidateQuery = trpc.testAI.searchPriceChartingVideoGames.useQuery(
-    effectiveVideoGamePacket === undefined && !priceChartingVideoGameUpc && canSearchVideoGamesByTitle ? { ...videoGameSearchInput, guideTarget: videoGameGuideTarget } : skipToken,
-    { enabled: isVideoGame && effectiveVideoGamePacket === undefined && !priceChartingVideoGameUpc && canSearchVideoGamesByTitle, retry: false, staleTime: 0, refetchOnMount: 'always' },
-  );
-  const candidateSearchData = effectiveVideoGamePacket ?? videoGameCandidateQuery.data;
-  const compatibleGameCandidates = useMemo(
-    () => candidateSearchData?.data?.compatibleCandidates ?? [],
-    [candidateSearchData?.data?.compatibleCandidates],
-  );
-  const [selectedVideoGameCandidateId, setSelectedVideoGameCandidateId] = useState<string | null>(null);
-  const automaticVideoGameCandidate = !candidateSearchData?.data?.selectionRequired
-    ? compatibleGameCandidates[0] ?? null
-    : null;
-  useEffect(() => {
-    setSelectedVideoGameCandidateId(candidateSearchData?.data?.selectionRequired
-      ? null
-      : compatibleGameCandidates[0]?.priceChartingId == null
-        ? null
-        : String(compatibleGameCandidates[0].priceChartingId));
-  }, [item.id, videoGameSearchInput.query, videoGameSearchInput.platform, candidateSearchData?.data?.selectionRequired, compatibleGameCandidates]);
-  const selectedVideoGameCandidate = selectedVideoGameCandidateId
-    ? compatibleGameCandidates.find((candidate: any) => String(candidate.priceChartingId) === selectedVideoGameCandidateId) ?? null
-    : automaticVideoGameCandidate;
-  const setSlug = String(details.setSlug ?? details.cardSetSlug ?? details.priceChartingSetSlug ?? 'unavailable').trim();
-  const cardSlug = String(details.cardSlug ?? details.priceChartingCardSlug ?? 'unavailable').trim();
-  const slugQuery = trpc.testAI.getPriceChartingCardDetail.useQuery({ setSlug, cardSlug }, { enabled: isPokemonOrTcg && setSlug !== 'unavailable' && cardSlug !== 'unavailable' });
-  const moversQuery = trpc.testAI.getPriceChartingBigMovers.useQuery(undefined, { enabled: !!item.title });
-  const effectiveCardData = cardData;
-  const effectiveCoinData = coinData ?? coinQuery.data;
-  const effectiveVideoGameData = effectiveVideoGamePacket ?? videoGameQuery.data;
-  const effectiveSlugData = slugData ?? slugQuery.data;
-  const effectiveMoversData = moversData ?? moversQuery.data;
-  const selectedVideoGameData = selectedVideoGameCandidate ? {
-    status: 'success' as const,
-    data: { ...selectedVideoGameCandidate, ...(candidateSearchData?.data?.detail ?? {}) },
-    guideAnchor: candidateSearchData?.guideAnchor ?? null,
-    guideWarnings: candidateSearchData?.guideWarnings ?? [],
-  } : null;
-  const data = isCoin ? effectiveCoinData : isVideoGame ? (effectiveVideoGameData ?? selectedVideoGameData ?? candidateSearchData) : (setSlug !== 'unavailable' && cardSlug !== 'unavailable') ? effectiveSlugData : effectiveCardData;
-  const isLoading = data === undefined || (isCoin && coinQuery.isFetching) || (isVideoGame && videoGameCandidateQuery.isFetching);
-  const prices = selectedVideoGameData?.data?.prices ?? data?.data?.prices ?? {};
-  const priceEntries = Object.entries(prices);
-  const hasPriceFields = priceEntries.length > 0;
-  const coinGuide = isCoin ? (data?.guideAnchor ?? selectExactPriceChartingCoinGuide({ category: item.category, grade: item.grade, condition: item.condition, prices })) : null;
-  const movers = effectiveMoversData?.data?.movers ?? [];
-  const lookupMode = isCoin ? 'US coin price-guide context' : isVideoGame ? (priceChartingVideoGameUpc ? 'exact video-game UPC lookup' : 'bounded video-game title-and-platform candidate context') : isPokemonOrTcg ? 'Pokémon / compatible TCG price-guide context' : 'available only for compatible PriceCharting records';
-  const hasVideoGamePriceContext = Boolean(priceChartingVideoGameUpc || selectedVideoGameCandidate);
-  const videoGameGuideRows = isVideoGame ? [
-    ['Loose', (prices as any).loose ?? (prices as any).loose_price ?? (prices as any).loosePrice],
-    ['CIB', (prices as any).cib ?? (prices as any).cib_price ?? (prices as any).complete_in_box],
-    ['New', (prices as any).new ?? (prices as any).new_price ?? (prices as any).new_value],
-    ['Graded', (prices as any).graded ?? (prices as any).graded_new ?? (prices as any).gradedNew ?? (prices as any).graded_price],
-    ['Box Only', (prices as any).box_only ?? (prices as any).boxOnly ?? (prices as any).box_only_price],
-    ['Manual Only', (prices as any).manual_only ?? (prices as any).manualOnly ?? (prices as any).manual_only_price],
-  ].map(([label, value]) => [label, Number(value)] as const).filter(([, value]) => Number.isFinite(value) && value > 0) : [];
-  return (
-    <div className="bg-gray-800/30 rounded-lg p-3 border border-gray-700/20 space-y-3">
-      <div className="flex items-center justify-between">
-        <p className={`text-[11px] font-bold uppercase ${accentColor}`}>🧩 PriceCharting (via Parse.bot)</p>
-        {(isLoading || effectiveMoversData === undefined) && <Spinner className="w-3 h-3" />}
-      </div>
-      <p className="text-gray-500 text-[10px]">Read-only {lookupMode}. {isCoin ? 'An authenticated applicable exact-grade or explicitly ungraded coin guide may supply a fallback estimate only when current comparable-sale evidence is insufficient. Sufficient sales are used alone; guides never become sale records, range midpoints, or sale counts.' : 'Price-guide and mover data remain context-only and cannot create completed-sale evidence.'}</p>
-      {isCoin && hasCoinQueryInput && <p className="text-[9px] text-gray-500">Coin search used: {[coinQueryInput.year, coinQueryInput.mintMark, coinQueryInput.variety].filter(Boolean).join(' ')}</p>}
-      {isCoin && data?.guideWarnings?.length > 0 && <p className="text-[9px] text-amber-300">Guide fallback not verified: {data.guideWarnings.join(' ')}</p>}
-      {isCoin && data?.status === 'success' && <p className={`text-[9px] ${coinGuide ? 'text-emerald-300' : 'text-gray-500'}`}>{coinGuide ? `${coinGuide.grade === 'UNGRADED' ? 'Ungraded' : `Exact ${coinGuide.grade}`} PriceCharting reference: ${formatWholeDollar(coinGuide.value)} — fallback eligibility requires target-bound server verification; the final summary states whether sales alone or a verified guide was used.` : 'No exact applicable PriceCharting grade or ungraded value matched the target; PriceCharting remains context only for this item.'}</p>}
-      {isCoin && !hasCoinQueryInput && <p className="text-[9px] text-amber-300">Add a four-digit year and variety before running the PriceCharting coin search. Mint mark is optional and must be one letter.</p>}
-      {isCoin && data?.status === 'error' && <div className="rounded border border-red-700/30 bg-red-900/20 p-2 text-[10px] text-red-400"><p>{data.message}</p><button type="button" onClick={() => void coinQuery.refetch()} disabled={coinQuery.isFetching} className="mt-2 rounded border border-red-500/40 px-2 py-1 text-[9px] text-red-200 hover:bg-red-900/40 disabled:opacity-50">{coinQuery.isFetching ? 'Retrying…' : 'Retry PriceCharting coin lookup'}</button></div>}
-      {!isCoin && data?.status === 'error' && <p className="rounded border border-red-700/30 bg-red-900/20 p-2 text-[10px] text-red-400">{data.message}</p>}
-      {data?.status === 'not_found' && <p className="text-[10px] text-gray-500">{data.message}</p>}
-      {isVideoGame && !priceChartingVideoGameUpc && !canSearchVideoGamesByTitle && <p className="rounded border border-amber-700/30 bg-amber-900/20 p-2 text-[10px] text-amber-200">Add both the structured Game Title and Platform to search PriceCharting without a UPC. A UPC remains the exact lookup path; the title fallback never searches or selects across platforms.</p>}
-      {isVideoGame && !priceChartingVideoGameUpc && candidateSearchData?.status === 'success' && <div className="rounded border border-violet-700/30 bg-violet-950/15 p-2 text-[10px] space-y-2"><p className="font-semibold uppercase tracking-wide text-violet-200">Video-game identity review</p><p className="text-violet-100/80">Search: {candidateSearchData.query} · Platform: {candidateSearchData.platform || 'required'}</p><p className="text-violet-100/70">{candidateSearchData.data?.selectionMessage}</p>{compatibleGameCandidates.length > 0 && <label className="block"><span className="text-[9px] font-semibold uppercase text-violet-200">Exact title and platform candidate</span><select value={selectedVideoGameCandidateId ?? (!candidateSearchData.data?.selectionRequired ? String(compatibleGameCandidates[0]?.priceChartingId ?? '') : '')} onChange={(event) => setSelectedVideoGameCandidateId(event.target.value || null)} className="mt-1 w-full rounded border border-violet-700/40 bg-gray-950/70 px-2 py-1 text-[10px] text-gray-100 outline-none"><option value="">{candidateSearchData.data?.selectionRequired ? 'Select the exact edition — no PriceCharting price context until selected' : 'Single exact match selected automatically'}</option>{compatibleGameCandidates.map((candidate: any) => <option key={candidate.priceChartingId} value={String(candidate.priceChartingId)}>{[candidate.title, candidate.platform, candidate.gameSlug].filter(Boolean).join(' · ')}</option>)}</select></label>}{compatibleGameCandidates.length === 0 && <p className="text-amber-200">No candidate passed the exact title-and-platform identity gate. Returned results remain unselected context only.</p>}{candidateSearchData.data?.candidates?.length > compatibleGameCandidates.length && <details><summary className="cursor-pointer text-[9px] text-violet-200">View {candidateSearchData.data.candidates.length - compatibleGameCandidates.length} rejected title/platform candidate{candidateSearchData.data.candidates.length - compatibleGameCandidates.length === 1 ? '' : 's'}</summary><div className="mt-1 space-y-1">{candidateSearchData.data.candidates.filter((candidate: any) => !candidate.identityCompatible).map((candidate: any) => <p key={candidate.priceChartingId} className="text-[9px] text-gray-400">{[candidate.title, candidate.platform].filter(Boolean).join(' · ')} — not selected because the title or platform differs.</p>)}</div></details>}</div>}
-      {data?.status === 'success' && data.data && (!isVideoGame || hasVideoGamePriceContext) && (
-        <div className="space-y-2 rounded bg-gray-900/40 p-2">
-          {data.data.url ? <a href={data.data.url} target="_blank" rel="noopener noreferrer" className="block text-[12px] font-semibold text-blue-300 hover:underline">{data.data.name || data.data.title || item.title}</a> : <p className="text-[12px] font-semibold text-white">{data.data.name || data.data.title || item.title}</p>}
-          <p className="text-[10px] text-gray-400">{[data.data.set, data.data.cardNumber, data.data.platform, data.data.mint, data.data.mintage].filter(Boolean).join(' · ')}</p>
-          {data.data.associatedUpcs?.length > 0 && <p className="text-[9px] text-gray-500">Associated UPCs: {data.data.associatedUpcs.join(', ')}</p>}
-          {data.data.url && <a href={data.data.url} target="_blank" rel="noopener noreferrer" className="inline-flex w-fit items-center rounded border border-blue-700/40 bg-blue-950/20 px-2 py-1 text-[9px] font-semibold text-blue-200 hover:bg-blue-900/30">Open full PriceCharting product page ↗</a>}
-          {isVideoGame && !hasPriceFields && <div className="rounded border border-amber-700/30 bg-amber-950/20 p-2 text-[9px] text-amber-100"><p className="font-semibold text-amber-200">Verified game identity; provider price details unavailable</p><p className="mt-1 text-amber-100/80">The configured Parse.bot response confirmed this game’s title, platform, identifier, and UPCs, but it did not return PriceCharting’s condition prices. Use the linked product page for those provider details; Tradebilia does not bypass PriceCharting access controls.</p></div>}
-          {isVideoGame && videoGameGuideRows.length > 0 && <div className="rounded border border-emerald-700/30 bg-emerald-950/15 p-2"><p className="text-[10px] font-bold uppercase text-emerald-200">Video Game Guide Values</p><p className="mt-1 text-[9px] text-emerald-100/80">Loose, CIB, New, Graded, Box Only, and Manual Only are current PriceCharting guide values, not sold comps. If current market and sold comps are unavailable, the server-verified selected guide value may be used as a provisional fallback.</p><div className="mt-2 grid grid-cols-2 gap-2 text-[10px] sm:grid-cols-3 lg:grid-cols-6">{videoGameGuideRows.map(([label, value]) => <div key={label} className="rounded bg-gray-800/60 p-1.5 text-center"><p className="text-[8px] uppercase text-gray-500">{label}</p><p className="font-semibold text-green-400">{formatWholeDollar(value)}</p></div>)}</div>{data.guideAnchor && <p className="mt-1 text-[9px] text-emerald-100/70">Selected fallback anchor: {data.guideAnchor.sourceLabel} · {formatWholeDollar(data.guideAnchor.value)} · server verified</p>}</div>}
-          {hasPriceFields && !isVideoGame && <div className="grid grid-cols-3 gap-2 text-[10px]">
-            {priceEntries.slice(0, 6).map(([grade, value]) => (
-              <div key={grade} className="rounded bg-gray-800/60 p-1.5 text-center">
-                <p className="text-[8px] uppercase text-gray-500">{grade.replace(/_/g, ' ')}</p>
-                <p className="font-semibold text-green-400">{typeof value === 'number' ? formatWholeDollar(value) : String(value ?? 'N/A')}</p>
-              </div>
-            ))}
-          </div>}
-          {isVideoGame && !data?.guideAnchor && <p className="text-[9px] text-amber-200/90">{hasPriceFields ? 'PriceCharting game-price context only — it is not a completed sale and cannot enter Tradebilia valuation.' : 'PriceCharting identity context only — no condition-price, sales-volume, or historical-sale data was returned, and nothing can enter Tradebilia valuation.'}</p>}
-        </div>
-      )}
-      {isPokemonOrTcg && !cardData && !slugData && <p className="text-[10px] text-gray-500">For a compatible non-Pokémon TCG, add PriceCharting setSlug and cardSlug fields to item details.</p>}
-      {effectiveMoversData?.status === 'success' && movers.length > 0 && <details className="rounded border border-gray-700/30 bg-gray-950/40 p-2"><summary className="cursor-pointer text-[9px] text-gray-300">Cross-category market movers ({movers.length})</summary><div className="mt-2 space-y-1">{movers.slice(0, 5).map((mover: any, index: number) => <div key={`${mover.name}-${index}`} className="flex items-center justify-between gap-2 text-[9px]"><span className="min-w-0 truncate text-gray-400">{mover.name || 'Unnamed mover'}{mover.category ? ` · ${mover.category}` : ''}</span><span className="shrink-0 text-emerald-300">{mover.change != null ? formatWholeDollar(mover.change) : 'Change N/A'}</span></div>)}</div></details>}
-      {effectiveMoversData?.status === 'error' && <p className="text-[9px] text-gray-500">Market-mover context unavailable: {effectiveMoversData.message}</p>}
     </div>
   );
 }
@@ -2310,41 +1734,14 @@ function TheCardApiSection({ item, side, data, isLoading }: { item: SelectedItem
   </div>;
 }
 
-function ComcSection({ item, side, data, isLoading }: { item: SelectedItem; side: 'left' | 'right'; data: any; isLoading: boolean }) {
+function AuctionMarketData({ item, side, data, isLoading }: { item: SelectedItem; side: 'left' | 'right'; data: any; isLoading: boolean }) {
   const accentColor = side === 'left' ? 'text-cyan-300' : 'text-amber-300';
-  const query = data?.query ?? '';
-  const listings = Array.isArray(data?.listings) ? data.listings : [];
-  return (
-    <div className="rounded-xl border border-gray-700/40 bg-gray-900/40 p-3 space-y-2">
-      <div className="flex items-center justify-between"><p className={`text-[11px] font-bold uppercase ${accentColor}`}>🛍️ COMC Listings (via Parse.bot)</p>{isLoading && <Spinner className="w-3 h-3" />}</div>
-      <MarketplaceQueryBanner item={item} query={query} isLoading={isLoading} />
-      {data?.requestUrl && <p className="break-all rounded border border-gray-700/40 bg-gray-950/40 px-2 py-1 font-mono text-[9px] text-gray-400">Provider request: {data.requestUrl}</p>}
-      <p className="text-gray-400 text-[10px]">Active COMC asking-price inventory only. These records are context and are not submitted to the completed-sale analyzer because this API does not provide sales history.</p>
-      {data?.messages?.map((message: string, index: number) => <p key={index} className="rounded border border-cyan-800/40 bg-cyan-950/20 p-2 text-[10px] text-cyan-200">{message}</p>)}
-      {listings.length === 0 && !isLoading && <p className="text-gray-500 text-[10px]">No active COMC listings were returned for the structured query.</p>}
-      {listings.map((listing: any, index: number) => (
-        <div key={listing.url ?? index} className="rounded border border-gray-700/50 bg-gray-950/40 p-2 text-[10px] space-y-1">
-          <div className="flex items-start justify-between gap-2"><p className="font-semibold text-gray-200">{listing.title || listing.setDescription || 'COMC listing'}</p><span className="shrink-0 font-bold text-emerald-300">{listing.displayedPrice || (listing.price != null ? `$${listing.price}` : 'Price unavailable')}</span></div>
-          <p className="text-gray-500">{listing.setDescription || 'Set unavailable'}{listing.grader || listing.grade ? ` • ${listing.grader ?? ''} ${listing.grade ?? ''}` : ''}{listing.quantityAvailable != null ? ` • Qty ${listing.quantityAvailable}` : ''}</p>
-          <p className="text-violet-300">Analyzer: NO — active asking-price context only.</p>
-          {listing.url && <a href={listing.url} target="_blank" rel="noreferrer" className="text-cyan-300 underline">Open COMC listing</a>}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function ParseAuctionSection({ item, side, data, isLoading, source }: { item: SelectedItem; side: 'left' | 'right'; data: any; isLoading: boolean; source: 'lelands' | 'pristine_auction' | 'collect_auction' | 'sirius_sports_auctions' }) {
-  const accentColor = side === 'left' ? 'text-cyan-300' : 'text-amber-300';
-  const isLelands = source === 'lelands';
-  const isCollect = source === 'collect_auction';
-  const isSirius = source === 'sirius_sports_auctions';
-  const label = isLelands ? 'Parse.bot Lelands Auctions' : isCollect ? 'Parse.bot Collect Auctions' : isSirius ? 'Sirius Sports Auctions' : 'Parse.bot Pristine Auction';
+  const label = 'Sirius Sports Auctions';
   const sales = data?.sales ?? [];
   const context = data?.context ?? [];
   const rows = (items: any[], eligible: boolean) => <div className="max-h-56 space-y-1 overflow-y-auto">{items.map((sale: any, index: number) => <div key={`${sale.url || sale.title}-${sale.date}-${index}`} className="rounded border border-gray-700/25 bg-gray-950/25 p-2 text-[10px]"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><a href={sale.url || undefined} target="_blank" rel="noopener noreferrer" className="block truncate font-semibold text-blue-300 hover:underline">{sale.title || 'Untitled auction lot'}</a><p className="mt-0.5 text-[9px] text-gray-500">{[sale.auctionName, sale.category, sale.date || 'Date unavailable'].filter(Boolean).join(' · ')}</p></div><div className="shrink-0 text-right"><p className="font-semibold text-emerald-300">{sale.price != null ? formatCandidateDisplayPrice(sale) : 'Price unavailable'}</p><p className={`text-[8px] ${eligible ? 'text-emerald-400' : 'text-amber-300'}`}>{eligible ? 'Sold candidate — comparable gate required' : 'Context only — not admitted'}</p></div></div><p className="mt-1 text-[9px] text-gray-400">{[sale.grader && sale.grade ? `${sale.grader} ${sale.grade}` : null, sale.priceBasis, sale.identityMatched ? 'Identity matched' : 'Identity review failed'].filter(Boolean).join(' · ')}</p>{!eligible && sale.exclusionReason && <p className="mt-1 text-[9px] text-amber-200">Exclusion reason: {sale.exclusionReason}</p>}<TestAiCandidateStatus listing={sale} /><AnalyzerUseLine eligible={eligible} reason={eligible ? 'explicit sold status and price passed the archive gate; final identity and comparable gates still apply.' : 'the record was not admitted as a completed, identity-compatible sale.'} /><p className="mt-1 text-[8px] text-gray-500">{sale.priceSemantics}</p><details className="mt-1"><summary className="cursor-pointer text-[9px] text-sky-200">All returned lot fields</summary><pre className="mt-1 max-h-44 overflow-auto whitespace-pre-wrap break-words rounded bg-gray-900/70 p-1.5 text-[8px] text-gray-400">{JSON.stringify(sale.raw ?? sale, null, 2)}</pre></details></div>)}</div>;
-  if (!['sports_cards', 'autographs'].includes(item.category) || ((source === 'pristine_auction' || source === 'collect_auction' || source === 'sirius_sports_auctions') && item.category !== 'sports_cards')) return <div className="rounded-lg border border-dashed border-gray-700/40 bg-gray-800/30 p-3 space-y-2"><p className={`text-[11px] font-bold uppercase ${accentColor}`}>{isLelands ? '🏟️' : isCollect ? '🧢' : isSirius ? '⚾' : '🏆'} {label}</p><p className="text-[10px] text-gray-500">This read-only sandbox source is not applicable to the selected category.</p></div>;
-  return <div className="rounded-lg border border-gray-700/20 bg-gray-800/30 p-3 space-y-3"><div className="flex items-center justify-between gap-2"><p className={`text-[11px] font-bold uppercase ${accentColor}`}>{isLelands ? '🏟️' : isCollect ? '🧢' : isSirius ? '⚾' : '🏆'} {label}</p>{isLoading && <Spinner className="h-3 w-3" />}</div><MarketplaceQueryBanner item={item} query={data?.query} isLoading={isLoading} /><p className="text-[10px] text-gray-500">Read-only auction archive. Search results only discover candidates; detail-level explicit sold status, dated evidence, identity/grade compatibility, duplicate checks, and visual review are required before any record can influence the sandbox valuation. Premium-inclusive and hammer prices are kept source-attributed.</p>{data?.messages?.map((message: string) => <p key={message} className="rounded border border-sky-700/30 bg-sky-950/25 p-2 text-[10px] text-sky-100">{message}</p>)}{data?.visualFilter?.note && <p className="rounded border border-cyan-700/30 bg-cyan-950/25 p-2 text-[10px] text-cyan-100">{data.visualFilter.note}</p>}<MarketplaceVisualReview data={data} targetImageUrl={item.primaryPhotoUrl} sourceLabel={label} />{sales.length > 0 && <div><p className="mb-1 text-[10px] font-semibold uppercase text-emerald-300">Explicit sold detail records — candidate review</p>{rows(sales, true)}</div>}{context.length > 0 && <div><p className="mb-1 text-[10px] font-semibold uppercase text-amber-300">Ended, unsold, ambiguous, or identity-mismatched records — context only</p>{rows(context, false)}</div>}{!sales.length && !context.length && data?.status === 'success' && <p className="text-[10px] text-gray-500">No auction records were returned for this bounded query.</p>}<details className="rounded border border-gray-700/30 bg-gray-950/40 p-2"><summary className="cursor-pointer text-[10px] font-semibold text-gray-300">Full provider payload — all returned fields</summary><pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words text-[9px] text-gray-400">{JSON.stringify(data?.raw, null, 2)}</pre></details></div>;
+  if (item.category !== 'sports_cards') return <div className="rounded-lg border border-dashed border-gray-700/40 bg-gray-800/30 p-3 space-y-2"><p className={`text-[11px] font-bold uppercase ${accentColor}`}>⚾ {label}</p><p className="text-[10px] text-gray-500">This read-only sandbox source is not applicable to the selected category.</p></div>;
+  return <div className="rounded-lg border border-gray-700/20 bg-gray-800/30 p-3 space-y-3"><div className="flex items-center justify-between gap-2"><p className={`text-[11px] font-bold uppercase ${accentColor}`}>⚾ {label}</p>{isLoading && <Spinner className="h-3 w-3" />}</div><MarketplaceQueryBanner item={item} query={data?.query} isLoading={isLoading} /><p className="text-[10px] text-gray-500">Read-only auction archive. Search results only discover candidates; detail-level explicit sold status, dated evidence, identity/grade compatibility, duplicate checks, and visual review are required before any record can influence the sandbox valuation. Premium-inclusive and hammer prices are kept source-attributed.</p>{data?.messages?.map((message: string) => <p key={message} className="rounded border border-sky-700/30 bg-sky-950/25 p-2 text-[10px] text-sky-100">{message}</p>)}{data?.visualFilter?.note && <p className="rounded border border-cyan-700/30 bg-cyan-950/25 p-2 text-[10px] text-cyan-100">{data.visualFilter.note}</p>}<MarketplaceVisualReview data={data} targetImageUrl={item.primaryPhotoUrl} sourceLabel={label} />{sales.length > 0 && <div><p className="mb-1 text-[10px] font-semibold uppercase text-emerald-300">Explicit sold detail records — candidate review</p>{rows(sales, true)}</div>}{context.length > 0 && <div><p className="mb-1 text-[10px] font-semibold uppercase text-amber-300">Ended, unsold, ambiguous, or identity-mismatched records — context only</p>{rows(context, false)}</div>}{!sales.length && !context.length && data?.status === 'success' && <p className="text-[10px] text-gray-500">No auction records were returned for this bounded query.</p>}<details className="rounded border border-gray-700/30 bg-gray-950/40 p-2"><summary className="cursor-pointer text-[10px] font-semibold text-gray-300">Full provider payload — all returned fields</summary><pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words text-[9px] text-gray-400">{JSON.stringify(data?.raw, null, 2)}</pre></details></div>;
 }
 
 function CardsightAiSection({ item, side, data, isLoading }: { item: SelectedItem; side: 'left' | 'right'; data: any; isLoading: boolean }) {
@@ -2414,40 +1811,6 @@ function CardsightAiSection({ item, side, data, isLoading }: { item: SelectedIte
     {selected && !completedAuctions.length && !askingPrices.length && !contextPricing.length && !activeListings.length && <p className="text-[10px] text-gray-500">The exact provider partition returned no price or active-market records within the bounded request window.</p>}
     {data?.diagnostics && <p className="text-[9px] text-gray-500">Bounded lookup: up to {data.diagnostics.pricingLimit} historical records, {data.diagnostics.pricingPeriods ?? 12} monthly pricing periods, and {data.diagnostics.marketplaceLimit} active records per provider response. HTTP: pricing {data.diagnostics.pricingStatus ?? 'n/a'} · time series {data.diagnostics.pricingTimeseriesStatus ?? 'n/a'} · marketplace {data.diagnostics.marketplaceStatus ?? 'n/a'} · population {data.diagnostics.populationStatus ?? 'n/a'}.</p>}
     <details className="rounded border border-gray-700/30 bg-gray-950/40 p-2"><summary className="cursor-pointer text-[10px] font-semibold text-gray-300">Full provider payload — all returned fields</summary><pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words text-[9px] text-gray-400">{JSON.stringify(data?.raw, null, 2)}</pre></details>
-  </div>;
-}
-
-function OneThirtyPointSection({ item, side }: { item: SelectedItem; side: 'left' | 'right' }) {
-  const accentColor = side === 'left' ? 'text-cyan-300' : 'text-amber-300';
-  const { data, isLoading } = trpc.testAI.get130PointData.useQuery(
-    { query: item.title, title: item.title, category: item.category, grade: item.grade, condition: item.condition, certificationCompany: item.certificationCompany ?? '', itemType: item.itemType, itemDetails: item.itemDetails, imageUrl: item.primaryPhotoUrl },
-    { enabled: !!item.title },
-  );
-  const items = data?.data?.items ?? [];
-  const recentSales = items.filter((sale: any) => sale.recency === 'recent');
-  const historicalSales = items.filter((sale: any) => sale.recency === 'historical');
-  const undatedSales = items.filter((sale: any) => sale.recency === 'undated');
-  const SaleRows = ({ sales }: { sales: any[] }) => <div className="max-h-48 space-y-1 overflow-y-auto">{sales.map((sale: any) => (
-    <div key={sale.id || `${sale.title}-${sale.date}`} className="flex items-center justify-between gap-2 border-b border-gray-700/20 py-1 last:border-0">
-      <div className="min-w-0"><a href={sale.url || undefined} target="_blank" rel="noopener noreferrer" className="block truncate text-[10px] text-blue-400 hover:underline">{sale.title}</a><p className="text-[9px] text-gray-500">{[sale.marketplace, sale.saleType, sale.date || 'Date unavailable'].filter(Boolean).join(' · ')}</p><TestAiCandidateStatus listing={sale} /><AnalyzerUseLine eligible={sale.recency === 'recent' && Boolean(sale.date) && sale.price != null} reason={sale.recency === 'recent' ? 'recent dated sale candidate; final identity, grade, duplicate, and comparable gates still apply.' : 'historical or undated data is retained for context and cannot directly establish current valuation.'} /></div>
-      <p className="shrink-0 text-[11px] font-semibold text-green-400">{sale.price != null ? formatCandidateDisplayPrice(sale) : 'Price N/A'}</p>
-    </div>
-  ))}</div>;
-
-  return <div className="bg-gray-800/30 rounded-lg p-3 border border-gray-700/20 space-y-3">
-    <div className="flex items-center justify-between"><p className={`text-[11px] font-bold uppercase ${accentColor}`}>🧩 130point Sales (via Parse.bot)</p>{isLoading && <Spinner className="w-3 h-3" />}</div>
-    <MarketplaceQueryBanner item={item} query={data?.query} isLoading={isLoading} />
-    <p className="text-gray-500 text-[10px]">Read-only completed sales. No current average or valuation is calculated; confirm the exact variant and grade before using a record as a comparable.</p>
-    {data?.status === 'success' && data.visualFilter?.note && <p className="rounded border border-cyan-700/30 bg-cyan-950/30 p-2 text-[10px] text-cyan-200">{data.visualFilter.note}</p>}
-    {data?.status === 'error' && <p className="rounded border border-red-700/30 bg-red-900/20 p-2 text-[10px] text-red-400">{data.message}</p>}
-    {data?.status === 'success' && data.data && <div className="space-y-3">
-      <MarketplaceVisualReview data={data} targetImageUrl={item.primaryPhotoUrl} sourceLabel="130point sales" />
-      <p className="text-[10px] text-gray-500">{data.data.itemsReturned} shown of {data.data.totalFound} matching sales</p>
-      {recentSales.length > 0 && <div><p className="mb-1 text-[10px] font-semibold uppercase text-emerald-300">Recent comparable sales · last 12 months</p><SaleRows sales={recentSales} /></div>}
-      {historicalSales.length > 0 && <div><p className="mb-1 text-[10px] font-semibold uppercase text-amber-300">Historical context · older than 12 months</p><SaleRows sales={historicalSales} /></div>}
-      {undatedSales.length > 0 && <div><p className="mb-1 text-[10px] font-semibold uppercase text-gray-400">Undated records · research only</p><SaleRows sales={undatedSales} /></div>}
-      {!items.length && <p className="text-[10px] text-gray-500">No completed 130point sales were returned for this query.</p>}
-    </div>}
   </div>;
 }
 
@@ -2762,26 +2125,6 @@ function NumistaSection({ item, side }: { item: SelectedItem; side: 'left' | 'ri
   </div>;
 }
 
-function PwccSection({ item, side }: { item: SelectedItem; side: 'left' | 'right' }) {
-  const accentColor = side === 'left' ? 'text-cyan-300' : 'text-amber-300';
-  const { data, isLoading } = trpc.testAI.getPwccSales.useQuery({ query: item.title, title: item.title, category: item.category, grade: item.grade, certificationCompany: item.certificationCompany ?? item.gradingCompany ?? '', itemType: item.itemType, itemDetails: item.itemDetails, imageUrl: item.primaryPhotoUrl }, { enabled: !!item.title });
-  const sales = data?.data?.items ?? [];
-  const buckets = [
-    ['Recent comparable sales · last 12 months', sales.filter((sale: any) => sale.recency === 'recent'), 'text-emerald-300'],
-    ['Historical context · older than 12 months', sales.filter((sale: any) => sale.recency === 'historical'), 'text-amber-300'],
-    ['Undated records · research only', sales.filter((sale: any) => sale.recency === 'undated'), 'text-gray-400'],
-  ] as const;
-  return <div className="bg-gray-800/30 rounded-lg p-3 border border-gray-700/20 space-y-3">
-    <div className="flex items-center justify-between"><p className={`text-[11px] font-bold uppercase ${accentColor}`}>🧩 PWCC / Fanatics Collect</p>{isLoading && <Spinner className="w-3 h-3" />}</div>
-    <MarketplaceQueryBanner item={item} query={data?.query} isLoading={isLoading} />
-    <p className="text-gray-500 text-[10px]">Read-only Parse.bot sold listings. No current average or valuation is calculated; verify exact card, grade, and certification before comparing.</p>
-    {data && 'visualFilter' in data && data.visualFilter?.note && <p className="rounded border border-cyan-700/30 bg-cyan-950/30 p-2 text-[10px] text-cyan-200">{data.visualFilter.note}</p>}
-    <MarketplaceVisualReview data={data} targetImageUrl={item.primaryPhotoUrl} sourceLabel="PWCC / Fanatics Collect sales" />
-    {data?.status === 'error' && <p className="rounded border border-red-700/30 bg-red-900/20 p-2 text-[10px] text-red-400">{data.message}</p>}
-    {data?.status === 'success' && <div className="space-y-3">{buckets.map(([label, bucket, color]) => bucket.length > 0 && <div key={label}><p className={`mb-1 text-[10px] font-semibold uppercase ${color}`}>{label}</p>{bucket.map((sale: any) => <div key={sale.id || sale.title} className="flex items-center justify-between gap-2 border-b border-gray-700/20 py-1 last:border-0"><div className="min-w-0"><a href={sale.url || undefined} target="_blank" rel="noopener noreferrer" className="block truncate text-[10px] text-blue-400 hover:underline">{sale.title}</a><p className="text-[9px] text-gray-500">{[sale.marketplace, sale.grade ? `${sale.certificationCompany || ''} ${formatGrade(sale.grade)}`.trim() : null, sale.date || 'Date unavailable'].filter(Boolean).join(' · ')}</p><TestAiCandidateStatus listing={sale} /><AnalyzerUseLine eligible={sale.recency === 'recent' && sale.price != null && Boolean(sale.date)} reason={sale.recency === 'recent' ? 'recent dated sale candidate; final identity, grade, duplicate, and comparable gates still apply.' : 'historical or undated data is retained for context and cannot directly establish current valuation.'} /></div><p className="shrink-0 text-[11px] font-semibold text-green-400">{sale.price != null ? formatCandidateDisplayPrice(sale) : 'Price N/A'}</p></div>)}</div>)}{!sales.length && <p className="text-[10px] text-gray-500">No sold PWCC / Fanatics Collect listings were returned for this query.</p>}</div>}
-  </div>;
-}
-
 function testAiDetails(item: SelectedItem): Record<string, any> {
   if (!item.itemDetails) return {};
   try {
@@ -2790,14 +2133,6 @@ function testAiDetails(item: SelectedItem): Record<string, any> {
   } catch {
     return {};
   }
-}
-
-function buildPriceChartingCoinInput(item: SelectedItem, valuationTarget: SelectedItem = item) {
-  return buildCoinGuideLookupInput(item, valuationTarget);
-}
-
-function isPriceChartingCoinSearchReady(input: ReturnType<typeof buildPriceChartingCoinInput>): boolean {
-  return /^(?:17|18|19|20)\d{2}$/.test(input.year) && Boolean(input.variety);
 }
 
 function evidenceStatus(data: any): 'success' | 'partial' | 'not_found' | 'error' | 'idle' {
@@ -2864,7 +2199,7 @@ function factualFields(data: any, source: 'tcgdex' | 'rawg' | 'igdb' | 'wikidata
   };
 }
 
-function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, ebayData, soldCompsData, mercariSoldCompsData, hipstampData, pokemonPriceTrackerData, theCardApiData, cardsightAiData, lelandsData, pristineAuctionData, collectAuctionData, siriusSportsAuctionData, comicConnectData, pcgsAuctionData, oneThirtyPointData, specialistObservations, extraReviewPackets = {}, sourcePending = {}, onSummaryChange, children }: {
+function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, ebayData, soldCompsData, mercariSoldCompsData, hipstampData, pokemonPriceTrackerData, theCardApiData, cardsightAiData, siriusSportsAuctionData, comicConnectData, pcgsAuctionData, specialistObservations, extraReviewPackets = {}, sourcePending = {}, onSummaryChange, children }: {
   item: SelectedItem;
   marketItem: SelectedItem;
   side: 'left' | 'right';
@@ -2876,13 +2211,9 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
   pokemonPriceTrackerData: any;
   theCardApiData: any;
   cardsightAiData: any;
-  lelandsData: any;
-  pristineAuctionData: any;
-  collectAuctionData: any;
   siriusSportsAuctionData: any;
   comicConnectData: any;
   pcgsAuctionData: any;
-  oneThirtyPointData: any;
   specialistObservations?: EvidenceSourceObservation[];
   extraReviewPackets?: Record<string, any>;
   sourcePending?: Record<string, boolean>;
@@ -2904,19 +2235,6 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
       platform: details.platform || details.console || details.system || undefined,
     };
   }, [details, item.title]);
-  const priceChartingCoinQueryInput = useMemo(() => buildPriceChartingCoinInput(item, marketItem), [item, marketItem]);
-  const hasPriceChartingCoinQueryInput = isPriceChartingCoinSearchReady(priceChartingCoinQueryInput);
-  const priceChartingVideoGameUpc = useMemo(() => getPriceChartingVideoGameUpc(item), [item]);
-  const videoGameGuideTarget = useMemo(() => guideTargetInput(marketItem), [marketItem]);
-  const priceChartingVideoGameSearchInput = useMemo(() => buildPriceChartingVideoGameSearchInput(item.itemDetails, item.title), [item.itemDetails, item.title]);
-  const canSearchPriceChartingVideoGames = item.category === 'video_games'
-    && !priceChartingVideoGameUpc
-    && priceChartingVideoGameSearchInput.query.length >= 2
-    && Boolean(priceChartingVideoGameSearchInput.platform);
-  const priceChartingSlugInput = useMemo(() => ({
-    setSlug: String(details.setSlug ?? details.cardSetSlug ?? details.priceChartingSetSlug ?? 'unavailable').trim(),
-    cardSlug: String(details.cardSlug ?? details.priceChartingCardSlug ?? 'unavailable').trim(),
-  }), [details]);
   const sportsUnopenedSearchCriteria = useMemo(() => {
     const normalizedItemType = String(item.itemType ?? '').trim().toLowerCase().replace(/[ -]+/g, '_');
     const isUnopenedProduct = item.category === 'sports_cards' && (normalizedItemType === 'unopened_product' || details.productName || details.productFormat);
@@ -2949,15 +2267,6 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
   const catalogGameInput = useMemo(() => ({ title: gameInput.title }), [gameInput.title]);
   const rawgQuery = trpc.testAI.getRawgGameMetadata.useQuery(catalogGameInput, { enabled: enabledSources.has('rawg') && item.category === 'video_games' && catalogGameInput.title.length >= 2 });
   const igdbQuery = trpc.testAI.getIgdbGameMetadata.useQuery(catalogGameInput, { enabled: enabledSources.has('igdb') && item.category === 'video_games' && catalogGameInput.title.length >= 2 });
-  const priceChartingQuery = trpc.testAI.getPriceChartingData.useQuery({ query: item.title }, { enabled: enabledSources.has('pricecharting') && item.category === 'pokemon' && !!item.title });
-  const priceChartingCoinQuery = trpc.testAI.getPriceChartingCoinData.useQuery(priceChartingCoinQueryInput, { enabled: enabledSources.has('pricecharting') && item.category === 'coins' && hasPriceChartingCoinQueryInput, retry: false, staleTime: 0, refetchOnMount: 'always' });
-  const priceChartingVideoGameQuery = trpc.testAI.getPriceChartingVideoGameData.useQuery(priceChartingVideoGameUpc ? { upc: priceChartingVideoGameUpc, guideTarget: videoGameGuideTarget } : skipToken, { enabled: enabledSources.has('pricecharting') && item.category === 'video_games' && Boolean(priceChartingVideoGameUpc) });
-  const priceChartingVideoGameCandidateQuery = trpc.testAI.searchPriceChartingVideoGames.useQuery(
-    canSearchPriceChartingVideoGames ? { ...priceChartingVideoGameSearchInput, guideTarget: videoGameGuideTarget } : skipToken,
-    { enabled: enabledSources.has('pricecharting') && canSearchPriceChartingVideoGames, retry: false, staleTime: 0, refetchOnMount: 'always' },
-  );
-  const priceChartingSlugQuery = trpc.testAI.getPriceChartingCardDetail.useQuery(priceChartingSlugInput, { enabled: enabledSources.has('pricecharting') && item.category === 'pokemon' && priceChartingSlugInput.setSlug !== 'unavailable' && priceChartingSlugInput.cardSlug !== 'unavailable' });
-  const priceChartingMoversQuery = trpc.testAI.getPriceChartingBigMovers.useQuery(undefined, { enabled: enabledSources.has('pricecharting') });
   const [selectedDiscogsReleaseId, setSelectedDiscogsReleaseId] = useState<number | null>(null);
   const discogsQuery = trpc.testAI.getDiscogsReleases.useQuery({
     releaseTitle: discogsSearchCriteria.releaseTitle || 'unavailable',
@@ -2968,32 +2277,16 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
   const numistaSupported = item.category === 'coins' && !isCoinSetTarget(item.category, item.itemType);
   const numistaQuery = trpc.testAI.getNumistaCoinData.useQuery({ ...guideTargetInput(marketItem), imageUrl: item.primaryPhotoUrl ?? undefined }, { enabled: enabledSources.has('numista') && numistaSupported && !!item.title, retry: false });
   const wikidataQueryResult = trpc.testAI.getWikidataMetadata.useQuery({ query: wikidataQuery, category: wikidataCategory }, { enabled: enabledSources.has('wikidata') && (item.category === 'movies' || item.category === 'autographs') && !!wikidataQuery });
-  const psaQuery = trpc.testAI.getPSAData.useQuery({ certNumber }, { enabled: enabledSources.has('psa') && !!certNumber });
-  const bgsQuery = trpc.testAI.getBeckettData.useQuery({ certNumber }, { enabled: enabledSources.has('bgs') && !!certNumber });
-  const sgcQuery = trpc.testAI.getSgcData.useQuery({ certNumber }, { enabled: enabledSources.has('sgc') && !!certNumber });
-  const cgcQuery = trpc.testAI.getCgcComicsData.useQuery({ certNumber }, { enabled: enabledSources.has('cgc') && item.category === 'comics' && isCgcCompany(item.gradingCompany) && !!certNumber });
   const pcgsQuery = trpc.testAI.getPcgsData.useQuery({ certNumber }, { enabled: enabledSources.has('pcgs') && item.gradingCompany === 'PCGS' && !!certNumber });
   const comicBookRealmQuery = trpc.testAI.getSpecialistMarketplaceData.useQuery({ sourceId: 'comic_book_realm', title: item.title, category: item.category, grade: item.grade ?? undefined, condition: item.condition ?? undefined, certificationCompany: item.certificationCompany ?? item.gradingCompany ?? undefined, itemDetails: item.itemDetails ?? undefined, sourceUrl: undefined, visualReviewVersion: VISUAL_DECISION_CONTRACT_VERSION }, { enabled: enabledSources.has('comic_book_realm') && item.category === 'comics' && !!item.title, retry: false });
-  const pwccQuery = trpc.testAI.getPwccSales.useQuery({ query: marketItem.title, title: marketItem.title, category: marketItem.category, grade: marketItem.grade, certificationCompany: marketItem.certificationCompany ?? marketItem.gradingCompany ?? '', itemType: marketItem.itemType, itemDetails: marketItem.itemDetails, imageUrl: marketItem.primaryPhotoUrl }, { enabled: enabledSources.has('pwcc') && !!marketItem.title });
-  const pwccEvidenceData = useSourceOutcomeData(pwccQuery).data;
   const comicBookRealmEvidenceData = useSourceOutcomeData(comicBookRealmQuery).data;
   const tcgdexEvidenceData = useSourceOutcomeData(tcgdexQuery).data;
-  const priceChartingEvidenceData = useSourceOutcomeData(priceChartingQuery).data;
-  const priceChartingCoinEvidenceData = useSourceOutcomeData(priceChartingCoinQuery, !hasPriceChartingCoinQueryInput ? 'Coin year and variety prerequisites are not supplied.' : undefined).data;
-  const priceChartingVideoGameEvidenceData = useSourceOutcomeData(priceChartingVideoGameQuery).data;
-  const priceChartingVideoGameCandidateEvidenceData = useSourceOutcomeData(priceChartingVideoGameCandidateQuery).data;
-  const priceChartingSlugEvidenceData = useSourceOutcomeData(priceChartingSlugQuery).data;
-  const priceChartingMoversEvidenceData = useSourceOutcomeData(priceChartingMoversQuery).data;
   const discogsEvidenceData = useSourceOutcomeData(discogsQuery).data;
   const rawgEvidenceData = useSourceOutcomeData(rawgQuery).data;
   const igdbEvidenceData = useSourceOutcomeData(igdbQuery).data;
   const smithsonianEvidenceData = useSourceOutcomeData(smithsonianQuery).data;
   const numistaEvidenceData = useSourceOutcomeData(numistaQuery, item.category !== 'coins' ? 'The current guide lookup supports Coins only.' : isCoinSetTarget(item.category, item.itemType) ? 'Numista supports single coins only; Coin Set targets are excluded.' : undefined).data;
   const wikidataEvidenceData = useSourceOutcomeData(wikidataQueryResult).data;
-  const cgcEvidenceData = useSourceOutcomeData(cgcQuery).data;
-  const psaEvidenceData = useSourceOutcomeData(psaQuery).data;
-  const bgsEvidenceData = useSourceOutcomeData(bgsQuery).data;
-  const sgcEvidenceData = useSourceOutcomeData(sgcQuery).data;
   const pcgsEvidenceData = useSourceOutcomeData(pcgsQuery).data;
   const discogsCandidates = useMemo(() => discogsQuery.data?.data?.results ?? [], [discogsQuery.data]);
 
@@ -3022,28 +2315,19 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
 
   const summary = useMemo(() => {
     const observations: EvidenceSourceObservation[] = [];
-    const priceChartingEvidence = item.category === 'coins' ? priceChartingCoinEvidenceData
-      : item.category === 'video_games' ? priceChartingVideoGameUpc ? priceChartingVideoGameEvidenceData : priceChartingVideoGameCandidateEvidenceData
-      : priceChartingEvidenceData ?? priceChartingSlugEvidenceData;
     const sourcePackets: Record<string, any> = {
       ebay_active: ebayData, hipstamp: hipstampData,
       pokemon_price_tracker: pokemonPriceTrackerData, the_card_api: theCardApiData, cardsight_ai: cardsightAiData,
-      lelands: lelandsData, pristine_auction: pristineAuctionData, collect_auction: collectAuctionData,
+
       sirius_sports_auctions: siriusSportsAuctionData, sold_comps: soldCompsData, mercari_sold_comps: mercariSoldCompsData,
-      one_thirty_point: oneThirtyPointData, pwcc: pwccEvidenceData, comic_book_realm: comicBookRealmEvidenceData,
-      comicconnect: comicConnectData, tcgdex: tcgdexEvidenceData, pricecharting: priceChartingEvidence,
+      comic_book_realm: comicBookRealmEvidenceData,
+      comicconnect: comicConnectData, tcgdex: tcgdexEvidenceData,
       discogs: discogsEvidenceData, rawg: rawgEvidenceData, igdb: igdbEvidenceData, smithsonian: smithsonianEvidenceData,
-      numista: numistaEvidenceData, wikidata: wikidataEvidenceData, cgc: cgcEvidenceData, psa: psaEvidenceData,
-      bgs: bgsEvidenceData, sgc: sgcEvidenceData, pcgs: pcgsEvidenceData, pcgs_auction_results: pcgsAuctionData,
+      numista: numistaEvidenceData, wikidata: wikidataEvidenceData,
+      pcgs: pcgsEvidenceData, pcgs_auction_results: pcgsAuctionData,
     };
     const add = (observation: EvidenceSourceObservation) => {
-      const lifecycle = observation.id === 'pricecharting' ? {
-        isFetching: item.category === 'coins' ? priceChartingCoinQuery.isFetching
-          : item.category === 'video_games' ? priceChartingVideoGameUpc ? priceChartingVideoGameQuery.isFetching : priceChartingVideoGameCandidateQuery.isFetching
-          : priceChartingQuery.isFetching || priceChartingSlugQuery.isFetching,
-        notSearchedReason: item.category === 'coins' && !hasPriceChartingCoinQueryInput ? 'Coin year and variety prerequisites are not supplied.'
-          : item.category === 'video_games' && !priceChartingVideoGameUpc && !canSearchPriceChartingVideoGames ? 'A UPC or title-and-platform identity is required.' : undefined,
-      } : observation.id === 'numista' ? { isFetching: numistaQuery.isFetching,
+      const lifecycle = observation.id === 'numista' ? { isFetching: numistaQuery.isFetching,
         notSearchedReason: item.category !== 'coins' ? 'The current guide lookup supports Coins only.' : isCoinSetTarget(item.category, item.itemType) ? 'Numista supports single coins only; Coin Set targets are excluded.' : !item.title ? 'A title is required.' : undefined,
       } : undefined;
       observations.push({ ...observation, message: evidenceMessage(sourcePackets[observation.id], observation.message, lifecycle) });
@@ -3097,7 +2381,7 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
         message: cardsightAiData?.messages?.join(' ') ?? null,
       });
     }
-    for (const source of [{ id: 'lelands', label: 'Lelands Auctions', data: lelandsData }, { id: 'pristine_auction', label: 'Pristine Auction', data: pristineAuctionData }, { id: 'collect_auction', label: 'Collect Auctions', data: collectAuctionData }, { id: 'sirius_sports_auctions', label: 'Sirius Sports Auctions', data: siriusSportsAuctionData }] as const) {
+    for (const source of [{ id: 'sirius_sports_auctions', label: 'Sirius Sports Auctions', data: siriusSportsAuctionData }] as const) {
       if (!enabledSources.has(source.id)) continue;
       const sales = source.data?.sales ?? [];
       const context = source.data?.context ?? [];
@@ -3220,41 +2504,6 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
         message: [sourceEvidenceMessage(mercariSoldCompsData), `${counts.requestedMode === 'active' ? 'Active' : 'Sold'} mode requested; ${eligible.length} server-issued, image-confirmed Mercari reported sold-price comps are source eligible under the date exception. Sale date: Unknown; no recent-sale guarantee. Legacy and unqualified rows remain context/review only. Final server verification and valuation-use decisions apply.`].filter(Boolean).join(' '),
       });
     }
-    if (enabledSources.has('one_thirty_point')) {
-      const sales = oneThirtyPointData?.data?.items ?? [];
-      const recentCompletedCount = sales.filter((sale: any) => sale.recency === 'recent').length;
-      const analyzerSubmitted = visualReviewAcceptedRecords(
-        sales.filter((sale: any) => Number(sale.price ?? sale.finalPrice) > 0),
-        oneThirtyPointData,
-      );
-      add({
-        id: 'one_thirty_point',
-        label: '130point',
-        kind: recentCompletedCount > 0 ? 'market_completed' : 'market_historical',
-        role: recentCompletedCount > 0 ? 'valuation_candidate' : 'historical_context',
-        status: evidenceStatus(oneThirtyPointData),
-        market: {
-          returnedRecordCount: sales.length,
-          completedSaleCount: recentCompletedCount,
-          analyzerSubmittedSaleCount: analyzerSubmitted.length,
-          analyzerSubmittedPrices: analyzerSubmitted.map((sale: any) => Number(sale.price ?? sale.finalPrice)).filter((price: number) => Number.isFinite(price) && price > 0),
-          analyzerRecords: analyzerSubmitted.map((sale: any, index: number) => toAnalyzerRecord(sale, index, sale.recency === 'historical' ? 'historical_trend' : 'current_value')),
-          currentValueSaleCount: analyzerSubmitted.filter((sale: any) => sale.recency === 'recent').length,
-          historicalTrendSaleCount: analyzerSubmitted.filter((sale: any) => sale.recency === 'historical').length,
-          historicalSaleCount: sales.filter((sale: any) => sale.recency === 'historical').length,
-          undatedSaleCount: sales.filter((sale: any) => sale.recency === 'undated').length,
-        },
-        message: oneThirtyPointData?.message ?? null,
-      });
-    }
-    if (enabledSources.has('pwcc')) {
-      const sales = pwccEvidenceData?.data?.items ?? [];
-      const analyzerSubmitted = visualReviewAcceptedRecords(
-        sales.filter((sale: any) => Number(sale.price ?? sale.finalPrice) > 0),
-        pwccEvidenceData,
-      );
-      add({ id: 'pwcc', label: 'PWCC / Fanatics Collect', kind: 'market_historical', status: evidenceStatus(pwccEvidenceData), market: { returnedRecordCount: sales.length, recentSaleCount: sales.filter((sale: any) => sale.recency === 'recent').length, historicalSaleCount: sales.filter((sale: any) => sale.recency === 'historical').length, undatedSaleCount: sales.filter((sale: any) => sale.recency === 'undated').length, analyzerSubmittedSaleCount: analyzerSubmitted.length, analyzerSubmittedPrices: analyzerSubmitted.map((sale: any) => Number(sale.price ?? sale.finalPrice)).filter((price: number) => Number.isFinite(price) && price > 0), analyzerRecords: analyzerSubmitted.map((sale: any, index: number) => toAnalyzerRecord(sale, index, sale.recency === 'historical' ? 'historical_trend' : 'current_value')) }, message: pwccEvidenceData?.message ?? null });
-    }
     if (enabledSources.has('comic_book_realm')) {
       const guideRows = comicBookRealmEvidenceData?.guideRows ?? [];
       const exactGrade = guideRows.find((row: any) => String(row.grade) === String(item.grade)) ?? guideRows.find((row: any) => Number(row.grade) === Number(item.grade));
@@ -3277,46 +2526,6 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
       add({ id: 'comicconnect', label: 'ComicConnect Sold Archive', kind: completed.length ? 'market_completed' : 'market_historical', role: submitted.length ? 'valuation_candidate' : 'historical_context', status: evidenceStatus(comicConnectData), market: { returnedRecordCount: records.length, completedSaleCount: completed.length, analyzerSubmittedSaleCount: submitted.length, analyzerSubmittedPrices: submitted.map((record: any) => Number(record.price)).filter((price: number) => Number.isFinite(price) && price > 0), analyzerRecords: submitted.map((record: any, index: number) => toAnalyzerRecord(record, index, record.timeWindow === 'current_12_months' ? 'current_value' : 'historical_trend')), currentValueSaleCount: submitted.filter((record: any) => record.timeWindow === 'current_12_months').length, historicalTrendSaleCount: submitted.filter((record: any) => record.timeWindow !== 'current_12_months').length, currentValuePrices: submitted.filter((record: any) => record.timeWindow === 'current_12_months').map((record: any) => Number(record.price)), historicalTrendPrices: submitted.filter((record: any) => record.timeWindow !== 'current_12_months').map((record: any) => Number(record.price)) }, message: comicConnectData?.messages?.join(' ') ?? null });
     }
     if (enabledSources.has('tcgdex')) add({ id: 'tcgdex', label: 'TCGdex', kind: 'reference', status: evidenceStatus(tcgdexEvidenceData), fields: factualFields(tcgdexEvidenceData, 'tcgdex'), message: tcgdexEvidenceData?.message ?? null });
-    if (enabledSources.has('pricecharting')) {
-      const automaticPriceChartingGameCandidate = !priceChartingVideoGameCandidateEvidenceData?.data?.selectionRequired
-        ? priceChartingVideoGameCandidateEvidenceData?.data?.compatibleCandidates?.[0] ?? null
-        : null;
-      const priceData = priceChartingEvidence;
-      const marketMoverCount = priceChartingMoversEvidenceData?.data?.movers?.length ?? 0;
-      const candidateDetail = priceChartingVideoGameCandidateEvidenceData?.data?.detail ?? {};
-      const priceFields = (item.category === 'video_games'
-        ? { ...(automaticPriceChartingGameCandidate ?? {}), ...candidateDetail }
-        : (priceData?.data ?? {})) as Record<string, any>;
-      const priceChartingCoinGuide = item.category === 'coins'
-        ? selectExactPriceChartingCoinGuide({ category: item.category, grade: item.grade, prices: priceFields.prices })
-        : (item.category === 'video_games' ? (priceChartingVideoGameCandidateEvidenceData as any)?.guideAnchor ?? null : null);
-      const priceChartingVideoGameGuide = item.category === 'video_games' ? (priceChartingVideoGameCandidateEvidenceData as any)?.guideAnchor ?? null : null;
-      const videoGameCandidateCount = item.category === 'video_games' ? priceChartingVideoGameCandidateEvidenceData?.data?.compatibleCandidates?.length ?? 0 : 0;
-      add({
-        id: 'pricecharting',
-        label: 'PriceCharting',
-        kind: 'market_current',
-        role: priceChartingCoinGuide || priceChartingVideoGameGuide ? 'valuation_guide' : 'asking_price_context',
-        status: evidenceStatus(item.category === 'video_games' && !priceChartingVideoGameUpc ? priceChartingVideoGameCandidateEvidenceData : priceData),
-        fields: {
-          cardName: priceFields.name,
-          title: priceFields.title,
-          set: priceFields.set,
-          cardNumber: priceFields.cardNumber,
-          platform: priceFields.platform,
-          marketMoverCount,
-          guideValue: priceChartingCoinGuide?.value,
-          guideGrade: priceChartingCoinGuide?.grade,
-          guideSelectedGrade: priceChartingCoinGuide?.selectedGrade,
-          guideMatchType: priceChartingCoinGuide?.matchType,
-          ...guideAnchorFields(item.category === 'coins' ? priceChartingCoinEvidenceData?.guideAnchor : priceChartingVideoGameGuide),
-        },
-        market: item.category === 'video_games' ? { returnedRecordCount: videoGameCandidateCount, completedSaleCount: 0, analyzerSubmittedSaleCount: 0 } : undefined,
-        message: item.category === 'video_games' && !priceChartingVideoGameUpc
-          ? [priceChartingVideoGameCandidateEvidenceData?.data?.selectionMessage, priceChartingVideoGameCandidateEvidenceData?.data?.detailMessage, priceChartingVideoGameCandidateEvidenceData?.message].filter(Boolean).join(' ') || null
-          : priceData?.message ?? priceChartingMoversEvidenceData?.message ?? null,
-      });
-    }
     if (enabledSources.has('discogs') && discogsSearchCriteria.isMusic) {
       const release = discogsCandidates.find((candidate) => candidate.id === selectedDiscogsReleaseId) ?? null;
       add({
@@ -3346,10 +2555,6 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
     if (enabledSources.has('numista') && numistaSupported) add({ id: 'numista', label: 'Numista Coin Catalog', kind: 'reference', role: numistaEvidenceData?.data?.guideValue ? 'valuation_guide' : 'reference_context', status: evidenceStatus(numistaEvidenceData), fields: { ...factualFields(numistaEvidenceData, 'numista'), guideValue: numistaEvidenceData?.data?.guideValue, guideGrade: numistaEvidenceData?.data?.guideGrade, guideSelectedGrade: numistaEvidenceData?.data?.guideSelectedGrade, guideMatchType: numistaEvidenceData?.data?.guideMatchType, guideRecordedSales: 0, guideTotalRecordedSales: 0, ...guideAnchorFields(numistaEvidenceData?.guideAnchor) }, message: numistaEvidenceData?.message ?? null });
     if (enabledSources.has('wikidata')) add({ id: 'wikidata', label: 'Wikidata', kind: 'reference', status: evidenceStatus(wikidataEvidenceData), fields: factualFields(wikidataEvidenceData, 'wikidata'), message: wikidataEvidenceData?.message ?? null });
     if (enabledSources.has('ngc')) observations.push(ngcLookup.observation);
-    if (enabledSources.has('cgc')) add({ id: 'cgc', label: 'Parse.bot CGC Comics', kind: 'certification', status: evidenceStatus(cgcEvidenceData), fields: { title: cgcEvidenceData?.data?.title, issueNumber: cgcEvidenceData?.data?.issueNumber, year: cgcEvidenceData?.data?.year, publisher: cgcEvidenceData?.data?.publisher, certificationCompany: 'CGC', grade: cgcEvidenceData?.data?.grade, labelCategory: cgcEvidenceData?.data?.labelCategory }, message: cgcEvidenceData?.message ?? null });
-    if (enabledSources.has('psa')) add({ id: 'psa', label: 'Parse.bot PSA', kind: 'certification', status: evidenceStatus(psaEvidenceData), fields: { title: psaEvidenceData?.data?.cardTitle, player: psaEvidenceData?.data?.subject, year: psaEvidenceData?.data?.year, manufacturer: psaEvidenceData?.data?.brand, cardNumber: psaEvidenceData?.data?.cardNumber, certificationCompany: 'PSA', grade: psaEvidenceData?.data?.grade }, message: psaEvidenceData?.message ?? null });
-    if (enabledSources.has('bgs')) add({ id: 'bgs', label: 'Parse.bot BGS', kind: 'certification', status: evidenceStatus(bgsEvidenceData), fields: { title: bgsEvidenceData?.data?.playerName, player: bgsEvidenceData?.data?.playerName, set: bgsEvidenceData?.data?.setName, cardNumber: bgsEvidenceData?.data?.cardNumber, year: bgsEvidenceData?.data?.year, manufacturer: bgsEvidenceData?.data?.manufacturer, certificationCompany: 'BGS', grade: bgsEvidenceData?.data?.finalGrade }, message: bgsEvidenceData?.message ?? null });
-    if (enabledSources.has('sgc')) add({ id: 'sgc', label: 'Parse.bot SGC', kind: 'certification', status: evidenceStatus(sgcEvidenceData), fields: { title: sgcEvidenceData?.data?.subject, player: sgcEvidenceData?.data?.subject, set: sgcEvidenceData?.data?.cardSet, cardNumber: sgcEvidenceData?.data?.cardNumber, certificationCompany: 'SGC', grade: sgcEvidenceData?.data?.grade }, message: sgcEvidenceData?.message ?? null });
     if (enabledSources.has('pcgs')) {
       add({ id: 'pcgs', label: 'PCGS CoinFacts', kind: 'certification', status: evidenceStatus(pcgsEvidenceData), fields: { title: pcgsEvidenceData?.data?.name, year: pcgsEvidenceData?.data?.year, denomination: pcgsEvidenceData?.data?.denomination, variety: pcgsEvidenceData?.data?.variety, certificationCompany: 'PCGS', grade: pcgsEvidenceData?.data?.grade, guideValue: pcgsEvidenceData?.data?.priceGuideValue, guideGrade: pcgsEvidenceData?.data?.grade }, message: pcgsEvidenceData?.message ?? null });
       const auctions = pcgsAuctionData?.data?.auctions ?? [];
@@ -3375,7 +2580,7 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
           ? `${source.label}: ${source.message ?? 'Not searched or not completed.'}` : text;
       }),
     };
-  }, [item, marketItem, enabledSources, ebayData, soldCompsData, mercariSoldCompsData, hipstampData, pokemonPriceTrackerData, theCardApiData, cardsightAiData, lelandsData, pristineAuctionData, collectAuctionData, siriusSportsAuctionData, comicConnectData, pcgsAuctionData, oneThirtyPointData, specialistObservations, pwccEvidenceData, comicBookRealmEvidenceData, tcgdexEvidenceData, priceChartingEvidenceData, priceChartingCoinEvidenceData, priceChartingVideoGameEvidenceData, priceChartingVideoGameCandidateEvidenceData, priceChartingVideoGameUpc, priceChartingSlugEvidenceData, priceChartingMoversEvidenceData, discogsSearchCriteria.isMusic, discogsEvidenceData, discogsCandidates, selectedDiscogsReleaseId, rawgEvidenceData, igdbEvidenceData, smithsonianEvidenceData, numistaEvidenceData, wikidataEvidenceData, cgcEvidenceData, psaEvidenceData, bgsEvidenceData, sgcEvidenceData, pcgsEvidenceData, ngcLookup.observation, priceChartingCoinQuery.isFetching, priceChartingVideoGameQuery.isFetching, priceChartingVideoGameCandidateQuery.isFetching, priceChartingQuery.isFetching, priceChartingSlugQuery.isFetching, numistaQuery.isFetching, hasPriceChartingCoinQueryInput, canSearchPriceChartingVideoGames]);
+  }, [item, marketItem, enabledSources, ebayData, soldCompsData, mercariSoldCompsData, hipstampData, pokemonPriceTrackerData, theCardApiData, cardsightAiData, siriusSportsAuctionData, comicConnectData, pcgsAuctionData, specialistObservations, comicBookRealmEvidenceData, tcgdexEvidenceData, discogsSearchCriteria.isMusic, discogsEvidenceData, discogsCandidates, selectedDiscogsReleaseId, rawgEvidenceData, igdbEvidenceData, smithsonianEvidenceData, numistaEvidenceData, wikidataEvidenceData, pcgsEvidenceData, ngcLookup.observation, numistaQuery.isFetching, ]);
 
   useEffect(() => {
     onSummaryChange?.(summary);
@@ -3384,11 +2589,11 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
   const reviewPackets: Record<string, any> = {
     ebay_active: ebayData, sold_comps: soldCompsData, mercari_sold_comps: mercariSoldCompsData,
     hipstamp: hipstampData, pokemon_price_tracker: pokemonPriceTrackerData,
-    the_card_api: theCardApiData, cardsight_ai: cardsightAiData, lelands: lelandsData,
-    pristine_auction: pristineAuctionData, collect_auction: collectAuctionData,
+    the_card_api: theCardApiData, cardsight_ai: cardsightAiData,
+
     sirius_sports_auctions: siriusSportsAuctionData, comicconnect: comicConnectData,
-    pcgs_auction_results: pcgsAuctionData, one_thirty_point: oneThirtyPointData,
-    pwcc: pwccEvidenceData, pricecharting: item.category === 'coins' ? priceChartingCoinEvidenceData : priceChartingEvidenceData,
+    pcgs_auction_results: pcgsAuctionData,
+
   };
   const reviewSources = [...summary.sources, ...Object.keys(extraReviewPackets)
     .filter(id => !summary.sources.some(source => source.id === id) && enabledSources.has(id as SourceId))
@@ -3400,11 +2605,10 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
   const pendingSources: Record<string, boolean> = { ...sourcePending,
     tcgdex: tcgdexQuery.isFetching, rawg: rawgQuery.isFetching, igdb: igdbQuery.isFetching,
     wikidata: wikidataQueryResult.isFetching, smithsonian: smithsonianQuery.isFetching, numista: numistaQuery.isFetching,
-    cgc: cgcQuery.isFetching, psa: psaQuery.isFetching, bgs: bgsQuery.isFetching, sgc: sgcQuery.isFetching, pcgs: pcgsQuery.isFetching,
+    pcgs: pcgsQuery.isFetching,
     discogs: discogsQuery.isFetching, ngc: ngcLookup.isFetching,
-    pricecharting: priceChartingQuery.isFetching || priceChartingCoinQuery.isFetching || priceChartingVideoGameQuery.isFetching
-      || priceChartingVideoGameCandidateQuery.isFetching || priceChartingSlugQuery.isFetching || priceChartingMoversQuery.isFetching,
-    pwcc: pwccQuery.isFetching, comic_book_realm: comicBookRealmQuery.isFetching,
+
+    comic_book_realm: comicBookRealmQuery.isFetching,
   };
   const auditSources = reviewSources.map(source => ({ ...source,
     // Hake’s is an automatic specialist lookup. Its packet is the authoritative
@@ -3426,15 +2630,8 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
       </select>
       <p className="mt-2 text-xs text-slate-400">Selection applies to this sandbox run only; Discogs is reference metadata, not valuation evidence.</p>
     </details>}
-    <PriceChartingVideoGameDataContext.Provider value={item.category === 'video_games' ? (priceChartingVideoGameUpc ? priceChartingVideoGameEvidenceData : priceChartingVideoGameCandidateEvidenceData) : undefined}>
-      {children}
-    </PriceChartingVideoGameDataContext.Provider>
+    {children}
   </>;
-  const runSummaryPriceChartingGuideData = item.category === 'coins'
-    ? priceChartingCoinEvidenceData
-    : item.category === 'video_games'
-      ? (priceChartingVideoGameUpc ? priceChartingVideoGameEvidenceData : priceChartingVideoGameCandidateEvidenceData)
-      : priceChartingEvidenceData;
   const runSummaryPcgsGuideData = enabledSources.has('pcgs') && !pcgsQuery.isFetching && !pcgsQuery.error
     && item.category === 'coins' && item.gradingCompany === 'PCGS' && /^\d{7,8}$/.test(certNumber)
     && pcgsEvidenceData?.certNumber === certNumber
@@ -3442,9 +2639,9 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
   const runSummaryNumistaGuideData = enabledSources.has('numista') && numistaSupported && !!item.title
     && !numistaQuery.isFetching && !numistaQuery.error && numistaEvidenceData?.status === 'success'
     ? numistaEvidenceData : undefined;
-  return side === 'left' ? <TestAiItemAudit item={marketItem} displayItem={item} summary={summary} sources={auditSources} priceChartingGuideData={runSummaryPriceChartingGuideData} pcgsGuideData={runSummaryPcgsGuideData} numistaGuideData={runSummaryNumistaGuideData}>
+  return side === 'left' ? <TestAiItemAudit item={marketItem} displayItem={item} summary={summary} sources={auditSources} pcgsGuideData={runSummaryPcgsGuideData} numistaGuideData={runSummaryNumistaGuideData}>
     {sourceDetails}
-  </TestAiItemAudit> : <><TestAiEvidenceReview item={item} side={side} summary={summary} sources={auditSources} priceChartingGuideData={runSummaryPriceChartingGuideData} pcgsGuideData={runSummaryPcgsGuideData} numistaGuideData={runSummaryNumistaGuideData} />{sourceDetails}</>;
+  </TestAiItemAudit> : <><TestAiEvidenceReview item={item} side={side} summary={summary} sources={auditSources} pcgsGuideData={runSummaryPcgsGuideData} numistaGuideData={runSummaryNumistaGuideData} />{sourceDetails}</>;
 }
 
 function PlaceholderSection({ sourceId, side }: { sourceId: SourceId; side: 'left' | 'right' }) {
@@ -3878,15 +3075,11 @@ function queryTraceStrings(value: unknown): string[] {
 function QueryTrace({ item, sources }: { item: SelectedItem; sources: QueryTraceSource[] }) {
   const rows = sources.map((source) => {
     const standardDefinition = buildMarketplaceSearchDefinition({ title: item.title, category: item.category, itemType: item.itemType, grade: item.grade, condition: item.condition, certificationCompany: item.certificationCompany ?? item.gradingCompany, itemDetails: item.itemDetails });
-    const isPriceChartingVideoGame = source.id === 'pricecharting' && item.category.trim().toLowerCase().replace(/[ -]+/g, '_') === 'video_games';
-    const priceChartingInput = isPriceChartingVideoGame ? buildPriceChartingVideoGameSearchInput(item.itemDetails, item.title) : null;
-    const definition = isPriceChartingVideoGame && priceChartingInput
-      ? { ...standardDefinition, query: [priceChartingInput.query, priceChartingInput.platform].filter(Boolean).join(' '), baseQuery: priceChartingInput.query, fallbackQueries: [[priceChartingInput.fallbackQuery, priceChartingInput.platform].filter(Boolean).join(' ')], fieldsUsed: ['game title', 'platform', 'edition / version'] }
-      : standardDefinition;
+    const definition = standardDefinition;
     const data = source.data;
     const receipts = sourceRetrievalRows(data).filter((receipt: any) => receipt.executed !== false);
     const executed = [...new Set([...queryTraceStrings(data?.executedQueries), ...queryTraceStrings(data?.metrics?.executedQueries), ...queryTraceStrings(data?.searchMetrics?.executedQueries), ...receipts.map((receipt: any) => String(receipt.query ?? '').trim()).filter(Boolean), ...(typeof data?.query === 'string' ? [data.query.trim()] : [])].filter(Boolean))];
-    const suppliedFallbacks = isPriceChartingVideoGame ? [] : queryTraceStrings(data?.plannedFallbackQueries ?? data?.searchDefinition?.fallbackQueries ?? data?.fallbackQueries);
+    const suppliedFallbacks = queryTraceStrings(data?.plannedFallbackQueries ?? data?.searchDefinition?.fallbackQueries ?? data?.fallbackQueries);
     const planned = [...new Set([...(suppliedFallbacks.length ? suppliedFallbacks : definition.fallbackQueries), ...definition.fallbackQueries])].filter((query) => query !== definition.query);
     return { ...source, primary: definition.query || data?.query || 'No primary query defined', planned, executed };
   }).filter((row) => row.primary || row.planned.length || row.executed.length);
@@ -3902,7 +3095,7 @@ function QueryTrace({ item, sources }: { item: SelectedItem; sources: QueryTrace
   </section>;
 }
 // ─── AI Analysis Section ─────────────────────────────────────────────────────
-function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysisItem, leftEbayData, rightEbayData, leftSources, rightSources, leftSoldCompsData, rightSoldCompsData, leftMercariSoldCompsData, rightMercariSoldCompsData, leftHipstampData, rightHipstampData, leftTheCardApiData, rightTheCardApiData, leftCardsightAiData, rightCardsightAiData, leftLelandsData, rightLelandsData, leftPristineAuctionData, rightPristineAuctionData, leftCollectAuctionData, rightCollectAuctionData, leftSiriusSportsAuctionData, rightSiriusSportsAuctionData, leftPcgsAuctionData, rightPcgsAuctionData, leftComicConnectData, rightComicConnectData, leftGoldinSales, rightGoldinSales, leftHakesSales, rightHakesSales, leftHistoricalTrendData, rightHistoricalTrendData, leftEvidenceSummary, rightEvidenceSummary, onFinalDisplayOutcome }: {
+function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysisItem, leftEbayData, rightEbayData, leftSources, rightSources, leftSoldCompsData, rightSoldCompsData, leftMercariSoldCompsData, rightMercariSoldCompsData, leftHipstampData, rightHipstampData, leftTheCardApiData, rightTheCardApiData, leftCardsightAiData, rightCardsightAiData, leftSiriusSportsAuctionData, rightSiriusSportsAuctionData, leftPcgsAuctionData, rightPcgsAuctionData, leftComicConnectData, rightComicConnectData, leftGoldinSales, rightGoldinSales, leftHakesSales, rightHakesSales, leftEvidenceSummary, rightEvidenceSummary, onFinalDisplayOutcome }: {
   leftItem: SelectedItem;
   rightItem: SelectedItem;
   leftAnalysisItem?: SelectedItem | null;
@@ -3921,12 +3114,6 @@ function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysi
   rightTheCardApiData?: any;
   leftCardsightAiData?: any;
   rightCardsightAiData?: any;
-  leftLelandsData?: any;
-  rightLelandsData?: any;
-  leftPristineAuctionData?: any;
-  rightPristineAuctionData?: any;
-  leftCollectAuctionData?: any;
-  rightCollectAuctionData?: any;
   leftSiriusSportsAuctionData?: any;
   rightSiriusSportsAuctionData?: any;
   leftPcgsAuctionData?: any;
@@ -3937,8 +3124,6 @@ function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysi
   rightGoldinSales: any[];
   leftHakesSales: any[];
   rightHakesSales: any[];
-  leftHistoricalTrendData?: any;
-  rightHistoricalTrendData?: any;
   leftEvidenceSummary?: NormalizedEvidenceSummary | null;
   rightEvidenceSummary?: NormalizedEvidenceSummary | null;
   onFinalDisplayOutcome?: (outcome: { left: CandidateFinalDisplayOutcome; right: CandidateFinalDisplayOutcome } | null) => void;
@@ -3969,8 +3154,8 @@ function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysi
     leftTarget: { selected: leftItem, effective: effectiveLeftItem },
     rightTarget: { selected: rightItem, effective: effectiveRightItem },
     leftSources, rightSources,
-    leftSourceInputs: { ebay_active: leftEbayData, hipstamp: leftHipstampData, sold_comps: leftSoldCompsData, mercari_sold_comps: leftMercariSoldCompsData, the_card_api: leftTheCardApiData, cardsight_ai: leftCardsightAiData, lelands: leftLelandsData, pristine_auction: leftPristineAuctionData, collect_auction: leftCollectAuctionData, sirius_sports_auctions: leftSiriusSportsAuctionData, pcgs: leftPcgsAuctionData, comicconnect: leftComicConnectData, goldin: leftGoldinSales, hakes: leftHakesSales, one_thirty_point: leftHistoricalTrendData },
-    rightSourceInputs: { ebay_active: rightEbayData, hipstamp: rightHipstampData, sold_comps: rightSoldCompsData, mercari_sold_comps: rightMercariSoldCompsData, the_card_api: rightTheCardApiData, cardsight_ai: rightCardsightAiData, lelands: rightLelandsData, pristine_auction: rightPristineAuctionData, collect_auction: rightCollectAuctionData, sirius_sports_auctions: rightSiriusSportsAuctionData, pcgs: rightPcgsAuctionData, comicconnect: rightComicConnectData, goldin: rightGoldinSales, hakes: rightHakesSales, one_thirty_point: rightHistoricalTrendData },
+    leftSourceInputs: { ebay_active: leftEbayData, hipstamp: leftHipstampData, sold_comps: leftSoldCompsData, mercari_sold_comps: leftMercariSoldCompsData, the_card_api: leftTheCardApiData, cardsight_ai: leftCardsightAiData, sirius_sports_auctions: leftSiriusSportsAuctionData, pcgs: leftPcgsAuctionData, comicconnect: leftComicConnectData, goldin: leftGoldinSales, hakes: leftHakesSales },
+    rightSourceInputs: { ebay_active: rightEbayData, hipstamp: rightHipstampData, sold_comps: rightSoldCompsData, mercari_sold_comps: rightMercariSoldCompsData, the_card_api: rightTheCardApiData, cardsight_ai: rightCardsightAiData, sirius_sports_auctions: rightSiriusSportsAuctionData, pcgs: rightPcgsAuctionData, comicconnect: rightComicConnectData, goldin: rightGoldinSales, hakes: rightHakesSales },
     leftEvidenceSummary, rightEvidenceSummary, useImageAnalyzer, useVisualFieldCompletion, cashAmount, cashPaidBy,
     marketNews: marketNewsQuery.data ? { itemA: marketNewsQuery.data.itemA, itemB: marketNewsQuery.data.itemB, categorySummaries: marketNewsQuery.data.categorySummaries } : null,
   });
@@ -4011,20 +3196,12 @@ function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysi
   const rightHasTheCardApi = rightSources.has('the_card_api');
   const leftHasCardsightAi = leftSources.has('cardsight_ai');
   const rightHasCardsightAi = rightSources.has('cardsight_ai');
-  const leftHasLelands = leftSources.has('lelands');
-  const rightHasLelands = rightSources.has('lelands');
-  const leftHasPristineAuction = leftSources.has('pristine_auction');
-  const rightHasPristineAuction = rightSources.has('pristine_auction');
-  const leftHasCollectAuction = leftSources.has('collect_auction');
-  const rightHasCollectAuction = rightSources.has('collect_auction');
   const leftHasSiriusSportsAuctions = leftSources.has('sirius_sports_auctions');
   const rightHasSiriusSportsAuctions = rightSources.has('sirius_sports_auctions');
   const leftHasPcgsAuction = leftSources.has('pcgs');
   const rightHasPcgsAuction = rightSources.has('pcgs');
   const leftHasComicConnect = leftSources.has('comicconnect');
   const rightHasComicConnect = rightSources.has('comicconnect');
-  const leftHas130Point = leftSources.has('one_thirty_point');
-  const rightHas130Point = rightSources.has('one_thirty_point');
 
   const normalizeComparableSale = (sale: any, defaults: { sourceId: string; sourceLabel: string; marketplace?: string; saleStatus?: 'completed' | 'unknown'; priceBasis?: 'realized' | 'sold' | 'closed' | 'unknown' }) => ({
     ...sale,
@@ -4077,12 +3254,8 @@ function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysi
 
   const handleAnalyze = () => {
     const leftSales = balanceSaleGroups([
-      leftHas130Point ? (leftHistoricalTrendData?.data?.items ?? []).map((sale: any) => normalizeComparableSale(sale, { sourceId: '130point', sourceLabel: '130point', marketplace: '130point', priceBasis: 'sold' })) : [],
       leftHasTheCardApi ? (leftTheCardApiData?.sales ?? []).map((sale: any) => normalizeComparableSale(sale, { sourceId: 'the_card_api', sourceLabel: 'The Card API Sales', marketplace: 'The Card API', priceBasis: 'sold' })) : [],
       leftHasCardsightAi ? (leftCardsightAiData?.sales ?? []).map((sale: any) => normalizeComparableSale(sale, { sourceId: 'cardsight_ai', sourceLabel: 'Cardsight.ai Market Data', marketplace: 'Cardsight.ai', priceBasis: 'sold' })) : [],
-      leftHasLelands ? (leftLelandsData?.sales ?? []).map((sale: any) => normalizeComparableSale(sale, { sourceId: 'lelands', sourceLabel: 'Lelands Auctions', marketplace: 'Lelands Auctions', priceBasis: 'realized' })) : [],
-      leftHasPristineAuction ? (leftPristineAuctionData?.sales ?? []).map((sale: any) => normalizeComparableSale(sale, { sourceId: 'pristine_auction', sourceLabel: 'Pristine Auction', marketplace: 'Pristine Auction', priceBasis: 'realized' })) : [],
-      leftHasCollectAuction ? (leftCollectAuctionData?.sales ?? []).map((sale: any) => normalizeComparableSale(sale, { sourceId: 'collect_auction', sourceLabel: 'Collect Auctions', marketplace: 'Collect Auctions', priceBasis: 'realized' })) : [],
       leftHasSiriusSportsAuctions ? (leftSiriusSportsAuctionData?.sales ?? []).map((sale: any) => normalizeComparableSale(sale, { sourceId: 'sirius_sports_auctions', sourceLabel: 'Sirius Sports Auctions', marketplace: 'Sirius Sports Auctions', priceBasis: 'realized' })) : [],
       leftHasPcgsAuction ? (leftPcgsAuctionData?.data?.auctions ?? []).map((sale: any) => normalizeComparableSale({ ...sale, title: sale.title ?? leftPcgsAuctionData?.data?.name ?? effectiveLeftItem.title, price: sale.price, currency: sale.currency ?? 'USD', date: sale.date, marketplace: sale.marketplace ?? sale.auctioneer ?? sale.service ?? 'PCGS Auction Prices Realized', originMarketplace: sale.originMarketplace ?? sale.auctioneer ?? sale.service ?? 'PCGS Auction Prices Realized', recency: !sale.date ? 'undated' : (Date.now() >= Date.parse(String(sale.date)) && Date.now() - Date.parse(String(sale.date)) <= 365 * 86_400_000 ? 'recent' : 'historical'), saleStatus: sale.saleStatus ?? 'completed', completedStatusBasis: sale.completedStatusBasis ?? 'PCGS View All completed auction record', priceBasis: sale.priceBasis ?? 'realized', saleId: sale.saleId ?? `${sale.certNo || leftPcgsAuctionData?.data?.certNo || effectiveLeftItem.certId}-${sale.lotNumV2 || sale.lotNo || sale.date}`, url: sale.url ?? sale.auctionLotUrl }, { sourceId: 'pcgs_auction_results', sourceLabel: 'PCGS Auction Prices Realized', priceBasis: 'realized' })) : [],
       leftHasComicConnect ? (leftComicConnectData?.sales ?? []).map((sale: any) => normalizeComparableSale(sale, { sourceId: 'comicconnect', sourceLabel: 'ComicConnect Sold Archive', marketplace: 'ComicConnect', priceBasis: 'sold' })) : [],
@@ -4092,12 +3265,8 @@ function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysi
       buildMercariAnalysisSales(leftMercariSoldCompsData, leftHasMercari),
     ]);
     const rightSales = balanceSaleGroups([
-      rightHas130Point ? (rightHistoricalTrendData?.data?.items ?? []).map((sale: any) => normalizeComparableSale(sale, { sourceId: '130point', sourceLabel: '130point', marketplace: '130point', priceBasis: 'sold' })) : [],
       rightHasTheCardApi ? (rightTheCardApiData?.sales ?? []).map((sale: any) => normalizeComparableSale(sale, { sourceId: 'the_card_api', sourceLabel: 'The Card API Sales', marketplace: 'The Card API', priceBasis: 'sold' })) : [],
       rightHasCardsightAi ? (rightCardsightAiData?.sales ?? []).map((sale: any) => normalizeComparableSale(sale, { sourceId: 'cardsight_ai', sourceLabel: 'Cardsight.ai Market Data', marketplace: 'Cardsight.ai', priceBasis: 'sold' })) : [],
-      rightHasLelands ? (rightLelandsData?.sales ?? []).map((sale: any) => normalizeComparableSale(sale, { sourceId: 'lelands', sourceLabel: 'Lelands Auctions', marketplace: 'Lelands Auctions', priceBasis: 'realized' })) : [],
-      rightHasPristineAuction ? (rightPristineAuctionData?.sales ?? []).map((sale: any) => normalizeComparableSale(sale, { sourceId: 'pristine_auction', sourceLabel: 'Pristine Auction', marketplace: 'Pristine Auction', priceBasis: 'realized' })) : [],
-      rightHasCollectAuction ? (rightCollectAuctionData?.sales ?? []).map((sale: any) => normalizeComparableSale(sale, { sourceId: 'collect_auction', sourceLabel: 'Collect Auctions', marketplace: 'Collect Auctions', priceBasis: 'realized' })) : [],
       rightHasSiriusSportsAuctions ? (rightSiriusSportsAuctionData?.sales ?? []).map((sale: any) => normalizeComparableSale(sale, { sourceId: 'sirius_sports_auctions', sourceLabel: 'Sirius Sports Auctions', marketplace: 'Sirius Sports Auctions', priceBasis: 'realized' })) : [],
       rightHasPcgsAuction ? (rightPcgsAuctionData?.data?.auctions ?? []).map((sale: any) => normalizeComparableSale({ ...sale, title: sale.title ?? rightPcgsAuctionData?.data?.name ?? effectiveRightItem.title, price: sale.price, currency: sale.currency ?? 'USD', date: sale.date, marketplace: sale.marketplace ?? sale.auctioneer ?? sale.service ?? 'PCGS Auction Prices Realized', originMarketplace: sale.originMarketplace ?? sale.auctioneer ?? sale.service ?? 'PCGS Auction Prices Realized', recency: !sale.date ? 'undated' : (Date.now() >= Date.parse(String(sale.date)) && Date.now() - Date.parse(String(sale.date)) <= 365 * 86_400_000 ? 'recent' : 'historical'), saleStatus: sale.saleStatus ?? 'completed', completedStatusBasis: sale.completedStatusBasis ?? 'PCGS View All completed auction record', priceBasis: sale.priceBasis ?? 'realized', saleId: sale.saleId ?? `${sale.certNo || rightPcgsAuctionData?.data?.certNo || effectiveRightItem.certId}-${sale.lotNumV2 || sale.lotNo || sale.date}`, url: sale.url ?? sale.auctionLotUrl }, { sourceId: 'pcgs_auction_results', sourceLabel: 'PCGS Auction Prices Realized', priceBasis: 'realized' })) : [],
       rightHasComicConnect ? (rightComicConnectData?.sales ?? []).map((sale: any) => normalizeComparableSale(sale, { sourceId: 'comicconnect', sourceLabel: 'ComicConnect Sold Archive', marketplace: 'ComicConnect', priceBasis: 'sold' })) : [],
@@ -4542,7 +3711,7 @@ function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysi
 
 // ─── Data Column ─────────────────────────────────────────────────────────────
 
-export function DataColumn({ item, searchItem, pcgsTargetWaiting = false, pcgsTargetFallback = false, side, visualProvider, enabledSources, ebayData, ebayEvidenceData, ebayLoading, onEbayVisualReview, soldCompsData, soldCompsLoading, mercariSoldCompsData, mercariSoldCompsLoading, tcgplayerSoldCompsData, tcgplayerSoldCompsLoading, hipstampData, pokemonPriceTrackerData, pokemonPriceTrackerLoading, theCardApiData, theCardApiLoading, cardsightAiData, cardsightAiLoading, comcData, comcLoading, lelandsData, lelandsLoading, pristineAuctionData, pristineAuctionLoading, collectAuctionData, collectAuctionLoading, siriusSportsAuctionData, siriusSportsAuctionLoading, comicConnectData, comicConnectLoading, pcgsAuctionData, pcgsAuctionLoading, oneThirtyPointData, onEvidenceSummary, onSpecialistSales, finalDisplayOutcome }: {
+export function DataColumn({ item, searchItem, pcgsTargetWaiting = false, pcgsTargetFallback = false, side, visualProvider, enabledSources, ebayData, ebayEvidenceData, ebayLoading, onEbayVisualReview, soldCompsData, soldCompsLoading, mercariSoldCompsData, mercariSoldCompsLoading, tcgplayerSoldCompsData, tcgplayerSoldCompsLoading, hipstampData, pokemonPriceTrackerData, pokemonPriceTrackerLoading, theCardApiData, theCardApiLoading, cardsightAiData, cardsightAiLoading, siriusSportsAuctionData, siriusSportsAuctionLoading, comicConnectData, comicConnectLoading, pcgsAuctionData, pcgsAuctionLoading, onEvidenceSummary, onSpecialistSales, finalDisplayOutcome }: {
   item: SelectedItem | null;
   searchItem: SelectedItem | null;
   pcgsTargetWaiting?: boolean;
@@ -4567,21 +3736,12 @@ export function DataColumn({ item, searchItem, pcgsTargetWaiting = false, pcgsTa
   theCardApiLoading: boolean;
   cardsightAiData: any;
   cardsightAiLoading: boolean;
-  comcData: any;
-  comcLoading: boolean;
-  lelandsData: any;
-  lelandsLoading: boolean;
-  pristineAuctionData: any;
-  pristineAuctionLoading: boolean;
-  collectAuctionData: any;
-  collectAuctionLoading: boolean;
   siriusSportsAuctionData: any;
   siriusSportsAuctionLoading: boolean;
   comicConnectData: any;
   comicConnectLoading: boolean;
   pcgsAuctionData: any;
   pcgsAuctionLoading: boolean;
-  oneThirtyPointData: any;
   onEvidenceSummary?: (summary: NormalizedEvidenceSummary) => void;
   onSpecialistSales?: (sourceId: string, sales: any[]) => void;
   finalDisplayOutcome?: CandidateFinalDisplayOutcome | null;
@@ -4612,21 +3772,16 @@ export function DataColumn({ item, searchItem, pcgsTargetWaiting = false, pcgsTa
     </div>
   );
 
-  // For eBay/Sold-Comps, use the enriched searchItem (has PSA-derived title/grade for cert mode)
+  // For eBay/Sold-Comps, use the independent PCGS-enriched or manual searchItem
   // Fall back to raw item if no enrichment available
   const queryItem = searchItem ?? item;
-
-  // Dynamic message for cert mode when no grading source is loaded yet
-  const gradingSourceLabel = item.gradingCompany === 'PSA' ? 'Parse.bot (PSA Data)' :
-    item.gradingCompany === 'BGS' ? 'Parse.bot (Beckett Data)' :
-    item.gradingCompany ? `a ${item.gradingCompany} grading source` :
-    'a grading data source';
 
   return (
     <TestAiCandidateDisplayProvider side={side === 'left' ? 'item_a' : 'item_b'} outcome={finalDisplayOutcome}><div className="space-y-3">
       {pcgsTargetFallback && <p className="rounded-lg border border-amber-700/40 bg-amber-950/20 p-3 text-xs text-amber-200" role="status">
         PCGS details were unavailable or unusable when this run began. Using saved coin details, not identity confirmed by this PCGS lookup.
       </p>}
+      {!item.certId && item.primaryPhotoUrl && item.category.toLowerCase().replace(/[_-]+/g, ' ') === 'comics' && (item.gradingCompany ?? '').trim().toUpperCase().replace(/\s+(COMICS|CARDS)$/, '') === 'CGC' && <CertificateImageSection item={item} side={side} />}
       <QueryTrace item={queryItem} sources={[
         { id: 'ebay_active', label: getTestAiSourceLabel('ebay_active', 'eBay Active Listings'), data: ebayData, loading: ebayLoading },
         { id: 'sold_comps', label: getTestAiSourceLabel('sold_comps', 'Sold-Comps (eBay Sold)'), data: soldCompsData, loading: soldCompsLoading },
@@ -4635,18 +3790,15 @@ export function DataColumn({ item, searchItem, pcgsTargetWaiting = false, pcgsTa
         { id: 'pokemon_price_tracker', label: DATA_SOURCES.pokemon_price_tracker?.label ?? 'Pokémon Price Tracker', data: pokemonPriceTrackerData, loading: pokemonPriceTrackerLoading },
         { id: 'the_card_api', label: getTestAiSourceLabel('the_card_api', 'The Card API Sales'), data: theCardApiData, loading: theCardApiLoading },
         { id: 'cardsight_ai', label: getTestAiSourceLabel('cardsight_ai', 'Cardsight.ai Market Data'), data: cardsightAiData, loading: cardsightAiLoading },
-        { id: 'comc_parse', label: DATA_SOURCES.comc_parse?.label ?? 'COMC', data: comcData, loading: comcLoading },
-        { id: 'lelands', label: getTestAiSourceLabel('lelands', 'Parse.bot Lelands'), data: lelandsData, loading: lelandsLoading },
-        { id: 'pristine_auction', label: getTestAiSourceLabel('pristine_auction', 'Parse.bot Pristine Auction'), data: pristineAuctionData, loading: pristineAuctionLoading },
-        { id: 'collect_auction', label: getTestAiSourceLabel('collect_auction', 'Parse.bot Collect Auctions'), data: collectAuctionData, loading: collectAuctionLoading },
+
         { id: 'sirius_sports_auctions', label: getTestAiSourceLabel('sirius_sports_auctions', 'Sirius Sports Auctions'), data: siriusSportsAuctionData, loading: siriusSportsAuctionLoading },
         { id: 'comicconnect', label: getTestAiSourceLabel('comicconnect', 'ComicConnect Sold Archive'), data: comicConnectData, loading: comicConnectLoading },
         { id: 'pcgs_auction_results', label: getTestAiSourceLabel('pcgs_auction_results', 'PCGS Auction Results'), data: pcgsAuctionData, loading: pcgsAuctionLoading },
         { id: 'hipstamp', label: getTestAiSourceLabel('hipstamp', 'HIPStamp Active Listings'), data: hipstampData },
         { id: 'goldin', label: getTestAiSourceLabel('goldin', 'Goldin'), data: specialistPackets.goldin, loading: false },
-        ...Array.from(enabledSources).filter((sourceId) => !['ebay_active', 'sold_comps', 'mercari_sold_comps', 'tcgplayer_sold_comps', 'pokemon_price_tracker', 'the_card_api', 'cardsight_ai', 'comc_parse', 'lelands', 'pristine_auction', 'collect_auction', 'sirius_sports_auctions', 'comicconnect', 'pcgs_auction_results', 'hipstamp', 'goldin'].includes(sourceId)).map((sourceId) => ({ id: sourceId, label: getTestAiSourceLabel(sourceId), data: specialistPackets[sourceId] })),
+        ...Array.from(enabledSources).filter((sourceId) => !['ebay_active', 'sold_comps', 'mercari_sold_comps', 'tcgplayer_sold_comps', 'pokemon_price_tracker', 'the_card_api', 'cardsight_ai', 'sirius_sports_auctions', 'comicconnect', 'pcgs_auction_results', 'hipstamp', 'goldin'].includes(sourceId)).map((sourceId) => ({ id: sourceId, label: getTestAiSourceLabel(sourceId), data: specialistPackets[sourceId] })),
       ].filter((source) => source.id !== 'ngc' && enabledSources.has(source.id as SourceId))} />
-      <EvidenceNormalizationSummary item={item} marketItem={queryItem} side={side} enabledSources={enabledSources} ebayData={ebayEvidenceData ?? ebayData} soldCompsData={soldCompsData} mercariSoldCompsData={mercariSoldCompsData} hipstampData={hipstampData} pokemonPriceTrackerData={pokemonPriceTrackerData} theCardApiData={theCardApiData} cardsightAiData={cardsightAiData} lelandsData={lelandsData} pristineAuctionData={pristineAuctionData} collectAuctionData={collectAuctionData} siriusSportsAuctionData={siriusSportsAuctionData} pcgsAuctionData={pcgsAuctionData} oneThirtyPointData={oneThirtyPointData} comicConnectData={comicConnectData} specialistObservations={specialistObservationList} extraReviewPackets={{ ...specialistPackets, comc_parse: comcData, tcgplayer_sold_comps: tcgplayerSoldCompsData }} sourcePending={{ ebay_active: ebayLoading, sold_comps: soldCompsLoading, mercari_sold_comps: mercariSoldCompsLoading, tcgplayer_sold_comps: tcgplayerSoldCompsLoading, pokemon_price_tracker: pokemonPriceTrackerLoading, the_card_api: theCardApiLoading, cardsight_ai: cardsightAiLoading, comc_parse: comcLoading, lelands: lelandsLoading, pristine_auction: pristineAuctionLoading, collect_auction: collectAuctionLoading, sirius_sports_auctions: siriusSportsAuctionLoading, comicconnect: comicConnectLoading, pcgs_auction_results: pcgsAuctionLoading }} onSummaryChange={onEvidenceSummary}>
+      <EvidenceNormalizationSummary item={item} marketItem={queryItem} side={side} enabledSources={enabledSources} ebayData={ebayEvidenceData ?? ebayData} soldCompsData={soldCompsData} mercariSoldCompsData={mercariSoldCompsData} hipstampData={hipstampData} pokemonPriceTrackerData={pokemonPriceTrackerData} theCardApiData={theCardApiData} cardsightAiData={cardsightAiData} siriusSportsAuctionData={siriusSportsAuctionData} pcgsAuctionData={pcgsAuctionData} comicConnectData={comicConnectData} specialistObservations={specialistObservationList} extraReviewPackets={{ ...specialistPackets, tcgplayer_sold_comps: tcgplayerSoldCompsData }} sourcePending={{ ebay_active: ebayLoading, sold_comps: soldCompsLoading, mercari_sold_comps: mercariSoldCompsLoading, tcgplayer_sold_comps: tcgplayerSoldCompsLoading, pokemon_price_tracker: pokemonPriceTrackerLoading, the_card_api: theCardApiLoading, cardsight_ai: cardsightAiLoading, sirius_sports_auctions: siriusSportsAuctionLoading, comicconnect: comicConnectLoading, pcgs_auction_results: pcgsAuctionLoading }} onSummaryChange={onEvidenceSummary}>
       <details className="rounded-xl border border-slate-800 bg-slate-950/40 p-3" aria-label="Source and technical audit">
         <summary className="cursor-pointer text-sm font-semibold text-slate-300">Source and technical audit — queries, retrieval and provider details</summary>
         <div className="mt-3 space-y-3">
@@ -4655,37 +3807,30 @@ export function DataColumn({ item, searchItem, pcgsTargetWaiting = false, pcgsTa
           ? <EbayActiveSection item={queryItem} side={side} data={ebayData} isLoading={ebayLoading} onVisualReviewData={onEbayVisualReview} />
           : <div className="bg-gray-800/30 rounded-lg p-3 border border-dashed border-gray-700/40 space-y-2">
               <p className={`text-[11px] font-bold uppercase ${side === 'left' ? 'text-cyan-300' : 'text-amber-300'}`}>🛒 eBay Active Listings</p>
-              <p className="text-gray-500 text-[10px]">Enable <strong>{gradingSourceLabel}</strong> first to auto-build the search query from cert details</p>
+              <p className="text-gray-500 text-[10px]">Select an item with entered identity details or use the independent PCGS certificate lookup</p>
             </div>
       )}
       {enabledSources.has('hipstamp') && <HipstampSection item={queryItem} side={side} />}
       {enabledSources.has('pokemon_price_tracker') && <PokemonPriceTrackerSection item={item} side={side} data={pokemonPriceTrackerData} isLoading={pokemonPriceTrackerLoading} />}
       {enabledSources.has('the_card_api') && <TheCardApiSection item={item} side={side} data={theCardApiData} isLoading={theCardApiLoading} />}
       {enabledSources.has('cardsight_ai') && <CardsightAiSection item={item} side={side} data={cardsightAiData} isLoading={cardsightAiLoading} />}
-      {enabledSources.has('comc_parse') && <ComcSection item={item} side={side} data={comcData} isLoading={comcLoading} />}
-      {enabledSources.has('lelands') && <ParseAuctionSection item={item} side={side} source="lelands" data={lelandsData} isLoading={lelandsLoading} />}
-      {enabledSources.has('pristine_auction') && <ParseAuctionSection item={item} side={side} source="pristine_auction" data={pristineAuctionData} isLoading={pristineAuctionLoading} />}
-      {enabledSources.has('collect_auction') && <ParseAuctionSection item={item} side={side} source="collect_auction" data={collectAuctionData} isLoading={collectAuctionLoading} />}
-      {enabledSources.has('sirius_sports_auctions') && <ParseAuctionSection item={item} side={side} source="sirius_sports_auctions" data={siriusSportsAuctionData} isLoading={siriusSportsAuctionLoading} />}
+
+      {enabledSources.has('sirius_sports_auctions') && <AuctionMarketData item={item} side={side} data={siriusSportsAuctionData} isLoading={siriusSportsAuctionLoading} />}
       {enabledSources.has('comicconnect') && <ComicConnectSection item={queryItem} side={side} data={comicConnectData} isLoading={comicConnectLoading} />}
       {enabledSources.has('sold_comps') && (
         searchItem || item.category !== 'unknown'
           ? <SoldCompsSection item={queryItem} side={side} data={soldCompsData} isLoading={soldCompsLoading} />
           : <div className="bg-gray-800/30 rounded-lg p-3 border border-dashed border-gray-700/40 space-y-2">
               <p className={`text-[11px] font-bold uppercase ${side === 'left' ? 'text-cyan-300' : 'text-amber-300'}`}>💰 Sold-Comps — eBay Sold History</p>
-              <p className="text-gray-500 text-[10px]">Enable <strong>{gradingSourceLabel}</strong> first to auto-build the search query from cert details</p>
+              <p className="text-gray-500 text-[10px]">Select an item with entered identity details or use the independent PCGS certificate lookup</p>
             </div>
       )}
       {enabledSources.has('mercari_sold_comps') && <AdditionalSoldCompsSection item={queryItem} side={side} data={mercariSoldCompsData} isLoading={mercariSoldCompsLoading} sourceLabel="Sold-Comps — Mercari Sold History" marketplace="Mercari" />}
       {enabledSources.has('tcgplayer_sold_comps') && <AdditionalSoldCompsSection item={queryItem} side={side} data={tcgplayerSoldCompsData} isLoading={tcgplayerSoldCompsLoading} sourceLabel="Sold-Comps — TCGplayer Pokémon Sales" marketplace="TCGplayer" />}
       {enabledSources.has('ebay_sold') && <PlaceholderSection sourceId="ebay_sold" side={side} />}
-      {enabledSources.has('cgc') && <CgcComicsSection item={item} side={side} />}
-      {enabledSources.has('psa') && <PSASection item={item} side={side} />}
-      {enabledSources.has('bgs') && <BeckettSection item={item} side={side} />}
-      {enabledSources.has('sgc') && <SgcSection item={item} side={side} />}
+
       {enabledSources.has('pcgs') && <PcgsSection item={item} side={side} auctionData={pcgsAuctionData} auctionLoading={pcgsAuctionLoading} />}
-      {enabledSources.has('pricecharting') && <PriceChartingSection item={item} side={side} />}
-      {enabledSources.has('one_thirty_point') && <OneThirtyPointSection item={searchItem ?? item} side={side} />}
+
       {enabledSources.has('tcgdex') && <TcgDexSection item={item} side={side} />}
       {enabledSources.has('igdb') && <IgdbSection item={item} side={side} />}
       {enabledSources.has('rawg') && <RawgSection item={item} side={side} />}
@@ -4695,7 +3840,7 @@ export function DataColumn({ item, searchItem, pcgsTargetWaiting = false, pcgsTa
       {enabledSources.has('numista') && !isCoinSetTarget(item.category, item.itemType) && <NumistaSection item={item} side={side} />}
       {enabledSources.has('cbcs') && <PlaceholderSection sourceId="cbcs" side={side} />}
       {enabledSources.has('comic_book_realm') && <ComicBookRealmSection item={queryItem} side={side} />}
-      {enabledSources.has('pwcc') && <PwccSection item={searchItem ?? item} side={side} />}
+
       {enabledSources.has('gocollect') && <PlaceholderSection sourceId="gocollect" side={side} />}
       {SANDBOX_SPECIALIST_SOURCES.filter((source) => source.id !== 'ngc' && source.id !== 'comicconnect' && source.id !== 'comic_book_realm' && enabledSources.has(source.id) && isSandboxSpecialistSourceApplicable(source.id, queryItem.category, queryItem.itemType)).map((source) => <SandboxSpecialistSection key={source.id} source={source} item={queryItem} side={side} visualProvider={visualProvider} onEvidenceObservation={onSpecialistObservation} onCandidatePacket={onCandidatePacket} onSales={onSpecialistSales} />)}
         </div>
@@ -4718,8 +3863,10 @@ export default function TestAI() {
   const [finalDisplayOutcomes, setFinalDisplayOutcomes] = useState<{ left: CandidateFinalDisplayOutcome; right: CandidateFinalDisplayOutcome } | null>(null);
   const leftIsCollectionLot = isCollectionLotItemType(leftItem?.itemType);
   const rightIsCollectionLot = isCollectionLotItemType(rightItem?.itemType);
-  const leftSourcesEnabled = leftIsCollectionLot ? new Set<SourceId>() : leftSources;
-  const rightSourcesEnabled = rightIsCollectionLot ? new Set<SourceId>() : rightSources;
+  const leftSourcesEnabled = useMemo(() => leftIsCollectionLot ? new Set<SourceId>()
+    : new Set(Array.from(leftSources).filter(sourceId => Object.prototype.hasOwnProperty.call(DATA_SOURCES, sourceId))), [leftIsCollectionLot, leftSources]);
+  const rightSourcesEnabled = useMemo(() => rightIsCollectionLot ? new Set<SourceId>()
+    : new Set(Array.from(rightSources).filter(sourceId => Object.prototype.hasOwnProperty.call(DATA_SOURCES, sourceId))), [rightIsCollectionLot, rightSources]);
   const leftSourceKey = useMemo(() => Array.from(leftSources).sort().join('|'), [leftSources]);
   const rightSourceKey = useMemo(() => Array.from(rightSources).sort().join('|'), [rightSources]);
   const leftEvidenceScope = useMemo(() => JSON.stringify(['left', leftItem, leftSourceKey, visualProvider]), [leftItem, leftSourceKey, visualProvider]);
@@ -4761,34 +3908,6 @@ export default function TestAI() {
   const { data: sandboxItems = [], isLoading: sandboxItemsLoading } = trpc.testAI.getAllSandboxItems.useQuery(undefined, {
     enabled: !!user && user.role === 'admin',
   });
-
-  // ── Silently fetch PSA cert data for cert-mode items so we can build search queries ──
-  const leftPSAQuery = trpc.testAI.getPSAData.useQuery(
-    { certNumber: leftItem?.certId || '' },
-    { enabled: !leftIsCollectionLot && leftSourcesEnabled.size > 0 && !!leftItem?.certId && leftItem?.gradingCompany === 'PSA' }
-  );
-  const rightPSAQuery = trpc.testAI.getPSAData.useQuery(
-    { certNumber: rightItem?.certId || '' },
-    { enabled: !rightIsCollectionLot && rightSourcesEnabled.size > 0 && !!rightItem?.certId && rightItem?.gradingCompany === 'PSA' }
-  );
-
-  // ── Silently fetch Beckett cert data for BGS cert-mode items ──
-  const leftBeckettQuery = trpc.testAI.getBeckettData.useQuery(
-    { certNumber: leftItem?.certId || '' },
-    { enabled: !leftIsCollectionLot && leftSourcesEnabled.size > 0 && !!leftItem?.certId && leftItem?.gradingCompany === 'BGS' }
-  );
-  const rightBeckettQuery = trpc.testAI.getBeckettData.useQuery(
-    { certNumber: rightItem?.certId || '' },
-    { enabled: !rightIsCollectionLot && rightSourcesEnabled.size > 0 && !!rightItem?.certId && rightItem?.gradingCompany === 'BGS' }
-  );
-  const leftCgcQuery = trpc.testAI.getCgcComicsData.useQuery(
-    { certNumber: leftItem?.certId || '' },
-    { enabled: !leftIsCollectionLot && leftSourcesEnabled.size > 0 && !!leftItem?.certId && leftItem?.gradingCompany === 'CGC' && leftItem?.category === 'comics' }
-  );
-  const rightCgcQuery = trpc.testAI.getCgcComicsData.useQuery(
-    { certNumber: rightItem?.certId || '' },
-    { enabled: !rightIsCollectionLot && rightSourcesEnabled.size > 0 && !!rightItem?.certId && rightItem?.gradingCompany === 'CGC' && rightItem?.category === 'comics' }
-  );
   // PCGS certificate lookup supplies the verified coin identity needed for
   // downstream source queries and comparable scoring. It is intentionally
   // separate from the PCGS source panel query so cert-mode items work before
@@ -4802,9 +3921,8 @@ export default function TestAI() {
     { enabled: !rightIsCollectionLot && rightSourcesEnabled.size > 0 && !!rightItem?.certId && rightItem?.gradingCompany === 'PCGS' && rightItem?.category === 'coins' },
   );
 
-  // Build an effective item for Sold-Comps/eBay queries:
-  // If it's a cert-mode item AND Parse.bot returned card data, synthesize a searchable item.
-  // Otherwise fall back to the item as-is (inventory mode).
+  // Build an effective item for Sold-Comps/eBay queries from independent
+  // PCGS certificate data or the existing manual/inventory identity.
   function deriveCoinVariety(name: unknown, year: unknown, denomination: unknown): string | undefined {
     let value = String(name ?? '').replace(/\s+/g, ' ').trim();
     if (!value) return undefined;
@@ -4816,14 +3934,12 @@ export default function TestAI() {
     return variety || undefined;
   }
 
-  function buildSearchableItem(item: SelectedItem | null, psaData: any, beckettData: any, cgcData: any, pcgsData: any): SelectedItem | null {
+  function buildSearchableItem(item: SelectedItem | null, pcgsData: any): SelectedItem | null {
     if (!item) return null;
     const company = item.gradingCompany;
     const isPcgsCoin = company === 'PCGS' && item.category === 'coins';
-    // Only a CGC comic needs the comics certificate response to synthesize its
-    // search identity. A CGC-certified movie, toy, game, or other inventory
-    // item already has a usable title/format/grade and must not be blocked.
-    if (item.category !== 'unknown' && !isPcgsCoin && !(item.certId && company === 'CGC' && item.category === 'comics')) return item;
+    // Independent manual/inventory identity does not depend on certificate-provider APIs.
+    if (!isPcgsCoin) return item;
 
     // Choose data source based on grading company
     if (isPcgsCoin) {
@@ -4856,53 +3972,12 @@ export default function TestAI() {
       };
     }
 
-    if (company === 'PSA') {
-      const card = psaData?.data?.data;
-      if (!card) return null; // PSA data not loaded yet
-      const grade = card.grade?.match(/\d+(\.\d+)?/)?.[0] ?? undefined;
-      const query = [card.year, card.brand, card.subject, card.cardNumber, 'PSA', grade]
-        .filter(Boolean).join(' ');
-      return {
-        ...item,
-        title: query,
-        category: 'cert_direct',
-        grade,
-        certificationCompany: 'PSA',
-      };
-    }
-
-    if (company === 'BGS') {
-      const card = beckettData?.data?.data;
-      if (!card) return null; // Beckett data not loaded yet
-      const grade = card.finalGrade ?? undefined;
-      // Beckett: playerName + setName + cardNumber + BGS + grade
-      const query = [card.playerName, card.setName, card.cardNumber, 'BGS', grade]
-        .filter(Boolean).join(' ');
-      return {
-        ...item,
-        title: query,
-        category: 'cert_direct',
-        grade,
-        certificationCompany: 'BGS',
-      };
-    }
-
-    if (isCgcCompany(company) && (item.category === 'comics' || item.category === 'unknown')) {
-      const comic = cgcData?.data?.data;
-      if (!comic) return null;
-      const grade = String(comic.grade ?? '').match(/\d+(\.\d+)?/)?.[0] ?? undefined;
-      const query = [comic.title, comic.issueNumber ? `#${comic.issueNumber}` : '', comic.year, comic.publisher, 'CGC', grade]
-        .filter(Boolean).join(' ');
-      return { ...item, title: query || item.title, category: 'cert_direct', grade, certificationCompany: 'CGC', itemDetails: JSON.stringify({ comicTitle: comic.title, issueNumber: comic.issueNumber, publisher: comic.publisher, variant: comic.variant, year: comic.year }) };
-    }
-
-    // For other grading companies (NGC, etc.) there is no cert search synthesis yet.
-    return null;
+    return item;
 
   }
 
-  const leftCandidateSearchItem = useMemo(() => buildSearchableItem(leftItem, { data: leftPSAQuery.data }, { data: leftBeckettQuery.data }, { data: leftCgcQuery.data }, leftPcgsCoinFactsQuery.data), [leftItem, leftPSAQuery.data, leftBeckettQuery.data, leftCgcQuery.data, leftPcgsCoinFactsQuery.data]);
-  const rightCandidateSearchItem = useMemo(() => buildSearchableItem(rightItem, { data: rightPSAQuery.data }, { data: rightBeckettQuery.data }, { data: rightCgcQuery.data }, rightPcgsCoinFactsQuery.data), [rightItem, rightPSAQuery.data, rightBeckettQuery.data, rightCgcQuery.data, rightPcgsCoinFactsQuery.data]);
+  const leftCandidateSearchItem = useMemo(() => buildSearchableItem(leftItem, leftPcgsCoinFactsQuery.data), [leftItem, leftPcgsCoinFactsQuery.data]);
+  const rightCandidateSearchItem = useMemo(() => buildSearchableItem(rightItem, rightPcgsCoinFactsQuery.data), [rightItem, rightPcgsCoinFactsQuery.data]);
   // A PCGS run resolves its certificate first and uses one target snapshot for
   // acquisition, display and audit. Later certificate updates cannot retarget it.
   const leftPcgsTarget = useTestAiPcgsSearchTarget({ item: leftItem, candidateItem: leftCandidateSearchItem,
@@ -4957,38 +4032,6 @@ export default function TestAI() {
     rightSearchItem ? { title: rightSearchItem.title, category: rightItem?.category ?? rightSearchItem.category, itemType: rightSearchItem.itemType ?? undefined, grade: rightSearchItem.grade ?? undefined, condition: rightSearchItem.condition ?? undefined, certificationCompany: rightSearchItem.certificationCompany ?? undefined, itemDetails: rightSearchItem.itemDetails ?? undefined, imageUrl: rightItem?.primaryPhotoUrl, visualProvider, displayProtocolVersion: 'cardsight-provider-dedupe-v2' as const } : { title: '', category: 'unknown' },
     { enabled: !rightIsCollectionLot && !!rightSearchItem && rightSourcesEnabled.has('cardsight_ai') }
   );
-  const leftComcQuery = trpc.testAI.getComcData.useQuery(
-    leftSearchItem ? { title: leftSearchItem.title, category: leftItem?.category ?? leftSearchItem.category, grade: leftSearchItem.grade ?? undefined, condition: leftSearchItem.condition ?? undefined, certificationCompany: leftSearchItem.certificationCompany ?? undefined, itemDetails: leftSearchItem.itemDetails ?? undefined, itemType: leftSearchItem.itemType } : { title: '', category: 'unknown' },
-    { enabled: !leftIsCollectionLot && !!leftSearchItem && leftSourcesEnabled.has('comc_parse') }
-  );
-  const rightComcQuery = trpc.testAI.getComcData.useQuery(
-    rightSearchItem ? { title: rightSearchItem.title, category: rightItem?.category ?? rightSearchItem.category, grade: rightSearchItem.grade ?? undefined, condition: rightSearchItem.condition ?? undefined, certificationCompany: rightSearchItem.certificationCompany ?? undefined, itemDetails: rightSearchItem.itemDetails ?? undefined, itemType: rightSearchItem.itemType } : { title: '', category: 'unknown' },
-    { enabled: !rightIsCollectionLot && !!rightSearchItem && rightSourcesEnabled.has('comc_parse') }
-  );
-  const leftLelandsQuery = trpc.testAI.getLelandsAuctionData.useQuery(
-    leftSearchItem ? { title: leftSearchItem.title, category: leftItem?.category ?? leftSearchItem.category, grade: leftSearchItem.grade ?? undefined, condition: leftSearchItem.condition ?? undefined, certificationCompany: leftSearchItem.certificationCompany ?? undefined, itemDetails: leftSearchItem.itemDetails ?? undefined, itemType: leftSearchItem.itemType, imageUrl: leftItem?.primaryPhotoUrl, visualProvider } : { title: '', category: 'unknown' },
-    { enabled: !leftIsCollectionLot && !!leftSearchItem && leftSourcesEnabled.has('lelands') }
-  );
-  const rightLelandsQuery = trpc.testAI.getLelandsAuctionData.useQuery(
-    rightSearchItem ? { title: rightSearchItem.title, category: rightItem?.category ?? rightSearchItem.category, grade: rightSearchItem.grade ?? undefined, condition: rightSearchItem.condition ?? undefined, certificationCompany: rightSearchItem.certificationCompany ?? undefined, itemDetails: rightSearchItem.itemDetails ?? undefined, itemType: rightSearchItem.itemType, imageUrl: rightItem?.primaryPhotoUrl, visualProvider } : { title: '', category: 'unknown' },
-    { enabled: !rightIsCollectionLot && !!rightSearchItem && rightSourcesEnabled.has('lelands') }
-  );
-  const leftPristineAuctionQuery = trpc.testAI.getPristineAuctionData.useQuery(
-    leftSearchItem ? { title: leftSearchItem.title, category: leftItem?.category ?? leftSearchItem.category, grade: leftSearchItem.grade ?? undefined, condition: leftSearchItem.condition ?? undefined, certificationCompany: leftSearchItem.certificationCompany ?? undefined, itemDetails: leftSearchItem.itemDetails ?? undefined, itemType: leftSearchItem.itemType, imageUrl: leftItem?.primaryPhotoUrl, visualProvider } : { title: '', category: 'unknown' },
-    { enabled: !leftIsCollectionLot && !!leftSearchItem && leftSourcesEnabled.has('pristine_auction') }
-  );
-  const rightPristineAuctionQuery = trpc.testAI.getPristineAuctionData.useQuery(
-    rightSearchItem ? { title: rightSearchItem.title, category: rightItem?.category ?? rightSearchItem.category, grade: rightSearchItem.grade ?? undefined, condition: rightSearchItem.condition ?? undefined, certificationCompany: rightSearchItem.certificationCompany ?? undefined, itemDetails: rightSearchItem.itemDetails ?? undefined, itemType: rightSearchItem.itemType, imageUrl: rightItem?.primaryPhotoUrl, visualProvider } : { title: '', category: 'unknown' },
-    { enabled: !rightIsCollectionLot && !!rightSearchItem && rightSourcesEnabled.has('pristine_auction') }
-  );
-  const leftCollectAuctionQuery = trpc.testAI.getCollectAuctionData.useQuery(
-    leftSearchItem ? { title: leftSearchItem.title, category: leftItem?.category ?? leftSearchItem.category, grade: leftSearchItem.grade ?? undefined, condition: leftSearchItem.condition ?? undefined, certificationCompany: leftSearchItem.certificationCompany ?? undefined, itemDetails: leftSearchItem.itemDetails ?? undefined, itemType: leftSearchItem.itemType, imageUrl: leftItem?.primaryPhotoUrl, visualProvider } : { title: '', category: 'unknown' },
-    { enabled: !leftIsCollectionLot && !!leftSearchItem && leftSourcesEnabled.has('collect_auction') }
-  );
-  const rightCollectAuctionQuery = trpc.testAI.getCollectAuctionData.useQuery(
-    rightSearchItem ? { title: rightSearchItem.title, category: rightItem?.category ?? rightSearchItem.category, grade: rightSearchItem.grade ?? undefined, condition: rightSearchItem.condition ?? undefined, certificationCompany: rightSearchItem.certificationCompany ?? undefined, itemDetails: rightSearchItem.itemDetails ?? undefined, itemType: rightSearchItem.itemType, imageUrl: rightItem?.primaryPhotoUrl, visualProvider } : { title: '', category: 'unknown' },
-    { enabled: !rightIsCollectionLot && !!rightSearchItem && rightSourcesEnabled.has('collect_auction') }
-  );
   const leftSiriusSportsAuctionQuery = trpc.testAI.getSiriusSportsAuctionData.useQuery(
     leftSearchItem ? { title: leftSearchItem.title, category: leftItem?.category ?? leftSearchItem.category, grade: leftSearchItem.grade ?? undefined, condition: leftSearchItem.condition ?? undefined, certificationCompany: leftSearchItem.certificationCompany ?? undefined, itemDetails: leftSearchItem.itemDetails ?? undefined, itemType: leftSearchItem.itemType, imageUrl: leftItem?.primaryPhotoUrl, visualProvider } : { title: '', category: 'unknown' },
     { enabled: !leftIsCollectionLot && !!leftSearchItem && leftSourcesEnabled.has('sirius_sports_auctions') }
@@ -5041,14 +4084,6 @@ export default function TestAI() {
     rightSearchItem ? { title: rightSearchItem.title, category: rightSearchItem.category, itemType: rightSearchItem.itemType, grade: rightSearchItem.grade, condition: rightSearchItem.condition, certificationCompany: rightSearchItem.certificationCompany ?? '', itemDetails: rightSearchItem.itemDetails, statedTradeValue: rightItem?.estimatedValue ?? undefined, imageUrl: rightItem?.primaryPhotoUrl ?? rightSearchItem.primaryPhotoUrl } : { title: '', category: '' },
     { enabled: !rightIsCollectionLot && !!rightSearchItem && rightSourcesEnabled.has('tcgplayer_sold_comps') && normalizeCoverageCategory(rightSearchItem.category) === 'pokemon', retry: false }
   );
-  const left130PointQuery = trpc.testAI.get130PointData.useQuery(
-    { query: leftSearchItem?.title, title: leftSearchItem?.title, category: leftSearchItem?.category || '', grade: leftSearchItem?.grade, condition: leftSearchItem?.condition, certificationCompany: leftSearchItem?.certificationCompany ?? '', itemType: leftSearchItem?.itemType, itemDetails: leftSearchItem?.itemDetails, imageUrl: leftSearchItem?.primaryPhotoUrl, visualProvider },
-    { enabled: !leftIsCollectionLot && !!leftSearchItem && leftSourcesEnabled.has('one_thirty_point') },
-  );
-  const right130PointQuery = trpc.testAI.get130PointData.useQuery(
-    { query: rightSearchItem?.title, title: rightSearchItem?.title, category: rightSearchItem?.category || '', grade: rightSearchItem?.grade, condition: rightSearchItem?.condition, certificationCompany: rightSearchItem?.certificationCompany ?? '', itemType: rightSearchItem?.itemType, itemDetails: rightSearchItem?.itemDetails, imageUrl: rightSearchItem?.primaryPhotoUrl, visualProvider },
-    { enabled: !rightIsCollectionLot && !!rightSearchItem && rightSourcesEnabled.has('one_thirty_point') },
-  );
 
   const leftEbayDisplay = useTestAiSourceDisplayData(leftEbayQuery.data, Boolean(leftEbayQuery.error), leftEbayVisualReview, leftEbayQuery.error);
   const rightEbayDisplay = useTestAiSourceDisplayData(rightEbayQuery.data, Boolean(rightEbayQuery.error), rightEbayVisualReview, rightEbayQuery.error);
@@ -5064,14 +4099,6 @@ export default function TestAI() {
   const rightTheCardApiDisplay = useSourceOutcomeData(rightTheCardApiQuery, !rightSearchItem ? 'A searchable item identity is required before lookup.' : undefined);
   const leftCardsightAiDisplay = useSourceOutcomeData(leftCardsightAiQuery, !leftSearchItem ? 'A searchable item identity is required before lookup.' : undefined);
   const rightCardsightAiDisplay = useSourceOutcomeData(rightCardsightAiQuery, !rightSearchItem ? 'A searchable item identity is required before lookup.' : undefined);
-  const leftComcDisplay = useSourceOutcomeData(leftComcQuery, !leftSearchItem ? 'A searchable item identity is required before lookup.' : undefined);
-  const rightComcDisplay = useSourceOutcomeData(rightComcQuery, !rightSearchItem ? 'A searchable item identity is required before lookup.' : undefined);
-  const leftLelandsDisplay = useSourceOutcomeData(leftLelandsQuery, !leftSearchItem ? 'A searchable item identity is required before lookup.' : undefined);
-  const rightLelandsDisplay = useSourceOutcomeData(rightLelandsQuery, !rightSearchItem ? 'A searchable item identity is required before lookup.' : undefined);
-  const leftPristineAuctionDisplay = useSourceOutcomeData(leftPristineAuctionQuery, !leftSearchItem ? 'A searchable item identity is required before lookup.' : undefined);
-  const rightPristineAuctionDisplay = useSourceOutcomeData(rightPristineAuctionQuery, !rightSearchItem ? 'A searchable item identity is required before lookup.' : undefined);
-  const leftCollectAuctionDisplay = useSourceOutcomeData(leftCollectAuctionQuery, !leftSearchItem ? 'A searchable item identity is required before lookup.' : undefined);
-  const rightCollectAuctionDisplay = useSourceOutcomeData(rightCollectAuctionQuery, !rightSearchItem ? 'A searchable item identity is required before lookup.' : undefined);
   const leftSiriusSportsAuctionDisplay = useSourceOutcomeData(leftSiriusSportsAuctionQuery, !leftSearchItem ? 'A searchable item identity is required before lookup.' : undefined);
   const rightSiriusSportsAuctionDisplay = useSourceOutcomeData(rightSiriusSportsAuctionQuery, !rightSearchItem ? 'A searchable item identity is required before lookup.' : undefined);
   const leftComicConnectDisplay = useSourceOutcomeData(leftComicConnectQuery, !leftSearchItem ? 'A searchable item identity is required before lookup.' : undefined);
@@ -5080,8 +4107,6 @@ export default function TestAI() {
   const rightPcgsAuctionDisplay = useSourceOutcomeData(rightPcgsAuctionQuery);
   const leftTcgplayerSoldCompsDisplay = useSourceOutcomeData(leftTcgplayerSoldCompsQuery, !leftSearchItem ? 'A searchable item identity is required before lookup.' : undefined);
   const rightTcgplayerSoldCompsDisplay = useSourceOutcomeData(rightTcgplayerSoldCompsQuery, !rightSearchItem ? 'A searchable item identity is required before lookup.' : undefined);
-  const left130PointDisplay = useSourceOutcomeData(left130PointQuery, !leftSearchItem ? 'A searchable item identity is required before lookup.' : undefined);
-  const right130PointDisplay = useSourceOutcomeData(right130PointQuery, !rightSearchItem ? 'A searchable item identity is required before lookup.' : undefined);
 
   if (authLoading) return <div className="flex items-center justify-center min-h-screen"><Spinner /></div>;
   if (!user || user.role !== 'admin') { navigate('/'); return null; }
@@ -5138,8 +4163,8 @@ export default function TestAI() {
         {/* Data sections */}
         {(leftItem || rightItem) && (
           <div className={`grid gap-4 ${leftItem && rightItem ? 'grid-cols-2' : 'grid-cols-1'}`}>
-            {leftItem && !leftIsCollectionLot && <DataColumn finalDisplayOutcome={finalDisplayOutcomes?.left} item={leftItem} searchItem={leftSearchItem} pcgsTargetWaiting={leftPcgsTarget.waiting} pcgsTargetFallback={leftPcgsTarget.fallback} side="left" visualProvider={visualProvider} enabledSources={leftSourcesEnabled} ebayData={leftEbayDisplay.data} ebayEvidenceData={leftEbayDisplay.evidenceData} onEbayVisualReview={setLeftEbayVisualReview} ebayLoading={leftEbayQuery.isFetching || (leftSourcesEnabled.has('ebay_active') && leftPcgsTarget.waiting)} soldCompsData={leftSoldCompsDisplay.data} soldCompsLoading={leftSoldCompsQuery.isFetching} mercariSoldCompsData={leftMercariSoldCompsDisplay.data} mercariSoldCompsLoading={leftMercariSoldCompsQuery.isFetching} tcgplayerSoldCompsData={leftTcgplayerSoldCompsDisplay.data} tcgplayerSoldCompsLoading={leftTcgplayerSoldCompsQuery.isFetching} hipstampData={leftHipstampDisplay.data} pokemonPriceTrackerData={leftPokemonPriceTrackerDisplay.data} pokemonPriceTrackerLoading={leftPokemonPriceTrackerQuery.isFetching} theCardApiData={leftTheCardApiDisplay.data} theCardApiLoading={leftTheCardApiQuery.isFetching} cardsightAiData={leftCardsightAiDisplay.data} cardsightAiLoading={leftCardsightAiQuery.isFetching} comcData={leftComcDisplay.data} comcLoading={leftComcQuery.isFetching} lelandsData={leftLelandsDisplay.data} lelandsLoading={leftLelandsQuery.isFetching} pristineAuctionData={leftPristineAuctionDisplay.data} pristineAuctionLoading={leftPristineAuctionQuery.isFetching} collectAuctionData={leftCollectAuctionDisplay.data} collectAuctionLoading={leftCollectAuctionQuery.isFetching} siriusSportsAuctionData={leftSiriusSportsAuctionDisplay.data} siriusSportsAuctionLoading={leftSiriusSportsAuctionQuery.isFetching} comicConnectData={leftComicConnectDisplay.data} comicConnectLoading={leftComicConnectQuery.isFetching} pcgsAuctionData={leftPcgsAuctionDisplay.data} pcgsAuctionLoading={leftPcgsAuctionQuery.isFetching} oneThirtyPointData={left130PointDisplay.data} onEvidenceSummary={setLeftEvidenceSummary} onSpecialistSales={onLeftSpecialistSales} />}
-            {rightItem && !rightIsCollectionLot && <DataColumn finalDisplayOutcome={finalDisplayOutcomes?.right} item={rightItem} searchItem={rightSearchItem} pcgsTargetWaiting={rightPcgsTarget.waiting} pcgsTargetFallback={rightPcgsTarget.fallback} side="right" visualProvider={visualProvider} enabledSources={rightSourcesEnabled} ebayData={rightEbayDisplay.data} ebayEvidenceData={rightEbayDisplay.evidenceData} onEbayVisualReview={setRightEbayVisualReview} ebayLoading={rightEbayQuery.isFetching || (rightSourcesEnabled.has('ebay_active') && rightPcgsTarget.waiting)} soldCompsData={rightSoldCompsDisplay.data} soldCompsLoading={rightSoldCompsQuery.isFetching} mercariSoldCompsData={rightMercariSoldCompsDisplay.data} mercariSoldCompsLoading={rightMercariSoldCompsQuery.isFetching} tcgplayerSoldCompsData={rightTcgplayerSoldCompsDisplay.data} tcgplayerSoldCompsLoading={rightTcgplayerSoldCompsQuery.isFetching} hipstampData={rightHipstampDisplay.data} pokemonPriceTrackerData={rightPokemonPriceTrackerDisplay.data} pokemonPriceTrackerLoading={rightPokemonPriceTrackerQuery.isFetching} theCardApiData={rightTheCardApiDisplay.data} theCardApiLoading={rightTheCardApiQuery.isFetching} cardsightAiData={rightCardsightAiDisplay.data} cardsightAiLoading={rightCardsightAiQuery.isFetching} comcData={rightComcDisplay.data} comcLoading={rightComcQuery.isFetching} lelandsData={rightLelandsDisplay.data} lelandsLoading={rightLelandsQuery.isFetching} pristineAuctionData={rightPristineAuctionDisplay.data} pristineAuctionLoading={rightPristineAuctionQuery.isFetching} collectAuctionData={rightCollectAuctionDisplay.data} collectAuctionLoading={rightCollectAuctionQuery.isFetching} siriusSportsAuctionData={rightSiriusSportsAuctionDisplay.data} siriusSportsAuctionLoading={rightSiriusSportsAuctionQuery.isFetching} comicConnectData={rightComicConnectDisplay.data} comicConnectLoading={rightComicConnectQuery.isFetching} pcgsAuctionData={rightPcgsAuctionDisplay.data} pcgsAuctionLoading={rightPcgsAuctionQuery.isFetching} oneThirtyPointData={right130PointDisplay.data} onEvidenceSummary={setRightEvidenceSummary} onSpecialistSales={onRightSpecialistSales} />}
+            {leftItem && !leftIsCollectionLot && <DataColumn finalDisplayOutcome={finalDisplayOutcomes?.left} item={leftItem} searchItem={leftSearchItem} pcgsTargetWaiting={leftPcgsTarget.waiting} pcgsTargetFallback={leftPcgsTarget.fallback} side="left" visualProvider={visualProvider} enabledSources={leftSourcesEnabled} ebayData={leftEbayDisplay.data} ebayEvidenceData={leftEbayDisplay.evidenceData} onEbayVisualReview={setLeftEbayVisualReview} ebayLoading={leftEbayQuery.isFetching || (leftSourcesEnabled.has('ebay_active') && leftPcgsTarget.waiting)} soldCompsData={leftSoldCompsDisplay.data} soldCompsLoading={leftSoldCompsQuery.isFetching} mercariSoldCompsData={leftMercariSoldCompsDisplay.data} mercariSoldCompsLoading={leftMercariSoldCompsQuery.isFetching} tcgplayerSoldCompsData={leftTcgplayerSoldCompsDisplay.data} tcgplayerSoldCompsLoading={leftTcgplayerSoldCompsQuery.isFetching} hipstampData={leftHipstampDisplay.data} pokemonPriceTrackerData={leftPokemonPriceTrackerDisplay.data} pokemonPriceTrackerLoading={leftPokemonPriceTrackerQuery.isFetching} theCardApiData={leftTheCardApiDisplay.data} theCardApiLoading={leftTheCardApiQuery.isFetching} cardsightAiData={leftCardsightAiDisplay.data} cardsightAiLoading={leftCardsightAiQuery.isFetching} siriusSportsAuctionData={leftSiriusSportsAuctionDisplay.data} siriusSportsAuctionLoading={leftSiriusSportsAuctionQuery.isFetching} comicConnectData={leftComicConnectDisplay.data} comicConnectLoading={leftComicConnectQuery.isFetching} pcgsAuctionData={leftPcgsAuctionDisplay.data} pcgsAuctionLoading={leftPcgsAuctionQuery.isFetching} onEvidenceSummary={setLeftEvidenceSummary} onSpecialistSales={onLeftSpecialistSales} />}
+            {rightItem && !rightIsCollectionLot && <DataColumn finalDisplayOutcome={finalDisplayOutcomes?.right} item={rightItem} searchItem={rightSearchItem} pcgsTargetWaiting={rightPcgsTarget.waiting} pcgsTargetFallback={rightPcgsTarget.fallback} side="right" visualProvider={visualProvider} enabledSources={rightSourcesEnabled} ebayData={rightEbayDisplay.data} ebayEvidenceData={rightEbayDisplay.evidenceData} onEbayVisualReview={setRightEbayVisualReview} ebayLoading={rightEbayQuery.isFetching || (rightSourcesEnabled.has('ebay_active') && rightPcgsTarget.waiting)} soldCompsData={rightSoldCompsDisplay.data} soldCompsLoading={rightSoldCompsQuery.isFetching} mercariSoldCompsData={rightMercariSoldCompsDisplay.data} mercariSoldCompsLoading={rightMercariSoldCompsQuery.isFetching} tcgplayerSoldCompsData={rightTcgplayerSoldCompsDisplay.data} tcgplayerSoldCompsLoading={rightTcgplayerSoldCompsQuery.isFetching} hipstampData={rightHipstampDisplay.data} pokemonPriceTrackerData={rightPokemonPriceTrackerDisplay.data} pokemonPriceTrackerLoading={rightPokemonPriceTrackerQuery.isFetching} theCardApiData={rightTheCardApiDisplay.data} theCardApiLoading={rightTheCardApiQuery.isFetching} cardsightAiData={rightCardsightAiDisplay.data} cardsightAiLoading={rightCardsightAiQuery.isFetching} siriusSportsAuctionData={rightSiriusSportsAuctionDisplay.data} siriusSportsAuctionLoading={rightSiriusSportsAuctionQuery.isFetching} comicConnectData={rightComicConnectDisplay.data} comicConnectLoading={rightComicConnectQuery.isFetching} pcgsAuctionData={rightPcgsAuctionDisplay.data} pcgsAuctionLoading={rightPcgsAuctionQuery.isFetching} onEvidenceSummary={setRightEvidenceSummary} onSpecialistSales={onRightSpecialistSales} />}
           </div>
         )}
 
@@ -5166,14 +4191,8 @@ export default function TestAI() {
              rightTheCardApiData={rightTheCardApiDisplay.data}
              leftCardsightAiData={leftCardsightAiDisplay.data}
              rightCardsightAiData={rightCardsightAiDisplay.data}
-             leftLelandsData={leftLelandsDisplay.data}
-             rightLelandsData={rightLelandsDisplay.data}
-             leftPristineAuctionData={leftPristineAuctionDisplay.data}
-             rightPristineAuctionData={rightPristineAuctionDisplay.data}
-             leftCollectAuctionData={leftCollectAuctionDisplay.data}
              leftSiriusSportsAuctionData={leftSiriusSportsAuctionDisplay.data}
              rightSiriusSportsAuctionData={rightSiriusSportsAuctionDisplay.data}
-             rightCollectAuctionData={rightCollectAuctionDisplay.data}
              leftPcgsAuctionData={leftPcgsAuctionDisplay.data}
              rightPcgsAuctionData={rightPcgsAuctionDisplay.data}
              leftComicConnectData={leftComicConnectDisplay.data}
@@ -5182,8 +4201,6 @@ export default function TestAI() {
              rightGoldinSales={rightGoldinSales}
              leftHakesSales={leftHakesSales}
              rightHakesSales={rightHakesSales}
-             leftHistoricalTrendData={left130PointDisplay.data}
-             rightHistoricalTrendData={right130PointDisplay.data}
              leftEvidenceSummary={leftEvidenceSummary}
              rightEvidenceSummary={rightEvidenceSummary}
           />
@@ -5206,7 +4223,7 @@ export default function TestAI() {
                   </span>
                 ))}
               </div>
-              <p className="mt-3 text-[11px] text-slate-500">HIPStamp Active Listings is live for Stamps items and supplies current asking-price context only, not completed-sale evidence. Pokémon Price Tracker is live for Pokémon/TCG items and is manually enabled; its catalog, guide-price, history, eBay, Cardmarket, and plan-gated population fields remain source-attributed context and never change the Tradebilia trade verdict. The Card API Sales is live for Sports Cards and Pokémon/TCG: only confirmed, dated records that pass Tradebilia’s identity, grading, recency, duplicate, and currency checks can support sandbox valuation. Parse.bot Lelands is available for Sports Cards and Autographs, while Parse.bot Pristine Auction is available for Sports Cards; both require detail-level sold status, date, identity, and visual/evidence gates. PriceCharting now supports Pokémon/compatible TCG context, US coins, and video games through an exact UPC or bounded title-and-platform candidate review; all PriceCharting results remain guide/asking context only.</p>
+              <p className="mt-3 text-[11px] text-slate-500">HIPStamp Active Listings is live for Stamps items and supplies current asking-price context only, not completed-sale evidence. Pokémon Price Tracker is live for Pokémon/TCG items and is manually enabled; its catalog, guide-price, history, eBay, Cardmarket, and plan-gated population fields remain source-attributed context and never change the Tradebilia trade verdict. The Card API Sales is live for Sports Cards and Pokémon/TCG: only confirmed, dated records that pass Tradebilia’s identity, grading, recency, duplicate, and currency checks can support sandbox valuation.</p>
             </div>
           </div>
         )}

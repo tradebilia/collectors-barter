@@ -26,6 +26,10 @@ Preserve OPC/O-Pee-Chee equivalence and the Basketball/Hockey-only adjacent-seas
 
 For those qualified seasons, both structured-year and title-only candidates must avoid a false year hard hold. Use the actual season evidence in the native single-card, set, and unopened-product scorer, awarding the existing year weight once; preserve a missing provider Year as Unknown and display the full season as soft title evidence. A separately declared outside-season original year or contrary original season range remains a conflict, including nested year aliases and arrays. Explicit nonqualifying sport remains authoritative. Keep the existing visual score threshold and candidate-count caps unchanged: metadata eligibility is not proof that a row was selected or visually matched.
 
+## Parse.bot API removal
+
+Remove only the sandbox APIs backed by Parse.bot: COMC, Lelands, Pristine Auction, Collect Auctions, CGC Comics, PSA, Beckett/BGS, SGC, PriceCharting, 130point and PWCC/Fanatics Collect. Remove their source selections, query hooks, dedicated panels, backend request procedures and Parse.bot provider-health probes. Preserve every independent API, including Sirius where it shares a display component with the removed auction feeds. Preserve grading-company inventory fields and visual/identity rules, manual entry and independent certificate workflows, existing financial/signature safeguards, and historical records; this is integration removal, not deletion of grading support or stored data. Do not replace these APIs, change other source policies, erase historical handoff documentation, or change shared production secret settings.
+
 ## Safety and delivery
 
 Every non-trivial correction requires automated regression coverage. Double-check the real route, signed transport, normalization, valuation, and rendered UI, not only a narrow helper. Do not write to the shared database, run migrations or seeds, switch repositories, push to public GitHub, publish, or change production domains for this repair. Save a dated, checked, unpublished WebDev checkpoint; the user decides when to publish.

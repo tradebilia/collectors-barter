@@ -5,7 +5,7 @@ import { SANDBOX_SPECIALIST_SOURCES } from '../shared/sandboxSpecialistSources';
 describe('internal Test AI source-category applicability policy', () => {
   it('limits grading and marketplace sources to valid categories and certificate prerequisites', () => {
     const ids = getEligibleTestAiSources({ category: 'sports_cards', gradingCompany: 'PSA', hasTitle: true }).map((source) => source.sourceId);
-    expect(ids).toEqual(expect.arrayContaining(['ebay_active', 'sold_comps', 'psa', 'one_thirty_point', 'pwcc', 'the_card_api', 'cardsight_ai']));
+    expect(ids).toEqual(expect.arrayContaining(['ebay_active', 'sold_comps', 'the_card_api', 'cardsight_ai']));
     expect(ids).not.toContain('pcgs');
     expect(ids).not.toContain('smithsonian');
   });
@@ -14,10 +14,10 @@ describe('internal Test AI source-category applicability policy', () => {
     expect(getEligibleTestAiSources({ category: 'stamps', hasTitle: true }).map((source) => source.sourceId)).toEqual(expect.arrayContaining(['ebay_active', 'sold_comps', 'smithsonian']));
     expect(getEligibleTestAiSources({ category: 'movies', hasTitle: true }).map((source) => source.sourceId)).toContain('wikidata');
     expect(getEligibleTestAiSources({ category: 'coins', gradingCompany: 'PCGS', hasTitle: true }).map((source) => source.sourceId)).toContain('pcgs');
-    expect(getEligibleTestAiSources({ category: 'coins', gradingCompany: 'PCGS', hasTitle: true }).map((source) => source.sourceId)).toContain('pricecharting');
+    expect(getEligibleTestAiSources({ category: 'coins', gradingCompany: 'PCGS', hasTitle: true }).map((source) => source.sourceId)).not.toContain('pricecharting');
     const videoGameIds = getEligibleTestAiSources({ category: 'video_games', hasTitle: true }).map((source) => source.sourceId);
     expect(videoGameIds).toContain('igdb');
-    expect(videoGameIds).toContain('pricecharting');
+    expect(videoGameIds).not.toContain('pricecharting');
     expect(videoGameIds).not.toContain('tcgdex');
     const pokemonIds = getEligibleTestAiSources({ category: 'pokemon', hasTitle: true }).map((source) => source.sourceId);
     expect(pokemonIds).toContain('pokemon_price_tracker');
@@ -28,10 +28,13 @@ describe('internal Test AI source-category applicability policy', () => {
     expect(getEligibleTestAiSources({ category: 'stamps', hasTitle: true }).map((source) => source.sourceId)).not.toContain('cardsight_ai');
   });
 
-  it('maps COMC Parse.bot listings to Sports Cards and Pokémon only', () => {
-    expect(getEligibleTestAiSources({ category: 'sports cards', hasTitle: true }).map((source) => source.sourceId)).toContain('comc_parse');
-    expect(getEligibleTestAiSources({ category: 'pokemon', hasTitle: true }).map((source) => source.sourceId)).toContain('comc_parse');
-    expect(getEligibleTestAiSources({ category: 'comics', hasTitle: true }).map((source) => source.sourceId)).not.toContain('comc_parse');
+  it('does not expose the removed Parse.bot sources in any category', () => {
+    for (const category of ['sports cards', 'pokemon', 'comics', 'coins', 'video games', 'stamps', 'movies', 'music', 'autographs']) {
+      const ids = getEligibleTestAiSources({ category, hasTitle: true, gradingCompany: 'PSA' }).map(source => source.sourceId);
+      for (const id of ['comc_parse', 'lelands', 'pristine_auction', 'collect_auction', 'cgc', 'psa', 'bgs', 'sgc', 'pwcc', 'pricecharting', 'one_thirty_point']) {
+        expect(ids).not.toContain(id);
+      }
+    }
   });
 
   it('enables Discogs only for titled Music items', () => {

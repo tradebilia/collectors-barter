@@ -43,28 +43,8 @@ describe('Stage 2 actual client guide-target input binding', () => {
     expect(input.certificationCompany).toBe('PCGS');
   });
 
-  it('wires the same tested effective-target input into both actual page guide hooks', () => {
+  it('wires the tested effective-target input into the actual Numista page guide hook', () => {
     const page = readFileSync(new URL('../client/src/pages/TestAI.tsx', import.meta.url), 'utf8');
-    expect(page).toContain('buildPriceChartingCoinInput(item, marketItem)');
     expect(page).toContain('...guideTargetInput(marketItem)');
-    expect(page).toContain('return buildCoinGuideLookupInput(item, valuationTarget)');
-  });
-
-  it('binds the Video Game evidence query and reuses its packet in the visible PriceCharting section', () => {
-    const page = readFileSync(new URL('../client/src/pages/TestAI.tsx', import.meta.url), 'utf8');
-    expect(page).toContain('const videoGameGuideTarget = useMemo(() => guideTargetInput(marketItem), [marketItem]);');
-    expect(page).toContain('getPriceChartingVideoGameData.useQuery(priceChartingVideoGameUpc ? { upc: priceChartingVideoGameUpc, guideTarget: videoGameGuideTarget } : skipToken');
-    expect(page).toContain('canSearchPriceChartingVideoGames ? { ...priceChartingVideoGameSearchInput, guideTarget: videoGameGuideTarget } : skipToken');
-    expect(page).toContain('PriceChartingVideoGameDataContext.Provider value={item.category === \'video_games\' ? (priceChartingVideoGameUpc ? priceChartingVideoGameEvidenceData : priceChartingVideoGameCandidateEvidenceData) : undefined}');
-    expect(page).toContain('const candidateSearchData = effectiveVideoGamePacket ?? videoGameCandidateQuery.data;');
-    expect(page).toContain('data: { ...selectedVideoGameCandidate, ...(candidateSearchData?.data?.detail ?? {}) }');
-    expect(page).toContain('returnedRecordCount: videoGameCandidateCount');
-  });
-
-  it('uses the PriceCharting-specific edition primary and title/platform fallback in Query Trace', () => {
-    const page = readFileSync(new URL('../client/src/pages/TestAI.tsx', import.meta.url), 'utf8');
-    expect(page).toContain("source.id === 'pricecharting'");
-    expect(page).toContain("fieldsUsed: ['game title', 'platform', 'edition / version']");
-    expect(page).toContain('priceChartingInput.fallbackQuery');
   });
 });

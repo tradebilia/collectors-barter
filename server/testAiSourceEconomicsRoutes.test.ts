@@ -9,7 +9,7 @@ import { TestAiCandidateStatus, TestAiSourceRelevanceSummary } from '../client/s
 // supply actual adapter-shaped rows; they do NOT test the adapters' HTTP/parser.
 // Router, mapping, visual policy, signer, verifier, normalizer and scorer are real.
 const boundaries = vi.hoisted(() => ({
-  card: vi.fn(), cardsight: vi.fn(), lelands: vi.fn(), pristine: vi.fn(), comic: vi.fn(), specialist: vi.fn(),
+  card: vi.fn(), cardsight: vi.fn(), comic: vi.fn(), specialist: vi.fn(),
   fetch: vi.fn(), llm: vi.fn(), db: vi.fn(() => { throw new Error('Goldin route regression forbids DB access'); }), denied: [] as string[],
 }));
 vi.mock('./_core/env', () => ({ ENV: { jwtSecret: 'stage6-named-route-synthetic-signing-key-not-a-service-credential', appId: 'stage6-source-route-test' } }));
@@ -17,8 +17,6 @@ vi.mock('./_core/llm', () => ({ invokeLLM: boundaries.llm }));
 vi.mock('./db', () => ({ getDb: boundaries.db, requireDb: boundaries.db }));
 vi.mock('./theCardApi', () => ({ lookupTheCardApi: boundaries.card }));
 vi.mock('./cardsightAi', () => ({ lookupCardsightAi: boundaries.cardsight, splitCardsightMarketplacePartitions: (listings: any[]) => ({ primary: listings, secondary: [] }) }));
-vi.mock('./parseAuctionMarketData', () => ({ lookupLelandsAuctions: boundaries.lelands, lookupPristineAuctions: boundaries.pristine,
-  lookupCollectAuctions: () => { throw new Error('Unconfigured Collect acquisition forbidden'); } }));
 vi.mock('./comicConnectMarketData', () => ({ lookupComicConnectSold: boundaries.comic }));
 vi.mock('./specialistMarketplaceMarketData', () => ({ lookupSpecialistMarketplace: boundaries.specialist }));
 import { analysisMarketSaleTransportSchema, testAIRouter } from './testAIRouter';
@@ -59,38 +57,6 @@ function result(sales: Row[], context: Row[] = [], patch: Row = {}) {
   return { status: 'success', query: 'unchanged synthetic acquisition query', sales, context,
     messages: ['synthetic provider message'], raw: { sentinel: 'provider-envelope' }, ...patch };
 }
-// Exact normalized keys from the actual adapter return expressions, without the
-// common row() superset's saleId/id/confirmed/valuationEligible/evidence aliases.
-// This remains a lookup-fixture boundary, NOT upstream HTTP/parser validation.
-function lelandsRow(id: string, patch: Row = {}): Row {
-  const sale = { sourceId: 'lelands', provider: 'Lelands via Parse.bot', title: CARD.title,
-    url: `https://synthetic.invalid/lelands/lot/${id}`, lotId: id, auctionName: null, category: null,
-    description: null, imageUrl: IMAGE, imageUrls: [], status: 'sold', sold: true, price: 120, currency: 'USD',
-    priceBasis: 'sold_for_price_including_buyers_premium', buyersPremiumIncluded: true,
-    date: '2026-11-01T00:00:00.000Z', datePrecision: 'auction_end', grader: 'PSA', grade: '10',
-    bidCount: null, finalAmount: 120, identityMatched: true, identityScore: 1, matchedTokens: ['kobe', 'bryant'],
-    saleStatus: 'completed', completed: true,
-    priceSemantics: 'Lelands SOLD FOR amount including buyer premium; candidate only after identity and evidence gates.', ...patch };
-  return { ...sale, raw: { item_id: id, source_url: sale.url, sale: { title: sale.title, status: sale.status,
-    final_amount: sale.finalAmount, currency: sale.currency, price_basis: sale.priceBasis,
-    buyer_premium_included: sale.buyersPremiumIncluded, sale_datetime: sale.date, grader: sale.grader, grade: sale.grade } } };
-}
-function pristineRow(id: string, patch: Row = {}): Row {
-  const sale = { sourceId: 'pristine_auction', provider: 'Pristine Auction via Parse.bot', title: CARD.title,
-    url: `https://synthetic.invalid/pristine/lot/${id}`, lotId: id, subtitle: null, imageUrl: IMAGE,
-    status: 'completed', sold: true, completed: true, price: 120, winningBid: 100, buyerPremium: 20, totalPrice: 120,
-    currency: 'USD', priceBasis: 'hammer_plus_premium', date: '2026-11-01T00:00:00.000Z', datePrecision: 'completed_at',
-    bidCount: null, grader: 'PSA', grade: '10', identityMatched: true, identityScore: 1, matchedTokens: ['kobe', 'bryant'],
-    saleStatus: 'completed', priceSemantics: 'Pristine winning bid and all-in total; candidate only after identity and evidence gates.', ...patch };
-  return { ...sale, raw: { title: sale.title, url: sale.url, lot_id: id, status: sale.status, sold: sale.sold,
-    winning_bid: sale.winningBid, buyer_premium: sale.buyerPremium, total_price: sale.totalPrice,
-    currency: sale.currency, price_basis: sale.priceBasis, completed_at: sale.date, grader: sale.grader, grade: sale.grade } };
-}
-function auctionResult(source: 'lelands' | 'pristine_auction', sales: Row[], context: Row[] = [], patch: Row = {}): Row {
-  return { source, status: 'success', query: 'unchanged synthetic auction query', sales, context,
-    messages: ['Synthetic archived detail observations; existing identity and evidence gates remain.'],
-    raw: { search: { synthetic: source }, details: [...sales, ...context].map((sale) => sale.raw) }, visualFilter: null, ...patch };
-}
 function weissRow(id: string, patch: Row = {}): Row {
   return { sourceId: 'weiss', provider: 'Weiss Auctions', title: 'Muhammad Ali Signed EVERLAST Boxing Glove PSA/DNA',
     description: null, lotId: id, auctionName: null, url: `https://synthetic.invalid/weiss/lot/${id}`, imageUrl: IMAGE,
@@ -127,7 +93,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW);
   vi.stubEnv('SOLD_COMPS_API_KEY', PROVIDER_KEY); vi.stubEnv('SOLID_COMPS_API_KEY', '');
   vi.stubEnv('EBAY_PROD_CLIENT_ID', ''); vi.stubEnv('EBAY_PROD_CLIENT_SECRET', '');
-  for (const lookup of [boundaries.card, boundaries.cardsight, boundaries.lelands, boundaries.pristine, boundaries.comic, boundaries.specialist])
+  for (const lookup of [boundaries.card, boundaries.cardsight, boundaries.comic, boundaries.specialist])
     lookup.mockImplementation(() => { throw new Error('Unconfigured named provider fixture'); });
   boundaries.fetch.mockImplementation(async (input: string | URL, init?: RequestInit) => {
     const url = new URL(String(input));
@@ -258,10 +224,9 @@ describe('Stage 6 ACTUAL named source routes and restrictive source-fact sealing
     for (const sale of source.context) { verify(sale); expect(sale.raw.sentinel).toContain('actual-raw-'); }
     expectHeld(source.context); expect(boundaries.llm).not.toHaveBeenCalled();
   });
-  it.each(['getTheCardApiData', 'getCardsightAiData', 'getLelandsAuctionData', 'getPristineAuctionData'] as const)
+  it.each(['getTheCardApiData', 'getCardsightAiData'] as const)
   ('preserves actual empty error partition for %s without manufacturing a sale or request', async (route) => {
-    const lookup = route === 'getTheCardApiData' ? boundaries.card : route === 'getCardsightAiData' ? boundaries.cardsight
-      : route === 'getLelandsAuctionData' ? boundaries.lelands : boundaries.pristine;
+    const lookup = route === 'getTheCardApiData' ? boundaries.card : boundaries.cardsight;
     lookup.mockResolvedValue(result([], [], { status: 'error', messages: ['synthetic acquisition error'] }));
     const source = await caller()[route](CARD) as Row;
     expect(source).toMatchObject({ status: 'error', sales: [], context: [], messages: ['synthetic acquisition error'] });
@@ -360,114 +325,6 @@ describe('Stage 6 ACTUAL named source routes and restrictive source-fact sealing
     const normalized = normalizeAnalysisMarketSale(wire(source.sales[0]) as any, NOW, { signingKey: SIGNING_KEY, target: CARD, category: CARD.category });
     expect(normalized.valuationEligible).toBe(false);
     expect(normalized.sale.evidenceDisposition).not.toBe('valuation_eligible');
-  });
-  it('uses actual Lelands flags and retains existing provider-context plus review-context in partial response', async () => {
-    boundaries.lelands.mockResolvedValue(result([row('lelands-true', { buyersPremiumIncluded: true }),
-      row('lelands-false', { buyersPremiumIncluded: false }), row('lelands-null', { buyersPremiumIncluded: null })],
-      [row('lelands-provider-held', { completed: false, saleStatus: 'unknown', exclusionReason: 'actual provider no completed amount' })],
-      { status: 'partial', messages: ['synthetic later-detail error; earlier rows retained'] }));
-    const source = await caller().getLelandsAuctionData({ ...CARD, imageUrl: undefined }) as Row;
-    expect(source.status).toBe('partial'); expect(sourceRows(source)).toHaveLength(4);
-    const byId = new Map(sourceRows(source).map((sale) => [sale.saleId, verify(sale)]));
-    expect(byId.get('lelands-true')?.buyerPremium).toBe('included');
-    expect(byId.get('lelands-false')?.buyerPremium).toBe('excluded');
-    expect(byId.get('lelands-null')?.buyerPremium).toBe('unknown');
-    expect(byId.get('lelands-provider-held')?.evidenceDisposition).toBe('context_only');
-    expectHeld(sourceRows(source)); expect(boundaries.llm).not.toHaveBeenCalled();
-  });
-  it('requires selected positive Pristine total without double premium or losing malformed context metadata', async () => {
-    boundaries.pristine.mockResolvedValue(result([pristineRow('valid-total'),
-      row('missing-total', { totalPrice: null, winningBid: 120 }), row('zero-total', { totalPrice: 0 }),
-      row('different-total', { totalPrice: 150 })], [row('provider-context', { totalPrice: { invalid: true }, exclusionReason: 'actual detail error' })],
-      { status: 'partial', messages: ['synthetic detail issue'] }));
-    const source = await caller().getPristineAuctionData({ ...CARD, imageUrl: undefined }) as Row;
-    expect(sourceRows(source)).toHaveLength(5); expect(source.status).toBe('partial');
-    for (const sale of sourceRows(source)) {
-      const actual = verify(sale); expect(actual.price).toBe(120);
-      expect(actual.buyerPremium).toBe(sale.saleId === 'valid-total' ? 'included' : 'unknown');
-    }
-    expect(source.context.find((sale: Row) => sale.saleId === 'provider-context').totalPrice).toEqual({ invalid: true });
-    expectHeld(sourceRows(source));
-  });
-  it.each(['lelands', 'pristine_auction'] as const)
-  ('preserves exact compatible %s full-total economics and unchanged required visual policy', async (adapter) => {
-    const raw = adapter === 'lelands' ? lelandsRow('actual-compatible') : pristineRow('actual-compatible', { totalPrice: '120.00' });
-    for (const key of ['saleId', 'id', 'confirmed', 'valuationEligible', 'evidenceDisposition', 'visualRequirement']) expect(raw).not.toHaveProperty(key);
-    const lookup = adapter === 'lelands' ? boundaries.lelands : boundaries.pristine;
-    const route = adapter === 'lelands' ? 'getLelandsAuctionData' : 'getPristineAuctionData';
-    lookup.mockResolvedValue(auctionResult(adapter, [raw]));
-    const source = await caller()[route](CARD) as Row;
-    expect(lookup).toHaveBeenCalledTimes(1); expect(lookup).toHaveBeenCalledWith(CARD);
-    expect(sourceRows(source)).toHaveLength(1);
-    const sale = sourceRows(source)[0];
-    expect(verify(sale)).toMatchObject({ saleId: raw.lotId, price: 120, priceBasis: 'realized', buyerPremium: 'included', visualRequirement: 'required' });
-    expect(sale.raw).toEqual(raw.raw);
-    if (adapter === 'pristine_auction') expect(sale).toMatchObject({ totalPrice: '120.00', winningBid: 100 });
-    else expect(sale.finalAmount).toBe(120);
-    expectHeld([sale]); expect(boundaries.llm).toHaveBeenCalled(); expect(boundaries.fetch).not.toHaveBeenCalled();
-  });
-  it.each([
-    ['lelands', { priceBasis: 'hammer' }], ['lelands', { priceBasis: 'buyer_premium_excluded' }],
-    ['pristine_auction', { priceBasis: 'hammer' }], ['pristine_auction', { priceBasis: 'buyer_premium_excluded' }],
-    ['pristine_auction', { winningBid: 120 }], ['pristine_auction', { winningBid: '120.00', buyerPremium: '20.00' }],
-    ['pristine_auction', { priceBasis: 'hammer', winningBid: 120, buyerPremium: 20 }],
-  ] as const)('seals actual %s explicit contradiction %# restrictively without fee math, new selection, or dispatch', async (adapter, patch) => {
-    const raw = adapter === 'lelands' ? lelandsRow('actual-contradiction', patch) : pristineRow('actual-contradiction', patch);
-    const lookup = adapter === 'lelands' ? boundaries.lelands : boundaries.pristine;
-    const route = adapter === 'lelands' ? 'getLelandsAuctionData' : 'getPristineAuctionData';
-    lookup.mockResolvedValue(auctionResult(adapter, [raw]));
-    const source = await caller()[route]({ ...CARD, imageUrl: undefined }) as Row;
-    expect(lookup).toHaveBeenCalledTimes(1); expect(sourceRows(source)).toHaveLength(1);
-    const sale = sourceRows(source)[0];
-    expect(verify(sale)).toMatchObject({ saleId: raw.lotId, price: 120, buyerPremium: 'excluded', evidenceDisposition: 'context_only' });
-    expect(sale.raw).toEqual(raw.raw); expect(sale.sourceEconomics.convention).toBe('hammer_excluded');
-    if (adapter === 'pristine_auction') expect(sale).toMatchObject({ totalPrice: 120, winningBid: raw.winningBid });
-    else expect(sale.finalAmount).toBe(120);
-    const forged = wire({ ...sale, buyerPremium: 'included', evidenceDisposition: 'valuation_eligible', valuationEligible: true });
-    expect(normalizeAnalysisMarketSale(forged, NOW, { signingKey: SIGNING_KEY, target: CARD }).valuationEligible).toBe(false);
-    const html = renderToStaticMarkup(createElement(TestAiCandidateStatus, { listing: sale }));
-    for (const label of ['Execution:', 'Identity result:', 'Pricing use:', 'Source amount convention:', 'hammer excluded', 'Source context / review']) expect(html).toContain(label);
-    expect(html).toContain(adapter === 'lelands' ? 'cannot be overwritten' : 'contradicts included-total use');
-    expectHeld([sale]); expect(boundaries.llm).not.toHaveBeenCalled(); expect(boundaries.fetch).not.toHaveBeenCalled();
-  });
-  it.each(['lelands', 'pristine_auction'] as const)
-  ('maps and seals successful actual %s context-only output without manufacturing sales or image dispatch', async (adapter) => {
-    const fixture = adapter === 'lelands' ? lelandsRow : pristineRow;
-    // lookupSource marks a completed wrong-identity detail completed:false but
-    // retains the observed sold status, amount, date, URL, premium and raw detail.
-    const wrongIdentity = fixture('actual-wrong-identity', { title: '1996 Topps Kobe Bryant #139 PSA 10',
-      identityMatched: false, identityScore: 0, matchedTokens: [], completed: false, valuationEligible: false });
-    const incomplete = fixture('actual-incomplete', { status: 'active', saleStatus: 'active', sold: false,
-      completed: false, price: null, identityMatched: false, valuationEligible: false });
-    const incoming = auctionResult(adapter, [], [wrongIdentity, incomplete]);
-    const lookup = adapter === 'lelands' ? boundaries.lelands : boundaries.pristine;
-    const route = adapter === 'lelands' ? 'getLelandsAuctionData' : 'getPristineAuctionData';
-    lookup.mockResolvedValue(incoming);
-    const source = await caller()[route](CARD) as Row;
-    expect(lookup).toHaveBeenCalledTimes(1); expect(lookup).toHaveBeenCalledWith(CARD);
-    expect(source).toMatchObject({ status: 'success', sales: [], messages: incoming.messages, raw: incoming.raw, visualFilter: null });
-    expect(source.context).toHaveLength(2);
-    source.context.forEach((sale: Row, index: number) => {
-      const original = incoming.context[index];
-      expect(verify(sale)).toMatchObject({ saleId: original.lotId, price: original.price, date: original.date,
-        url: original.url.replace(/^https?:\/\//, ''), evidenceDisposition: 'context_only' });
-      expect(sale.url).toBe(original.url);
-      expect(sale.raw).toEqual(original.raw); expect(sale.sourceEconomics.finalContextOnly).toBe(true);
-      expect(sale.sourceRelevance.valuationEligible).toBe(false);
-      expect(sale.visualRequirement).toBeUndefined();
-    });
-    expectHeld(source.context); expect(boundaries.llm).not.toHaveBeenCalled(); expect(boundaries.fetch).not.toHaveBeenCalled();
-  });
-  it.each(['lelands', 'pristine_auction'] as const)
-  ('preserves genuine %s errors and unsigned context diagnostics rather than treating them as success', async (adapter) => {
-    const raw = adapter === 'lelands' ? lelandsRow('error-diagnostic') : pristineRow('error-diagnostic');
-    const incoming = auctionResult(adapter, [], [raw], { status: 'error', messages: ['synthetic failed acquisition'] });
-    const lookup = adapter === 'lelands' ? boundaries.lelands : boundaries.pristine;
-    const route = adapter === 'lelands' ? 'getLelandsAuctionData' : 'getPristineAuctionData';
-    lookup.mockResolvedValue(incoming);
-    const source = await caller()[route](CARD) as Row;
-    expect(source).toEqual(incoming); expect(source.context[0].provenanceToken).toBeUndefined();
-    expect(lookup).toHaveBeenCalledTimes(1); expect(boundaries.llm).not.toHaveBeenCalled(); expect(boundaries.fetch).not.toHaveBeenCalled();
   });
   it('admits eligible eBay Autographs relevance sales while retaining exclusions as context without image dispatch', async () => {
     providerRows = [100, 105, 110, 115, 10000].map((price, index) => row(`signed-${index}`, {
