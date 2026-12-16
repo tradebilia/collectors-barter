@@ -1,4 +1,4 @@
-import { SPORTS_CARD_WAX_BOX_BOTTOM_INSTRUCTION, sportsCardProductFormat, isSportsCardBoxProduct, normalizeSportsCardBoxIdentityAssessment, type SportsCardBoxIdentityAssessment } from "../shared/testAiSportsCardBoxPolicy";
+import { SPORTS_CARD_WAX_BOX_BOTTOM_INSTRUCTION, sportsCardProductFormat, isSportsCardBoxProduct, sportsCardBoxGradingFormat, normalizeSportsCardBoxIdentityAssessment, type SportsCardBoxIdentityAssessment } from "../shared/testAiSportsCardBoxPolicy";
 import { assessSportsCardCertificationSeal, sportsCardCertificationSealInstruction } from "../shared/testAiSportsCardCertificationSeal";
 import { normalizeVisualFinalDecision, visualDecisionLegacyStatus } from "../shared/testAiVisualDecision";
 import { invokeLLM, type ImageContent, type TextContent, type LlmProvider } from "./_core/llm";
@@ -2545,7 +2545,7 @@ export function sportsCardSetInstruction(metadata: string): string {
 export function sportsCardBoxTarget(metadata: string): boolean {
   const details = extractTargetItemDetails(metadata);
   return isSportsCardBoxProduct(metadataValue(metadata, "category"), targetItemTypeValue(metadata),
-    details.productFormat ?? details.format, extractTargetTitle(metadata));
+    readMetadataValue(details, ['productFormat', 'format']), extractTargetTitle(metadata));
 }
 
 function sportsCardBoxAuthenticationOnlyTarget(metadata: string): boolean {
@@ -5245,7 +5245,7 @@ function gradeCompanyConflict(targetMetadata: string, candidate: NormalizedVisua
   return `Grading company differs: target explicitly declares ${expected}, but the candidate explicitly declares ${actual}.`;
 }
 
-function universalCandidateConflict(targetMetadata: string, candidate: NormalizedVisualSourceCandidate): string | null {
+function universalCandidateConflict(targetMetadata: string, candidate: NormalizedVisualSourceCandidate, original: VisualSourceCandidate = candidate): string | null {
   const target = targetText(targetMetadata);
   const source = sourceText(candidate);
   const originalArtTarget = normalizedChoice(metadataValue(targetMetadata, "category")) === "comics"
@@ -5258,7 +5258,7 @@ function universalCandidateConflict(targetMetadata: string, candidate: Normalize
     && !isSportsCardSerialOrParallelNotation(candidate.title, targetMetadata)) {
     return `Universal quantity filter: candidate declares ${candidate.quantity} items while the target quantity is 1.`;
   }
-  const gradingConflict = explicitGradingStateConflict(targetMetadata, candidate);
+  const gradingConflict = explicitGradingStateConflict(targetMetadata, sportsCardBoxTarget(targetMetadata) ? original : candidate);
   if (gradingConflict) return gradingConflict;
   const graderConflict = gradeCompanyConflict(targetMetadata, candidate);
   if (graderConflict) return graderConflict;
@@ -5322,7 +5322,7 @@ export function prepareUniversalVisualCandidates<T extends VisualSourceCandidate
       }
       canonicalIndexByReference.set(candidate.providerReference, index);
     }
-    const conflict = universalCandidateConflict(targetMetadata, candidate);
+    const conflict = universalCandidateConflict(targetMetadata, candidate, listings[index]);
     if (conflict) {
       contextReasons.set(index, `${conflict} Retained as context-only before visual review.`);
       contextCodes.set(index, "universal_pre_visual_hold");
@@ -5377,6 +5377,16 @@ export function explicitGradingStateConflict(targetMetadata: string, listing: Vi
     const candidateCompany = seal.scoped ? seal.candidateCompany?.company ?? candidateGrader(normalizeVisualSourceCandidate(listing), category) : candidateGrader(normalizeVisualSourceCandidate(listing), category);
     if (/^bbce$/i.test(candidateCompany) && !/^bbce$/i.test(targetCompany)) {
       return `Certification company differs: target is ${targetCompany || 'not BBCE-certified'}, but the candidate explicitly declares BBCE.`;
+    }
+    const details = extractTargetItemDetails(targetMetadata);
+    if (isSportsCardBoxProduct(category, targetItemTypeValue(targetMetadata), readMetadataValue(details, ['productFormat', 'format']), extractTargetTitle(targetMetadata))) {
+      const { target, candidate } = explicitScoreGradingStates(targetMetadata, listing);
+      if (target.state === 'conflicted' || candidate.state === 'conflicted') {
+        return 'Grading state differs: independent original fields contain conflicting raw and graded declarations.';
+      }
+      if (target.truncated || candidate.truncated) return 'Grading state could not be established within the original-evidence bounds.';
+      if (target.state === 'unknown' || candidate.state === 'unknown' || target.state === candidate.state) return null;
+      return `Grading state differs: target is explicitly ${target.state}, but the candidate explicitly declares ${candidate.state}.`;
     }
   }
   const targetState = targetExplicitGradingState(targetMetadata);
@@ -7964,8 +7974,8 @@ function localVideoGameStateInput(listing: VisualSourceCandidate, category: stri
 function sportsCardCandidateProductContext(listing: VisualSourceCandidate) {
   const details = candidateStructuredDetails(listing);
   return {
-    itemType: details.itemType ?? listing.itemType ?? (/\bbox\b/i.test(canonicalCandidateTitle(listing)) ? 'unopened_product' : undefined),
-    productFormat: details.productFormat ?? details.format ?? listing.productFormat ?? listing.format,
+    itemType: readMetadataValue(details, ['itemType']) || meaningfulMetadataText(listing.itemType) || (/\bbox\b/i.test(canonicalCandidateTitle(listing)) ? 'unopened_product' : undefined),
+    productFormat: sportsCardBoxGradingFormat(readMetadataValue(details, ['productFormat', 'format']) || readMetadataValue(listing, ['productFormat', 'format']), canonicalCandidateTitle(listing)),
   };
 }
 
@@ -7979,15 +7989,19 @@ function explicitScoreGradingStates(targetMetadata: string, listing: VisualSourc
   const identityValues = identityFields.map(field => readMetadataValue(details, [field])).filter(Boolean);
   const candidateDetails = candidateStructuredDetails(listing);
   const candidateIdentityValues = [...identityValues, ...identityFields.map(field => readMetadataValue(listing, [field]) || readMetadataValue(candidateDetails, [field])).filter(Boolean)];
+  const candidateContext = sportsCardCandidateProductContext(listing);
+  const candidateInput = isSportsCardBoxProduct(category, candidateContext.itemType, candidateContext.productFormat, canonicalCandidateTitle(listing))
+    ? { ...listing, structuredMetadata: [listing.structuredMetadata ?? {}, { aspects: listing.localizedAspects }] }
+    : localVideoGameStateInput(listing, category);
   const target = determineExplicitGradingState({
     fullItemDetails: details, isGraded: metadataValue(targetMetadata, 'isGraded'), grade: metadataValue(targetMetadata, 'grade'),
     certificationCompany: metadataValue(targetMetadata, 'certificationCompany'),
     ...directMetadataFields(targetMetadata),
   }, { category, title: extractTargetTitle(targetMetadata), identityValues,
-    itemType: targetItemTypeValue(targetMetadata), productFormat: details.productFormat });
-  const candidate = determineExplicitGradingState(localVideoGameStateInput(listing, category), { category,
+    itemType: targetItemTypeValue(targetMetadata), productFormat: readMetadataValue(details, ['productFormat', 'format']) });
+  const candidate = determineExplicitGradingState(candidateInput, { category,
     title: canonicalCandidateTitle(listing), identityValues: candidateIdentityValues,
-    ...sportsCardCandidateProductContext(listing) });
+    ...candidateContext });
   return { target, candidate, identityValues, candidateIdentityValues };
 }
 function gradingStateScoreWitness(state: ObservedExplicitGradingState): ScoreEvidence | null {

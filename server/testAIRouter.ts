@@ -76,6 +76,8 @@ import { bindMetadataRankingPopulation, freezeMetadataRankingPopulation, overlay
 import { compareComparableGrades, hasExcludedSourceTitleGradeClaim, parseComparableGrade, parseSourceGradeFromTitle, readSourceGradeClaimsFromTitle, TITLE_GRADE_OBSERVATION_PATTERN, type ComparableGrade } from '../shared/testAiGradeComparison';
 import { buildEffectiveApprovalTarget, normalizeRequiredApprovalTargetImageReference, normalizeVisualTargetImageReference } from '../shared/testAiSoldCompsTransport';
 import { applyAutographSoldCompsOfferPricePolicy } from './testAiSoldCompsOfferPrice';
+import { determineExplicitGradingState } from '../shared/testAiExplicitGradingState';
+import { isSportsCardBoxProduct, sportsCardBoxGradingFormat } from '../shared/testAiSportsCardBoxPolicy';
 import { ENV } from './_core/env';
 
 // ─── Shared eBay helpers (mirrors tradeFlowRouter logic) ────────────────────
@@ -544,15 +546,20 @@ const explicitGradedListingPattern = new RegExp(
   'i',
 );
 
-function hasPositiveTitleGradedEvidence(title: string): boolean {
+function hasPositiveTitleGradedEvidence(title: string, bbceBoxAuthentication = false): boolean {
   if (positiveCertificationProviders(title).length > 0) return true;
   // A negated compact grader does not establish grading. Keep independently
   // affirmative holder/graded wording effective rather than bypassing the title.
   return [...title.matchAll(/\b(?:graded|slab(?:bed)?|encapsulated|certified)\b/gi)].some((match) => {
     const prefix = title.slice(0, match.index ?? 0);
+    // Only the Certified word attached to BBCE is authentication for a box.
+    // Independent certified/graded/holder words and other graders remain evidence.
+    if (bbceBoxAuthentication && /^certified$/i.test(match[0]) && /\bBBCE\s+$/i.test(prefix)) return false;
     return !/\b(?:not|no|without|non)(?:[-\s]+(?:a|an|professionally|currently|ever))?[-\s]*$/i.test(prefix);
   });
 }
+
+type EbayTargetGradingContext = { category?: string; itemType?: string; productFormat?: unknown; title?: string };
 
 /**
  * Raw/ungraded targets must not display listings that explicitly identify a
@@ -562,9 +569,25 @@ function hasPositiveTitleGradedEvidence(title: string): boolean {
 export function filterListingsByTargetGradingState(
   summaries: any[],
   targetIsGraded: boolean,
+  context: EbayTargetGradingContext = {},
 ): any[] {
   if (targetIsGraded) return summaries;
-  return summaries.filter((item: any) => !hasPositiveTitleGradedEvidence(String(item?.title ?? '')));
+  const boxTarget = isSportsCardBoxProduct(context.category, context.itemType, context.productFormat, context.title);
+  if (!boxTarget) return summaries.filter((item: any) => !hasPositiveTitleGradedEvidence(String(item?.title ?? '')));
+  return summaries.filter((item: any) => {
+    const title = String(item?.title ?? '');
+    const details = extractCandidateStructuredMetadata(item);
+    const itemType = readMetadataValue(details, ['itemType']) || context.itemType;
+    const productFormat = sportsCardBoxGradingFormat(readMetadataValue(item, ['productFormat', 'format']) || readMetadataValue(details, ['productFormat', 'format']), title);
+    const boxCandidate = boxTarget && isSportsCardBoxProduct(context.category, itemType, productFormat, title);
+    if (!boxCandidate) return !hasPositiveTitleGradedEvidence(title);
+    // Preserve original structured observations, including eBay named aspects.
+    // A first matching/raw value must not hide a separate numeric grade or Yes.
+    const original = { ...item, structuredMetadata: [item.structuredMetadata ?? {}, { aspects: item.localizedAspects }] };
+    const grading = determineExplicitGradingState(original, { category: context.category, title, itemType, productFormat });
+    if (grading.state === 'graded' || grading.state === 'conflicted' || grading.truncated) return false;
+    return !hasPositiveTitleGradedEvidence(title, true);
+  });
 }
 
 const conditionOnlyPattern = /\b(?:mint|near mint|very good|excellent|good|acceptable|like new|raw|loose|ungraded|tested)\b/i;
@@ -2817,7 +2840,11 @@ export const testAIRouter = router({
         const targetNumber = issueNumber || cardNumber;
         const playerName = input.category === 'sports_cards' ? (resolveTestAiDetailValue(details, 'player') || null) : null;
         const targetSport = input.category === 'sports_cards' ? resolveTestAiDetailValue(details, 'sport') : '';
-        const targetIsGraded = Boolean(
+        const gradingContext = { category: input.category, itemType: input.itemType, productFormat: readMetadataValue(details, ['productFormat', 'format']), title: input.title };
+        const targetBoxGrading = isSportsCardBoxProduct(input.category, input.itemType, gradingContext.productFormat, input.title)
+          ? determineExplicitGradingState({ fullItemDetails: details, grade: input.grade, certificationCompany: cert }, gradingContext)
+          : null;
+        const targetIsGraded = targetBoxGrading ? targetBoxGrading.state === 'graded' || targetBoxGrading.state === 'conflicted' : Boolean(
           (cert && !/^(?:raw|ungraded|none|n\/a)$/i.test(cert.trim())) || grade,
         );
         const filterEbayCandidates = (summaries: any[]) => {
@@ -2832,7 +2859,7 @@ export const testAIRouter = router({
             });
           const byPlayer = filterListingsByPlayer(byNumber, playerName);
           const bySport = filterTestAiListingsBySport(byPlayer, targetSport);
-          const byTargetGradingState = filterListingsByTargetGradingState(bySport, targetIsGraded);
+          const byTargetGradingState = filterListingsByTargetGradingState(bySport, targetIsGraded, gradingContext);
           const filteredSummaries = filterListingsByGrade(byTargetGradingState, targetGrade, input.category, cert)
             .sort((a: any, b: any) => Number(a.__tradebiliaQueryTier ?? 0) - Number(b.__tradebiliaQueryTier ?? 0));
           return { byYear, byNumber, byPlayer, bySport, byTargetGradingState, filteredSummaries };

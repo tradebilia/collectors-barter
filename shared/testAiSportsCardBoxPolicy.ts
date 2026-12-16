@@ -20,6 +20,11 @@ export function isSportsCardBoxProduct(category: unknown, itemType: unknown, for
   return /(?:^|_)box(?:$|_)|box_set/.test(type) || /\bbox\b/i.test(String(title ?? ''));
 }
 
+/** Descriptive format differences must not turn BBCE box authentication into grading. */
+export function sportsCardBoxGradingFormat(format: unknown, title: unknown): unknown {
+  return /\bbox\b/i.test(String(title ?? '')) ? 'Box' : format;
+}
+
 /** A model-owned reason classification, not a prose-based second verdict engine. */
 export type SportsCardBoxIdentityAssessment = 'same_product' | 'form_or_presentation_only' | 'unresolved' | 'different_identity_or_contents';
 export function normalizeSportsCardBoxIdentityAssessment(value: unknown): SportsCardBoxIdentityAssessment | undefined {

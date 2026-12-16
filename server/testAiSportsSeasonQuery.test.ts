@@ -40,7 +40,8 @@ describe('Sports season response query cache invalidation', () => {
     ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'getSoldCompsData', 'sold-comps', 'v3'],
   ])('does not reuse a pre-fix hard hold for %s', (name, endpoint, prefix, previous) => {
     const current = readVersion(name);
-    expect(current).toBe(`${prefix}-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4`);
+    expect(current).toBe(`${prefix}-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4${prefix === 'ebay' ? '-bbce-grade-v1' : ''}`);
+    expect(current.length).toBeLessThanOrEqual(80); // The real tRPC input contract, not just cache separation.
     // Both sides and their disabled/empty input branches carry the same version.
     expect(countVersionInputs(name)).toBeGreaterThanOrEqual(4);
     const input = { title: '1987 O-Pee-Chee Hockey Box BBCE', category: 'sports_cards', itemType: 'unopened_product',
@@ -56,6 +57,22 @@ describe('Sports season response query cache invalidation', () => {
       cache.setQueryData(fresh, corrected);
       expect(cache.getQueryData(fresh)).toEqual(corrected);
       expect(cache.getQueryData(old)).toEqual({ visualExecution: { reasonCode: 'outer_metadata_hold', hardExclusion: true } });
+    } finally { cache.clear(); }
+  });
+
+  it('does not reuse the old eBay BBCE Certified grading exclusion and leaves Sold-Comps unchanged', () => {
+    const input = { title: '1987 Topps Baseball Wax Box', category: 'sports_cards', itemType: 'unopened_product' };
+    const key = (version: string) => [['testAI', 'getEbayData'], { input: { ...input, visualReviewVersion: version }, type: 'query' }] as const;
+    const old = key(`ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4`);
+    const fresh = key(readVersion('EBAY_VISUAL_REVIEW_VERSION'));
+    const cache = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    const held = { visualExecution: { reasonCode: 'outer_metadata_hold', hardExclusion: true },
+      reason: 'Grading status field conflicts with target ungraded state.' };
+    try {
+      cache.setQueryData(old, held);
+      expect(cache.getQueryData(fresh)).toBeUndefined();
+      expect(cache.getQueryData(old)).toEqual(held);
+      expect(readVersion('SOLD_COMPS_VISUAL_REVIEW_VERSION')).toBe(`sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4`);
     } finally { cache.clear(); }
   });
 
