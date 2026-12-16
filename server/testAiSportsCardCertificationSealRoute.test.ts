@@ -26,6 +26,7 @@ const KEY = 'certification-seal-route-signing-key';
 const TARGET_IMAGE = 'https://example.test/certification-seal-target.jpg';
 const IMAGE = 'https://example.test/certification-seal-candidate.jpg';
 const POLICY = 'PAIRED CERTIFICATION FACTORY-SEAL POLICY';
+const CURRENT_SOLD_COMPS_KEY = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba2`;
 const BASE_DETAILS = { productName: 'O-Pee-Chee', manufacturer: 'O-Pee-Chee', sport: 'Hockey',
   year: '1987', productFormat: 'Box', isGraded: 'No' };
 const EVIDENCE = { slabVisible: false, gradingLabelVisible: false, graderVisible: false, numericGradeVisible: false,
@@ -37,6 +38,9 @@ const MATCH = { candidateIndex: 0, finalDecision: 'match', verdict: 'match', con
 const FORM_ONLY = { ...MATCH, finalDecision: 'no_match', verdict: 'mismatch',
   rationale: 'The same complete box artwork is shown, but candidate framing and the wax-box label differ. Form labels alone do not establish different contents.',
   visualEvidence: { ...EVIDENCE, boxIdentityAssessment: 'form_or_presentation_only' } };
+const TOPPS_TITLE = '1987 Topps Baseball Wax Box BBCE/FASC. FROM A SEALED CASE! FASC!';
+const TOPPS_MATCH = { ...MATCH,
+  rationale: 'Synthetic images establish the same complete 1987 Topps Baseball unopened wax box and compatible contents. BBCE is box authentication; Topps is the manufacturer, not an authenticator. Neither box has a slab or numerical grade.' };
 const wire = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 const caller = () => testAIRouter.createCaller({ user: { id: 1, role: 'admin' } as any,
   req: { headers: {} } as any, res: {} as any });
@@ -62,6 +66,17 @@ function configure(targetSeal: Seal = undefined, candidateSeal: Seal = undefined
     endedAt: '2026-11-30', thumbnailUrl: IMAGE, fullResThumbnailUrl: IMAGE,
     itemDetails: candidateDetails,
     ...(candidateCompanySource === 'structured' ? { certificationCompany: 'BBCE' } : {}) };
+}
+
+function configureToppsManufacturer(companyFields: string[]) {
+  configure('No', 'No', 'title');
+  const product = { productName: 'Topps', manufacturer: 'Topps', sport: 'Baseball', year: '1987',
+    productFormat: 'Box', productType: 'Wax', authenticated: 'Yes', fromASealedCase: 'Yes', factorySealed: 'No' };
+  target.title = '1987 Topps Baseball Box';
+  target.itemDetails = JSON.stringify({ ...product, authenticationCompany: 'BBCE' });
+  provider.title = TOPPS_TITLE;
+  provider.itemDetails = { ...product, ...Object.fromEntries(companyFields.map(field => [field, 'Topps'])) };
+  responses = [structuredClone(TOPPS_MATCH)];
 }
 
 beforeEach(() => {
@@ -99,9 +114,10 @@ afterEach(() => {
 
 async function route() {
   const originalTarget = structuredClone(target), originalProvider = structuredClone(provider);
+  expect(CURRENT_SOLD_COMPS_KEY.length).toBeLessThanOrEqual(80);
   const packet = wire(await caller().getSoldCompsData({ ...target, imageUrl: TARGET_IMAGE, approvalTarget: target,
     approvalTargetImageReference: TARGET_IMAGE,
-    visualReviewVersion: `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4` } as any)) as Row;
+    visualReviewVersion: CURRENT_SOLD_COMPS_KEY } as any)) as Row;
   expect(packet.error).toBeNull(); expect(packet.audit.ledger).toHaveLength(1);
   expect(target).toEqual(originalTarget); expect(provider).toEqual(originalProvider);
   const row = packet.audit.ledger[0] as Row;
@@ -115,6 +131,7 @@ async function route() {
   const html = renderToStaticMarkup(createElement(TestAiCandidateDisplayProvider, { side: 'item_a', outcome: {
     side: 'item_a', requestRunId: runId, submitted: wire(intake.submitted), analysisRunId: audit.analysisRunId, finalRows: profile.comparables },
     children: createElement(TestAiCandidateMasterList, { listings: [row], sourceLabel: 'eBay Sold-Comps', targetImageUrl: TARGET_IMAGE }) }));
+  expect(target).toEqual(originalTarget); expect(provider).toEqual(originalProvider);
   return { packet, row, intake, profile, html };
 }
 
@@ -148,6 +165,31 @@ function assertRealSealAward(row: Row, source: CompanySource) {
     expect.objectContaining({ field: expect.stringMatching(/^target\./), value: expect.stringMatching(/BBCE/i) }),
     expect.objectContaining({ field: expect.stringMatching(/^candidate\./), value: expect.stringMatching(/BBCE/i) }),
   ]));
+}
+function assertToppsTitleCompany(row: Row, companyFields: string[]) {
+  const comparison = row.metadataFieldComparisons.find((field: Row) => field.fieldKey === 'authenticationCompany');
+  const bare = (value: unknown) => String(value ?? '').replace(/\s*\((?:detected|inferred)\s+(?:in|from)\s+(?:target\s+)?(?:title|metadata)\)\s*$/i, '').trim();
+  expect(comparison, JSON.stringify(row.metadataFieldComparisons)).toBeDefined();
+  expect(bare(comparison.targetValue)).toBe('BBCE');
+  expect(bare(comparison.candidateValue)).toBe('BBCE');
+  expect(bare(comparison.titleDerivedValue)).toBe('BBCE');
+  expect(comparison.status).toBe('match');
+  expect(comparison.scoreExplanation).toMatch(/Topps/i);
+  expect(comparison.scoreExplanation).toMatch(/manufacturer/i);
+  expect(comparison.rankingContribution).toMatchObject({ potentialPoints: 10, awardedPoints: 10, sources: ['title'] });
+  const awards = row.metadataScoreAwards.filter((award: Row) => award.field === 'authenticationCompany');
+  expect(awards).toHaveLength(1);
+  expect(awards[0]).toMatchObject({ source: 'title', awardedPoints: 10 });
+  expect(awards[0].evidence).toEqual(expect.arrayContaining([
+    expect.objectContaining({ field: 'title', source: 'title', value: expect.stringMatching(/BBCE/i) }) ]));
+  for (const field of companyFields) {
+    expect(row.rawMetadata.itemDetails[field]).toBe('Topps');
+    expect(row.providerMetadata.itemDetails[field]).toBe('Topps');
+    expect(provider.itemDetails[field]).toBe('Topps');
+  }
+  expect(JSON.parse(target.itemDetails)).toMatchObject({ manufacturer: 'Topps', authenticationCompany: 'BBCE', factorySealed: 'No' });
+  expect(row.rawMetadata.itemDetails.factorySealed).toBe('No');
+  expect(row.providerMetadata.itemDetails.factorySealed).toBe('No');
 }
 function assertMatchAdmission(result: Awaited<ReturnType<typeof route>>) {
   const { row, profile, html } = result;
@@ -275,6 +317,59 @@ describe('paired Sports Card certification seal through actual Sold-Comps, signe
     expect(companyAwards[0]).toMatchObject({ awardedPoints: 10, source: 'structured' });
     expect(companyAwards[0].evidence).toEqual(expect.arrayContaining([
       expect.objectContaining({ field: 'certificationCompany', value: 'BBCE', source: 'structured' }) ]));
+  });
+
+  it.each([
+    { label: 'authenticationCompany', fields: ['authenticationCompany'] },
+    { label: 'gradingCompany', fields: ['gradingCompany'] },
+    { label: 'certificationCompany and grader', fields: ['certificationCompany', 'grader'] },
+  ])('uses title BBCE/FASC, not original Topps $label, in the real signed valuation', async ({ fields }) => {
+    configureToppsManufacturer(fields);
+    const result = await route();
+    expect(offline.model, JSON.stringify(result.row)).toHaveBeenCalledTimes(1);
+    assertPairedPrompt(); assertToppsTitleCompany(result.row, fields); assertRealSealAward(result.row, 'title');
+    const payload = assertMatchAdmission(result);
+    expect(payload.identityApproval.targetFields.sealed).toBe('no');
+    expect(JSON.parse(target.itemDetails)).not.toHaveProperty('isGraded');
+    expect(result.row.rawMetadata.itemDetails).not.toHaveProperty('isGraded');
+    expect(result.html).toContain('Authentication Company');
+    expect(result.html).toContain(TOPPS_TITLE);
+  });
+
+  it('never lets title BBCE/FASC or ignored Topps aliases hide an actual competing gradingCompany PSA', async () => {
+    configureToppsManufacturer(['authenticationCompany', 'certificationCompany', 'grader']);
+    provider.itemDetails.gradingCompany = 'PSA';
+    const { row } = await assertHardHeld();
+    expect(candidateVisualFinalDecision(row)).not.toBe('match');
+    expect(row.rawMetadata.itemDetails).toMatchObject({ authenticationCompany: 'Topps', certificationCompany: 'Topps', grader: 'Topps', gradingCompany: 'PSA' });
+    expect(row.providerMetadata.itemDetails.gradingCompany).toBe('PSA');
+    expect(JSON.stringify([row.preVisionExclusionReasons, row.evidenceReasons, row.visualReviewRationale])).toMatch(/company|grading|graded/i);
+    const normalized = normalizeAnalysisMarketSales(wire([row]), NOW, { target: { ...target, approvalTargetImageReference: TARGET_IMAGE }, signingKey: KEY });
+    expect(getVerifiedIdentityApproval(normalized[0], { ...target, approvalTargetImageReference: TARGET_IMAGE })).toBeNull();
+  });
+
+  it('reuses the same validated BBCE company and rejected Topps manufacturer witnesses in the deciding retry', async () => {
+    const fields = ['authenticationCompany', 'gradingCompany', 'certificationCompany', 'grader'];
+    configureToppsManufacturer(fields); responses = [structuredClone(FORM_ONLY), structuredClone(TOPPS_MATCH)];
+    const result = await route();
+    expect(offline.model).toHaveBeenCalledTimes(2); assertPairedPrompt();
+    expect(prompts).toHaveLength(2); expect(prompts[1]).not.toBe(prompts[0]);
+    const policies = prompts.map(text => text.slice(text.indexOf(POLICY)).split('\n')[0]);
+    expect(policies[1]).toBe(policies[0]);
+    for (const policy of policies) {
+      expect(policy).toContain('"target":{"company":"bbce"');
+      expect(policy).toContain('"candidate":{"company":"bbce","field":"title"');
+      expect(policy).toContain('known manufacturers were rejected as authentication evidence');
+      expect(policy).toContain('Do not treat those manufacturer values as grading/authentication companies');
+      for (const field of fields) expect(policy).toContain(`"field":"${field}","value":"Topps"`);
+    }
+    expect(result.row.visualExecution.attempts).toMatchObject([{ stage: 'initial', outcome: 'usable_review' },
+      { stage: 'high_resolution_retry', outcome: 'usable_review' }]);
+    expect(result.row.visualExecution.identity).toMatchObject({ finalDecision: 'match', decidingAttemptOrdinal: 2 });
+    expect(result.row.visualAudit).toMatchObject({ retryStatus: 'performed', finalPass: 'high_resolution_retry' });
+    assertToppsTitleCompany(result.row, fields); assertRealSealAward(result.row, 'title');
+    const payload = assertMatchAdmission(result);
+    expect(payload.identityApproval.targetFields.sealed).toBe('no');
   });
 
   it('rebuilds the paired policy and both actual company witnesses for the independent deciding retry', async () => {

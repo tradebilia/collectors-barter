@@ -40,7 +40,7 @@ describe('Sports season response query cache invalidation', () => {
     ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'getSoldCompsData', 'sold-comps', 'v3'],
   ])('does not reuse a pre-fix hard hold for %s', (name, endpoint, prefix, previous) => {
     const current = readVersion(name);
-    expect(current).toBe(`${prefix}-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4${prefix === 'ebay' ? '-bbce-grade-v1' : ''}`);
+    expect(current).toBe(`${prefix}-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4${prefix === 'ebay' ? '-bbce-auth-v2' : '-ba2'}`);
     expect(current.length).toBeLessThanOrEqual(80); // The real tRPC input contract, not just cache separation.
     // Both sides and their disabled/empty input branches carry the same version.
     expect(countVersionInputs(name)).toBeGreaterThanOrEqual(4);
@@ -60,7 +60,7 @@ describe('Sports season response query cache invalidation', () => {
     } finally { cache.clear(); }
   });
 
-  it('does not reuse the old eBay BBCE Certified grading exclusion and leaves Sold-Comps unchanged', () => {
+  it('does not reuse the old eBay BBCE Certified grading exclusion', () => {
     const input = { title: '1987 Topps Baseball Wax Box', category: 'sports_cards', itemType: 'unopened_product' };
     const key = (version: string) => [['testAI', 'getEbayData'], { input: { ...input, visualReviewVersion: version }, type: 'query' }] as const;
     const old = key(`ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4`);
@@ -72,7 +72,24 @@ describe('Sports season response query cache invalidation', () => {
       cache.setQueryData(old, held);
       expect(cache.getQueryData(fresh)).toBeUndefined();
       expect(cache.getQueryData(old)).toEqual(held);
-      expect(readVersion('SOLD_COMPS_VISUAL_REVIEW_VERSION')).toBe(`sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4`);
+      expect(readVersion('SOLD_COMPS_VISUAL_REVIEW_VERSION')).toBe(`sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba2`);
+    } finally { cache.clear(); }
+  });
+
+  it.each([
+    ['EBAY_VISUAL_REVIEW_VERSION', 'getEbayData', 'ebay', '-bbce-grade-v1'],
+    ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'getSoldCompsData', 'sold-comps', ''],
+  ])('does not reuse the old Topps authentication-company hold for %s', (name, endpoint, prefix, previousSuffix) => {
+    const input = { title: '1987 Topps Baseball Wax Box BBCE/FASC', category: 'sports_cards', itemType: 'unopened_product' };
+    const key = (version: string) => [['testAI', endpoint], { input: { ...input, visualReviewVersion: version }, type: 'query' }] as const;
+    const old = key(`${prefix}-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4${previousSuffix}`);
+    const fresh = key(readVersion(name));
+    const cache = new QueryClient();
+    const held = { reason: 'Grading company differs: target BBCE; candidate Topps.', hardExclusion: true };
+    try {
+      cache.setQueryData(old, held);
+      expect(cache.getQueryData(fresh)).toBeUndefined();
+      expect(cache.getQueryData(old)).toEqual(held);
     } finally { cache.clear(); }
   });
 

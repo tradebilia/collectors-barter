@@ -708,8 +708,8 @@ export function findMaterialMetadataConflicts(
       candidateValue: certificationSeal.candidateCompany?.value ?? 'Conflicting company aliases', reason: 'explicit certification-company evidence differs independently of sealing' });
   }
   if (category === 'sports_cards') {
-    const targetCompany = certificationSeal.scoped ? certificationSeal.targetCompany?.company ?? firstValue(target, 'gradingCompany') : firstValue(target, 'gradingCompany');
-    const candidateCompany = certificationSeal.scoped ? certificationSeal.candidateCompany?.company ?? (firstValue(candidateRecord, 'gradingCompany') || titleCertificationCompany(candidateTitle)) : firstValue(candidateRecord, 'gradingCompany') || titleCertificationCompany(candidateTitle);
+    const targetCompany = certificationSeal.scoped ? certificationSeal.targetCompany?.company ?? '' : firstValue(target, 'gradingCompany');
+    const candidateCompany = certificationSeal.scoped ? certificationSeal.candidateCompany?.company ?? '' : firstValue(candidateRecord, 'gradingCompany') || titleCertificationCompany(candidateTitle);
     if (/^bbce$/i.test(candidateCompany) && (!targetCompany || !/^(?:bbce)$/i.test(targetCompany))) {
       conflicts.push({ field: 'certificationCompany', targetValue: targetCompany || 'None / ungraded', candidateValue: 'BBCE',
         reason: 'candidate explicitly declares BBCE certification/company evidence while the target is ungraded or not BBCE-certified' });
@@ -765,6 +765,10 @@ export function findMaterialMetadataConflicts(
   for (const field of fields) {
     // Only the comparison state is reinterpreted; provider and target facts stay intact.
     if (certificationSeal.derived && /^(?:sealed|factorySealed|sealedStatus|sealStatus|packageStatus)$/i.test(field)) continue;
+    // The scoped assessment validates company evidence once, including every
+    // independent alias. A raw manufacturer in Authentication Company must not
+    // reappear as a second company veto after that assessment rejected it.
+    if (certificationSeal.scoped && /^(?:custom)?(?:authenticationCompany|certificationCompany|gradingCompany|grader)$/i.test(field)) continue;
     // Preserve provider facts for display, but availability aliases are not
     // material card identity for the authorized single-card notation case.
     if (sportsCardNotationSingle && /^(?:quantity|lotquantity|itemcount|numberofitems|numberofpins)$/.test(compact(field))) continue;

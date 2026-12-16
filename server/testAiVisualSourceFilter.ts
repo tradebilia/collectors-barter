@@ -4426,9 +4426,31 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
       awards.length = 0;
       scoringEvidence.length = 0;
     }
-    const certificationSeal = category === 'sports_cards' && component === 'factorySealed'
+    const certificationSeal = category === 'sports_cards' && ['factorySealed', 'authenticationCompany'].includes(component)
       ? assessSportsCardCertificationSeal(targetMetadata, listing) : null;
-    if (certificationSeal?.derived) {
+    if (component === 'authenticationCompany' && certificationSeal?.scoped) {
+      const witness = certificationSeal.candidateCompany;
+      const targetWitness = certificationSeal.targetCompany;
+      target = targetWitness?.value || 'Unknown';
+      candidate = witness ? witness.source === 'title' ? witness.company.toUpperCase() : witness.value : 'Unknown';
+      status = certificationSeal.companyConflict ? 'different' : !targetWitness || !witness ? 'unknown'
+        : targetWitness.company === witness.company ? 'match' : 'different';
+      if (witness?.source === 'title') {
+        titleValue = `${witness.company.toUpperCase()} (detected in title)`;
+        titleStatus = !targetWitness ? 'unknown' : targetWitness.company === witness.company ? 'match' : 'different';
+      }
+      const rejected = certificationSeal.ignoredCandidateManufacturers.map(o => `${o.path ?? o.field}=${o.value}`).join('; ');
+      const provenance = `Authentication company uses validated ${witness?.source ?? 'missing'} evidence.${rejected
+        ? ` Original provider manufacturer values rejected as authentication evidence: ${rejected}.` : ''}`;
+      return { ...row, scoreComponent: component, targetValue: target, candidateValue: candidate, status,
+        titleDerivedValue: titleValue, titleDerivedStatus: titleStatus,
+        scoreExplanation: [row.scoreExplanation, provenance].filter(Boolean).join(' '),
+        rankingContribution: { matched: awards.length > 0, structured: awards.some(a => a.source === 'structured'),
+          titleDerived: awards.some(a => a.source === 'title'), potentialPoints: row.rankingContribution?.potentialPoints ?? 0,
+          awardedPoints: awards.reduce((sum, award) => sum + award.awardedPoints, 0), awards,
+          sources: [...new Set(awards.map(a => a.source))], scoringEvidence, reasons: [provenance] } };
+    }
+    if (component === 'factorySealed' && certificationSeal?.derived) {
       const originals = `Original Factory Sealed: target=${certificationSeal.originalTargetState ?? 'Unknown'}, candidate=${certificationSeal.originalCandidateState ?? 'Unknown'}.`;
       const provenance = `Paired certification policy: target ${certificationSeal.targetCompany?.value} (${certificationSeal.targetCompany?.source}); candidate ${certificationSeal.candidateCompany?.value} (${certificationSeal.candidateCompany?.source}). Both comparison values are Yes. ${originals}`;
       target = 'Yes'; candidate = 'Yes'; status = 'match'; titleStatus = 'unknown'; titleValue = '';
@@ -4931,6 +4953,27 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
     });
   }
     const alignedRows = alignMetadataOwnerRows(rows, targetMetadata, comparisonListing).map(row => {
+      if (category === 'sports_cards' && /^(?:certificationCompany|gradingCompany|grader)$/i.test(row.fieldKey ?? '')) {
+        const assessment = assessSportsCardCertificationSeal(targetMetadata, listing);
+        if (assessment.scoped) {
+          const witness = assessment.candidateCompany;
+          const expected = assessment.targetCompany;
+          const companyStatus = assessment.companyConflict ? 'different' as const : !expected || !witness ? 'unknown' as const
+            : expected.company === witness.company ? 'match' as const : 'different' as const;
+          const rejected = assessment.ignoredCandidateManufacturers.map(o => `${o.path ?? o.field}=${o.value}`).join('; ');
+          return { ...row, targetValue: expected?.value || 'Unknown',
+            candidateValue: witness ? witness.source === 'title' ? witness.company.toUpperCase() : witness.value : 'Unknown',
+            status: companyStatus,
+            titleDerivedValue: witness?.source === 'title' ? `${witness.company.toUpperCase()} (detected in title)` : row.titleDerivedValue,
+            titleDerivedStatus: row.titleDerivedValue === 'Unknown' && witness?.source !== 'title' ? 'unknown' as const
+              : !expected || !witness ? 'unknown' as const : assessment.companyConflict ? 'different' as const
+                : expected.company === witness.company ? 'match' as const : 'different' as const,
+            scoreExplanation: [row.scoreExplanation, 'Authentication company alias; points belong only to Authentication Company.',
+              rejected ? `Original provider manufacturer values rejected as authentication evidence: ${rejected}.` : ''].filter(Boolean).join(' '),
+            rankingContribution: { matched: false, structured: false, titleDerived: false, potentialPoints: 0, awardedPoints: 0,
+              awards: [], sources: [], scoringEvidence: [], reasons: [] } };
+        }
+      }
       const alignedStampPair = category === 'stamps' ? attachedStampPairAssessment(targetMetadata, comparisonListing) : null;
       if (alignedStampPair?.targetPair && !alignedStampPair.conflict && alignedStampPair.compatible
         && (alignedStampPair.titleEvidence.pair || structuredStampPair) && row.fieldKey === 'format') {
@@ -5227,8 +5270,12 @@ function candidateGrader(candidate: NormalizedVisualSourceCandidate, category = 
   return /\b(?:not|no|without|non)\b[^.!?;]{0,48}$/i.test(preceding) ? "" : match[1].toUpperCase();
 }
 
-function gradeCompanyConflict(targetMetadata: string, candidate: NormalizedVisualSourceCandidate): string | null {
+function gradeCompanyConflict(targetMetadata: string, candidate: NormalizedVisualSourceCandidate, original: VisualSourceCandidate = candidate): string | null {
   if (normalizedChoice(metadataValue(targetMetadata, "category")) === "disney_pins") return null;
+  const certificationSeal = assessSportsCardCertificationSeal(targetMetadata, original);
+  if (certificationSeal.scoped) {
+    return certificationSeal.companyConflict ? 'Authentication company differs in independent original certification-company evidence.' : null;
+  }
   if (targetExplicitGradingState(targetMetadata) !== "graded") return null;
   const expected = targetGrader(targetMetadata);
   const category = normalizedChoice(metadataValue(targetMetadata, "category"));
@@ -5260,7 +5307,7 @@ function universalCandidateConflict(targetMetadata: string, candidate: Normalize
   }
   const gradingConflict = explicitGradingStateConflict(targetMetadata, sportsCardBoxTarget(targetMetadata) ? original : candidate);
   if (gradingConflict) return gradingConflict;
-  const graderConflict = gradeCompanyConflict(targetMetadata, candidate);
+  const graderConflict = gradeCompanyConflict(targetMetadata, candidate, original);
   if (graderConflict) return graderConflict;
   const gradeConflict = universalGradeConflict(targetMetadata, candidate);
   if (gradeConflict) return gradeConflict;
@@ -5373,8 +5420,8 @@ export function explicitGradingStateConflict(targetMetadata: string, listing: Vi
   const category = normalizedChoice(metadataValue(targetMetadata, "category"));
   if (category === 'sports_cards') {
     const seal = assessSportsCardCertificationSeal(targetMetadata, listing);
-    const targetCompany = seal.scoped ? seal.targetCompany?.company ?? targetGrader(targetMetadata) : targetGrader(targetMetadata);
-    const candidateCompany = seal.scoped ? seal.candidateCompany?.company ?? candidateGrader(normalizeVisualSourceCandidate(listing), category) : candidateGrader(normalizeVisualSourceCandidate(listing), category);
+    const targetCompany = seal.scoped ? seal.targetCompany?.company ?? '' : targetGrader(targetMetadata);
+    const candidateCompany = seal.scoped ? seal.candidateCompany?.company ?? '' : candidateGrader(normalizeVisualSourceCandidate(listing), category);
     if (/^bbce$/i.test(candidateCompany) && !/^bbce$/i.test(targetCompany)) {
       return `Certification company differs: target is ${targetCompany || 'not BBCE-certified'}, but the candidate explicitly declares BBCE.`;
     }
@@ -5918,7 +5965,9 @@ function sportsCardUnopenedFormat(value: unknown, title = ""): SportsCardUnopene
 function sportsCardUnopenedCompany(value: unknown, title = ""): string | null {
   const normalized = normalizedChoice(value);
   if (normalized) return normalized.replace(/_+/g, " ").trim();
-  const match = title.match(/\b(BBCE|PSA|iCert|RVP)\b/i);
+  const bbce = titleCertificationCompany(title);
+  if (bbce) return bbce.toLowerCase();
+  const match = title.match(/\b(PSA|iCert|RVP)\b/i);
   return match?.[1].toLowerCase() ?? (/(?:not\s+authenticated|unauthenticated|no\s+authentication)/i.test(title) ? "none" : null);
 }
 
@@ -5956,8 +6005,8 @@ function sportsCardUnopenedProductConflict(targetMetadata: string, listing: Visu
   const targetAuthenticated = sportsCardUnopenedState(targetDetails.authenticated);
   const candidateAuthenticated = sportsCardUnopenedState(candidateDetails.authenticated ?? listing.authenticated)
     ?? (/(?:not\s+authenticated|unauthenticated|no\s+authentication)/i.test(title) ? "no" : sportsCardUnopenedCompany(undefined, title) ? "yes" : null);
-  const targetCompany = sportsCardUnopenedCompany(targetDetails.authenticationCompany);
-  const candidateCompany = sportsCardUnopenedCompany(candidateDetails.authenticationCompany ?? listing.authenticationCompany, title);
+  const targetCompany = certificationSeal.targetCompany?.company;
+  const candidateCompany = certificationSeal.candidateCompany?.company;
   if (targetAuthenticated && candidateAuthenticated && targetAuthenticated !== candidateAuthenticated) {
     return `Sports Cards / Unopened Product filter: authentication status differs; target is ${targetAuthenticated}, but the candidate explicitly declares ${candidateAuthenticated}.`;
   }
@@ -10745,8 +10794,7 @@ export function sportsCardUnopenedVisualScore(listing: VisualSourceCandidate, ta
 
   const certificationSeal = assessSportsCardCertificationSeal(targetMetadata, listing);
   const targetCompany = certificationSeal.targetCompany?.company;
-  // Existing title company ranking is not new authority to infer a factory seal.
-  const candidateCompany = certificationSeal.candidateCompany?.company || sportsCardUnopenedCompany(undefined, candidate.title);
+  const candidateCompany = certificationSeal.candidateCompany?.company;
   const companyWitness = certificationSeal.candidateCompany;
   add('authenticationCompany', 10, scoreMatch(certificationSeal.companyConflict ? false : targetCompany ? (candidateCompany ? candidateCompany === targetCompany : null) : null,
     companyWitness || { value: candidate.title, source: 'title', field: 'authenticationCompany' }));
