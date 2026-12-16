@@ -40,7 +40,7 @@ describe('Sports season response query cache invalidation', () => {
     ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'getSoldCompsData', 'sold-comps', 'v3'],
   ])('does not reuse a pre-fix hard hold for %s', (name, endpoint, prefix, previous) => {
     const current = readVersion(name);
-    expect(current).toBe(`${prefix}-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4${prefix === 'ebay' ? '-bbce-box-v5' : '-ba5'}`);
+    expect(current).toBe(`${prefix}-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4${prefix === 'ebay' ? '-bbce-box-v6' : '-ba6'}`);
     expect(current.length).toBeLessThanOrEqual(80); // The real tRPC input contract, not just cache separation.
     // Both sides and their disabled/empty input branches carry the same version.
     expect(countVersionInputs(name)).toBeGreaterThanOrEqual(4);
@@ -72,7 +72,7 @@ describe('Sports season response query cache invalidation', () => {
       cache.setQueryData(old, held);
       expect(cache.getQueryData(fresh)).toBeUndefined();
       expect(cache.getQueryData(old)).toEqual(held);
-      expect(readVersion('SOLD_COMPS_VISUAL_REVIEW_VERSION')).toBe(`sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba5`);
+      expect(readVersion('SOLD_COMPS_VISUAL_REVIEW_VERSION')).toBe(`sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba6`);
     } finally { cache.clear(); }
   });
 
@@ -164,6 +164,29 @@ describe('Sports season response query cache invalidation', () => {
       expect(cache.getQueryData(fresh)).toBeUndefined();
       expect(cache.getQueryData(old)).toEqual(stale);
       expect(readVersion(name).length).toBeLessThanOrEqual(80);
+    } finally { cache.clear(); }
+  });
+});
+
+describe('numbered unopened-product response cache invalidation', () => {
+  it.each([
+    ['EBAY_VISUAL_REVIEW_VERSION', 'getEbayData', 'ebay', 'bbce-box-v5'],
+    ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'getSoldCompsData', 'sold-comps', 'ba5'],
+  ])('does not reuse the prior hash-number-only hard hold for %s', (name, endpoint, prefix, suffix) => {
+    const input = { title: '1990 Fleer Basketball Wax Box', category: 'sports_cards', itemType: 'unopened_product' };
+    const key = (version: string) => [['testAI', endpoint], { input: { ...input, visualReviewVersion: version }, type: 'query' }] as const;
+    const old = key(`${prefix}-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-${suffix}`);
+    const fresh = key(readVersion(name));
+    const cache = new QueryClient();
+    const held = { candidateTitle: '1990 FLEER Basketball Wax Box Jordan 36 Sealed Packs #900',
+      visualExecution: { state: 'not_dispatched', hardExclusion: true },
+      reason: 'Sports Cards / Unopened Product filter: candidate is an individual card, set, collection, or lot rather than unopened product.' };
+    try {
+      cache.setQueryData(old, held);
+      expect(cache.getQueryData(fresh)).toBeUndefined();
+      expect(cache.getQueryData(old)).toEqual(held); // A new request, not an invented Match.
+      expect(readVersion(name).length).toBeLessThanOrEqual(80);
+      expect(countVersionInputs(name)).toBeGreaterThanOrEqual(4);
     } finally { cache.clear(); }
   });
 });

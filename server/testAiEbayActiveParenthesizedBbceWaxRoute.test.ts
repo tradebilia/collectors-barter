@@ -71,6 +71,7 @@ const MATCH = {
 let provider: Row;
 let responses: Row[];
 let expectedModelCalls: number;
+let expectBbceOnlyInstructions: boolean;
 const wire = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 const caller = () => testAIRouter.createCaller({ user: { id: 1, role: 'admin' } as any, req: { headers: {} } as any, res: {} as any });
 const bare = (value: unknown) => String(value ?? '').replace(/\s*\((?:detected|inferred)\s+(?:in|from)\s+(?:target\s+)?(?:title|metadata)\)\s*$/i, '').trim();
@@ -183,6 +184,7 @@ function assertHardHeld(packet: Row, row: Row) {
 
 beforeEach(() => {
   vi.clearAllMocks(); offline.denied.length = 0; expectedModelCalls = 0;
+  expectBbceOnlyInstructions = true;
   provider = structuredClone(PROVIDER); responses = [structuredClone(MATCH)];
   vi.stubEnv('EBAY_PROD_CLIENT_ID', 'parenthesized-bbce-client');
   vi.stubEnv('EBAY_PROD_CLIENT_SECRET', 'parenthesized-bbce-secret');
@@ -218,8 +220,10 @@ beforeEach(() => {
     expect(images.map(part => part.image_url.url)).toEqual([TARGET_IMAGE, CANDIDATE_IMAGE]);
     expect(text).toContain(provider.title);
     expect(text).toContain('SPORTS CARD BOX IDENTITY POLICY');
-    expect(text).toContain('BBCE BOX AUTHENTICATION');
-    expect(text).toContain('Missing grading state remains unknown, not newly raw');
+    for (const instruction of ['BBCE BOX AUTHENTICATION', 'Missing grading state remains unknown, not newly raw']) {
+      if (expectBbceOnlyInstructions) expect(text).toContain(instruction);
+      else expect(text).not.toContain(instruction);
+    }
     expect(request.response_format.type).toMatch(/^json_(?:object|schema)$/);
     const index = text.match(/CANDIDATE (\d+): title=/)?.[1];
     expect(index).toBeDefined();
@@ -236,11 +240,11 @@ afterEach(() => {
 });
 
 describe('exact USD 143.95 eBay Active parenthesized BBCE Wax box through route, JSON, ledger, audit and SSR', () => {
-  it('uses actual repaired eBay bbce-box-v5 and Sold ba5 cache keys within unchanged 80-character contracts', () => {
+  it('uses actual repaired eBay bbce-box-v6 and Sold ba6 cache keys within unchanged 80-character contracts', () => {
     const ebay = actualClientKey('EBAY_VISUAL_REVIEW_VERSION');
     const sold = actualClientKey('SOLD_COMPS_VISUAL_REVIEW_VERSION');
-    expect.soft(ebay).toMatch(/bbce-box-v5$/);
-    expect.soft(sold).toMatch(/ba5$/);
+    expect.soft(ebay).toMatch(/bbce-box-v6$/);
+    expect.soft(sold).toMatch(/ba6$/);
     expect(ebay.length).toBeLessThanOrEqual(80);
     expect(sold.length).toBeLessThanOrEqual(80);
   });
@@ -438,6 +442,176 @@ describe('exact USD 143.95 eBay Active parenthesized BBCE Wax box through route,
     expect(assessSportsCardCertificationSeal(packet.visualReviewTargetMetadata, originalProvider(packet))).toMatchObject({ pairedCertified: false, derived: false });
     expect(currentMarketContextAdmission(row)).toEqual({ eligible: false, basis: 'held' });
     expect(assertAuditAndRender(packet)).not.toContain('MATCH CONFIRMED — CURRENT MARKET CONTEXT');
+  });
+});
+
+describe('exact USD 270 eBay Active 1990 Fleer Basketball Wax Box #900 through route, JSON, ledger, audit and SSR', () => {
+  const fleerTitle = '1990 FLEER Basketball Wax Box Jordan 36 Sealed Packs #900';
+  const fleerDetails = { isGraded: 'Unknown', productFormat: 'Box', productType: 'Wax',
+    manufacturer: 'Fleer', year: '1990', sport: 'Basketball' };
+  const fleerTarget = (changes: Row = {}) => ({ ...targetWithDetails(), title: '1990 Fleer Basketball Wax Box',
+    itemDetails: JSON.stringify({ ...fleerDetails, ...changes }) });
+  const fleerMatch = { ...MATCH,
+    rationale: 'The controlled images establish the same 1990 Fleer Basketball wax box and compatible 36-pack contents. The seller suffix #900 is not evidence of an individual card. Neither image establishes a numerical grade or a grading slab. No BBCE authentication or FASC claim is required or inferred.' };
+
+  beforeEach(() => {
+    expectBbceOnlyInstructions = false;
+    provider = { ...structuredClone(PROVIDER), title: fleerTitle,
+      price: { value: '270.00', currency: 'USD' },
+      itemDetails: { isGraded: 'No', year: '1990', manufacturer: 'Fleer' },
+      localizedAspects: [{ name: 'Year', value: '1990' }, { name: 'Manufacturer', value: 'Fleer' },
+        { name: 'Sport', value: 'Basketball' }, { name: 'Is Graded', value: 'No' }],
+      description: '<p>1990 Fleer Basketball wax box, 36 sealed packs.</p>' };
+    responses = [structuredClone(fleerMatch)];
+  });
+
+  function assertFleerEvidence(packet: Row, row: Row) {
+    const debug = diagnostics(packet, row);
+    expect(row.title, debug).toBe(provider.title);
+    expect(row.comparisonTargetTitle).toBe('1990 Fleer Basketball Wax Box');
+    const original = originalProvider(packet);
+    for (const field of ['title', 'itemDetails', 'localizedAspects', 'description', 'image', 'itemId', 'itemWebUrl', 'buyingOptions']) {
+      expect(original[field], `Original provider ${field} must survive without rewriting`).toEqual(provider[field]);
+    }
+    expect(Number(typeof row.price === 'object' ? row.price.value : row.price)).toBe(270);
+    expect(row.currency).toBe('USD');
+    expect(row.completed).not.toBe(true);
+    const normalized = [...(packet.visualFilter?.listings ?? []), ...(packet.visualFilter?.contextListings ?? []),
+      ...(packet.preVisionFilter?.excludedListings ?? []), ...(packet.listings ?? [])]
+      .find((item: Row) => item.marketplaceCandidate)?.marketplaceCandidate;
+    expect(normalized, debug).toMatchObject({ title: provider.title, price: 270, currency: 'USD',
+      priceBasis: 'asking', saleStatus: 'active' });
+  }
+
+  it('dispatches the exact #900 box to the actual controlled Match and admits only Current Market Context without a hard exclusion', async () => {
+    expectedModelCalls = 1;
+    const { packet, row, target } = await route(fleerTarget());
+    const debug = diagnostics(packet, row);
+    expect(row.metadataMatchScore, debug).toBeGreaterThanOrEqual(REVIEW_THRESHOLD);
+    expect(row.preVisionExclusionReasons ?? [], debug).toEqual([]);
+    expect(row.visualExecution, debug).toMatchObject({ state: 'completed', selectedForReview: true, hardExclusion: false });
+    expect(row.visualExecution.attempts, debug).toMatchObject([{ stage: 'initial', outcome: 'usable_review' }]);
+    expect(row.visualExecution.identity, debug).toMatchObject({ origin: 'visual', finalDecision: 'match', decidingAttemptOrdinal: 1 });
+    expect(candidateVisualFinalDecision(row), debug).toBe('match');
+    expect(row.visualReviewStatus).toBe('match');
+    expect(row.visualEvidence).toMatchObject(AUTHENTICATION_EVIDENCE);
+    expect(offline.model).toHaveBeenCalledTimes(1);
+    expect(currentMarketContextGradingHold(row), debug).toBeNull();
+    expect(currentMarketContextAdmission(row), debug).toEqual({ eligible: true, basis: 'visual_match' });
+    expect(candidateFinalDecision(row).label, debug).toBe('MATCH CONFIRMED — CURRENT MARKET CONTEXT');
+    expect(comparison(row, 'productType'), debug).toMatchObject({ candidateValue: 'Wax', status: 'match',
+      rankingContribution: { potentialPoints: 15, awardedPoints: 15, sources: ['title'] } });
+    expect(comparison(row, 'productFormat'), debug).toMatchObject({ candidateValue: 'Unknown', titleDerivedValue: 'box (detected in title)',
+      rankingContribution: { potentialPoints: 20, awardedPoints: 20, sources: ['title'] } });
+    expect(comparison(row, 'isGraded')).toMatchObject({ targetValue: 'Unknown', candidateValue: 'No' });
+    const details = JSON.parse(target.itemDetails);
+    expect(details).toEqual(fleerDetails);
+    for (const field of ['authenticationCompany', 'certificationCompany', 'gradingCompany', 'fromASealedCase']) {
+      expect(details).not.toHaveProperty(field);
+      expect(originalProvider(packet).itemDetails).not.toHaveProperty(field);
+    }
+    expect(assessSportsCardCertificationSeal(packet.visualReviewTargetMetadata, originalProvider(packet)))
+      .toMatchObject({ pairedCertified: false, derived: false, targetCompany: undefined, candidateCompany: undefined });
+    for (const field of ['authenticationCompany', 'fromASealedCase']) {
+      expect(bare(comparison(row, field)?.candidateValue)).not.toMatch(/^(?:BBCE|Yes)$/i);
+      expect(bare(comparison(row, field)?.titleDerivedValue)).not.toMatch(/^(?:BBCE|Yes)$/i);
+    }
+    assertFleerEvidence(packet, row);
+    const html = assertAuditAndRender(packet);
+    expect(html).toContain(fleerTitle);
+    expect(html).toContain('MATCH CONFIRMED — CURRENT MARKET CONTEXT');
+    expect(html).not.toContain('NOT USED — HARD EXCLUSION');
+    expect(packet.visualMatchMetrics).toMatchObject({ count: 1, avg: 270, median: 270 });
+  });
+
+  it('keeps an actual controlled No Match held despite the affirmative #900 wax-box title', async () => {
+    expectedModelCalls = 1;
+    responses = [{ ...fleerMatch, finalDecision: 'no_match', verdict: 'mismatch',
+      rationale: 'The controlled candidate image establishes different product identity and contents; the wax-box title and #900 do not override that evidence.',
+      visualEvidence: { ...AUTHENTICATION_EVIDENCE, identityMatches: false, artworkMatches: false,
+        boxIdentityAssessment: 'different_identity_or_contents' } }];
+    const { packet, row } = await route(fleerTarget());
+    const debug = diagnostics(packet, row);
+    expect(row.preVisionExclusionReasons ?? [], debug).toEqual([]);
+    expect(row.visualExecution, debug).toMatchObject({ state: 'completed', selectedForReview: true });
+    expect(row.visualExecution.identity, debug).toMatchObject({ origin: 'visual', finalDecision: 'no_match', decidingAttemptOrdinal: 1 });
+    expect(candidateVisualFinalDecision(row), debug).toBe('no_match');
+    expect(offline.model).toHaveBeenCalledTimes(1);
+    expect(currentMarketContextAdmission(row)).toEqual({ eligible: false, basis: 'held' });
+    expect(packet.visualMatchMetrics?.count ?? 0).toBe(0);
+    assertFleerEvidence(packet, row);
+    expect(assertAuditAndRender(packet)).not.toContain('MATCH CONFIRMED — CURRENT MARKET CONTEXT');
+  });
+
+  it('keeps actual unresolved #900 product identity held after the existing bounded independent retry', async () => {
+    expectedModelCalls = 2;
+    responses = [{ ...fleerMatch, finalDecision: 'inconclusive', verdict: 'unreadable', confidence: 'medium',
+      rationale: 'The controlled images do not resolve product identity or contents. A wax-box title and #900 cannot supply missing visual evidence.',
+      visualEvidence: { ...AUTHENTICATION_EVIDENCE, identityMatches: false, artworkMatches: false,
+        boxIdentityAssessment: 'unresolved' } }];
+    const { packet, row } = await route(fleerTarget());
+    const debug = diagnostics(packet, row);
+    expect(row.preVisionExclusionReasons ?? [], debug).toEqual([]);
+    expect(row.visualExecution, debug).toMatchObject({ state: 'completed', selectedForReview: true, hardExclusion: false });
+    expect(row.visualExecution.attempts, debug).toMatchObject([
+      { stage: 'initial', outcome: 'usable_review' }, { stage: 'high_resolution_retry', outcome: 'usable_review' },
+    ]);
+    expect(row.visualExecution.identity, debug).toMatchObject({ origin: 'visual', finalDecision: 'inconclusive', decidingAttemptOrdinal: 2 });
+    expect(candidateVisualFinalDecision(row), debug).toBe('inconclusive');
+    expect(offline.model).toHaveBeenCalledTimes(2);
+    expect(currentMarketContextAdmission(row)).toEqual({ eligible: false, basis: 'held' });
+    expect(packet.visualMatchMetrics?.count ?? 0).toBe(0);
+    assertFleerEvidence(packet, row);
+    expect(assertAuditAndRender(packet)).not.toContain('MATCH CONFIRMED — CURRENT MARKET CONTEXT');
+  });
+
+  it.each([
+    ['single card despite a box mention', '1990 Fleer Basketball Michael Jordan Single Card #900 from Wax Box'],
+    ['individual card despite a box mention', '1990 Fleer Basketball Michael Jordan Individual Card #900 Wax Box'],
+    ['loose card despite a box mention', '1990 Fleer Basketball Michael Jordan Loose Card #900 Wax Box'],
+    ['numeric PSA grade despite a wax-box phrase', `${fleerTitle} PSA 10`],
+    ['complete set despite a wax-box phrase', `${fleerTitle} Complete Set`],
+    ['partial set despite a wax-box phrase', `${fleerTitle} Partial Set`],
+    ['team set despite a wax-box phrase', `${fleerTitle} Team Set`],
+    ['lot despite a wax-box phrase', `${fleerTitle} Lot`],
+    ['collection despite a wax-box phrase', `${fleerTitle} Collection`],
+    ['bare numbered card without candidate product evidence', '1990 Fleer Basketball Michael Jordan #900'],
+    ['numbered card from a box, not an actual box offer', '1990 Fleer Basketball Michael Jordan #900 from Wax Box'],
+    ['numbered card with only an arbitrary box reference', '1990 Fleer Basketball Michael Jordan #900 (Wax Box pictured for reference)'],
+    ['numbered card from a specifically named box', '1990 Fleer Basketball Michael Jordan #900 from a 1990 Fleer wax box'],
+    ['negated coordinated box or pack', '1990 Fleer Basketball Michael Jordan #900 not a box or pack'],
+    ['packaging-only box offer', '1990 Fleer Basketball Wax Box Packaging Only #900'],
+    ['wrapper-only box offer', '1990 Fleer Basketball Wax Box Wrapper Only #900'],
+  ])('retains the genuine %s hard hold without model dispatch', async (_name, title) => {
+    provider.title = title;
+    const { packet, row } = await route(fleerTarget());
+    assertHardHeld(packet, row);
+    expect(originalProvider(packet).title).toBe(title);
+    expect(packet.visualMatchMetrics?.count ?? 0).toBe(0);
+  });
+
+  it('does not borrow target or structured Box evidence to reinterpret a bare numbered candidate card', async () => {
+    provider.title = '1990 Fleer Basketball Michael Jordan #900';
+    provider.itemDetails.productFormat = 'Box';
+    provider.itemDetails.productType = 'Wax';
+    const { packet, row } = await route(fleerTarget());
+    assertHardHeld(packet, row);
+    expect(originalProvider(packet).itemDetails.productFormat).toBe('Box');
+  });
+
+  it('preserves a candidate BBCE-versus-non-BBCE-target hard hold even with affirmative #900 box evidence', async () => {
+    provider.title = `${fleerTitle} (BBCE)`;
+    const { packet, row } = await route(fleerTarget());
+    assertHardHeld(packet, row);
+    expect(originalProvider(packet).title).toBe(`${fleerTitle} (BBCE)`);
+    expect(bare(comparison(row, 'authenticationCompany')?.targetValue)).not.toBe('BBCE');
+  });
+
+  it('preserves explicit opposing authentication companies on the #900 box without model dispatch', async () => {
+    provider.itemDetails.authenticationCompany = 'iCert';
+    const { packet, row } = await route(fleerTarget({ authenticationCompany: 'BBCE' }));
+    assertHardHeld(packet, row);
+    expect(originalProvider(packet).itemDetails.authenticationCompany).toBe('iCert');
   });
 });
 

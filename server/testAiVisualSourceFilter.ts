@@ -6002,6 +6002,22 @@ function sportsCardUnopenedProductType(value: unknown, title = ""): string | nul
   return null;
 }
 
+/** Candidate-own title context, not a declaration of contents, sealing or identity. */
+function sportsCardTitleOffersUnopenedProduct(title: string): boolean {
+  const products = /\b(?:(?:factory[\s-]+sealed|sealed|unopened|wax|hobby|jumbo|retail|blaster|mega|cello|rack)[\s-]+)*(?:boxes|box|packs?|case)\b|\bunopened[\s-]+product\b/gi;
+  return [...title.matchAll(products)].some((match) => {
+    const index = match.index ?? 0;
+    const prefix = title.slice(Math.max(0, index - 120), index)
+      .split(/[.;!?\n]|\bbut\b/i).at(-1)?.replace(/[^a-z0-9]+/gi, ' ') ?? '';
+    const suffix = title.slice((match.index ?? 0) + match[0].length);
+    // A card "from a wax box", a negated box, or packaging-only wording is
+    // not an offer. Keep that bounded clause context across years/brands,
+    // parentheses and coordinated nouns, not just immediately adjacent words.
+    return !/\b(?:no|not|without|empty|replacement|from|inside|in|with)\b/i.test(prefix)
+      && !/^[\s,;:()\u2010-\u2015-]*(?:(?:(?:packaging|wrapper|container)\s+)?only\b|(?:(?:pictured|shown|illustrated)\s+)?for\s+(?:reference|illustration)\b|(?:not|never)\s+(?:included|available|offered)\b)/i.test(suffix);
+  });
+}
+
 function sportsCardUnopenedProductConflict(targetMetadata: string, listing: VisualSourceCandidate): string | null {
   if (normalizedChoice(metadataValue(targetMetadata, "category")) !== "sports_cards") return null;
   if (targetProductForm(targetMetadata) !== "unopened_product") return null;
@@ -6048,8 +6064,13 @@ function sportsCardUnopenedProductConflict(targetMetadata: string, listing: Visu
     return "Sports Cards / Unopened Product filter: target is BBCE and FASC, but the candidate does not explicitly match both BBCE authentication and FASC status.";
   }
 
-  const nonProductEvidence = /\b(?:single|individual|loose)\s+(?:sports\s+)?card\b|(?:^|[^\w])#\s*\d+[A-Za-z]?(?:\s*\/\s*\d+)?\b|\b(?:PSA|AFA|CGC|CBCS|BGS|SGC)\s*\d(?:\.\d+)?\b|\b(?:complete|partial|master|team)\s+set\b|\b(?:collection|lot)\b/i.test(title);
-  if (nonProductEvidence) {
+  const nonProductEvidence = /\b(?:single|individual|loose)\s+(?:sports\s+)?card\b|\b(?:PSA|AFA|CGC|CBCS|BGS|SGC)\s*\d(?:\.\d+)?\b|\b(?:complete|partial|master|team)\s+set\b|\b(?:collection|lot)\b/i.test(title);
+  // A bare #number can be a seller/product reference. It cannot, by itself,
+  // override an affirmative candidate Box/Pack/Case title. Do not erase or
+  // relabel the number in original facts, or bypass any independent conflict.
+  const numberedCardWithoutProduct = /(?:^|[^\w])#\s*\d+[A-Za-z]?(?:\s*\/\s*\d+)?\b/i.test(title)
+    && !sportsCardTitleOffersUnopenedProduct(title);
+  if (nonProductEvidence || numberedCardWithoutProduct) {
     return "Sports Cards / Unopened Product filter: candidate is an individual card, set, collection, or lot rather than unopened product. Retained as context-only before visual review.";
   }
   return null;

@@ -27,7 +27,7 @@ const CERTIFIED_TITLE = '1987 Topps Baseball Unopened Wax Box - BBCE Certified -
 const TARGET_IMAGE = 'https://example.test/bbce-company/target-box.jpg';
 const CANDIDATE_IMAGE = 'https://example.test/bbce-company/candidate-box.jpg';
 // The repaired current key, not the stale grading-only key. No route limit changes.
-const CURRENT_EBAY_KEY = `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v5`;
+const CURRENT_EBAY_KEY = `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v6`;
 const REVIEW_THRESHOLD = 55;
 const TARGET_DETAILS = {
   year: '1987', manufacturer: 'Topps', sport: 'Baseball', productFormat: 'Box', productType: 'Wax',
@@ -237,7 +237,7 @@ describe('eBay Active BBCE company evidence through real route, JSON transport, 
     expect(match, 'Extract the actual client query-key constant, not a fabricated transport input').not.toBeNull();
     const actual = match![2].replace('${VISUAL_DECISION_CONTRACT_VERSION}', VISUAL_DECISION_CONTRACT_VERSION);
     expect(actual).toBe(CURRENT_EBAY_KEY);
-    expect(actual).toMatch(/bbce-box-v5$/);
+    expect(actual).toMatch(/bbce-box-v6$/);
     expect(actual.length).toBeLessThanOrEqual(80);
   });
 
