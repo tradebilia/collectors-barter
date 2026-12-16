@@ -27,7 +27,7 @@ const CERTIFIED_TITLE = '1987 Topps Baseball Unopened Wax Box - BBCE Certified -
 const TARGET_IMAGE = 'https://example.test/bbce-company/target-box.jpg';
 const CANDIDATE_IMAGE = 'https://example.test/bbce-company/candidate-box.jpg';
 // The repaired current key, not the stale grading-only key. No route limit changes.
-const CURRENT_EBAY_KEY = `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-auth-v2`;
+const CURRENT_EBAY_KEY = `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v3`;
 const REVIEW_THRESHOLD = 55;
 const TARGET_DETAILS = {
   year: '1987', manufacturer: 'Topps', sport: 'Baseball', productFormat: 'Box', productType: 'Wax',
@@ -237,7 +237,7 @@ describe('eBay Active BBCE company evidence through real route, JSON transport, 
     expect(match, 'Extract the actual client query-key constant, not a fabricated transport input').not.toBeNull();
     const actual = match![2].replace('${VISUAL_DECISION_CONTRACT_VERSION}', VISUAL_DECISION_CONTRACT_VERSION);
     expect(actual).toBe(CURRENT_EBAY_KEY);
-    expect(actual).toMatch(/bbce-auth-v2$/);
+    expect(actual).toMatch(/bbce-box-v3$/);
     expect(actual.length).toBeLessThanOrEqual(80);
   });
 
@@ -343,11 +343,17 @@ describe('eBay Active BBCE company evidence through real route, JSON transport, 
 
   it.each(['not BBCE Certified', 'no BBCE authentication'])('does not infer BBCE from a negative title claim: %s', async claim => {
     provider.title = `1987 Topps Baseball Wax Box ${claim} FASC!`;
+    // Wax now earns its existing points and legitimately reaches the unchanged
+    // review threshold; no company claim or model Match is supplied by that score.
+    expectedModelCalls = 1;
+    responses = [{ ...MATCH, finalDecision: 'no_match', verdict: 'mismatch',
+      rationale: 'Controlled negative visual fixture: the image shows a different box product, not the target.',
+      visualEvidence: { ...AUTHENTICATION_EVIDENCE, identityMatches: false, artworkMatches: false, boxIdentityAssessment: 'different_identity_or_contents' } }];
     const { packet, row } = await route();
     const debug = diagnostics(packet, row);
-    expect(offline.model, debug).not.toHaveBeenCalled();
-    expect(row.visualExecution, debug).toMatchObject({ state: 'not_dispatched', selectedForReview: false });
-    expect(row.visualExecution.attempts, debug).toEqual([]);
+    expect(offline.model, debug).toHaveBeenCalledTimes(1);
+    expect(row.visualExecution, debug).toMatchObject({ state: 'completed', selectedForReview: true });
+    expect(candidateVisualFinalDecision(row), debug).toBe('no_match');
     expect(currentMarketContextAdmission(row), debug).toEqual({ eligible: false, basis: 'held' });
     expect(bare(companyComparison(row)?.candidateValue), debug).not.toBe('BBCE');
     expect(bare(companyComparison(row)?.titleDerivedValue), debug).not.toBe('BBCE');
@@ -357,10 +363,15 @@ describe('eBay Active BBCE company evidence through real route, JSON transport, 
   it.each(['', 'BBCE tape', 'BBCE Certified?', 'BBCE authentication style', 'maybe BBCE Certified'])
   ('never creates certification or a paired seal from Topps alone with unsupported title claim %s', async claim => {
     provider.title = `1987 Topps Baseball Wax Box ${claim} FASC!`.replace(/\s+/g, ' ');
+    expectedModelCalls = 1;
+    responses = [{ ...MATCH, finalDecision: 'no_match', verdict: 'mismatch',
+      rationale: 'Controlled negative visual fixture: the image shows a different box product, not the target.',
+      visualEvidence: { ...AUTHENTICATION_EVIDENCE, identityMatches: false, artworkMatches: false, boxIdentityAssessment: 'different_identity_or_contents' } }];
     const { packet, row } = await route();
     const debug = diagnostics(packet, row);
-    expect(offline.model, debug).not.toHaveBeenCalled();
-    expect(row.visualExecution, debug).toMatchObject({ state: 'not_dispatched', selectedForReview: false });
+    expect(offline.model, debug).toHaveBeenCalledTimes(1);
+    expect(row.visualExecution, debug).toMatchObject({ state: 'completed', selectedForReview: true });
+    expect(candidateVisualFinalDecision(row), debug).toBe('no_match');
     expect(currentMarketContextAdmission(row), debug).toEqual({ eligible: false, basis: 'held' });
     const company = companyComparison(row);
     expect(bare(company?.candidateValue), debug).not.toBe('BBCE');

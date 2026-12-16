@@ -3372,7 +3372,11 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
         return productType ? `${productType.replace(/_/g, " ")} (detected in title)` : "Unknown";
       }
       if (/^(?:authenticationCompany|authenticator)$/i.test(key)) {
-        const company = sportsCardUnopenedCompany(undefined, title);
+        const details = extractCandidateStructuredMetadata(listing);
+        const company = sportsCardUnopenedCompany(undefined, title, {
+          itemType: readMetadataValue(details, ['itemType']) || readMetadataValue(listing, ['itemType']) || itemType,
+          productFormat: readMetadataValue(details, ['productFormat', 'format']),
+        });
         return company ? `${company.toUpperCase()} (detected in title)` : "Unknown";
       }
       if (/^(?:fromASealedCase|fromSealedCase)$/i.test(key)) {
@@ -4315,7 +4319,7 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
     let status=structuredStatus==='different'?'different':structuredStatus==='match'?'match':titleStatus;
     // Form labels are known soft differences even when they earn no ranking points.
     if (category === 'sports_cards' && ['productFormat', 'format', 'productType'].includes(component)
-      && structuredStatus === 'soft_difference' && titleStatus !== 'match') status = 'soft_difference';
+      && structuredStatus === 'soft_difference' && (component === 'productType' || titleStatus !== 'match')) status = 'soft_difference';
     if (category === 'video_games' && observations.length > 1) {
       const videoGameObservationConflict = observations.some((observation, index) =>
         observations.slice(index + 1).some(other => ownerCompare(observation.value, other.value) === 'different'));
@@ -4399,10 +4403,16 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
     // Unknown beside a matching title-evidence explanation. Provider values
     // and description/structured observations remain authoritative when they
     // are meaningful.
-    if (category === 'comics' && (titleDerived || titleStatus === 'match')
+    if ((category === 'comics' || category === 'sports_cards'
+      && /unopened|box_set|sealed_box|bundle|product/.test(type) && component === 'productType')
+      && (titleDerived || titleStatus === 'match')
       && (!meaningfulMetadataText(candidate) || /^unknown$/i.test(candidate.trim()))
       && meaningfulMetadataText(titleValue) && !/^unknown$/i.test(titleValue.trim())) {
       candidate = titleValue.replace(/\s*\((?:inferred from|detected in|from) title\)\s*$/i, '').trim();
+      if (category === 'sports_cards') {
+        titleDerived = true;
+        if (/^wax$/i.test(candidate)) candidate = 'Wax';
+      }
     }
     const boundedNewAssessment=Boolean(coinsAssessment || videoAssessment || moviesAssessment || musicAssessment || autographAssessment || toysAssessment || disneyAssessment);
     const arrayOriginal=originalAssessment && [...originalAssessment.candidateObservations,...originalAssessment.targetObservations].some(o=>o.arrayIndex!==undefined && [...originalAssessment.candidateObservations,...originalAssessment.targetObservations].filter(other=>other.arrayPath===o.arrayPath && other.inputSide===o.inputSide).length>1);
@@ -4778,7 +4788,11 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
           }
           const titleCertificationCompanyEvidence = category === 'sports_cards'
             && /^(?:certificationCompany|gradingCompany|grader)$/i.test(key)
-            ? titleCertificationCompany(canonicalCandidateTitle(listing)) : null;
+            ? titleCertificationCompany(canonicalCandidateTitle(listing), {
+              category, itemType: readMetadataValue(extractCandidateStructuredMetadata(listing), ['itemType']) || targetType,
+              productFormat: sportsCardBoxGradingFormat(readMetadataValue(extractCandidateStructuredMetadata(listing),
+                ['productFormat', 'format']), canonicalCandidateTitle(listing)),
+            }) : null;
 		  if (titleCertificationCompanyEvidence && /^unknown$/i.test(candidateValue.trim())) {
             // Title-derived BBCE is an explicit candidate company claim, not
             // merely hidden comparison evidence. Keep Factory Set/set wording
@@ -5132,7 +5146,13 @@ export function withMetadataFieldComparisons<T extends Record<string, any>>(targ
   }, []);
   const singleCoinRawTarget = metadataRawPoolTarget(targetMetadata, projectionListing as VisualSourceCandidate);
   const normalizedPotentialRows = normalizeModelPotentialPoints(deduplicated, category, itemType, singleCoinRawTarget);
-  return { ...projectionListing, metadataFieldComparisons: boundedMetadataComparisonRows(enforceSportsCardProductNameChannel(normalizedPotentialRows, category)) } as T & { metadataFieldComparisons: MetadataFieldComparison[] };
+  // Target comparison context, never a fabricated provider category. The final
+  // context grading boundary must not guess Sports Cards from a BBCE/Box title.
+  const sportsProductContext = category === 'sports_cards' && /unopened|box_set|sealed_box|bundle|product/.test(itemType);
+  return { ...projectionListing, ...(sportsProductContext ? {
+    comparisonTargetCategory: category, comparisonTargetTitle: metadataValue(targetMetadata, 'title'),
+  } : {}),
+    metadataFieldComparisons: boundedMetadataComparisonRows(enforceSportsCardProductNameChannel(normalizedPotentialRows, category)) } as T & { metadataFieldComparisons: MetadataFieldComparison[] };
 }
 
 type ExplicitState = "yes" | "no" | "unknown";
@@ -5962,10 +5982,11 @@ function sportsCardUnopenedFormat(value: unknown, title = ""): SportsCardUnopene
   return null;
 }
 
-function sportsCardUnopenedCompany(value: unknown, title = ""): string | null {
+function sportsCardUnopenedCompany(value: unknown, title = "", context: { itemType?: unknown; productFormat?: unknown } = { itemType: 'unopened_product' }): string | null {
   const normalized = normalizedChoice(value);
   if (normalized) return normalized.replace(/_+/g, " ").trim();
-  const bbce = titleCertificationCompany(title);
+  const bbce = titleCertificationCompany(title, { category: 'sports_cards', itemType: context.itemType,
+    productFormat: sportsCardBoxGradingFormat(context.productFormat, title) });
   if (bbce) return bbce.toLowerCase();
   const match = title.match(/\b(PSA|iCert|RVP)\b/i);
   return match?.[1].toLowerCase() ?? (/(?:not\s+authenticated|unauthenticated|no\s+authentication)/i.test(title) ? "none" : null);
@@ -5974,8 +5995,11 @@ function sportsCardUnopenedCompany(value: unknown, title = ""): string | null {
 function sportsCardUnopenedProductType(value: unknown, title = ""): string | null {
   const normalized = normalizedChoice(value);
   if (normalized) return normalized;
-  const match = title.match(/\b(hobby|jumbo|retail|blaster|mega|hanger|cello|rack)\b/i);
-  return match?.[1].toLowerCase() ?? null;
+  for (const match of title.matchAll(/\b(wax(?=[\s-]+(?:box|pack|case)\b)|hobby|jumbo|retail|blaster|mega|hanger|cello|rack)\b/gi)) {
+    if (/^wax$/i.test(match[1]) && /\b(?:not|no|without)(?:[\s-]+(?:a|an|is|the))*[\s-]*$/i.test(title.slice(0, match.index))) continue;
+    return match[1].toLowerCase();
+  }
+  return null;
 }
 
 function sportsCardUnopenedProductConflict(targetMetadata: string, listing: VisualSourceCandidate): string | null {

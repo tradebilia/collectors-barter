@@ -3008,7 +3008,9 @@ export const testAIRouter = router({
           evidenceDisposition: 'pre_vision_excluded',
           preVisionExclusionReasons: entry.reasons,
           })),
-        ];
+        ].map((listing: any) => ({ ...listing,
+          ...(input.category === 'sports_cards' ? { comparisonTargetCategory: input.category, comparisonTargetTitle: input.title } : {}),
+        }));
         // The shared visual filter owns all universal and declared pre-vision
         // checks. Sending rows through a separate declared filter here caused
         // eBay Active to apply the same rule twice and lose one audit reason.
@@ -3163,6 +3165,8 @@ export const testAIRouter = router({
               ? s.imageUrls
               : collectEbayImageUrls(s);
             return {
+            comparisonTargetCategory: input.category === 'sports_cards' ? input.category : s.comparisonTargetCategory,
+            comparisonTargetTitle: input.category === 'sports_cards' ? input.title : s.comparisonTargetTitle,
             title: s.title,
             price: parseFloat(s.price?.value || '0'),
             currency: s.price?.currency || 'USD',
@@ -3206,6 +3210,8 @@ export const testAIRouter = router({
               ? s.imageUrls
               : collectEbayImageUrls(s);
             return {
+            comparisonTargetCategory: input.category === 'sports_cards' ? input.category : s.comparisonTargetCategory,
+            comparisonTargetTitle: input.category === 'sports_cards' ? input.title : s.comparisonTargetTitle,
             title: s.title,
             price: parseFloat(s.price?.value || '0'),
             currency: s.price?.currency || 'USD',
@@ -3245,6 +3251,8 @@ export const testAIRouter = router({
           preVisionFilter: {
             excludedCount: preVisionExcludedListings.length,
             excludedListings: preVisionExcludedListings.slice(0, 100).map((s: any) => ({
+              comparisonTargetCategory: input.category === 'sports_cards' ? input.category : s.comparisonTargetCategory,
+              comparisonTargetTitle: input.category === 'sports_cards' ? input.title : s.comparisonTargetTitle,
               title: s.title,
               price: parseFloat(s.price?.value || '0'),
               currency: s.price?.currency || 'USD',

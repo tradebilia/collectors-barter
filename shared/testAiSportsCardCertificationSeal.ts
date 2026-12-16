@@ -1,6 +1,7 @@
 import { collectOriginalMetadataObservations, extractCandidateStructuredMetadata, meaningfulMetadataText, metadataBooleanState, readMetadataValue } from './testAiMetadataValues';
 import { titleCertificationCompany } from './testAiExplicitGradingState';
 import { readSourceGradeClaimsFromTitle } from './testAiGradeComparison';
+import { sportsCardBoxGradingFormat } from './testAiSportsCardBoxPolicy';
 
 export type CertificationSealWitness = { company: string; field: string; value: string; source: 'structured' | 'title'; path?: string };
 type SealState = 'yes' | 'no' | null;
@@ -46,7 +47,7 @@ function targetRecord(metadata: string): Record<string, unknown> {
   }
   return record;
 }
-function evidence(input: unknown, title: string, side: 'target' | 'candidate', ignoreManufacturers = false) {
+function evidence(input: unknown, title: string, side: 'target' | 'candidate', ignoreManufacturers = false, unopenedContext = false) {
   const ledger = collectOriginalMetadataObservations(input, side);
   const record = input && typeof input === 'object' ? input as Record<string, unknown> : {};
   const localized = ignoreManufacturers && Array.isArray(record.localizedAspects)
@@ -68,7 +69,12 @@ function evidence(input: unknown, title: string, side: 'target' | 'candidate', i
   }
   const ignoredManufacturers = ignoreManufacturers ? originalWitnesses.filter(w => MANUFACTURER_COMPANIES.test(w.company)) : [];
   const witnesses = originalWitnesses.filter(w => !ignoreManufacturers || !MANUFACTURER_COMPANIES.test(w.company));
-  const titleCompany = titleCertificationCompany(title) || readSourceGradeClaimsFromTitle(title, { category: 'sports_cards' })[0]?.grader;
+  const titleCompany = titleCertificationCompany(title, unopenedContext ? {
+    category: 'sports_cards',
+    itemType: readMetadataValue(structured, ['itemType']) || readMetadataValue(record, ['itemType']) || 'unopened_product',
+    productFormat: sportsCardBoxGradingFormat(readMetadataValue(structured, ['productFormat', 'format'])
+      || readMetadataValue(record, ['productFormat', 'format']), title),
+  } : {}) || readSourceGradeClaimsFromTitle(title, { category: 'sports_cards' })[0]?.grader;
   if (titleCompany) witnesses.push({ company: company(titleCompany), field: 'title', value: title, source: 'title' });
   if (ignoreManufacturers) {
     // Preserve the existing candidateGrader title-company boundary, including
@@ -105,8 +111,8 @@ export function assessSportsCardCertificationSeal(targetMetadata: string, candid
   const type = String(target.itemType ?? '').toLowerCase().replace(/[ -]+/g, '_');
   const scoped = category === 'sports_cards' && /unopened|box_set|sealed_box|bundle|product/.test(type);
   const candidateRecord = candidate && typeof candidate === 'object' ? candidate as Record<string, unknown> : {};
-  const targetEvidence = evidence(target, String(target.title ?? ''), 'target');
-  const candidateEvidence = evidence(candidate, String(candidateRecord.title ?? candidateRecord.itemTitle ?? candidateRecord.listingTitle ?? ''), 'candidate', scoped);
+  const targetEvidence = evidence(target, String(target.title ?? ''), 'target', false, scoped);
+  const candidateEvidence = evidence(candidate, String(candidateRecord.title ?? candidateRecord.itemTitle ?? candidateRecord.listingTitle ?? ''), 'candidate', scoped, scoped);
   const targetCompany = targetEvidence.witnesses[0];
   const candidateCompany = candidateEvidence.witnesses[0];
   const pairedCertified = scoped && Boolean(targetCompany && candidateCompany) && !targetEvidence.truncated && !candidateEvidence.truncated;

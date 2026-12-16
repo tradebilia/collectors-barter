@@ -26,7 +26,7 @@ const KEY = 'certification-seal-route-signing-key';
 const TARGET_IMAGE = 'https://example.test/certification-seal-target.jpg';
 const IMAGE = 'https://example.test/certification-seal-candidate.jpg';
 const POLICY = 'PAIRED CERTIFICATION FACTORY-SEAL POLICY';
-const CURRENT_SOLD_COMPS_KEY = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba2`;
+const CURRENT_SOLD_COMPS_KEY = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba3`;
 const BASE_DETAILS = { productName: 'O-Pee-Chee', manufacturer: 'O-Pee-Chee', sport: 'Hockey',
   year: '1987', productFormat: 'Box', isGraded: 'No' };
 const EVIDENCE = { slabVisible: false, gradingLabelVisible: false, graderVisible: false, numericGradeVisible: false,

@@ -29,10 +29,20 @@ const UNCERTAIN_TITLE_SUFFIX = /^\s*(?:style|like|candidate|ready|possible|maybe
  * Intact` is a factory-seal statement when it is explicitly attached to the
  * BBCE certification wording; ordinary `BBCE tape` remains packaging-only.
  */
-export function titleCertificationCompany(title: unknown): string {
+export function titleCertificationCompany(title: unknown, options: {
+  category?: unknown; itemType?: unknown; productFormat?: unknown;
+} = {}): string {
   const text = typeof title === 'string' ? title : '';
-  for (const match of text.matchAll(/\bBBCE(?:\s+(?:type\s+intact|certified?|tape\s+intact|authentic(?:ated|ation)?)|[\s/:-]+FASC)\b|\bBaseball\s+Card\s+Exchange\b/gi)) {
+  const boxContext = isSportsCardBoxProduct(options.category, options.itemType, options.productFormat, text);
+  const pattern = boxContext
+    ? /\(\s*BBCE\s*\)|\bBBCE(?:\s+(?:type\s+intact|certified?|tape\s+intact|authentic(?:ated|ation)?)|[\s/:-]+FASC)\b|\bBaseball\s+Card\s+Exchange\b/gi
+    : /\bBBCE(?:\s+(?:type\s+intact|certified?|tape\s+intact|authentic(?:ated|ation)?)|[\s/:-]+FASC)\b|\bBaseball\s+Card\s+Exchange\b/gi;
+  for (const match of text.matchAll(pattern)) {
     const start = match.index ?? 0;
+    if (match[0].startsWith('(') && (
+      /^\s*(?:[-,:]\s*)?(?:tape|wrap|wrapping|packaging)\b/i.test(text.slice(start + match[0].length))
+      || /\b(?:not|no|without|never)[\s-]+(?:BBCE|authentic(?:ated|ation)?|certif(?:ied|ication))\b|\b(?:unauthenticated|uncertified)\b/i.test(text)
+    )) continue;
     if (!NEGATED.test(text.slice(0, start))
       && !/\b(?:maybe|possibly|possible|potentially|suspected)(?:[\s-]+(?:a|an|is|by|from))*[\s-]*$/i.test(text.slice(0, start))
       && !UNCERTAIN_TITLE_SUFFIX.test(text.slice(start + match[0].length))) return 'BBCE';
@@ -166,7 +176,10 @@ export function determineExplicitGradingState(
       observations.push({ field: 'title', source: 'title',
         value: claim.grader ? `${claim.grader} ${claim.grade}` : claim.grade, state: 'graded', kind: 'grade' });
     }
-    const titleCompany = titleCertificationCompany(title);
+    const titleCompany = titleCertificationCompany(title, {
+      category: options.category, itemType: options.itemType ?? root?.itemType,
+      productFormat: options.productFormat ?? root?.productFormat,
+    });
     if (titleCompany) observations.push({ field: 'title', source: 'title', value: titleCompany,
       state: bbceBoxAuthentication && titleCompany === 'BBCE' ? 'unknown' : 'graded', kind: 'grader' });
     // CAS and UKG already exist in the toy form. Their affirmative title
