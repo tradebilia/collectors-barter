@@ -1160,7 +1160,7 @@ const VISUAL_REVIEW_CLIENT_TARGET_MATCHES = 3;
 // Bump when a server/client admission or final-display contract changes. These
 // fields are query-key discriminators only; they do not alter provider search.
 const EBAY_VISUAL_REVIEW_VERSION = `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v6`;
-const SOLD_COMPS_VISUAL_REVIEW_VERSION = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba6`;
+const SOLD_COMPS_VISUAL_REVIEW_VERSION = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba7`;
 
 function countAcceptedVisualMatches(data: any): number {
   // Operational legacy batch stop only, not Current Market Context admission.

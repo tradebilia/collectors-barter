@@ -1,4 +1,4 @@
-import { SPORTS_CARD_WAX_BOX_BOTTOM_INSTRUCTION, sportsCardProductFormat, isSportsCardBoxProduct, sportsCardBoxGradingFormat, normalizeSportsCardBoxIdentityAssessment, type SportsCardBoxIdentityAssessment } from "../shared/testAiSportsCardBoxPolicy";
+import { SPORTS_CARD_WAX_BOX_BOTTOM_INSTRUCTION, sportsCardProductFormat, isSportsCardBoxProduct, sportsCardBoxGradingFormat, sportsCardTitleOffersUnopenedProduct, isSportsCardBoxContentsTarget, normalizeSportsCardBoxIdentityAssessment, type SportsCardBoxIdentityAssessment } from "../shared/testAiSportsCardBoxPolicy";
 import { assessSportsCardCertificationSeal, sportsCardCertificationSealInstruction } from "../shared/testAiSportsCardCertificationSeal";
 import { normalizeVisualFinalDecision, visualDecisionLegacyStatus } from "../shared/testAiVisualDecision";
 import { invokeLLM, type ImageContent, type TextContent, type LlmProvider } from "./_core/llm";
@@ -6002,22 +6002,6 @@ function sportsCardUnopenedProductType(value: unknown, title = ""): string | nul
   return null;
 }
 
-/** Candidate-own title context, not a declaration of contents, sealing or identity. */
-function sportsCardTitleOffersUnopenedProduct(title: string): boolean {
-  const products = /\b(?:(?:factory[\s-]+sealed|sealed|unopened|wax|hobby|jumbo|retail|blaster|mega|cello|rack)[\s-]+)*(?:boxes|box|packs?|case)\b|\bunopened[\s-]+product\b/gi;
-  return [...title.matchAll(products)].some((match) => {
-    const index = match.index ?? 0;
-    const prefix = title.slice(Math.max(0, index - 120), index)
-      .split(/[.;!?\n]|\bbut\b/i).at(-1)?.replace(/[^a-z0-9]+/gi, ' ') ?? '';
-    const suffix = title.slice((match.index ?? 0) + match[0].length);
-    // A card "from a wax box", a negated box, or packaging-only wording is
-    // not an offer. Keep that bounded clause context across years/brands,
-    // parentheses and coordinated nouns, not just immediately adjacent words.
-    return !/\b(?:no|not|without|empty|replacement|from|inside|in|with)\b/i.test(prefix)
-      && !/^[\s,;:()\u2010-\u2015-]*(?:(?:(?:packaging|wrapper|container)\s+)?only\b|(?:(?:pictured|shown|illustrated)\s+)?for\s+(?:reference|illustration)\b|(?:not|never)\s+(?:included|available|offered)\b)/i.test(suffix);
-  });
-}
-
 function sportsCardUnopenedProductConflict(targetMetadata: string, listing: VisualSourceCandidate): string | null {
   if (normalizedChoice(metadataValue(targetMetadata, "category")) !== "sports_cards") return null;
   if (targetProductForm(targetMetadata) !== "unopened_product") return null;
@@ -6025,6 +6009,9 @@ function sportsCardUnopenedProductConflict(targetMetadata: string, listing: Visu
   const targetDetails = extractTargetItemDetails(targetMetadata);
   const candidateDetails = candidateStructuredDetails(listing);
   const title = withoutMarketplaceLotIdentifiers(canonicalCandidateTitle(listing));
+  if (/\b(?:empty|replacement)\s+(?:(?:wax|hobby|retail|sealed|unopened)[\s-]+)*box\b/i.test(title)) {
+    return 'Sports Cards / Unopened Product filter: candidate explicitly offers empty or replacement box packaging rather than unopened contents.';
+  }
   // Format/type metadata is descriptive and remains scored/displayed, but
   // cannot hard-hold this product before the actual identity comparison.
   // Explicit contents, sealing and authentication conflicts below still apply.
@@ -7784,6 +7771,8 @@ const MULTI_ITEM_TITLE_PATTERNS = [
 function targetDescribesMultipleItems(targetMetadata: string): boolean {
   const title = withoutMarketplaceLotIdentifiers(extractTargetTitle(targetMetadata));
   const details = extractTargetItemDetails(targetMetadata);
+  // Internal cards in the target's box must not disable candidate lot checks.
+  if (isSportsCardBoxContentsTarget(targetMetadata)) return isExplicitMultiItemListing({ ...details, title }, targetMetadata);
   const targetCategory = normalizedChoice(metadataValue(targetMetadata, "category"));
   const targetType = targetItemTypeValue(targetMetadata);
   const disneyIndividualPin = targetCategory === "disney_pins" && (targetType === "individual_pin" || targetType === "single_pin");
@@ -7828,7 +7817,7 @@ function candidateMultiItemReason<T extends VisualSourceCandidate>(listing: T, t
   const candidateDetails = candidateStructuredDetails(listing);
   const pair = attachedStampPairAssessment(targetMetadata, listing);
   if (pair.conflict) return `Pre-visual Stamp unit filter: ${pair.conflict}`;
-  const sportsCardSerialOrParallel = isSportsCardSerialOrParallelNotation(title, targetMetadata);
+  const sportsCardSerialOrParallel = !isSportsCardBoxContentsTarget(targetMetadata) && isSportsCardSerialOrParallelNotation(title, targetMetadata);
   const structuredQuantity = [sportsCardSerialOrParallel ? null : listing.lotQuantity,
     sportsCardSerialOrParallel ? null : listing.itemCount,
     sportsCardSerialOrParallel ? null : listing.numberOfItems,
@@ -7845,7 +7834,7 @@ function candidateMultiItemReason<T extends VisualSourceCandidate>(listing: T, t
   const details = [listing.saleForm, listing.itemType, listing.productType, listing.form, candidateDetails.saleForm, candidateDetails.itemType, candidateDetails.productType, candidateDetails.form]
     .filter(value => value != null).map(String).join(" ");
   const text = `${title} ${details}`.trim();
-  const titleQuantity = extractMarketplaceLotQuantity(title);
+  const titleQuantity = extractMarketplaceLotQuantity(title, targetMetadata);
   if (titleQuantity) {
     return `Pre-visual lot filter: listing declares ${titleQuantity} items, but the target is a single item.`;
   }

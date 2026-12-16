@@ -40,7 +40,7 @@ describe('Sports season response query cache invalidation', () => {
     ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'getSoldCompsData', 'sold-comps', 'v3'],
   ])('does not reuse a pre-fix hard hold for %s', (name, endpoint, prefix, previous) => {
     const current = readVersion(name);
-    expect(current).toBe(`${prefix}-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4${prefix === 'ebay' ? '-bbce-box-v6' : '-ba6'}`);
+    expect(current).toBe(`${prefix}-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4${prefix === 'ebay' ? '-bbce-box-v6' : '-ba7'}`);
     expect(current.length).toBeLessThanOrEqual(80); // The real tRPC input contract, not just cache separation.
     // Both sides and their disabled/empty input branches carry the same version.
     expect(countVersionInputs(name)).toBeGreaterThanOrEqual(4);
@@ -72,7 +72,7 @@ describe('Sports season response query cache invalidation', () => {
       cache.setQueryData(old, held);
       expect(cache.getQueryData(fresh)).toBeUndefined();
       expect(cache.getQueryData(old)).toEqual(held);
-      expect(readVersion('SOLD_COMPS_VISUAL_REVIEW_VERSION')).toBe(`sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba6`);
+      expect(readVersion('SOLD_COMPS_VISUAL_REVIEW_VERSION')).toBe(`sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba7`);
     } finally { cache.clear(); }
   });
 
@@ -169,6 +169,25 @@ describe('Sports season response query cache invalidation', () => {
 });
 
 describe('numbered unopened-product response cache invalidation', () => {
+  it('does not reuse the immediately prior Sold-Comps boxed-card-count false lot hold', () => {
+    const input = { title: '1990 Fleer Basketball Wax Box', category: 'sports_cards', itemType: 'unopened_product' };
+    const key = (version: string) => [['testAI', 'getSoldCompsData'], { input: { ...input, visualReviewVersion: version }, type: 'query' }] as const;
+    const old = key(`sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba6`);
+    const fresh = key(readVersion('SOLD_COMPS_VISUAL_REVIEW_VERSION'));
+    const cache = new QueryClient();
+    const held = { candidateTitle: '1990-91 FLEER BASKETBALL WAX BOX-36 SEALED Packs-500 Cards-5th An-MICHAEL JORDAN',
+      visualExecution: { state: 'not_dispatched', hardExclusion: true },
+      reason: 'candidate is an explicit lot, bundle, multipack, or collection; total price is not directly comparable to one target item' };
+    try {
+      cache.setQueryData(old, held);
+      expect(cache.getQueryData(fresh)).toBeUndefined();
+      expect(cache.getQueryData(old)).toEqual(held);
+      expect(readVersion('SOLD_COMPS_VISUAL_REVIEW_VERSION').length).toBeLessThanOrEqual(80);
+      expect(countVersionInputs('SOLD_COMPS_VISUAL_REVIEW_VERSION')).toBeGreaterThanOrEqual(4);
+      expect(readVersion('EBAY_VISUAL_REVIEW_VERSION')).toBe(`ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v6`);
+    } finally { cache.clear(); }
+  });
+
   it.each([
     ['EBAY_VISUAL_REVIEW_VERSION', 'getEbayData', 'ebay', 'bbce-box-v5'],
     ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'getSoldCompsData', 'sold-comps', 'ba5'],

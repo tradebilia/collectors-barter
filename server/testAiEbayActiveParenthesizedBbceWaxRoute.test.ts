@@ -240,11 +240,11 @@ afterEach(() => {
 });
 
 describe('exact USD 143.95 eBay Active parenthesized BBCE Wax box through route, JSON, ledger, audit and SSR', () => {
-  it('uses actual repaired eBay bbce-box-v6 and Sold ba6 cache keys within unchanged 80-character contracts', () => {
+  it('uses actual repaired eBay bbce-box-v6 and Sold ba7 cache keys within unchanged 80-character contracts', () => {
     const ebay = actualClientKey('EBAY_VISUAL_REVIEW_VERSION');
     const sold = actualClientKey('SOLD_COMPS_VISUAL_REVIEW_VERSION');
     expect.soft(ebay).toMatch(/bbce-box-v6$/);
-    expect.soft(sold).toMatch(/ba6$/);
+    expect.soft(sold).toMatch(/ba7$/);
     expect(ebay.length).toBeLessThanOrEqual(80);
     expect(sold.length).toBeLessThanOrEqual(80);
   });

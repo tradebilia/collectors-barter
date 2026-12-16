@@ -27,7 +27,7 @@ const KEY = 'certification-seal-route-signing-key';
 const TARGET_IMAGE = 'https://example.test/certification-seal-target.jpg';
 const IMAGE = 'https://example.test/certification-seal-candidate.jpg';
 const POLICY = 'PAIRED CERTIFICATION FACTORY-SEAL POLICY';
-const CURRENT_SOLD_COMPS_KEY = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba6`;
+const CURRENT_SOLD_COMPS_KEY = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba7`;
 const BASE_DETAILS = { productName: 'O-Pee-Chee', manufacturer: 'O-Pee-Chee', sport: 'Hockey',
   year: '1987', productFormat: 'Box', isGraded: 'No' };
 const EVIDENCE = { slabVisible: false, gradingLabelVisible: false, graderVisible: false, numericGradeVisible: false,
@@ -205,7 +205,7 @@ function assertMatchAdmission(result: Awaited<ReturnType<typeof route>>, price =
   const normalized = normalizeAnalysisMarketSales(wire([row]), NOW, { target: { ...target, approvalTargetImageReference: TARGET_IMAGE }, signingKey: KEY });
   expect(candidateVisualFinalDecision(normalized[0])).toBe('match');
   expect(getVerifiedIdentityApproval(normalized[0], { ...target, approvalTargetImageReference: TARGET_IMAGE })).not.toBeNull();
-  expect(profile.primaryValue, JSON.stringify({ approvalFailure: row.approvalFailure, use: profile.comparables[0]?.valuationUse })).toBe(price);
+  expect(profile.primaryValue, JSON.stringify({ approvalFailure: row.approvalFailure, use: profile.comparables[0]?.valuationUse })).toBe(Math.round(price));
   expect(profile.authoritativeSaleCount).toBe(1);
   expect(profile.comparables[0].valuationUse?.use.code).toBe('CURRENT_SALES_PRIMARY');
   expect(html).toContain('USED IN VALUATION'); expect(html).not.toContain('NOT USED — HARD EXCLUSION');
@@ -657,5 +657,182 @@ describe('Fleer numbered wax-box title through real Sold-Comps, signed intake, a
       expect(audit.snapshot.profile.primaryValue).toBeNull(); expect(audit.snapshot.profile.authoritativeSaleCount).toBe(0);
       expect(audit.snapshot.profile.comparables[0].valuationUse?.use.code).not.toBe('CURRENT_SALES_PRIMARY');
     }
+  });
+});
+
+// Exact transcribed candidate title, with a controlled recent completed USD provider sale.
+// Neither this fixture nor the mocked model claims a live listing/image was independently verified.
+describe('Fleer USD156.31 single wax-box contents through real Sold-Comps, signed intake, audit and SSR (offline)', () => {
+  const title = '1990-91 FLEER BASKETBALL WAX BOX-36 SEALED Packs-500 Cards-5th An-MICHAEL JORDAN';
+  const price = 156.31;
+  const details = { productName: 'Fleer', manufacturer: 'Fleer', sport: 'Basketball', year: '1990',
+    productFormat: 'Box', productType: 'WaxBox', factorySealed: 'Yes', isGraded: 'No',
+    authenticationIncluded: 'No', fromASealedCase: 'No' };
+  const match = { ...MATCH,
+    rationale: 'Controlled image review confirms the same complete 1990 Fleer Basketball wax box and compatible sealed-pack contents. The title describes one box containing 36 sealed packs and 500 cards, not 500 separately offered items or multiple boxes. Neither box has BBCE authentication, FASC provenance or a numerical grade.' };
+
+  beforeEach(() => {
+    target.title = '1990 Fleer Basketball Wax Box';
+    delete target.certificationCompany;
+    target.itemDetails = JSON.stringify(details);
+    provider.title = title; provider.soldPrice = '156.31'; provider.soldCurrency = 'USD';
+    provider.listingType = 'sold'; provider.endedAt = '2026-11-30';
+    delete provider.certificationCompany;
+    provider.itemDetails = { ...details };
+    responses = [structuredClone(match)];
+    expect(JSON.stringify([target, provider])).not.toMatch(/BBCE|FASC/i);
+  });
+
+  function assertNoApproval(result: Awaited<ReturnType<typeof route>>) {
+    expect(result.row.identityApproval).toBeUndefined();
+    expect(result.packet.audit.valuationEligible).toBe(0);
+    const normalized = normalizeAnalysisMarketSales(wire([result.row]), NOW,
+      { target: { ...target, approvalTargetImageReference: TARGET_IMAGE }, signingKey: KEY });
+    expect(getVerifiedIdentityApproval(normalized[0], { ...target, approvalTargetImageReference: TARGET_IMAGE })).toBeNull();
+    expect(result.profile.primaryValue).toBeNull(); expect(result.profile.authoritativeSaleCount).toBe(0);
+    expect(result.profile.comparables[0].valuationUse?.use.code).not.toBe('CURRENT_SALES_PRIMARY');
+    expect(result.html).not.toContain('USED IN VALUATION');
+  }
+
+  it.each([true, false])('dispatches exact USD156.31 one-box title and admits actual MATCH/same_product with structured details=%s', async structured => {
+    provider.itemDetails = { ...details, numberOfCards: 500, packsPerBox: 36 };
+    const originalProviderDetails = structuredClone(provider.itemDetails);
+    if (!structured) delete provider.itemDetails;
+    const result = await route();
+    expect(offline.fetch).toHaveBeenCalled();
+    expect(offline.model, JSON.stringify(result.row)).toHaveBeenCalledTimes(1);
+    expect(result.row.visualExecution).toMatchObject({ selectedForReview: true, state: 'completed',
+      hardExclusion: false, identity: { finalDecision: 'match', decidingAttemptOrdinal: 1 } });
+    expect(result.packet.audit.valuationEligible).toBe(1);
+    const payload = assertMatchAdmission(result, price);
+    expect(payload.facts).toMatchObject({ title, price, currency: 'USD', saleStatus: 'completed', priceBasis: 'sold' });
+    expect(payload.facts.lotQuantity === null || payload.facts.lotQuantity === 1).toBe(true);
+    expect(payload.identityApproval.decidingEvidence).toMatchObject({ boxIdentityAssessment: 'same_product' });
+    expect(payload.identityApproval.targetFields.sealed).toBe('yes');
+    expect(result.profile.primaryValue).toBe(Math.round(price));
+    expect(result.profile.comparables[0].price).toBe(price);
+    expect(result.row.title).toBe(title); expect(result.html).toContain(title); expect(result.html).toContain('USD 156.31');
+    if (structured) {
+      expect(result.row.rawMetadata.itemDetails).toEqual(originalProviderDetails);
+      expect(result.row.providerMetadata.itemDetails).toEqual(originalProviderDetails);
+    } else expect(provider).not.toHaveProperty('itemDetails');
+    expect(JSON.parse(target.itemDetails)).toEqual(details);
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain('There is no qualifying certified-pair seal inference');
+  });
+
+  it('retains actual model NO MATCH/contents conflict for the exact USD156.31 candidate', async () => {
+    responses = [{ ...match, finalDecision: 'no_match', verdict: 'mismatch',
+      rationale: 'Controlled actual review finds independently different offered box contents, not merely the internal card count.',
+      visualEvidence: { ...EVIDENCE, identityMatches: false, boxIdentityAssessment: 'different_identity_or_contents' } }];
+    const result = await route();
+    expect(offline.model, JSON.stringify(result.row)).toHaveBeenCalledTimes(1);
+    expect(result.row.visualExecution).toMatchObject({ state: 'completed', selectedForReview: true,
+      identity: { finalDecision: 'no_match', decidingAttemptOrdinal: 1 } });
+    expect(candidateVisualFinalDecision(result.row)).toBe('no_match');
+    assertNoApproval(result);
+    expect(result.html).toContain('NOT USED — HARD EXCLUSION');
+  });
+
+  it('does not turn an actual unresolved box-contents review into approval', async () => {
+    responses = [{ ...match, finalDecision: 'inconclusive', verdict: 'unreadable',
+      rationale: 'Controlled review cannot establish the offered box identity and contents from either supplied image.',
+      visualEvidence: { ...EVIDENCE, identityMatches: undefined, boxIdentityAssessment: 'unresolved' } }];
+    const result = await route();
+    expect(offline.model, JSON.stringify(result.row)).toHaveBeenCalled();
+    expect(result.row.visualExecution.selectedForReview).toBe(true);
+    expect(candidateVisualFinalDecision(result.row)).toBe('inconclusive');
+    assertNoApproval(result);
+  });
+
+  it('keeps the exact one-box old completed sale in historic context only after actual MATCH', async () => {
+    provider.endedAt = '2024-11-30';
+    const result = await route();
+    expect(offline.model, JSON.stringify(result.row)).toHaveBeenCalledTimes(1);
+    expect(candidateVisualFinalDecision(result.row)).toBe('match');
+    const verified = verifyCanonicalObservation(wire(result.row), { now: NOW, signingKey: KEY });
+    expect(verified.verified).toBe(true);
+    expect(getVerifiedIdentityApproval(verified.sale, { ...target, approvalTargetImageReference: TARGET_IMAGE })).not.toBeNull();
+    expect(verified.sale.price).toBe(price);
+    expect(result.profile.primaryValue).toBeNull(); expect(result.profile.authoritativeSaleCount).toBe(0);
+    expect(result.profile.comparables[0].valuationUse?.use.code).toBe('HISTORIC_MARKET_CONTEXT');
+    expect(result.html).toContain('HISTORIC MARKET CONTEXT'); expect(result.html).not.toContain('USED IN VALUATION');
+  });
+
+  it.each(['1990 Fleer Basketball Lot of 2 Wax Boxes - 36 Sealed Packs Each',
+    '1990 Fleer Basketball 2 Wax Boxes - 36 Sealed Packs Each',
+    '1990 Fleer Basketball 2x Wax Box 500 Cards', '1990 Fleer Basketball Wax Box Qty. 2 500 Cards',
+    '1990 Fleer Basketball Wax Box (2) 500 Cards',
+    '1990 Fleer Basketball Wax Box 500 Cards plus 5 Packs',
+    '1990 Fleer Basketball Wax Box 500 Cards + 5 bonus cards',
+    '1990 Fleer Basketball 500 Cards - Wax Box is not included',
+    '1990 Fleer Basketball 500 Cards - Wax Box for display only',
+    '1990 Fleer Basketball 500 Cards - Wax Box NOT FOR SALE'])(
+    'retains genuine multi-box pre-vision blocker: %s', async candidateTitle => {
+      provider.title = candidateTitle;
+      const result = await assertHardHeld(); assertNoApproval(result);
+    });
+
+  it.each(['top-level', 'itemDetails'].flatMap(location => ['lotQuantity', 'itemCount'].map(field => ({ location, field })) ))(
+    'retains conflicting structured $location $field=2 despite the one-box contents title', async ({ location, field }) => {
+      if (location === 'top-level') provider[field] = 2;
+      else provider.itemDetails[field] = 2;
+      const result = await assertHardHeld(); assertNoApproval(result);
+      expect(location === 'top-level' ? provider[field] : provider.itemDetails[field]).toBe(2);
+    });
+
+  it.each([
+    { label: 'loose cards, not an unopened box', candidateTitle: '1990 Fleer Basketball 500 Loose Cards Michael Jordan', extra: { itemType: 'collection_lot' } },
+    { label: 'complete card set, not a box', candidateTitle: '1990 Fleer Basketball Complete Set', extra: { itemType: 'set' } },
+    { label: 'empty box', candidateTitle: '1990 Fleer Basketball Empty Wax Box', extra: {} },
+    { label: 'packaging only', candidateTitle: '1990 Fleer Basketball Wax Box Packaging Only', extra: {} },
+    { label: 'reference-only box mention on a single-card offer', candidateTitle: '1990 Fleer Basketball Michael Jordan Single Card - Wax Box Shown For Reference Only', extra: { itemType: 'single_card' } },
+  ])('retains the actual $label pre-vision blocker', async ({ candidateTitle, extra }) => {
+    provider.title = candidateTitle; provider.itemDetails = { ...details, ...extra };
+    const result = await assertHardHeld(); assertNoApproval(result);
+  });
+
+  it('binds the exact fractional sale price and signed economic facts, never dividing by the 500 enclosed cards', async () => {
+    const result = await route(); assertMatchAdmission(result, price);
+    const verified = verifyCanonicalObservation(wire(result.row), { now: NOW, signingKey: KEY });
+    expect(verified.verified).toBe(true);
+    for (const patch of [{ price: 99 }, { currency: 'GBP' }, { listingType: 'active' }, { listingType: undefined },
+      { lotQuantity: 2 }]) {
+      expect(transferVerifiedIdentityApproval(verified.sale, { ...verified.sale, ...patch }), JSON.stringify(patch)).toBe(false);
+    }
+    // Browser display overrides cannot rewrite server-signed source economics.
+    const sales = wire(result.intake.submitted).map((sale: Row) => ({ ...sale, price: 1, currency: 'GBP', saleStatus: 'active' }));
+    const calls = { fetch: offline.fetch.mock.calls.length, model: offline.model.mock.calls.length };
+    const audit = await caller().auditItemValuation(wire({ item: { ...target, approvalTargetImageReference: TARGET_IMAGE }, sales }));
+    expect(offline.fetch).toHaveBeenCalledTimes(calls.fetch); expect(offline.model).toHaveBeenCalledTimes(calls.model);
+    expect(audit.snapshot.profile.primaryValue).toBe(Math.round(price));
+    expect(audit.snapshot.profile.comparables[0]).toMatchObject({ price, currency: 'USD', saleStatus: 'completed' });
+    for (const changed of [{ price: 99 }, { currency: 'GBP' }, { saleStatus: 'active' }, { lotQuantity: 2 }]) {
+      const payload = JSON.parse(Buffer.from(result.row.provenanceToken.split('.')[0], 'base64url').toString('utf8'));
+      Object.assign(payload.facts, changed);
+      payload.provenance.payloadHash = createHash('sha256').update(JSON.stringify({ adapterId: payload.provenance.adapterId,
+        facts: payload.facts, acquiredAt: payload.provenance.acquiredAt, identityApproval: payload.identityApproval })).digest('hex');
+      const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
+      const provenanceToken = `${encoded}.${createHmac('sha256', KEY).update(encoded).digest('base64url')}`;
+      expect(verifyCanonicalObservation({ provenanceToken }, { now: NOW, signingKey: KEY }).verified, JSON.stringify(changed)).toBe(false);
+    }
+  });
+
+  it.each([undefined, 'invalid.signature'])('does not let unsigned client flags grant approval for the exact title (token=%s)', async provenanceToken => {
+    const result = await route(); assertMatchAdmission(result, price);
+    const sales: Row[] = wire(result.intake.submitted).map((sale: Row) => ({ ...sale, provenanceToken,
+      visualReviewFinalDecision: 'match', visualReviewStatus: 'match', visualEvidence: EVIDENCE,
+      valuationEligible: true, evidenceDisposition: 'valuation_eligible', hardException: false, lotQuantity: 1,
+      visualExecution: { state: 'completed', hardExclusion: false, selectedForReview: true },
+      identityApproval: { ...result.row.identityApproval, status: 'approved' } }));
+    expect(verifyCanonicalObservation(sales[0], { now: NOW, signingKey: KEY }).verified).toBe(false);
+    const normalized = normalizeAnalysisMarketSales(wire(sales), NOW,
+      { target: { ...target, approvalTargetImageReference: TARGET_IMAGE }, signingKey: KEY });
+    expect(getVerifiedIdentityApproval(normalized[0], { ...target, approvalTargetImageReference: TARGET_IMAGE })).toBeNull();
+    const calls = { fetch: offline.fetch.mock.calls.length, model: offline.model.mock.calls.length };
+    const audit = await caller().auditItemValuation(wire({ item: { ...target, approvalTargetImageReference: TARGET_IMAGE }, sales }));
+    expect(offline.fetch).toHaveBeenCalledTimes(calls.fetch); expect(offline.model).toHaveBeenCalledTimes(calls.model);
+    expect(audit.snapshot.profile.primaryValue).toBeNull(); expect(audit.snapshot.profile.authoritativeSaleCount).toBe(0);
+    expect(audit.snapshot.profile.comparables[0].valuationUse?.use.code).not.toBe('CURRENT_SALES_PRIMARY');
   });
 });

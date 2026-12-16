@@ -1742,8 +1742,8 @@ export function hasSingleSportsCardForm(title: string): boolean {
  * them to the source-level valuation list until per-unit/lot identity logic
  * exists. The quantity is retained for transparent UI/audit messaging.
  */
-export function extractSoldCompLotQuantity(title: string): number | null {
-  return extractMarketplaceLotQuantity(title);
+export function extractSoldCompLotQuantity(title: string, targetMetadata = ''): number | null {
+  return extractMarketplaceLotQuantity(title, targetMetadata);
 }
 
 export function hasExplicitSoldCompLot(title: string): boolean {
@@ -1812,7 +1812,7 @@ export function annotateSoldComparableCandidate(
   const observedGrade = isStamp
     ? stampGrade && !stampGrade.comparable.qualifierUncertain ? Number(stampGrade.comparable.numeric) : null
     : extractGradeFromTitle(title);
-  const lotQuantity = extractSoldCompLotQuantity(title);
+  const lotQuantity = extractSoldCompLotQuantity(title, context.targetMetadata ?? '');
   // The shared visual filter attaches a review directly to the original
   // provider record before declared-conflict rows are hidden. That carried
   // record is therefore authoritative here. A positional review passed by a
@@ -4628,7 +4628,7 @@ export const testAIRouter = router({
           completedStatusBasis: 'Sold-Comps completed-sale endpoint',
           priceBasis: 'sold' as const,
           saleForm: item.saleForm ?? null,
-          lotQuantity: item.lotQuantity ?? extractMarketplaceLotQuantity(item) ?? null,
+          lotQuantity: item.lotQuantity ?? extractMarketplaceLotQuantity(item.title, soldCompsTargetMetadata) ?? null,
         })), {
           // Review and approval must use the exact same canonical target.
           reviewedTarget: approvalTarget,

@@ -2,13 +2,18 @@ import { buildMarketplaceTitleEvidence } from './testAiTitleEvidence';
 import { classifyDisneyPinForm } from './testAiDisneyPinForm';
 import { withoutMarketplaceLotIdentifiers } from './testAiLotIdentifier';
 import { attachedStampPairAssessment } from './testAiStampPair';
+import { hasMultipleSportsCardBoxes, hasSeparateSportsCardBoxItems, isSportsCardBoxContentsTarget, sportsCardBoxContentsTitle } from './testAiSportsCardBoxPolicy';
+import { collectOriginalMetadataObservations } from './testAiMetadataValues';
 
 /**
  * Extract an explicit multi-item quantity from marketplace title text.
  * Four-digit release years such as "2008 Pin" are not quantities.
  */
-export function extractMarketplaceLotQuantity(title: unknown): number | null {
-  const normalized = withoutMarketplaceLotIdentifiers(title).trim();
+export function extractMarketplaceLotQuantity(title: unknown, targetMetadata = ''): number | null {
+  const original = withoutMarketplaceLotIdentifiers(title).trim();
+  // Only a proved box-product context distinguishes enclosed contents. The
+  // context-free parser and every original provider transaction count stay conservative.
+  const normalized = sportsCardBoxContentsTitle(original, targetMetadata) ?? original;
   const explicitLot = normalized.match(/\b(?:lot|bundle|collection)\s+of\s+(\d+)\b/i);
   if (explicitLot) {
     const quantity = Number(explicitLot[1]);
@@ -95,10 +100,20 @@ export function isExplicitMultiItemListing(listing: unknown, targetMetadata = ""
     && /(?:individual_pin|single_pin)/.test(context.itemType);
   const sportsCardSetTarget = context.category === "sports_cards"
     && /(?:^|_)set(?:$|_)/.test(context.itemType);
-  const sportsCardSerialOrParallelNotation = isSportsCardSerialOrParallelNotation(title, targetMetadata);
+  const sportsCardBoxTarget = isSportsCardBoxContentsTarget(targetMetadata);
+  const sportsCardSerialOrParallelNotation = !sportsCardBoxTarget && isSportsCardSerialOrParallelNotation(title, targetMetadata);
+  if (sportsCardBoxTarget && collectOriginalMetadataObservations({ itemDetails: record }).observations.some(observation => {
+    const key = observation.normalizedLookupLabel, value = observation.rawScalar;
+    if (/^(?:lotquantity|itemcount|numberofitems|quantity)$/.test(key)) return Number(value) > 1;
+    if (/^(?:islot|isset|bundle)$/.test(key)) return value === true || /^(?:true|yes|1)$/i.test(String(value));
+    return /^(?:itemtype|producttype|form|saleform)$/.test(key)
+      && /(?:^|[\s_/-])(?:lot|bundle|set|collection|multipack|multi[\s_-]+pack)(?:$|[\s_/-])/i.test(String(value));
+  })) return true;
+  if (sportsCardBoxTarget && (hasMultipleSportsCardBoxes(title, targetMetadata) || hasSeparateSportsCardBoxItems(title, targetMetadata)
+    || /\b(?:loose|single|individual)\s+(?:(?:sports|trading)\s+)?cards?\b/i.test(title))) return true;
   // Count aliases can be availability for this notation case. Explicit physical
   // lots, sets, bundles and multiple item records still override that exception.
-  if (sportsCardSerialOrParallelNotation && [record, details].some(source =>
+  if ((sportsCardSerialOrParallelNotation || sportsCardBoxTarget) && [record, details].some(source =>
     [source.isLot, source.isSet, source.bundle].some(value => value === true || /^(?:true|yes)$/i.test(String(value)))
     || (Array.isArray(source.items) && source.items.length > 1))) return true;
   const structuredValues = [
@@ -117,7 +132,7 @@ export function isExplicitMultiItemListing(listing: unknown, targetMetadata = ""
     const quantity = Number(value);
     return Number.isFinite(quantity) && quantity > 1;
   }) && !stampPair.eligibleForVisual) return true;
-  if (extractMarketplaceLotQuantity(title) !== null) return true;
+  if (extractMarketplaceLotQuantity(title, targetMetadata) !== null) return true;
 
   const videoGameAccessory = context.category === "video_games" && context.itemType === "accessory";
   const structuredTypes = [
@@ -132,6 +147,7 @@ export function isExplicitMultiItemListing(listing: unknown, targetMetadata = ""
   ].filter((value) => value != null).map(String).map((value) => value.trim()).filter(Boolean);
   const structuredType = structuredTypes.join(" ");
 
+  if (sportsCardBoxTarget && structuredTypes.some(value => /(?:^|[\s_/-])multi[\s_-]*pack(?:$|[\s_/-])/i.test(value))) return true;
   if (disneyIndividualPin) {
     return classifyDisneyPinForm({
       title,
@@ -153,7 +169,7 @@ export function isExplicitMultiItemListing(listing: unknown, targetMetadata = ""
     /(?:lot|bundle|mixed|assortment|group\s+of|multipack|multi\s*pack)/i.test(value)
     && !/^(?:collection|collection\s*[/_-]\s*lot)$/i.test(value),
   );
-  if (sportsCardSerialOrParallelNotation && structuredTypes.some(value => /(?:^|[\s_/-])set(?:$|[\s_/-])/i.test(value))) return true;
+  if ((sportsCardSerialOrParallelNotation || sportsCardBoxTarget) && structuredTypes.some(value => /(?:^|[\s_/-])set(?:$|[\s_/-])/i.test(value))) return true;
   if (explicitStructuredMultiItem) return true;
 
   const numberListTitle = sportsCardSerialOrParallelNotation ? withoutSportsCardCenteringNotation(title) : title;
