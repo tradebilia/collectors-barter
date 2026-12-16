@@ -27,7 +27,7 @@ const CERTIFIED_TITLE = '1987 Topps Baseball Unopened Wax Box - BBCE Certified -
 const TARGET_IMAGE = 'https://example.test/bbce-company/target-box.jpg';
 const CANDIDATE_IMAGE = 'https://example.test/bbce-company/candidate-box.jpg';
 // The repaired current key, not the stale grading-only key. No route limit changes.
-const CURRENT_EBAY_KEY = `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v4`;
+const CURRENT_EBAY_KEY = `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v5`;
 const REVIEW_THRESHOLD = 55;
 const TARGET_DETAILS = {
   year: '1987', manufacturer: 'Topps', sport: 'Baseball', productFormat: 'Box', productType: 'Wax',
@@ -237,7 +237,7 @@ describe('eBay Active BBCE company evidence through real route, JSON transport, 
     expect(match, 'Extract the actual client query-key constant, not a fabricated transport input').not.toBeNull();
     const actual = match![2].replace('${VISUAL_DECISION_CONTRACT_VERSION}', VISUAL_DECISION_CONTRACT_VERSION);
     expect(actual).toBe(CURRENT_EBAY_KEY);
-    expect(actual).toMatch(/bbce-box-v4$/);
+    expect(actual).toMatch(/bbce-box-v5$/);
     expect(actual.length).toBeLessThanOrEqual(80);
   });
 
@@ -318,6 +318,39 @@ describe('eBay Active BBCE company evidence through real route, JSON transport, 
     expect(companyComparison(row)).toMatchObject({ candidateValue: 'BBCE', status: 'unknown' });
   });
 
+  it.each(['BBCE Sealed', 'BBCE', 'BBCE Wrapped', 'BBCE tape'])('hard-excludes the USD133.50 Basketball title with %s against a non-BBCE target', async claim => {
+    provider.title = `1990-91 Fleer Basketball Unopened Wax Box ${claim} Michael Jordan HOF`;
+    provider.price.value = '133.50';
+    provider.itemDetails = { authenticationCompany: 'Topps', productType: 'Wax' };
+    provider.localizedAspects = [
+      { name: 'Manufacturer', value: 'Topps' }, { name: 'Sport', value: 'Basketball' },
+      { name: 'Condition', value: 'New/Factory Sealed' },
+    ];
+    provider.description = '<p>1990-91 Fleer Basketball wax box.</p>';
+    const target = { ...TARGET, title: '1990 Fleer Basketball Wax Box', itemDetails: JSON.stringify({
+      year: '1990', manufacturer: 'Fleer', sport: 'Basketball', productFormat: 'Box', productType: 'Wax',
+      authenticationIncluded: 'No', factorySealed: 'Yes',
+    }) };
+    const { packet, row } = await route(target);
+    expectHardHeld(packet, row);
+    expect(candidateFinalDecision(row).reason).toBe('Hard exclusion: Authentication company differs — target “None / ungraded”; candidate “BBCE”.');
+    const company = companyComparison(row);
+    expect(company).toMatchObject({ candidateValue: 'BBCE' });
+    expect(bare(company.titleDerivedValue)).toBe('BBCE');
+    expect(company.scoreExplanation).toMatch(/Topps/);
+    const html = expectNotSubmittedAndRender(packet);
+    expect(html).toContain('Authentication company differs');
+    expect(html).not.toContain('Grading company differs');
+    expect(Number(typeof row.price === 'object' ? row.price.value : row.price)).toBe(133.5);
+  });
+
+  it.each(['BBCE Sealed', 'BBCE', 'BBCE tape'])('uses title %s when both products are BBCE without fabricating a model decision', async claim => {
+    provider.title = `1987 Topps Baseball Wax Box ${claim}`;
+    expectedModelCalls = 1;
+    const { packet, row } = await route();
+    expectContextMatch(packet, row);
+  });
+
   it('retains Grading company wording for a genuine single-card PSA versus BGS conflict', async () => {
     provider.title = '1990 Fleer Basketball Michael Jordan #26 BGS 10';
     provider.itemDetails = { gradingCompany: 'BGS', grade: '10', isGraded: 'Yes' };
@@ -349,7 +382,9 @@ describe('eBay Active BBCE company evidence through real route, JSON transport, 
     expect(JSON.stringify([row.preVisionExclusionReasons, row.evidenceReasons, row.visualReviewRationale])).toMatch(/company|grading|graded/i);
   });
 
-  it('does not promote a controlled structured model No Match after correcting Topps contamination', async () => {
+  it.each([TITLE, '1987 Topps Baseball Wax Box BBCE Sealed', '1987 Topps Baseball Wax Box BBCE'])
+  ('does not promote a controlled structured model No Match for %s', async title => {
+    provider.title = title;
     expectedModelCalls = 1;
     responses = [{ ...MATCH, finalDecision: 'no_match', verdict: 'mismatch',
       rationale: 'A different product and different contents are established by the actual candidate image. Authentication cannot erase that independent identity conflict.',
@@ -403,7 +438,7 @@ describe('eBay Active BBCE company evidence through real route, JSON transport, 
     expect(expectNotSubmittedAndRender(packet)).not.toContain('MATCH CONFIRMED — CURRENT MARKET CONTEXT');
   });
 
-  it.each(['', 'BBCE tape', 'BBCE Certified?', 'BBCE authentication style', 'maybe BBCE Certified'])
+  it.each(['', 'BBCE Certified?', 'BBCE authentication style', 'maybe BBCE Certified', 'BBCE-style', '(BBCE)-like'])
   ('never creates certification or a paired seal from Topps alone with unsupported title claim %s', async claim => {
     provider.title = `1987 Topps Baseball Wax Box ${claim} FASC!`.replace(/\s+/g, ' ');
     expectedModelCalls = 1;

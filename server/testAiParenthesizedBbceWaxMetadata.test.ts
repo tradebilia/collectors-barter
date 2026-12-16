@@ -15,8 +15,8 @@ describe('parenthesized BBCE and Wax in an actual sports-box title', () => {
   it.each(['(BBCE)', '(bbce)', '( BBCE )'])('recognizes the exact certification marker %s in box context', marker => {
     expect(titleCertificationCompany(`1987 Topps Baseball Wax Box ${marker}`, context)).toBe('BBCE');
   });
-  it.each(['(BBCE tape)', '(not BBCE)', '(BBCE?)', 'maybe (BBCE)', 'not (BBCE)', '(BBCE) style', 'BBCE tape',
-    '(BBCE) tape', 'not BBCE authenticated (BBCE)', '(BBCE) unauthenticated'])('does not promote ambiguous/negative packaging %s', marker => {
+  it.each(['(not BBCE)', '(BBCE?)', 'maybe (BBCE)', 'not (BBCE)', '(BBCE) style',
+    'not BBCE authenticated (BBCE)', '(BBCE) unauthenticated'])('does not promote ambiguous/negative claims %s', marker => {
     const title = `1987 Topps Baseball Wax Box ${marker}`;
     expect(titleCertificationCompany(title, context)).toBe('');
     const listing = { ...candidate, title };
@@ -25,7 +25,7 @@ describe('parenthesized BBCE and Wax in an actual sports-box title', () => {
   });
   it.each([{ category: 'comics', itemType: 'unopened_product', productFormat: 'Box' },
     { category: 'sports_cards', itemType: 'single_card', productFormat: 'Box' },
-    { category: 'sports_cards', itemType: 'unopened_product', productFormat: 'Pack' }])('does not extend the parenthesized box rule to %s', options => {
+    { category: 'sports_cards', itemType: 'set', productFormat: 'Box' }])('does not extend the unopened-product rule to %s', options => {
     expect(titleCertificationCompany('1987 Topps Baseball (BBCE)', options)).toBe('');
   });
   it('does not treat a parenthesized box authenticator as a numerical grade', () => {

@@ -236,11 +236,11 @@ afterEach(() => {
 });
 
 describe('exact USD 143.95 eBay Active parenthesized BBCE Wax box through route, JSON, ledger, audit and SSR', () => {
-  it('uses actual repaired eBay bbce-box-v4 and Sold ba4 cache keys within unchanged 80-character contracts', () => {
+  it('uses actual repaired eBay bbce-box-v5 and Sold ba5 cache keys within unchanged 80-character contracts', () => {
     const ebay = actualClientKey('EBAY_VISUAL_REVIEW_VERSION');
     const sold = actualClientKey('SOLD_COMPS_VISUAL_REVIEW_VERSION');
-    expect.soft(ebay).toMatch(/bbce-box-v4$/);
-    expect.soft(sold).toMatch(/ba4$/);
+    expect.soft(ebay).toMatch(/bbce-box-v5$/);
+    expect.soft(sold).toMatch(/ba5$/);
     expect(ebay.length).toBeLessThanOrEqual(80);
     expect(sold.length).toBeLessThanOrEqual(80);
   });
@@ -372,8 +372,8 @@ describe('exact USD 143.95 eBay Active parenthesized BBCE Wax box through route,
     expect(bare(comparison(row, 'authenticationCompany')?.targetValue)).not.toBe('BBCE');
   });
 
-  it.each(['', '(Unknown)', '(BBCE tape)', '(not BBCE)', '(BBCE?)', 'maybe (BBCE)',
-    '(BBCE) tape', 'not BBCE authenticated (BBCE)', '(BBCE) unauthenticated'])
+  it.each(['', '(Unknown)', '(not BBCE)', '(BBCE?)', 'maybe (BBCE)',
+    'not BBCE authenticated (BBCE)', '(BBCE) unauthenticated'])
   ('does not infer candidate certification or paired sealing from unsupported parenthetical claim %s', async claim => {
     provider.title = `1987 Topps Baseball Wax Box ${claim}`.trim();
     // Wax now independently contributes 15 points. Preserve the existing 55
@@ -444,7 +444,6 @@ describe('exact USD 143.95 eBay Active parenthesized BBCE Wax box through route,
 describe('parenthesized bare BBCE is not a new global company/grade inference', () => {
   it.each([
     ['sports single card', 'sports_cards', 'single_card', 'Card', '1987 Topps Baseball Card (BBCE)'],
-    ['sports unopened Pack', 'sports_cards', 'unopened_product', 'Pack', '1987 Topps Baseball Wax Pack (BBCE)'],
     ['sports set', 'sports_cards', 'set', 'Set', '1987 Topps Baseball Set (BBCE)'],
     ['non-sports unopened box', 'pokemon', 'unopened_product', 'Box', '1987 Pokemon Wax Box (BBCE)'],
     ['non-sports collectible box', 'comics', 'single_comic', 'Box', '1987 Comics Box (BBCE)'],

@@ -78,8 +78,8 @@ function evidence(input: unknown, title: string, side: 'target' | 'candidate', i
   if (titleCompany) witnesses.push({ company: company(titleCompany), field: 'title', value: title, source: 'title' });
   if (ignoreManufacturers) {
     // Preserve the existing candidateGrader title-company boundary, including
-    // PSA authenticated without a numeric grade. BBCE retains its stricter
-    // contextual parser; title BBCE must not conceal another actual grader.
+    // PSA authenticated without a numeric grade. BBCE uses the same scoped
+    // token parser; title BBCE must not conceal another actual grader.
     for (const match of title.matchAll(/\b(PSA|AFA|CGC|CBCS|BGS|SGC|PCGS|NGC|WATA|VGA|HGA|CSG|ISA|GMA|PSE|ASG|AMG)\b/gi)) {
       const preceding = title.slice(Math.max(0, (match.index ?? 0) - 48), match.index ?? 0);
       if (/\b(?:not|no|without|non)\b[^.!?;]{0,48}$/i.test(preceding)

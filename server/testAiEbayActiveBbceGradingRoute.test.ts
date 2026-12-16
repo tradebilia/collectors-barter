@@ -30,7 +30,7 @@ const TARGET_DETAILS = {
 const TARGET = {
   title: '1987 Topps Baseball Box', category: 'sports_cards', itemType: 'unopened_product',
   itemDetails: JSON.stringify(TARGET_DETAILS), includeVisualReview: true, imageUrl: TARGET_IMAGE,
-  visualReviewVersion: `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v4`,
+  visualReviewVersion: `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v5`,
 };
 const PROVIDER = {
   itemId: 'v1|199987001250|0', title: TITLE, itemWebUrl: 'https://www.ebay.com/itm/199987001250',

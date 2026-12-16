@@ -23,16 +23,36 @@ const NEGATED = /\b(?:not|no|non|never|without|fake|faux|replica|reproduction|un
 const UNCERTAIN_TITLE_SUFFIX = /^\s*(?:style|like|candidate|ready|possible|maybe|\?)/i;
 
 /**
- * Title-only certification evidence must be contextual. A bare BBCE mention
- * can describe tape/packaging, while these forms identify Baseball Card
- * Exchange as the certification/company evidence for the listing. `Tape
- * Intact` is a factory-seal statement when it is explicitly attached to the
- * BBCE certification wording; ordinary `BBCE tape` remains packaging-only.
+ * A standalone BBCE token identifies the authenticator for Sports Card
+ * unopened products; no Certified/Sealed/FASC phrase is required. Other
+ * contexts retain the established contextual forms. Negative and uncertain
+ * mentions never supply an affirmative company claim.
  */
 export function titleCertificationCompany(title: unknown, options: {
   category?: unknown; itemType?: unknown; productFormat?: unknown;
 } = {}): string {
   const text = typeof title === 'string' ? title : '';
+  const category = String(options.category ?? '').trim().toLowerCase().replace(/[ -]+/g, '_');
+  const itemType = String(options.itemType ?? '').trim().toLowerCase().replace(/[ -]+/g, '_');
+  const unopenedContext = category === 'sports_cards' && /unopened|box_set|sealed_box|bundle|product/.test(itemType);
+  if (unopenedContext) {
+    const mentions = [...text.matchAll(/\bBBCE\b/gi)];
+    const uncertainSuffix = (value: string) => UNCERTAIN_TITLE_SUFFIX.test(value.replace(/^[\s/,:;(\u2010-\u2015-]+/, ' '));
+    // An opposing explicit claim cannot be hidden by repeating BBCE later.
+    const denied = /\b(?:not|no|without|never)[\s-]+(?:BBCE|authentic(?:ated|ation)?|certif(?:ied|ication))\b|\b(?:unauthenticated|uncertified)\b/i.test(text);
+    for (const mention of mentions) {
+      const start = mention.index ?? 0;
+      const before = text.slice(0, start).replace(/\(\s*$/, '');
+      const after = text.slice(start + mention[0].length).replace(/^\s*\)/, '');
+      // Optional adjoining words are inspected only to reject uncertainty,
+      // never as a prerequisite for recognizing the company token.
+      const afterQualifier = after.replace(/^[\s/:-]+(?:certified?|authentic(?:ated|ation)?|sealed|wrapped|tape(?:\s+intact)?|type\s+intact|FASC)\b/i, '').replace(/^\s*\)/, '');
+      if (!denied && !NEGATED.test(before)
+        && !/\b(?:maybe|possibly|possible|potentially|suspected)(?:[\s-]+(?:a|an|is|by|from))*[\s-]*$/i.test(before)
+        && !uncertainSuffix(after) && !uncertainSuffix(afterQualifier)) return 'BBCE';
+    }
+    if (mentions.length) return '';
+  }
   const boxContext = isSportsCardBoxProduct(options.category, options.itemType, options.productFormat, text);
   const pattern = boxContext
     ? /\(\s*BBCE\s*\)|\bBBCE(?:\s+(?:type\s+intact|certified?|tape\s+intact|authentic(?:ated|ation)?)|[\s/:-]+FASC)\b|\bBaseball\s+Card\s+Exchange\b/gi

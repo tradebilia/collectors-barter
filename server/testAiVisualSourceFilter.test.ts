@@ -6828,7 +6828,7 @@ describe("Stage 1 safe visual confirmation", () => {
     expect(result.contextListings?.some((listing) => listing.title === candidate.title)).toBe(false);
     expect(mockedInvokeLLM).toHaveBeenCalledTimes(1);
   });
-  it('does not hard-hold the exact eBay Ice Hockey provider row for an adjacent 1986-87 season', () => {
+  it('keeps the exact adjacent 1986-87 eBay season soft while independently holding BBCE authentication', () => {
     const target = buildVisualTargetMetadata({
       title: '1987 O-Pee-Chee Hockey box', category: 'sports_cards', itemType: 'unopened_product',
       fullItemDetails: { year: '1987', sport: 'Hockey', manufacturer: 'O-Pee-Chee', productName: 'Wax Box', productFormat: 'Box', productType: 'Box', factorySealed: 'No' },
@@ -6848,8 +6848,15 @@ describe("Stage 1 safe visual confirmation", () => {
     expect(buildMetadataFieldComparisons(target, candidate).find(row => row.fieldKey === 'year')).toMatchObject({
       status: 'soft_difference', titleDerivedStatus: 'soft_difference', titleDerivedValue: '1986-87 (detected in title)',
     });
-    expect(findMaterialMetadataConflicts(target, candidate)).toEqual([]);
-    expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
+    const conflicts = findMaterialMetadataConflicts(target, candidate);
+    expect(conflicts.some(conflict => conflict.field === 'year')).toBe(false);
+    expect(conflicts).toEqual([expect.objectContaining({ field: 'authenticationCompany', candidateValue: 'BBCE' })]);
+    expect(buildDeclaredIdentityReviews([candidate], target)).not.toEqual([]);
+    // The season exception remains intact when there is no independent BBCE claim.
+    const plainTitle = candidate.title.replace('BBCE Sealed ', '');
+    const plain = { ...candidate, title: plainTitle, normalizedListingTitle: plainTitle };
+    expect(findMaterialMetadataConflicts(target, plain)).toEqual([]);
+    expect(buildDeclaredIdentityReviews([plain], target)).toEqual([]);
     const nonAdjacentTitle = '1985-86 O-Pee-Chee Hockey BBCE Sealed Wax Box Unopened';
     const nonAdjacent = { ...candidate, title: nonAdjacentTitle, normalizedListingTitle: nonAdjacentTitle };
     expect(findMaterialMetadataConflicts(target, nonAdjacent).some(conflict => conflict.field === 'year')).toBe(true);

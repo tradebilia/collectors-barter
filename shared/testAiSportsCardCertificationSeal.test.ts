@@ -21,11 +21,14 @@ describe('paired Sports Card unopened certification sealing', () => {
     expect(result.candidateCompany).toMatchObject({ company: 'bbce', source: 'title', value: '1987 Box BBCE AUTHENTIC' });
   });
   it.each(['Unknown', 'Other', 'None', '', 'Raw', 'No'])('does not infer from missing/placeholder company %s', (company) => {
-    expect(assessSportsCardCertificationSeal(target({ factorySealed: 'No' }), { title: '1987 Box BBCE tape', certificationCompany: company }).derived).toBe(false);
+    expect(assessSportsCardCertificationSeal(target({ factorySealed: 'No' }), { title: '1987 Box', certificationCompany: company }).derived).toBe(false);
     expect(assessSportsCardCertificationSeal(target({}, company), { title: '1987 Box BBCE AUTHENTIC' }).derived).toBe(false);
   });
-  it.each(['not BBCE certified', 'no BBCE authentication', 'BBCE authentic style', 'BBCE certified?', 'BBCE tape'])('does not promote uncertain or negated company title %s', (title) => {
+  it.each(['not BBCE certified', 'no BBCE authentication', 'BBCE authentic style', 'BBCE certified?'])('does not promote uncertain or negated company title %s', (title) => {
     expect(assessSportsCardCertificationSeal(target(), { title }).derived).toBe(false);
+  });
+  it.each(['BBCE', 'BBCE Sealed', 'BBCE tape'])('uses the standalone company token in %s for an actual unopened pair', title => {
+    expect(assessSportsCardCertificationSeal(target(), { title })).toMatchObject({ derived: true, candidateCompany: { company: 'bbce', source: 'title' } });
   });
   it.each(['Opened Box', 'Resealed Box', 'Unsealed Box', 'Broken Seal', 'Empty Box', 'Loose Pack'])('retains independent actual contents/seal evidence %s', (title) => {
     const result = assessSportsCardCertificationSeal(target({ factorySealed: 'No' }), { title, itemDetails: { factorySealed: 'Yes', certificationCompany: 'BBCE' } });

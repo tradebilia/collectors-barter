@@ -26,7 +26,7 @@ const KEY = 'certification-seal-route-signing-key';
 const TARGET_IMAGE = 'https://example.test/certification-seal-target.jpg';
 const IMAGE = 'https://example.test/certification-seal-candidate.jpg';
 const POLICY = 'PAIRED CERTIFICATION FACTORY-SEAL POLICY';
-const CURRENT_SOLD_COMPS_KEY = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba4`;
+const CURRENT_SOLD_COMPS_KEY = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba5`;
 const BASE_DETAILS = { productName: 'O-Pee-Chee', manufacturer: 'O-Pee-Chee', sport: 'Hockey',
   year: '1987', productFormat: 'Box', isGraded: 'No' };
 const EVIDENCE = { slabVisible: false, gradingLabelVisible: false, graderVisible: false, numericGradeVisible: false,
@@ -451,6 +451,25 @@ describe('paired Sports Card certification seal through actual Sold-Comps, signe
     const { html } = await assertHardHeld();
     expect(html).toContain('Authentication company differs');
     expect(html).not.toContain('Grading company differs');
+  });
+  it.each(['BBCE Sealed', 'BBCE'])('hard-holds the USD133.50 Basketball %s title through actual Sold-Comps and final audit', async claim => {
+    configure(undefined, undefined, 'title');
+    delete target.certificationCompany;
+    target.title = '1990 Fleer Basketball Wax Box';
+    target.itemDetails = JSON.stringify({ year: '1990', manufacturer: 'Fleer', sport: 'Basketball',
+      productFormat: 'Box', productType: 'Wax', factorySealed: 'Yes', authenticationIncluded: 'No' });
+    provider.title = `1990-91 Fleer Basketball Unopened Wax Box ${claim} Michael Jordan HOF`;
+    provider.soldPrice = '133.50';
+    provider.itemDetails = { authenticationCompany: 'Topps', productType: 'Wax', manufacturer: 'Topps', sport: 'Basketball' };
+    const original = structuredClone(provider);
+    const { row, html } = await assertHardHeld();
+    const company = row.metadataFieldComparisons.find((field: Row) => field.fieldKey === 'authenticationCompany');
+    expect(company).toMatchObject({ candidateValue: 'BBCE' });
+    expect(company.titleDerivedValue).toMatch(/^BBCE(?:\s*\(|$)/);
+    expect(company.scoreExplanation).toContain('Topps');
+    expect(html).toContain('Authentication company differs');
+    expect(html).not.toContain('Grading company differs');
+    expect(provider).toEqual(original);
   });
   it('does not infer a seal from target certification alone to erase an independent Yes-versus-No conflict', async () => {
     configure('No', 'No'); target.itemDetails = JSON.stringify({ ...JSON.parse(target.itemDetails), factorySealed: 'Yes' });
