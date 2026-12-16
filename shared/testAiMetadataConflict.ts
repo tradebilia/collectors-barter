@@ -704,15 +704,18 @@ export function findMaterialMetadataConflicts(
       candidateValue: certificationSeal.negativeConflict, reason: 'explicit opened/unsealed or contents evidence conflicts with the certified unopened-product comparison' });
   }
   if (certificationSeal.companyConflict) {
-    conflicts.push({ field: 'certificationCompany', targetValue: certificationSeal.targetCompany?.value ?? 'Unknown',
-      candidateValue: certificationSeal.candidateCompany?.value ?? 'Conflicting company aliases', reason: 'explicit certification-company evidence differs independently of sealing' });
+    conflicts.push({ field: 'authenticationCompany', targetValue: certificationSeal.targetCompany?.value ?? 'Unknown',
+      candidateValue: certificationSeal.candidateCompany?.value ?? 'Conflicting company aliases', reason: 'explicit authentication-company evidence differs independently of sealing' });
   }
   if (category === 'sports_cards') {
     const targetCompany = certificationSeal.scoped ? certificationSeal.targetCompany?.company ?? '' : firstValue(target, 'gradingCompany');
     const candidateCompany = certificationSeal.scoped ? certificationSeal.candidateCompany?.company ?? '' : firstValue(candidateRecord, 'gradingCompany') || titleCertificationCompany(candidateTitle);
     if (/^bbce$/i.test(candidateCompany) && (!targetCompany || !/^(?:bbce)$/i.test(targetCompany))) {
-      conflicts.push({ field: 'certificationCompany', targetValue: targetCompany || 'None / ungraded', candidateValue: 'BBCE',
-        reason: 'candidate explicitly declares BBCE certification/company evidence while the target is ungraded or not BBCE-certified' });
+      conflicts.push({ field: certificationSeal.scoped ? 'authenticationCompany' : 'certificationCompany',
+        targetValue: targetCompany || 'None / ungraded', candidateValue: 'BBCE',
+        reason: certificationSeal.scoped
+          ? 'candidate explicitly declares BBCE authentication-company evidence while the target is not BBCE-authenticated'
+          : 'candidate explicitly declares BBCE certification/company evidence while the target is ungraded or not BBCE-certified' });
     }
   }
   const centCountry = readMetadataValue(target, ['country', 'issuingCountry']);

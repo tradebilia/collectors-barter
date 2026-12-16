@@ -40,7 +40,7 @@ describe('Sports season response query cache invalidation', () => {
     ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'getSoldCompsData', 'sold-comps', 'v3'],
   ])('does not reuse a pre-fix hard hold for %s', (name, endpoint, prefix, previous) => {
     const current = readVersion(name);
-    expect(current).toBe(`${prefix}-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4${prefix === 'ebay' ? '-bbce-box-v3' : '-ba3'}`);
+    expect(current).toBe(`${prefix}-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4${prefix === 'ebay' ? '-bbce-box-v4' : '-ba4'}`);
     expect(current.length).toBeLessThanOrEqual(80); // The real tRPC input contract, not just cache separation.
     // Both sides and their disabled/empty input branches carry the same version.
     expect(countVersionInputs(name)).toBeGreaterThanOrEqual(4);
@@ -72,7 +72,7 @@ describe('Sports season response query cache invalidation', () => {
       cache.setQueryData(old, held);
       expect(cache.getQueryData(fresh)).toBeUndefined();
       expect(cache.getQueryData(old)).toEqual(held);
-      expect(readVersion('SOLD_COMPS_VISUAL_REVIEW_VERSION')).toBe(`sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba3`);
+      expect(readVersion('SOLD_COMPS_VISUAL_REVIEW_VERSION')).toBe(`sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba4`);
     } finally { cache.clear(); }
   });
 
@@ -123,6 +123,24 @@ describe('Sports season response query cache invalidation', () => {
     const cache = new QueryClient();
     const held = { authenticationCompany: 'Unknown', productType: 'Unknown',
       reason: 'Grading status differs: target is graded, but the candidate is ungraded.' };
+    try {
+      cache.setQueryData(old, held);
+      expect(cache.getQueryData(fresh)).toBeUndefined();
+      expect(cache.getQueryData(old)).toEqual(held);
+      expect(readVersion(name).length).toBeLessThanOrEqual(80);
+    } finally { cache.clear(); }
+  });
+
+  it.each([
+    ['EBAY_VISUAL_REVIEW_VERSION', 'getEbayData', 'ebay', 'bbce-box-v3'],
+    ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'getSoldCompsData', 'sold-comps', 'ba3'],
+  ])('does not reuse the mislabeled authentication exclusion for %s', (name, endpoint, prefix, suffix) => {
+    const input = { title: '1991 Fleer Basketball Wax Box', category: 'sports_cards', itemType: 'unopened_product' };
+    const key = (version: string) => [['testAI', endpoint], { input: { ...input, visualReviewVersion: version }, type: 'query' }] as const;
+    const old = key(`${prefix}-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-${suffix}`);
+    const fresh = key(readVersion(name));
+    const cache = new QueryClient();
+    const held = { reason: 'Grading company differs — target None / ungraded; candidate BBCE.', hardExclusion: true };
     try {
       cache.setQueryData(old, held);
       expect(cache.getQueryData(fresh)).toBeUndefined();

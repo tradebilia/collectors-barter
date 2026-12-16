@@ -366,6 +366,7 @@ function hardExclusionReason(row: CandidateDisplayRow): string {
   if (conflict) {
     const fieldKey = conflict[2].trim();
     const field = ({ recordLabel: 'Record label', format: 'Format', genre: 'Genre', edition: 'Edition',
+      authenticationCompany: 'Authentication company',
       gradingCompany: 'Grading company', certificationCompany: 'Grading company', grade: 'Grade' } as Record<string, string>)[fieldKey]
       ?? fieldKey.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').replace(/^./, (letter) => letter.toUpperCase()).trim();
     return `Hard exclusion: ${field} differs — target “${conflict[3].trim()}”; candidate “${conflict[4].trim()}”.`;

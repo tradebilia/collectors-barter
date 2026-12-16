@@ -27,7 +27,7 @@ const CERTIFIED_TITLE = '1987 Topps Baseball Unopened Wax Box - BBCE Certified -
 const TARGET_IMAGE = 'https://example.test/bbce-company/target-box.jpg';
 const CANDIDATE_IMAGE = 'https://example.test/bbce-company/candidate-box.jpg';
 // The repaired current key, not the stale grading-only key. No route limit changes.
-const CURRENT_EBAY_KEY = `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v3`;
+const CURRENT_EBAY_KEY = `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v4`;
 const REVIEW_THRESHOLD = 55;
 const TARGET_DETAILS = {
   year: '1987', manufacturer: 'Topps', sport: 'Baseball', productFormat: 'Box', productType: 'Wax',
@@ -237,7 +237,7 @@ describe('eBay Active BBCE company evidence through real route, JSON transport, 
     expect(match, 'Extract the actual client query-key constant, not a fabricated transport input').not.toBeNull();
     const actual = match![2].replace('${VISUAL_DECISION_CONTRACT_VERSION}', VISUAL_DECISION_CONTRACT_VERSION);
     expect(actual).toBe(CURRENT_EBAY_KEY);
-    expect(actual).toMatch(/bbce-box-v3$/);
+    expect(actual).toMatch(/bbce-box-v4$/);
     expect(actual.length).toBeLessThanOrEqual(80);
   });
 
@@ -274,6 +274,7 @@ describe('eBay Active BBCE company evidence through real route, JSON transport, 
     provider.itemDetails = { authenticationCompany: 'Example Independent Authenticator' };
     const { packet, row } = await route();
     expectHardHeld(packet, row);
+    expect(candidateFinalDecision(row).reason).toContain('Authentication company differs');
   });
 
   it.each([
@@ -290,6 +291,48 @@ describe('eBay Active BBCE company evidence through real route, JSON transport, 
   it.each([undefined, 'Unknown', 'PSA', 'iCert', 'Topps'])('holds an absent or non-BBCE target company %s before dispatch', async company => {
     const { packet, row } = await route(targetWithDetails({ authenticationCompany: company }));
     expectHardHeld(packet, row);
+  });
+
+  it.each(['201.50', '299.00'])('names the Basketball wax-box BBCE exclusion as authentication, not grading, at USD %s', async price => {
+    provider.title = '1990-91 Fleer Basketball Wax Box 36 Packs BBCE FASC Michael Jordan Kemp RC';
+    provider.price.value = price;
+    delete provider.itemDetails;
+    provider.localizedAspects = [
+      { name: 'Year', value: '1990-91' }, { name: 'Manufacturer', value: 'Fleer' },
+      { name: 'Sport', value: 'Basketball' }, { name: 'Product Format', value: 'Box' },
+      { name: 'From A Sealed Case', value: 'Yes' },
+    ];
+    provider.description = '<p>1990-91 Fleer Basketball wax box.</p>';
+    const target = { ...TARGET, title: '1991 Fleer Basketball Wax Box', itemDetails: JSON.stringify({
+      year: '1991', manufacturer: 'Fleer', sport: 'Basketball', productFormat: 'Box', productType: 'Wax',
+      authenticationCompany: 'None', isGraded: 'No', fromASealedCase: 'Yes', factorySealed: 'No',
+    }) };
+    const { packet, row } = await route(target);
+    expectHardHeld(packet, row);
+    expect(row.preVisionExclusionReasons.join(' ')).toContain('target authenticationCompany=None / ungraded; candidate=BBCE');
+    const decision = candidateFinalDecision(row);
+    expect(decision.reason).toBe('Hard exclusion: Authentication company differs — target “None / ungraded”; candidate “BBCE”.');
+    const html = expectNotSubmittedAndRender(packet);
+    expect(html).toContain('Authentication company differs');
+    expect(html).not.toContain('Grading company differs');
+    expect(companyComparison(row)).toMatchObject({ candidateValue: 'BBCE', status: 'unknown' });
+  });
+
+  it('retains Grading company wording for a genuine single-card PSA versus BGS conflict', async () => {
+    provider.title = '1990 Fleer Basketball Michael Jordan #26 BGS 10';
+    provider.itemDetails = { gradingCompany: 'BGS', grade: '10', isGraded: 'Yes' };
+    provider.localizedAspects = [
+      { name: 'Year', value: '1990' }, { name: 'Manufacturer', value: 'Fleer' },
+      { name: 'Sport', value: 'Basketball' },
+    ];
+    provider.description = '<p>1990 Fleer Basketball Michael Jordan #26 BGS 10.</p>';
+    const target = { ...TARGET, title: '1990 Fleer Basketball Michael Jordan #26 PSA 10', itemType: 'single_card',
+      certificationCompany: 'PSA', grade: '10', itemDetails: JSON.stringify({ year: '1990', manufacturer: 'Fleer',
+        sport: 'Basketball', player: 'Michael Jordan', cardNumber: '26', gradingCompany: 'PSA', grade: '10', isGraded: 'Yes' }) };
+    const { packet, row } = await route(target);
+    expectHardHeld(packet, row);
+    expect(candidateFinalDecision(row).reason).toMatch(/Grading company differs/);
+    expect(expectNotSubmittedAndRender(packet)).not.toContain('Authentication company differs');
   });
 
   it.each(['PSA 10', 'Grade 9', 'Graded'])('preserves independent actual numerical/graded title evidence %s', async suffix => {

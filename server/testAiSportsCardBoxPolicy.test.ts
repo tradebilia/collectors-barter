@@ -74,7 +74,7 @@ describe('Sports Card box policy and original evidence', () => {
     const title = `1986-87 O-PEE-CHEE WAX BOX GRETZKY BOX BOTTOM ${phrase}`;
     expect(titleCertificationCompany(title)).toBe('BBCE');
     expect(findMaterialMetadataConflicts(metadata, { title })).toEqual(expect.arrayContaining([
-      expect.objectContaining({ field: 'certificationCompany', candidateValue: 'BBCE' }),
+      expect.objectContaining({ field: 'authenticationCompany', candidateValue: 'BBCE' }),
     ]));
     expect(determineExplicitGradingState({ title }, { category: 'sports_cards', itemType: 'unopened_product', productFormat: 'Box', title }).state).toBe('unknown');
   });

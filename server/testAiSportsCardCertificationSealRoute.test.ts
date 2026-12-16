@@ -26,7 +26,7 @@ const KEY = 'certification-seal-route-signing-key';
 const TARGET_IMAGE = 'https://example.test/certification-seal-target.jpg';
 const IMAGE = 'https://example.test/certification-seal-candidate.jpg';
 const POLICY = 'PAIRED CERTIFICATION FACTORY-SEAL POLICY';
-const CURRENT_SOLD_COMPS_KEY = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba3`;
+const CURRENT_SOLD_COMPS_KEY = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba4`;
 const BASE_DETAILS = { productName: 'O-Pee-Chee', manufacturer: 'O-Pee-Chee', sport: 'Hockey',
   year: '1987', productFormat: 'Box', isGraded: 'No' };
 const EVIDENCE = { slabVisible: false, gradingLabelVisible: false, graderVisible: false, numericGradeVisible: false,
@@ -441,11 +441,16 @@ describe('paired Sports Card certification seal through actual Sold-Comps, signe
 
   it('hard-holds independently differing authentication companies even when both certify their products', async () => {
     configure('No', 'No'); provider.itemDetails.authenticationCompany = 'RVP'; provider.certificationCompany = 'RVP';
-    await assertHardHeld();
+    const { html } = await assertHardHeld();
+    expect(html).toContain('Authentication company differs');
+    expect(html).not.toContain('Grading company differs');
   });
   it('retains the BBCE-candidate versus non-BBCE-target blocker', async () => {
     configure('No', 'No', 'title'); delete target.certificationCompany;
-    target.itemDetails = JSON.stringify({ ...BASE_DETAILS, factorySealed: 'No' }); await assertHardHeld();
+    target.itemDetails = JSON.stringify({ ...BASE_DETAILS, factorySealed: 'No' });
+    const { html } = await assertHardHeld();
+    expect(html).toContain('Authentication company differs');
+    expect(html).not.toContain('Grading company differs');
   });
   it('does not infer a seal from target certification alone to erase an independent Yes-versus-No conflict', async () => {
     configure('No', 'No'); target.itemDetails = JSON.stringify({ ...JSON.parse(target.itemDetails), factorySealed: 'Yes' });

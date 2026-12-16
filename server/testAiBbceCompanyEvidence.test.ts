@@ -53,7 +53,7 @@ describe('Sports unopened company evidence is not manufacturer evidence', () => 
   it.each(['PSA', 'BGS', 'Acme Authentication'])('does not overwrite the independent authenticator %s with title BBCE', company => {
     const listing = candidate('authenticationCompany', company);
     expect(assessSportsCardCertificationSeal(target, listing).companyConflict).toBe(true);
-    expect(findMaterialMetadataConflicts(target, listing).some(c => c.field === 'certificationCompany')).toBe(true);
+    expect(findMaterialMetadataConflicts(target, listing).some(c => c.field === 'authenticationCompany')).toBe(true);
     expect(buildDeclaredIdentityReviews([listing], target)[0]?.verdict).toBe('mismatch');
     expect(sportsCardUnopenedVisualScore(listing, target).awards.filter(a => a.field === 'authenticationCompany')).toEqual([]);
     expect(buildMetadataFieldComparisons(target, listing).find(row => row.fieldKey === 'authenticationCompany')?.status).toBe('different');
@@ -61,7 +61,7 @@ describe('Sports unopened company evidence is not manufacturer evidence', () => 
   it('keeps opposing original aliases while dropping only manufacturer contamination', () => {
     const listing = { ...candidate(), itemDetails: { certificationCompany: 'PSA' } };
     expect(assessSportsCardCertificationSeal(target, listing).companyConflict).toBe(true);
-    expect(findMaterialMetadataConflicts(target, listing).some(c => c.field === 'certificationCompany')).toBe(true);
+    expect(findMaterialMetadataConflicts(target, listing).some(c => c.field === 'authenticationCompany')).toBe(true);
   });
   it.each(['root', 'itemDetails', 'json', 'aspects', 'localizedAspects', 'custom'])('validates original manufacturer company in %s without losing title evidence', channel => {
     const field = { authenticationCompany: 'Topps' };

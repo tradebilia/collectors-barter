@@ -118,6 +118,8 @@ describe('Test AI candidate decision cards (real component)', () => {
     ['genre', 'Grunge', 'Rock', 'Genre'],
     ['edition', 'Limited', 'Open', 'Edition'],
     ['gradingCompany', 'PSA', 'BGS', 'Grading company'],
+    ['certificationCompany', 'PSA', 'BGS', 'Grading company'],
+    ['authenticationCompany', 'None / ungraded', 'BBCE', 'Authentication company'],
   ])('shows the mapped %s conflict in a final valuation hard exclusion', (field, targetValue, candidateValue, label) => {
     const decision = candidateFinalDecision({
       title: 'Final valuation hard exclusion fixture',

@@ -58,16 +58,16 @@ const settled: Record<Side, Item> = {
 const standaloneInputs: Record<Side, Input> = {
   left: { title: '2016-W Silver Eagle $1 PCGS MS70', category: 'coins', itemType: 'single_coin', grade: 'MS70', condition: 'Mint State', certificationCompany: 'PCGS',
     itemDetails: '{"year":"2016","denomination":"$1","variety":"Silver Eagle","country":"United States","isGraded":"Yes","mintMark":"W","savedOnly":"left metadata","coinName":"2016-W Silver Eagle $1","pcgsNo":"601234","certificateNumber":"12345678"}',
-    imageUrl: 'https://synthetic.invalid/left-front.jpg', includeVisualReview: true, visualProvider: 'openai', statedTradeValue: 175, coinSetPolicyVersion: undefined, visualReviewVersion: `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v3` },
+    imageUrl: 'https://synthetic.invalid/left-front.jpg', includeVisualReview: true, visualProvider: 'openai', statedTradeValue: 175, coinSetPolicyVersion: undefined, visualReviewVersion: `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v4` },
   right: { title: '1903-O Morgan Dollar PCGS MS65', category: 'coins', itemType: 'single_coin', grade: 'MS65', condition: 'Uncirculated', certificationCompany: 'PCGS',
     itemDetails: '{"year":"1903","denomination":"$1","variety":"Morgan","country":"United States","isGraded":"Yes","mintMark":"O","savedOnly":"right metadata","coinName":"1903-O Morgan Dollar","pcgsNo":"7284","certificateNumber":"87654321"}',
-    imageUrl: 'https://synthetic.invalid/right-front.jpg', includeVisualReview: true, visualProvider: 'openai', statedTradeValue: 325, coinSetPolicyVersion: undefined, visualReviewVersion: `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v3` },
+    imageUrl: 'https://synthetic.invalid/right-front.jpg', includeVisualReview: true, visualProvider: 'openai', statedTradeValue: 325, coinSetPolicyVersion: undefined, visualReviewVersion: `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v4` },
 };
 const fallbackInputs: Record<Side, Input> = {
   left: { title: 'Saved 2015 Silver Eagle PCGS MS68', category: 'coins', itemType: 'single_coin', grade: 'MS68', condition: 'Mint State', certificationCompany: 'PCGS',
-    itemDetails: saved.left.itemDetails, imageUrl: 'https://synthetic.invalid/left-front.jpg', includeVisualReview: true, visualProvider: 'openai', statedTradeValue: 175, coinSetPolicyVersion: undefined, visualReviewVersion: `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v3` },
+    itemDetails: saved.left.itemDetails, imageUrl: 'https://synthetic.invalid/left-front.jpg', includeVisualReview: true, visualProvider: 'openai', statedTradeValue: 175, coinSetPolicyVersion: undefined, visualReviewVersion: `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v4` },
   right: { title: 'Saved 1902 Morgan PCGS MS63', category: 'coins', itemType: 'single_coin', grade: 'MS63', condition: 'Uncirculated', certificationCompany: 'PCGS',
-    itemDetails: saved.right.itemDetails, imageUrl: 'https://synthetic.invalid/right-front.jpg', includeVisualReview: true, visualProvider: 'openai', statedTradeValue: 325, coinSetPolicyVersion: undefined, visualReviewVersion: `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v3` },
+    itemDetails: saved.right.itemDetails, imageUrl: 'https://synthetic.invalid/right-front.jpg', includeVisualReview: true, visualProvider: 'openai', statedTradeValue: 325, coinSetPolicyVersion: undefined, visualReviewVersion: `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v4` },
 };
 function deferred(): Deferred {
   let fulfill!: Deferred['resolve']; let fail!: Deferred['reject'];
