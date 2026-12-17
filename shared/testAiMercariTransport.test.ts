@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { QueryClient } from '@tanstack/react-query';
 import * as ts from 'typescript';
 import { captureMercariObservation, captureMercariResponseScrapedAt } from './testAiMercariObservation';
 import { buildMercariAnalysisSales, mercariMeasuredPopulation, mercariPriceContextLabel, type MercariTransportListing } from './testAiMercariTransport';
@@ -222,6 +223,52 @@ function variable(ast: ts.SourceFile, name: string): ts.VariableDeclaration {
   return declaration;
 }
 
+function actualClientKey(name: string): string {
+  const page = ts.createSourceFile('TestAI.tsx', readFileSync(new URL('../client/src/pages/TestAI.tsx', import.meta.url), 'utf8'),
+    ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const contracts = ts.createSourceFile('testAiVisualDecision.ts', readFileSync(new URL('./testAiVisualDecision.ts', import.meta.url), 'utf8'),
+    ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const resolve = (ast: ts.SourceFile, binding: string, seen = new Set<string>()): string => {
+    const key = `${ast.fileName}:${binding}`;
+    if (seen.has(key)) throw new Error(`Circular cache version binding: ${key}`);
+    const next = new Set(seen).add(key);
+    let initializer: ts.Expression | undefined;
+    let imported: string | undefined;
+    const visit = (node: ts.Node) => {
+      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === binding) {
+        if (initializer) throw new Error(`Ambiguous cache version binding: ${key}`);
+        initializer = node.initializer;
+      }
+      if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)
+        && node.importClause?.namedBindings && ts.isNamedImports(node.importClause.namedBindings)) {
+        const specifier = node.importClause.namedBindings.elements.find(element => element.name.text === binding);
+        if (specifier) {
+          expect(node.moduleSpecifier.text).toBe('@shared/testAiVisualDecision');
+          imported = specifier.propertyName?.text ?? specifier.name.text;
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(ast);
+    if (imported) {
+      if (initializer || ast === contracts) throw new Error(`Invalid imported cache binding: ${key}`);
+      return resolve(contracts, imported, next);
+    }
+    const evaluate = (expression: ts.Expression): string => {
+      if (ts.isStringLiteral(expression) || ts.isNoSubstitutionTemplateLiteral(expression)) return expression.text;
+      if (ts.isIdentifier(expression)) return resolve(ast, expression.text, next);
+      if (ts.isTemplateExpression(expression)) return expression.head.text + expression.templateSpans.map(span =>
+        evaluate(span.expression) + span.literal.text).join('');
+      throw new Error(`Unsupported actual cache expression: ${expression.getText(ast)}`);
+    };
+    if (!initializer) throw new Error(`Missing actual cache version binding: ${key}`);
+    return evaluate(initializer);
+  };
+  const value = resolve(page, name);
+  expect(value).not.toBe('');
+  return value;
+}
+
 describe('Step A actual TestAI AST wiring (source-only, no application import)', () => {
   it('uses the same pure helper as the last existing round-robin source group in A and B, without ledger/partition intake expansion', () => {
     const page = readFileSync(new URL('../client/src/pages/TestAI.tsx', import.meta.url), 'utf8');
@@ -251,7 +298,9 @@ describe('Step A actual TestAI AST wiring (source-only, no application import)',
   it('invalidates both Mercari query keys identically and preserves source/metadata/image panel nesting', () => {
     const page = readFileSync(new URL('../client/src/pages/TestAI.tsx', import.meta.url), 'utf8');
     const ast = ts.createSourceFile('TestAI.tsx', page, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-    expect(variable(ast, 'mercariVisualReviewVersion').initializer?.getText(ast)).toBe("'mercari-v4-single-coin-mint-contract'");
+    const currentVersion = actualClientKey('mercariVisualReviewVersion');
+    expect(currentVersion).toBe('mercari-v5-single-coin-mint-visual-final-v7-sports-audit');
+    expect(currentVersion.length).toBeLessThanOrEqual(80);
     for (const name of ['leftMercariSoldCompsQuery', 'rightMercariSoldCompsQuery']) {
       const query = variable(ast, name);
       const versions = descendants(query).filter((node): node is ts.PropertyAssignment => ts.isPropertyAssignment(node) && node.name.getText(ast) === 'visualReviewVersion');
@@ -269,6 +318,32 @@ describe('Step A actual TestAI AST wiring (source-only, no application import)',
     expect(page).toContain('<CandidateMasterList listings={retainedMaster}');
     expect(page).toContain('<MetadataComparisonTable listing={listing} />');
     expect(page).toContain('<MarketplaceVisualReview data={data}');
+  });
+
+  it.each(['leftMercariSoldCompsQuery', 'rightMercariSoldCompsQuery'])('%s separates immediate previous v4 from actual v5 cache for target and empty inputs', queryName => {
+    const page = readFileSync(new URL('../client/src/pages/TestAI.tsx', import.meta.url), 'utf8');
+    const ast = ts.createSourceFile('TestAI.tsx', page, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const query = variable(ast, queryName);
+    const versions = descendants(query).filter((node): node is ts.PropertyAssignment => ts.isPropertyAssignment(node)
+      && node.name.getText(ast) === 'visualReviewVersion');
+    expect(versions).toHaveLength(2);
+    expect(versions.map(node => node.initializer.getText(ast))).toEqual(['mercariVisualReviewVersion', 'mercariVisualReviewVersion']);
+    const current = actualClientKey('mercariVisualReviewVersion');
+    const previous = 'mercari-v4-single-coin-mint-contract';
+    expect(current).not.toBe(previous);
+    expect(current.length).toBeLessThanOrEqual(80);
+    const cache = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    try {
+      for (const input of [{ title: '1990 Fleer Basketball Wax Box', category: 'sports_cards', itemType: 'unopened_product' }, { title: '', category: '' }]) {
+        const key = (version: string) => [['testAI', 'getMercariSoldCompsData'], { input: { ...input, visualReviewVersion: version }, type: 'query' }] as const;
+        const stale = { visualReviewFinalDecision: 'match', policy: 'pre-sports-audit' };
+        cache.setQueryData(key(previous), stale);
+        expect(cache.getQueryData(key(current))).toBeUndefined();
+        cache.setQueryData(key(current), { visualReviewFinalDecision: 'inconclusive', policy: 'fresh-sports-audit' });
+        expect(cache.getQueryData(key(previous))).toEqual(stale);
+        expect(cache.getQueryData(key(current))).toEqual({ visualReviewFinalDecision: 'inconclusive', policy: 'fresh-sports-audit' });
+      }
+    } finally { cache.clear(); }
   });
 
   it('renders missing returned/context measurements as unmeasured in the existing small outcome component', () => {

@@ -140,8 +140,6 @@ export function buildTheCardApiQuery(input: TheCardApiLookupInput) {
   const identityFallback = new URLSearchParams({ q: query, limit: String(SALE_LIMIT), sort: 'date_desc' });
 
   const catalog = new URLSearchParams({ limit: String(CATALOG_LIMIT) });
-  if (cardCategory === 'sports') catalog.set('category', 'sports');
-  if (cardCategory === 'tcg') catalog.set('category', 'trading_card_games');
   if (setName) catalog.set('set_name', setName);
   if (cardNumber) catalog.set('card_number', cardNumber.replace(/^#/, ''));
   if (subject) catalog.set('q', subject);

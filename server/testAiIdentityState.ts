@@ -1,3 +1,9 @@
+import { assessSportsCardOfferedProduct } from '../shared/testAiSportsCardOfferedProduct';
+import { assessSportsCardAutograph } from '../shared/testAiSportsCardSubjectEvidence';
+import { canonicalSportsCardGradingCompany } from '../shared/testAiSportsCardMetadata';
+import { assessSportsCardGrade, compareComparableGrades } from '../shared/testAiGradeComparison';
+import { determineExplicitGradingState } from '../shared/testAiExplicitGradingState';
+import { readMetadataValue } from '../shared/testAiMetadataValues';
 import { normalizeNumericGrade } from '../shared/publicGradeValues';
 import { videoGameGradersEquivalent } from '../shared/videoGameGraderEquivalence';
 import { withoutMarketplaceLotIdentifiers } from '../shared/testAiLotIdentifier';
@@ -13,6 +19,8 @@ export type IdentityStateSnapshot = {
   signatureNames: string[];
   lot: boolean;
   negativeSignals: string[];
+  offeredForm?: string;
+  transactionQuantity?: number | null;
 };
 
 const GRADERS = ['psa', 'cgc', 'cbcs', 'bgs', 'sgc', 'pgs', 'csg', 'hga', 'pcgs', 'ngc', 'wata', 'vga', 'afa', 'amg'];
@@ -146,15 +154,21 @@ export function extractSignatureNames(input: { title?: string | null; itemDetail
   return [...new Set(names.map((name) => normalizeSignatureName(name)).filter(Boolean))];
 }
 
-export function extractIdentityState(input: { category?: string | null; title?: string | null; grade?: string | null; certificationCompany?: string | null; condition?: string | null; itemDetails?: string | null }): IdentityStateSnapshot {
+export function extractIdentityState(input: { actualCategory?: string | null; itemType?: string | null; description?: string | null; category?: string | null; title?: string | null; grade?: string | null; certificationCompany?: string | null; condition?: string | null; itemDetails?: string | null }): IdentityStateSnapshot {
   let details: Record<string, unknown> = {};
   try {
     const parsed = input.itemDetails ? JSON.parse(input.itemDetails) : {};
     if (parsed && typeof parsed === 'object') details = parsed;
   } catch { /* malformed details remain unknown */ }
+  const sports = normalized(input.actualCategory ?? input.category).replace(/ /g, '_') === 'sports_cards';
+  const original = { ...input, itemDetails: details };
+  const sportsGrade = sports ? assessSportsCardGrade(original) : null;
+  const offer = sports ? assessSportsCardOfferedProduct({ title: input.title, description: input.description, raw: original, category: 'sports_cards', itemType: input.itemType }) : null;
+  const sportsGrading = sports ? determineExplicitGradingState(original, { category: 'sports_cards', title: input.title, itemType: (input.itemType ?? readMetadataValue(details, ['itemType'])) || (offer?.form === 'unopened_product' ? 'unopened_product' : undefined), productFormat: readMetadataValue(details, ['productFormat', 'format']) }) : null;
+  const sportsAutograph = sports ? assessSportsCardAutograph({ title: input.title, description: input.description, raw: original, category: 'sports_cards', itemType: input.itemType }) : null;
   const text = normalized([input.title, input.grade, input.certificationCompany, input.condition, ...Object.values(details)].join(' '));
-  const grader = findGrader(text);
-  const grade = input.grade?.trim() || findGrade(text, grader);
+  const grader = sports ? canonicalSportsCardGradingCompany(readMetadataValue(details, ['certificationCompany', 'gradingCompany', 'grader']) || input.certificationCompany || sportsGrade?.observations.find(observation => observation.subject === 'card')?.grader)?.toLowerCase() ?? null : findGrader(text);
+  const grade = sports ? sportsGrade?.comparable ? `${sportsGrade.comparable.numeric}${sportsGrade.comparable.plus ? '+' : ''}${sportsGrade.comparable.qualifiers.length ? ` ${sportsGrade.comparable.qualifiers.join(' ')}` : ''}` : null : input.grade?.trim() || findGrade(text, grader);
   const gradedSignal = Boolean(grader || input.grade || /\b(?:graded|slab|certified|encapsulated)\b/i.test(text));
   const rawSignal = /\b(?:raw|ungraded|ungraded copy|no grade|未评级)\b/i.test(text);
   // The inventory category is already the user's declaration of an autograph.
@@ -169,7 +183,7 @@ export function extractIdentityState(input: { category?: string | null; title?: 
       && /^(?:no|false|0|none|unsigned|not\s+signed)$/i.test(String(value).trim()),
   ) || /\b(?:unsigned|not\s+signed|no\s+autograph)\b/i.test(text);
   const explicitSigned = structuredSignedValue !== undefined && affirmativeIdentityValue(structuredSignedValue);
-  const autograph = explicitUnsigned ? 'non_auto'
+  const autograph = sports ? sportsAutograph?.state === 'yes' ? 'auto' : sportsAutograph?.state === 'no' ? 'non_auto' : 'unknown' : explicitUnsigned ? 'non_auto'
     : declaredAutograph || explicitSigned || /\b(?:autograph|autographed|signed|signature|auto)\b|\bsignature\s+series\b|\b(?:cgc|cbcs)\s+(?:\d+(?:\.\d+)?\s+)?ss\b/i.test(text)
       ? 'auto'
       : 'unknown';
@@ -178,28 +192,31 @@ export function extractIdentityState(input: { category?: string | null; title?: 
   const lotDetails = Object.entries(details).map(([key, value]) => titleAliases.has(key.toLowerCase().replace(/[^a-z0-9]/g, ''))
     ? withoutMarketplaceLotIdentifiers(value) : value);
   const lotText = normalized([withoutMarketplaceLotIdentifiers(input.title), input.grade, input.certificationCompany, input.condition, ...lotDetails].join(' '));
-  const lot = /\b(?:lot|bundle|collection)\b|\b(?:near\s+)?complete\s+(?:set|collection)\b|\b\d+\s*(?:cards|comics|pins|games|records)\b/i.test(lotText);
-  const negativeSignals = NEGATIVE_PATTERNS.filter(([pattern, label]) => pattern.test(label === 'lot/bundle' ? lotText : text)).map(([, label]) => label);
+  const lot = offer ? offer.multiItem || offer.conflicted : /\b(?:lot|bundle|collection)\b|\b(?:near\s+)?complete\s+(?:set|collection)\b|\b\d+\s*(?:cards|comics|pins|games|records)\b/i.test(lotText);
+  const negativeSignals = NEGATIVE_PATTERNS.filter(([pattern, label]) => label === 'lot/bundle' && offer ? offer.multiItem || offer.conflicted : pattern.test(label === 'lot/bundle' ? lotText : text)).map(([, label]) => label);
   return {
-    state: gradedSignal && !rawSignal ? 'graded' : rawSignal && !gradedSignal ? 'raw' : 'unknown',
+    state: sportsGrading ? sportsGrading.state === 'graded' || sportsGrading.state === 'raw' ? sportsGrading.state : 'unknown' : gradedSignal && !rawSignal ? 'graded' : rawSignal && !gradedSignal ? 'raw' : 'unknown',
     grade: grade ? grade.replace(/\s+/g, '').toUpperCase() : null,
     grader,
     parallel: findParallel(text),
     autograph,
     signatureNames,
     lot,
-    negativeSignals,
+    negativeSignals: [...negativeSignals, ...(sportsGrade?.state === 'conflicted' ? ['conflicting physical card grades'] : []), ...(sportsGrading?.state === 'conflicted' ? ['conflicting raw/graded declarations'] : []), ...(sportsAutograph?.state === 'conflicted' ? ['conflicting autograph declarations'] : [])],
+    ...(offer ? { offeredForm: offer.form, transactionQuantity: offer.transactionQuantity } : {}),
   };
 }
 
 export function identityStateConflicts(target: IdentityStateSnapshot, sale: IdentityStateSnapshot, compareSignatureNames = false, category?: string): string[] {
   const conflicts: string[] = [];
   if (target.state !== 'unknown' && sale.state !== 'unknown' && target.state !== sale.state) conflicts.push(`raw/graded state differs (${sale.state} vs ${target.state})`);
-  if (target.grader && sale.grader && !videoGameGradersEquivalent(category, target.grader, sale.grader)) conflicts.push(`grading company differs (${sale.grader.toUpperCase()} vs ${target.grader.toUpperCase()})`);
+  const sports = normalized(category).replace(/ /g, '_') === 'sports_cards';
+  const companiesAgree = sports ? canonicalSportsCardGradingCompany(target.grader) === canonicalSportsCardGradingCompany(sale.grader) : videoGameGradersEquivalent(category, target.grader, sale.grader);
+  if (target.grader && sale.grader && !companiesAgree) conflicts.push(`grading company differs (${sale.grader.toUpperCase()} vs ${target.grader.toUpperCase()})`);
   const targetNumericGrade = normalizeNumericGrade(target.grade);
   const saleNumericGrade = normalizeNumericGrade(sale.grade);
-  const numericGradesMatch = targetNumericGrade !== null && targetNumericGrade === saleNumericGrade;
-  if (target.grade && sale.grade && target.grade !== sale.grade && !numericGradesMatch) conflicts.push(`grade differs (${sale.grade} vs ${target.grade})`);
+  const numericGradesMatch = sports ? compareComparableGrades(target.grade, sale.grade, { category: 'sports_cards', allowBareNumeric: true }) === 'match' : targetNumericGrade !== null && targetNumericGrade === saleNumericGrade;
+  if (target.grade && sale.grade && (sports ? compareComparableGrades(target.grade, sale.grade, { category: 'sports_cards', allowBareNumeric: true }) === 'different' : target.grade !== sale.grade && !numericGradesMatch)) conflicts.push(`grade differs (${sale.grade} vs ${target.grade})`);
   if (target.parallel && sale.parallel && target.parallel !== sale.parallel) conflicts.push(`parallel/variant differs (${sale.parallel} vs ${target.parallel})`);
   if (target.autograph === 'auto' && sale.autograph === 'unknown') conflicts.push('autograph status is not stated');
   if (target.autograph === 'unknown' && sale.autograph === 'auto') conflicts.push('sale declares an autograph/signature not declared by target');
@@ -209,6 +226,7 @@ export function identityStateConflicts(target: IdentityStateSnapshot, sale: Iden
     if (!sale.signatureNames.length) conflicts.push('signature name is not stated');
     else if (!signatureNameSetsEquivalent(target.signatureNames, sale.signatureNames)) conflicts.push(`signature name set differs (${sale.signatureNames.join(', ')} vs ${target.signatureNames.join(', ')})`);
   }
+  if (sports && target.offeredForm && sale.offeredForm && target.offeredForm !== 'unknown' && sale.offeredForm !== 'unknown' && target.offeredForm !== sale.offeredForm) conflicts.push('offered sports-card product form differs');
   if (target.lot !== sale.lot && (target.lot || sale.lot)) conflicts.push('single item versus lot/bundle differs');
   conflicts.push(...sale.negativeSignals.map((signal) => `negative listing signal: ${signal}`));
   return conflicts;

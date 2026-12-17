@@ -6,11 +6,13 @@ import {
   type SpecialistSourceSearchContract,
 } from '../shared/sandboxSpecialistSources';
 import { numericGradesEquivalent } from '../shared/publicGradeValues';
-import { parseComparableGrade, parseSourceGradeFromTitle } from '../shared/testAiGradeComparison';
+import { assessSportsCardGrade, compareComparableGrades, parseComparableGrade, parseSourceGradeFromTitle } from '../shared/testAiGradeComparison';
+import { assessSportsCardOfferedProduct } from '../shared/testAiSportsCardOfferedProduct';
+import { canonicalSportsCardGradingCompany } from '../shared/testAiSportsCardMetadata';
 import { extractIdentityState, extractSignatureNames, identityStateConflicts } from './testAiIdentityState';
 import { ENV } from './_core/env';
 import { resolveTestAiGradingCompany } from '../shared/testAiCriteria';
-import { meaningfulMetadataText } from '../shared/testAiMetadataValues';
+import { collectOriginalMetadataObservations, meaningfulMetadataText } from '../shared/testAiMetadataValues';
 import { equivalentVideoGameGrader, videoGameGradersEquivalent } from '../shared/videoGameGraderEquivalence';
 import { buildMarketplaceSearchDefinition } from '../shared/marketplaceSearchDefinition';
 import { lookupHakes } from './hakesMarketData';
@@ -41,6 +43,12 @@ export type SpecialistMarketplaceRecord = {
   description: string | null;
   /** Source candidate metadata, including conservative Theriault's description fallbacks. */
   itemDetails?: Record<string, string>;
+  /** Provider originals are distinct from title/description-derived comparison views. */
+  rawMetadata?: Record<string, unknown>;
+  goldinOriginalObservations?: { search?: Record<string, unknown>; detail?: Record<string, unknown> };
+  /** Candidate-owned transaction facts only; missing quantity remains null. */
+  saleForm?: 'single' | 'set' | 'lot';
+  lotQuantity?: number | null;
   /** Fields populated from free-form marketplace item descriptions. Presentation provenance only. */
   descriptionMetadataFields?: string[];
   lotId: string | null;
@@ -461,6 +469,9 @@ function extractGrade(value: string): string | null {
 /** Keep every specialist adapter on the same bounded grade determination as Test AI metadata. */
 export function resolveSpecialistCandidateGrade(input: SpecialistMarketplaceLookupInput, title: string, description = '', structuredGrade?: string | null): string | null {
   const category = normalize(input.category).replace(/_/g, ' ');
+  if (category === 'sports cards') {
+    return assessGoldinSportsCardCandidate(input, title, description, { grade: structuredGrade }).grade;
+  }
   const titleText = `${title} ${description}`.trim();
   const titleClaim = category === 'vintage toys'
     ? parseSourceGradeFromTitle(titleText, { category: 'vintage_toys' })?.grade ?? null
@@ -471,6 +482,54 @@ export function resolveSpecialistCandidateGrade(input: SpecialistMarketplaceLook
   if (structuredGrade && parseComparableGrade(structuredGrade, { allowBareNumeric: true, category: input.category })) return structuredGrade;
   if (titleClaim && parseComparableGrade(titleClaim, { allowBareNumeric: true, category: input.category })) return titleClaim;
   return null;
+}
+
+/** Adapter orchestration only: shared modules own physical-grade subjects and offered-unit grammar. */
+export function assessGoldinSportsCardCandidate(
+  input: SpecialistMarketplaceLookupInput,
+  title: string,
+  description: string | null,
+  original: Record<string, unknown> = {},
+  priorOriginal?: Record<string, unknown>,
+) {
+  const category = 'sports_cards';
+  const originals = { details: original, rawMetadata: priorOriginal };
+  const titleGrade = assessSportsCardGrade({ title, ...originals });
+  // Description is a separate original channel, never JSON itemDetails or target metadata.
+  const descriptionGrade = assessSportsCardGrade({ title: description ?? '' });
+  const originalTextGrades = [original, priorOriginal].flatMap(record => record
+    ? ['title', 'description'].flatMap(key => typeof record[key] === 'string'
+      ? [assessSportsCardGrade({ title: record[key] })] : []) : []);
+  const assessments = [titleGrade, descriptionGrade, ...originalTextGrades];
+  const comparable = assessments.find(assessment => assessment.comparable)?.comparable ?? null;
+  const comparisons = comparable ? assessments.flatMap(assessment => assessment.comparable
+    ? [compareComparableGrades(comparable, assessment.comparable, { category })] : []) : [];
+  const conflicted = assessments.some(assessment => assessment.state === 'conflicted') || comparisons.includes('different');
+  const uncertain = assessments.some(assessment => assessment.truncated) || comparisons.includes('unknown')
+    || assessments.some(assessment => assessment.state === 'unknown'
+      && assessment.observations.some(observation => observation.subject !== 'autograph'));
+  const grade = !conflicted && !uncertain && comparable
+    ? `${comparable.designation ?? ''}${comparable.numeric}${comparable.plus ? '+' : ''}${comparable.qualifiers.length ? ` ${comparable.qualifiers.join(' ')}` : ''}` : null;
+  const graderLedger = collectOriginalMetadataObservations(originals);
+  const graderObservations = graderLedger.observations.filter(observation => /^(?:grader|gradingcompany|certificationcompany)$/.test(observation.normalizedLookupLabel));
+  const graders = new Set(graderObservations.map(observation => canonicalSportsCardGradingCompany(observation.rawScalar)).filter(Boolean));
+  for (const observation of titleGrade.observations) {
+    if (observation.subject === 'card' && observation.grader) graders.add(canonicalSportsCardGradingCompany(observation.grader));
+  }
+  const product = assessSportsCardOfferedProduct({ title, description, originalProviderMetadata: [original, priorOriginal], category });
+  return {
+    grade,
+    gradeState: conflicted ? 'conflicted' as const : grade ? 'known' as const : 'unknown' as const,
+    gradeReason: conflicted ? 'Original physical card grade observations conflict; review is required.' : null,
+    graderReason: graders.size > 1 ? 'Original grading company observations conflict; review is required.'
+      : graderLedger.truncated ? 'Original grading company observations exceed bounded read; review is required.' : null,
+    gradeObservations: [...titleGrade.observations, ...descriptionGrade.observations.map(observation => ({ ...observation, physicalPath: 'description', sourceChannel: 'description' as const })),
+      ...originalTextGrades.flatMap(assessment => assessment.observations)],
+    product,
+    saleForm: product.conflicted ? undefined : product.form === 'single_card' ? 'single' as const
+      : product.form === 'card_set' ? 'set' as const : product.multiItem ? 'lot' as const : undefined,
+    lotQuantity: product.transactionQuantity,
+  };
 }
 
 function extractCertificationCompany(value: string): string | null {
@@ -726,7 +785,7 @@ function limitTheriaultsRecords(results: SpecialistMarketplaceLookupResult[], re
   };
 }
 
-export function identityReview(input: SpecialistMarketplaceLookupInput, title: string, description: string, grade: string | null, certificationCompany: string | null) {
+export function identityReview(input: SpecialistMarketplaceLookupInput, title: string, description: string, grade: string | null, certificationCompany: string | null, original?: Record<string, unknown>, priorOriginal?: Record<string, unknown>) {
   const details = parseDetails(input.itemDetails);
   const targetTokens = significantTokens([normalizePreservingSpelling(input.title), details.year, details.catalogNumber, details.cardNumber, details.issueNumber, details.model, details.edition].map(text).filter(Boolean).join(' '));
   const candidate = normalize(`${title} ${description}`);
@@ -773,11 +832,27 @@ export function identityReview(input: SpecialistMarketplaceLookupInput, title: s
     || (distinctiveTokens.length > 0
       ? distinctiveTokens.some((token) => matchedTokens.includes(token))
       : matchedTokens.length >= Math.min(2, targetTokens.length));
-  const gradeMatch = !input.grade
+  const sportsAssessment = normalizedCategory === 'sports cards'
+    ? assessGoldinSportsCardCandidate(input, title, description, original ?? { grade }, priorOriginal)
+    : null;
+  const gradeComparison = sportsAssessment && input.grade && grade
+    ? compareComparableGrades(input.grade, grade, { category: input.category, allowBareNumeric: true }) : null;
+  const gradeMatch = sportsAssessment ? !input.grade || gradeComparison === 'match' : !input.grade
     || (grade != null && (numericGradesEquivalent(input.grade, grade) || normalize(`${certificationCompany ?? ''} ${grade}`).includes(normalize(input.grade))));
+  const targetState = extractIdentityState(input);
+  const candidateState = extractIdentityState({ title, grade, certificationCompany, condition: null, itemDetails: original ? JSON.stringify(original) : null });
+  const targetProduct = sportsAssessment
+    ? assessSportsCardOfferedProduct({ title: input.title, details, category: input.category, itemType: input.itemType }) : null;
+  if (sportsAssessment) {
+    // Do not let the legacy lot/grade reparse replace shared subject-bound evidence.
+    candidateState.grade = sportsAssessment.grade;
+    targetState.lot = targetProduct?.multiItem ?? targetState.lot;
+    candidateState.lot = sportsAssessment.product.multiItem;
+    candidateState.negativeSignals = candidateState.negativeSignals.filter(signal => signal !== 'lot/bundle');
+  }
   const stateConflicts = identityStateConflicts(
-    extractIdentityState(input),
-    extractIdentityState({ title, grade, certificationCompany, condition: null, itemDetails: description }),
+    targetState,
+    candidateState,
     normalize(input.category).replace(/_/g, ' ') === 'comics',
   );
   const equivalentVideoGameGraders = normalizedCategory === 'video games'
@@ -792,17 +867,29 @@ export function identityReview(input: SpecialistMarketplaceLookupInput, title: s
     ? `Grading company conflicts with the selected video game (${certificationCompany} vs ${input.certificationCompany}); PSA and WATA are equivalent only for video games.`
     : stateConflicts.find((reason) => {
       if (equivalentVideoGameGraders && /grading company differs/i.test(reason)) return false;
-      return /raw\/graded|grading company|grade differs|autograph|signature not declared|signature name|single item versus lot|negative listing/i.test(reason);
+      return /raw\/graded|grading company|grade differs|autograph|signed form|signature not declared|signature name|single item versus lot|negative listing/i.test(reason);
     }) ?? null;
   const targetItemYear = text(details.year).match(/^(?:17|18|19|20)\d{2}$/)?.[0] ?? '';
   const candidateItemYears = targetItemYear ? extractExplicitItemYears(title) : [];
   const itemYearConflict = targetItemYear && candidateItemYears.length > 0 && !candidateItemYears.includes(targetItemYear)
     ? `Year conflicts with the selected item (${candidateItemYears.join(', ')} vs ${targetItemYear}).`
     : null;
+  const productReason = sportsAssessment?.product.conflicted || sportsAssessment?.product.multiItem
+    ? sportsAssessment.product.reason ?? 'Original offered-product observations establish a lot or conflict.'
+    : sportsAssessment?.product.form === 'card_set' && targetProduct?.form === 'single_card'
+      ? 'single item versus lot/bundle differs (offered card set versus selected single card)'
+      : sportsAssessment?.product.form === 'single_card' && targetProduct?.form === 'card_set'
+        ? 'single item versus lot/bundle differs (offered single card versus selected card set)'
+        : sportsAssessment?.product.form === 'unknown'
+          ? 'Original offered product is unresolved; metadata/image review is required.' : null;
+  const sportsGradeReason = (sportsAssessment?.graderReason || sportsAssessment?.gradeReason)
+    ?? (sportsAssessment && input.grade && gradeComparison !== 'match'
+      ? gradeComparison === 'different' ? `Grade conflicts with the selected item (${grade} vs ${input.grade}).`
+        : 'Physical card grade is unavailable or unresolved; metadata/image review is required.' : null);
   return {
     matchedTokens,
-    matched: (structuredSportsMatch || tokenMatch) && gradeMatch && !conflict && !variationConflict && !itemYearConflict,
-    reason: variationConflict
+    matched: (structuredSportsMatch || tokenMatch) && gradeMatch && !conflict && !variationConflict && !itemYearConflict && !productReason && !sportsGradeReason,
+    reason: productReason || sportsGradeReason || (variationConflict
       ? variationConflict
       : itemYearConflict
       ? itemYearConflict
@@ -812,7 +899,7 @@ export function identityReview(input: SpecialistMarketplaceLookupInput, title: s
       ? 'Title/details did not meet the deterministic identity-token threshold.'
       : !gradeMatch
         ? `Grade conflicts with the selected item (${grade ?? 'candidate grade unavailable'} vs ${input.grade}).`
-        : conflict,
+        : conflict && /signed form/i.test(conflict) ? `Autograph ${conflict}` : conflict),
   };
 }
 
@@ -1104,6 +1191,11 @@ type GoldinPublicLotResponse = {
   lot?: {
     title?: unknown;
     description?: unknown;
+    grade?: unknown;
+    lot_grade?: unknown;
+    grading_company?: unknown;
+    cert_number?: unknown;
+    [key: string]: unknown;
     lot_id?: unknown;
     lot_number?: unknown;
     status?: unknown;
@@ -1120,6 +1212,12 @@ type GoldinPublicLotResponse = {
 
 type GoldinPublicSearchLot = {
   title?: unknown;
+  description?: unknown;
+  grade?: unknown;
+  lot_grade?: unknown;
+  grading_company?: unknown;
+  cert_number?: unknown;
+  [key: string]: unknown;
   lot_id?: unknown;
   lot_number?: unknown;
   meta_slug?: unknown;
@@ -1329,7 +1427,11 @@ function publicGoldinLotImageUrl(lotId: unknown, imageName: unknown): string | n
   return `${GOLDIN_PUBLIC_IMAGE_CDN}/public/Lots/${encodeURIComponent(id)}/${encodeURIComponent(name)}@1x`;
 }
 
-async function fetchGoldinPublicLotDetail(url: string): Promise<{ title: string; description: string; imageUrl: string | null } | null> {
+function goldinDescription(value: unknown): string | null {
+  return typeof value === 'string' ? value : null;
+}
+
+async function fetchGoldinPublicLotDetail(url: string): Promise<{ title: string; description: string | null; original: Record<string, unknown>; imageUrl: string | null } | null> {
   const slug = publicGoldinLotSlug(url);
   if (!slug) return null;
   try {
@@ -1342,7 +1444,8 @@ async function fetchGoldinPublicLotDetail(url: string): Promise<{ title: string;
     const payload = await response.json() as GoldinPublicLotResponse;
     return {
       title: text(payload.lot?.title),
-      description: text(payload.lot?.description),
+      description: goldinDescription(payload.lot?.description),
+      original: { ...payload.lot },
       imageUrl: publicGoldinLotImageUrl(payload.lot?.lot_id, payload.lot?.primary_image_name)
         ?? publicGoldinImageUrl(payload.lot?.image_url ?? payload.lot?.imageUrl ?? payload.lot?.image ?? payload.lot?.images),
     };
@@ -1374,20 +1477,23 @@ async function enrichGoldinSearchRecords(input: SpecialistMarketplaceLookupInput
       }
     }
     const title = detail.title || record.title;
-    const description = detail.description || record.description;
+    const description = detail.description ?? record.description;
     const descriptionMetadata = extractDescriptionMetadataWithSources({ title, description: description ?? '', existing: record.itemDetails });
     const itemDetails = descriptionMetadata.metadata;
+    const sportsAssessment = normalize(input.category) === 'sports cards'
+      ? assessGoldinSportsCardCandidate(input, title, description, detail.original, record.rawMetadata)
+      : null;
     const coinGrade = input.category === 'coins' && (company === 'PCGS' || company === 'NGC')
       ? gradeSource.match(/\b(?:grade(?:d)?\s*)?(MS|PR|PF|AU|XF|EF|VF|F|G|PO|AG|FR|BU|SP)\s*(\d{1,3}(?:\.\d+)?\+?)/i)
       : null;
-    const grade = verifiedGrade
+    const grade = sportsAssessment ? sportsAssessment.grade : verifiedGrade
       || (coinGrade ? `${coinGrade[1].toUpperCase()}${coinGrade[2]}` : null)
       || resolveSpecialistCandidateGrade(input, title, description ?? '', record.grade ?? undefined);
-    const certificationCompany = company || record.certificationCompany;
-    const identity = identityReview(input, title, `${description || ''} ${verifiedName || ''}`, grade, certificationCompany);
+    const certificationCompany = meaningfulMetadataText(detail.original.grading_company) || company || record.certificationCompany;
+    const identity = identityReview(input, title, verifiedName ? `${description || ''} ${verifiedName}` : description ?? '', grade, certificationCompany, detail.original, record.rawMetadata);
     const normalizedInputGrade = normalize(input.grade ?? '').replace(/\s+/g, '');
     const normalizedCandidateGrade = normalize(grade ?? '').replace(/\s+/g, '');
-    const gradeCompatible = Boolean(input.grade && grade && (
+    const gradeCompatible = sportsAssessment ? compareComparableGrades(input.grade, grade, { category: input.category, allowBareNumeric: true }) !== 'different' : Boolean(input.grade && grade && (
       numericGradesEquivalent(input.grade, grade) || normalizedInputGrade === normalizedCandidateGrade
     ));
     const gradeConflict = input.grade && grade && !gradeCompatible
@@ -1396,13 +1502,16 @@ async function enrichGoldinSearchRecords(input: SpecialistMarketplaceLookupInput
     return {
       ...record,
       title,
-      description: description || null,
+      description,
+      rawMetadata: { ...record.rawMetadata, ...detail.original },
+      goldinOriginalObservations: { ...record.goldinOriginalObservations, detail: detail.original },
+      ...(sportsAssessment ? { saleForm: sportsAssessment.saleForm, lotQuantity: sportsAssessment.lotQuantity } : {}),
       ...(Object.keys(itemDetails).length ? { itemDetails } : {}),
       descriptionMetadataFields: [...new Set([...(record.descriptionMetadataFields ?? []), ...descriptionMetadata.descriptionMetadataFields])],
       imageUrl: detail.imageUrl ?? record.imageUrl,
       grade,
       certificationCompany,
-      certificateNumber: certNumber,
+      certificateNumber: meaningfulMetadataText(detail.original.cert_number) || certNumber || record.certificateNumber || null,
       identityMatched: identity.matched && !gradeConflict,
       matchedTokens: identity.matchedTokens,
       exclusionReason: gradeConflict || (!identity.matched ? identity.reason ?? 'Identity could not be confirmed.' : record.exclusionReason),
@@ -1436,16 +1545,22 @@ async function parseGoldinPublicSearchResponse(input: SpecialistMarketplaceLooku
     const allInPrice = completed ? Math.round(winningBid * (1 + buyerPremiumPercentage / 100) * 100) / 100 : null;
     const dateText = text(lot.end_timestamp);
     const date = dateText && Number.isFinite(Date.parse(dateText)) ? new Date(dateText).toISOString() : null;
-    const grade = resolveSpecialistCandidateGrade(input, title, '', null);
-    const certificationCompany = extractCertificationCompany(title);
-    const identity = identityReview(input, title, '', grade, certificationCompany);
+    const description = goldinDescription(lot.description);
+    const original = { ...lot };
+    const sportsAssessment = normalize(input.category) === 'sports cards' ? assessGoldinSportsCardCandidate(input, title, description, original) : null;
+    const grade = sportsAssessment ? sportsAssessment.grade : resolveSpecialistCandidateGrade(input, title, description ?? '', null);
+    const certificationCompany = meaningfulMetadataText(lot.grading_company) || extractCertificationCompany(title);
+    const identity = identityReview(input, title, description ?? '', grade, certificationCompany, original);
     const lotId = text(lot.lot_id) || (lot.lot_number != null ? String(lot.lot_number) : null);
     const valuationEligible = Boolean(completed && date && allInPrice != null && allInPrice > 0 && identity.matched);
     return {
       sourceId: 'goldin' as const,
       provider: source.label,
       title: title || 'Untitled public Goldin lot',
-      description: null,
+      description,
+      rawMetadata: original,
+      goldinOriginalObservations: { search: original },
+      ...(sportsAssessment ? { saleForm: sportsAssessment.saleForm, lotQuantity: sportsAssessment.lotQuantity } : {}),
       lotId,
       auctionName: null,
       url: publicGoldinRecordUrl(lot.meta_slug),
@@ -1458,6 +1573,7 @@ async function parseGoldinPublicSearchResponse(input: SpecialistMarketplaceLooku
       date,
       grade,
       certificationCompany,
+      certificateNumber: meaningfulMetadataText(lot.cert_number) || null,
       priceBasis: completed ? 'closed' as const : 'unknown' as const,
       buyerPremiumIncluded: completed ? true : null,
       winningBid,
@@ -1504,25 +1620,30 @@ function parseGoldinPublicLotResponse(input: SpecialistMarketplaceLookupInput, s
   if (!lot) return { ...base, status: 'error' as const, messages: ['Goldin returned a public response without a lot record; it was not interpreted as a sale.'] };
 
   const title = text(lot.title);
-  const description = text(lot.description);
-    const descriptionMetadata = extractDescriptionMetadataWithSources({ title, description, provider: lot });
-    const itemDetails = descriptionMetadata.metadata;
+  const description = goldinDescription(lot.description);
+  const original = { ...lot };
+  const descriptionMetadata = extractDescriptionMetadataWithSources({ title, description: description ?? '', provider: lot });
+  const itemDetails = descriptionMetadata.metadata;
   const winningBid = numberValue(lot.final_price);
   const buyerPremiumPercentage = numberValue(lot.buyer_premium);
   const completed = normalize(lot.status) === 'completed sold' && winningBid != null && buyerPremiumPercentage != null;
   const allInPrice = completed ? Math.round(winningBid * (1 + buyerPremiumPercentage / 100) * 100) / 100 : null;
   const dateText = text(lot.end_timestamp);
   const date = dateText && Number.isFinite(Date.parse(dateText)) ? new Date(dateText).toISOString() : null;
-  const grade = resolveSpecialistCandidateGrade(input, title, description, null);
-  const certificationCompany = extractCertificationCompany(`${title} ${description}`);
-  const identity = identityReview(input, title, description, grade, certificationCompany);
+  const sportsAssessment = normalize(input.category) === 'sports cards' ? assessGoldinSportsCardCandidate(input, title, description, original) : null;
+  const grade = sportsAssessment ? sportsAssessment.grade : resolveSpecialistCandidateGrade(input, title, description ?? '', null);
+  const certificationCompany = meaningfulMetadataText(lot.grading_company) || extractCertificationCompany(`${title} ${description ?? ''}`);
+  const identity = identityReview(input, title, description ?? '', grade, certificationCompany, original);
   const lotId = text(lot.lot_id) || (lot.lot_number != null ? String(lot.lot_number) : null);
   const valuationEligible = Boolean(completed && date && allInPrice != null && allInPrice > 0 && identity.matched);
   const record: SpecialistMarketplaceRecord = {
     sourceId: 'goldin',
     provider: source.label,
     title: title || 'Untitled public Goldin lot',
-    description: description || null,
+    description,
+    rawMetadata: original,
+    goldinOriginalObservations: { detail: original },
+    ...(sportsAssessment ? { saleForm: sportsAssessment.saleForm, lotQuantity: sportsAssessment.lotQuantity } : {}),
     ...(Object.keys(itemDetails).length ? { itemDetails } : {}),
     descriptionMetadataFields: descriptionMetadata.descriptionMetadataFields,
     lotId,
@@ -1536,6 +1657,7 @@ function parseGoldinPublicLotResponse(input: SpecialistMarketplaceLookupInput, s
     date,
     grade,
     certificationCompany,
+    certificateNumber: meaningfulMetadataText(lot.cert_number) || null,
     priceBasis: completed ? 'closed' : 'unknown',
     buyerPremiumIncluded: completed ? true : null,
     winningBid,

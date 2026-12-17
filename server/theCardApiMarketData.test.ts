@@ -44,15 +44,18 @@ describe('The Card API Test AI adapter', () => {
     expect(query.salesPath).not.toContain('category=sports');
     expect(query.identityFallbackSalesPath).toContain('q=1989+Upper+Deck+Ken+Griffey+Jr.+1');
     expect(query.identityFallbackSalesPath).not.toContain('grade=');
-    expect(query.catalogPath).toContain('category=sports');
-    expect(query.catalogPath).toContain('card_number=1');
+    const catalog = new URLSearchParams(query.catalogPath.slice(1));
+    expect(catalog.has('category')).toBe(false);
+    expect(Object.fromEntries(catalog)).toEqual({ limit: '5', set_name: '1989 Upper Deck', card_number: '1', q: 'Ken Griffey Jr.', sport: 'Baseball', year: '1989' });
   });
 
   it('maps Pokémon/TCG to the provider category and carries stable identity fields', () => {
     const query = buildTheCardApiQuery(pokemonListing);
     expect(query.category).toBe('tcg');
     expect(query.identity).toMatchObject({ subject: 'Charizard', setName: 'Base Set', cardNumber: '4/102' });
-    expect(query.catalogPath).toContain('category=trading_card_games');
+    const catalog = new URLSearchParams(query.catalogPath.slice(1));
+    expect(catalog.has('category')).toBe(false);
+    expect(Object.fromEntries(catalog)).toEqual({ limit: '5', set_name: 'Base Set', card_number: '4/102', q: 'Charizard', year: '1999' });
   });
 
   it('uses custom grading company when the grading-company field is Other', () => {

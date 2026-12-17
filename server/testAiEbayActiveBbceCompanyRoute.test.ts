@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
+import ts from 'typescript';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
@@ -16,10 +17,57 @@ import { collectEbayCandidateDisplayOccurrences, mergeCandidateDisplayGroups } f
 import { currentMarketContextAdmission } from '../shared/testAiMarketContext';
 import { candidateVisualFinalDecision, VISUAL_DECISION_CONTRACT_VERSION } from '../shared/testAiVisualDecision';
 import { assessSportsCardCertificationSeal } from '../shared/testAiSportsCardCertificationSeal';
+import { determineExplicitGradingState } from '../shared/testAiExplicitGradingState';
 import { buildItemAuditSubmission } from '../client/src/components/test-ai/TestAiItemAudit';
 import { TestAiCandidateDisplayProvider } from '../client/src/components/TestAiCandidateStatus';
 import { TestAiCandidateMasterList } from '../client/src/components/TestAiCandidateMasterList';
 import { candidateFinalDecision } from '../client/src/components/test-ai/candidateFinalDecision';
+
+function actualClientKey(name: string): string {
+  const page = ts.createSourceFile('TestAI.tsx', readFileSync(new URL('../client/src/pages/TestAI.tsx', import.meta.url), 'utf8'),
+    ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const contracts = ts.createSourceFile('testAiVisualDecision.ts', readFileSync(new URL('../shared/testAiVisualDecision.ts', import.meta.url), 'utf8'),
+    ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const resolve = (ast: ts.SourceFile, binding: string, seen = new Set<string>()): string => {
+    const key = `${ast.fileName}:${binding}`;
+    if (seen.has(key)) throw new Error(`Circular cache version binding: ${key}`);
+    const next = new Set(seen).add(key);
+    let initializer: ts.Expression | undefined;
+    let imported: string | undefined;
+    const visit = (node: ts.Node) => {
+      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === binding) {
+        if (initializer) throw new Error(`Ambiguous cache version binding: ${key}`);
+        initializer = node.initializer;
+      }
+      if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)
+        && node.importClause?.namedBindings && ts.isNamedImports(node.importClause.namedBindings)) {
+        const specifier = node.importClause.namedBindings.elements.find(element => element.name.text === binding);
+        if (specifier) {
+          expect(node.moduleSpecifier.text).toBe('@shared/testAiVisualDecision');
+          imported = specifier.propertyName?.text ?? specifier.name.text;
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(ast);
+    if (imported) {
+      if (initializer || ast === contracts) throw new Error(`Invalid imported cache binding: ${key}`);
+      return resolve(contracts, imported, next);
+    }
+    const evaluate = (expression: ts.Expression): string => {
+      if (ts.isStringLiteral(expression) || ts.isNoSubstitutionTemplateLiteral(expression)) return expression.text;
+      if (ts.isIdentifier(expression)) return resolve(ast, expression.text, next);
+      if (ts.isTemplateExpression(expression)) return expression.head.text + expression.templateSpans.map(span =>
+        evaluate(span.expression) + span.literal.text).join('');
+      throw new Error(`Unsupported actual cache expression: ${expression.getText(ast)}`);
+    };
+    if (!initializer) throw new Error(`Missing actual cache version binding: ${key}`);
+    return evaluate(initializer);
+  };
+  const value = resolve(page, name);
+  expect(value).not.toBe('');
+  return value;
+}
 
 type Row = Record<string, any>;
 const TITLE = '1987 Topps Baseball Wax Box BBCE/FASC. FROM A SEALED CASE! FASC!';
@@ -27,7 +75,7 @@ const CERTIFIED_TITLE = '1987 Topps Baseball Unopened Wax Box - BBCE Certified -
 const TARGET_IMAGE = 'https://example.test/bbce-company/target-box.jpg';
 const CANDIDATE_IMAGE = 'https://example.test/bbce-company/candidate-box.jpg';
 // The repaired current key, not the stale grading-only key. No route limit changes.
-const CURRENT_EBAY_KEY = `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v6`;
+const CURRENT_EBAY_KEY = `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v7`;
 const REVIEW_THRESHOLD = 55;
 const TARGET_DETAILS = {
   year: '1987', manufacturer: 'Topps', sport: 'Baseball', productFormat: 'Box', productType: 'Wax',
@@ -232,12 +280,9 @@ function contaminate({ field, label, boundary }: typeof CONTAMINATION_CASES[numb
 
 describe('eBay Active BBCE company evidence through real route, JSON transport, audit intake and final React card', () => {
   it('uses the repaired eBay query key within the existing 80-character contract', () => {
-    const page = readFileSync(new URL('../client/src/pages/TestAI.tsx', import.meta.url), 'utf8');
-    const match = page.match(/const EBAY_VISUAL_REVIEW_VERSION\s*=\s*([`'"])(.*?)\1;/);
-    expect(match, 'Extract the actual client query-key constant, not a fabricated transport input').not.toBeNull();
-    const actual = match![2].replace('${VISUAL_DECISION_CONTRACT_VERSION}', VISUAL_DECISION_CONTRACT_VERSION);
+    const actual = actualClientKey('EBAY_VISUAL_REVIEW_VERSION');
     expect(actual).toBe(CURRENT_EBAY_KEY);
-    expect(actual).toMatch(/bbce-box-v6$/);
+    expect(actual).toBe('ebay-visual-final-v7-sports-audit-sports-season-v4-bbce-box-v7');
     expect(actual.length).toBeLessThanOrEqual(80);
   });
 
@@ -333,14 +378,16 @@ describe('eBay Active BBCE company evidence through real route, JSON transport, 
     }) };
     const { packet, row } = await route(target);
     expectHardHeld(packet, row);
-    expect(candidateFinalDecision(row).reason).toBe('Hard exclusion: Authentication company differs — target “None / ungraded”; candidate “BBCE”.');
+    // The provider's original Topps manufacturer conflict has precedence in
+    // the final reason; BBCE authentication remains independently retained.
+    expect(candidateFinalDecision(row).reason).toBe('Hard exclusion: Manufacturer differs — target “Fleer”; candidate “normalizedStructuredMetadata.localizedAspects[0].value=Topps; localizedAspects[0].value=Topps”.');
     const company = companyComparison(row);
     expect(company).toMatchObject({ candidateValue: 'BBCE' });
     expect(bare(company.titleDerivedValue)).toBe('BBCE');
     expect(company.scoreExplanation).toMatch(/Topps/);
+    expect(row.preVisionExclusionReasons.join(' ')).toMatch(/authenticationCompany|Authentication company/i);
     const html = expectNotSubmittedAndRender(packet);
-    expect(html).toContain('Authentication company differs');
-    expect(html).not.toContain('Grading company differs');
+    expect(html).toContain('Manufacturer differs');
     expect(Number(typeof row.price === 'object' ? row.price.value : row.price)).toBe(133.5);
   });
 
@@ -368,10 +415,28 @@ describe('eBay Active BBCE company evidence through real route, JSON transport, 
     expect(expectNotSubmittedAndRender(packet)).not.toContain('Authentication company differs');
   });
 
-  it.each(['PSA 10', 'Grade 9', 'Graded'])('preserves independent actual numerical/graded title evidence %s', async suffix => {
+  it.each(['PSA 10', 'PSA10'])('hard-holds independent title company conflict %s without dispatch', async suffix => {
     provider.title += ` ${suffix}`;
     const { packet, row } = await route();
     expectHardHeld(packet, row);
+  });
+
+  it.each(['Grade 9', 'Graded'])('retains independent actual grading %s and holds Unknown target for review', async suffix => {
+    expectedModelCalls = 1;
+    provider.title += ` ${suffix}`;
+    const { packet, row } = await route();
+    const context = { category: TARGET.category, itemType: TARGET.itemType, productFormat: 'Box' };
+    expect(determineExplicitGradingState(TARGET_DETAILS, { ...context, title: TARGET.title }).state).toBe('unknown');
+    expect(determineExplicitGradingState(originalProvider(packet), { ...context, title: provider.title }).state).toBe('graded');
+    expect(row.visualExecution).toMatchObject({ state: 'completed', selectedForReview: true, hardExclusion: false });
+    expect(row.visualExecution.attempts).toMatchObject([{ stage: 'initial', outcome: 'usable_review' }]);
+    expect(candidateVisualFinalDecision(row)).toBe('match');
+    expect(currentMarketContextAdmission(row)).toEqual({ eligible: false, basis: 'held' });
+    expect(candidateFinalDecision(row)).toMatchObject({ code: 'ACTIVE_GRADING_REVIEW_REQUIRED', label: 'NOT USED — REVIEW REQUIRED' });
+    const html = expectNotSubmittedAndRender(packet);
+    expect(html).toContain('NOT USED — REVIEW REQUIRED');
+    expect(html).not.toContain('MATCH CONFIRMED — CURRENT MARKET CONTEXT');
+    expect(packet.visualReviewTargetMetadata).not.toContain('isGraded=No');
   });
 
   it.each(['PSA authenticated', 'BBCE/FASC PSA authenticated'])('retains independent company-title conflict %s without numeric grading', async suffix => {

@@ -27,7 +27,7 @@ const KEY = 'certification-seal-route-signing-key';
 const TARGET_IMAGE = 'https://example.test/certification-seal-target.jpg';
 const IMAGE = 'https://example.test/certification-seal-candidate.jpg';
 const POLICY = 'PAIRED CERTIFICATION FACTORY-SEAL POLICY';
-const CURRENT_SOLD_COMPS_KEY = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba7`;
+const CURRENT_SOLD_COMPS_KEY = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba8`;
 const BASE_DETAILS = { productName: 'O-Pee-Chee', manufacturer: 'O-Pee-Chee', sport: 'Hockey',
   year: '1987', productFormat: 'Box', isGraded: 'No' };
 const EVIDENCE = { slabVisible: false, gradingLabelVisible: false, graderVisible: false, numericGradeVisible: false,
@@ -468,7 +468,9 @@ describe('paired Sports Card certification seal through actual Sold-Comps, signe
     expect(company).toMatchObject({ candidateValue: 'BBCE' });
     expect(company.titleDerivedValue).toMatch(/^BBCE(?:\s*\(|$)/);
     expect(company.scoreExplanation).toContain('Topps');
-    expect(html).toContain('Authentication company differs');
+    // Manufacturer is the current first blocking reason; authentication-company
+    // evidence remains independently asserted in the metadata comparison.
+    expect(html).toContain('Manufacturer differs');
     expect(html).not.toContain('Grading company differs');
     expect(provider).toEqual(original);
   });

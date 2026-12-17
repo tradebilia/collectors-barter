@@ -16,6 +16,10 @@ import { assessVintageToyFieldEvidence, VINTAGE_TOY_FIELD_ALIASES, type VintageT
 import { isExplicitMultiItemListing, isSportsCardSerialOrParallelNotation } from './testAiMarketplaceCandidate';
 import { titleCertificationCompany } from './testAiExplicitGradingState';
 import { assessSportsCardCertificationSeal } from './testAiSportsCardCertificationSeal';
+import { canonicalSportsCardGradingCompany, canonicalSportsCardSport, sportsCardSportsAgree, canonicalSportsCardManufacturer, canonicalSportsCardSetName, canonicalSportsCardPlayer, assessSportsCardMetadataField } from './testAiSportsCardMetadata';
+import { assessSportsCardAutograph, assessSportsCardSeal } from './testAiSportsCardSubjectEvidence';
+import { assessSportsCardNumber, sportsCardSeasonSpans } from './testAiSportsCardTitleEvidence';
+import { assessSportsCardOfferedProduct } from './testAiSportsCardOfferedProduct';
 export type MetadataConflict = {
   field: string;
   targetValue: string;
@@ -288,8 +292,7 @@ function fieldComparable(field: string, value: string): string {
  * from "Topps" and genuine manufacturer/set conflicts still fail closed.
  */
 function sportsCardSetComparable(value: string, allowGenericSetSuffix = false): string {
-  const comparable = compact(value).replace(/^(?:18|19|20)\d{2}/, '').replace(/(?:18|19|20)\d{2}$/, '');
-  return allowGenericSetSuffix ? comparable.replace(/set$/, '') : comparable;
+  return canonicalSportsCardSetName(value) ?? '';
 }
 
 function sportsCardSetValuesEquivalent(left: string, right: string, allowGenericSetSuffix = false): boolean {
@@ -300,14 +303,7 @@ function sportsCardSetValuesEquivalent(left: string, right: string, allowGeneric
 
 /** Sports Card manufacturer aliases are scoped here, not global metadata aliases. */
 function sportsCardManufacturerComparable(value: unknown): string {
-  const normalized = key(value).replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
-  if (/^(?:opc|o pee chee)$/.test(normalized)) return 'o pee chee';
-  if (/^(?:ud|upper deck|upperdeck)$/.test(normalized)) return 'upper deck';
-  if (/^(?:topps|the topps company)$/.test(normalized)) return 'topps';
-  if (/^(?:panini|panini america)$/.test(normalized)) return 'panini';
-  if (/^(?:fleer|fleer corporation|fleer corp)$/.test(normalized)) return 'fleer';
-  if (/^(?:don russ|donruss)$/.test(normalized)) return 'donruss';
-  return normalized;
+  return canonicalSportsCardManufacturer(value) ?? '';
 }
 
 function sportsCardManufacturerValuesEquivalent(left: unknown, right: unknown): boolean {
@@ -355,14 +351,7 @@ function firstValue(record: MetadataRecord, field: string): string {
 }
 
 function sportsCardSeasonYears(value: string): number[] {
-  const years: number[] = [];
-  for (const match of value.matchAll(/\b((?:18|19|20)\d{2})\s*(?:[-/–—]|to)\s*((?:18|19|20)?\d{2})\b/gi)) {
-    const first = Number(match[1]);
-    const rawSecond = match[2];
-    const second = rawSecond.length === 2 ? Number(`${String(first).slice(0, 2)}${rawSecond}`) : Number(rawSecond);
-    if (Number.isInteger(first) && Number.isInteger(second) && second === first + 1) years.push(first, second);
-  }
-  return [...new Set(years)];
+  return [...new Set(sportsCardSeasonSpans(value).flatMap(span => span.years))];
 }
 
 export function sportsCardSeasonYearMatch(targetSport: string, targetYear: string, candidateText: string): boolean {
@@ -403,10 +392,7 @@ export function sportsCardSeasonSportContext(targetMetadata: string, candidateTi
 
 /** Marketplace sport labels that name the same Sports Card sport. */
 function sportsCardSportComparable(value: unknown): string {
-  const normalized = key(value);
-  if (/^(?:ice )?hockey$/.test(normalized) || normalized === 'nhl') return 'hockey';
-  if (/^(?:basketball|nba)$/.test(normalized)) return 'basketball';
-  return compact(value);
+  return (canonicalSportsCardSport(value) ?? '').toLowerCase();
 }
 
 function normalizeCategory(value: string): string {
@@ -615,6 +601,69 @@ function isIndividualCertificateOrHolderIdentifier(field: string): boolean {
     || /^(?:(?:certification|certificate|cert|authentication|auth|coa|holder|slab|grading)?tracking)(?:id|number|identifier|code)?$/.test(normalized);
 }
 
+
+export type SportsCardNamedField = 'manufacturer' | 'setName' | 'player' | 'sport' | 'gradingCompany';
+const SPORTS_NAMED_ALIASES: Record<SportsCardNamedField, string[]> = {
+  manufacturer: ['manufacturer','brand','maker','Card Manufacturer','Brand Name'], setName: ['setName','set','cardSet','series'],
+  player: ['player','athlete','subject','playerName','athleteName','Player/Athlete'], sport: ['sport','typedSport','Sport Type','league'],
+  gradingCompany: ['gradingCompany','certificationCompany','grader','Professional Grader'],
+};
+/** A comparison view only: field labels, generic set form and player roles are not identity. */
+export function compareSportsCardNamedValues(field: SportsCardNamedField, left: unknown, right: unknown): 'match'|'different'|'unknown' {
+  if (field === 'sport') { const agrees = sportsCardSportsAgree(left,right); return agrees === null ? 'unknown' : agrees ? 'match' : 'different'; }
+  const canonical = field === 'manufacturer' ? canonicalSportsCardManufacturer : field === 'setName' ? canonicalSportsCardSetName
+    : field === 'player' ? canonicalSportsCardPlayer : canonicalSportsCardGradingCompany;
+  const a=canonical(left), b=canonical(right);
+  if(field==='gradingCompany'&&(a==='PSA/DNA'||b==='PSA/DNA'))return 'unknown';
+  return !a || !b ? 'unknown' : a===b ? 'match' : 'different';
+}
+export function assessSportsCardOriginalNamedField(targetMetadata: string, candidate: MetadataRecord, field: SportsCardNamedField) {
+  const aliases=SPORTS_NAMED_ALIASES[field];
+  const targetInput={ fullItemDetails:targetDetails(targetMetadata), category:'sports_cards',
+    ...Object.fromEntries(aliases.map(alias=>[alias,metadataValue(targetMetadata,alias)])),
+    ...(field==='gradingCompany'?{certificationCompany:metadataValue(targetMetadata,'certificationCompany')}:{}) };
+  const title=String(candidate.title??candidate.itemTitle??candidate.listingTitle??'');
+  const assessment=assessSportsCardMetadataField({field,target:targetInput,candidate,
+    targetTitle:metadataValue(targetMetadata,'title'),candidateTitle:title,category:'sports_cards'});
+  const targetLedger=collectOriginalMetadataObservations(targetInput,'target'),candidateLedger=collectOriginalMetadataObservations(candidate,'candidate');
+  const labels=aliases.flatMap(alias=>[compact(alias),`custom${compact(alias)}`]);
+  const select=(ledger:typeof targetLedger)=>ledger.observations.filter(o=>labels.includes(o.normalizedLookupLabel)&&meaningfulMetadataText(o.rawScalar));
+  const targetObservations=select(targetLedger),candidateObservations=select(candidateLedger);
+  // Sports-only root aliases are admitted by the typed reader, not the generic registry.
+  for (const [originals, typed] of [[targetObservations, assessment.targetObservations], [candidateObservations, assessment.candidateObservations]] as const) {
+    for (const o of typed) if (o.sourceChannel === 'structured' && meaningfulMetadataText(o.raw)
+      && !originals.some(original => original.physicalPath === o.physicalPath)) originals.push({
+        inputSide: o.inputSide, originalField: o.originalField, normalizedLookupLabel: compact(o.originalField),
+        rawScalar: o.raw as string, physicalPath: o.physicalPath, sourceChannel: 'structured', wrapperPriority: 0 });
+  }
+  let status=assessment.status;
+  // A named unknown physical grader remains distinct; authentication-only PSA/DNA is not a card grader.
+  if(field==='gradingCompany') {
+    const physical=(value:unknown)=>{const canonical=canonicalSportsCardGradingCompany(value);return canonical==='PSA/DNA'?null:canonical;};
+    const a=targetObservations.map(o=>physical(o.rawScalar)).filter(Boolean),b=candidateObservations.map(o=>physical(o.rawScalar)).filter(Boolean);
+    if(new Set(a).size>1||new Set(b).size>1||a.some(x=>b.some(y=>x!==y)))status='different';
+  }
+  const witness=assessment.witness?.sourceChannel==='structured'?candidateObservations.find(o=>o.physicalPath===assessment.witness?.physicalPath):field==='sport'&&status==='match'?candidateObservations[0]:undefined;
+  return {status,targetObservations,candidateObservations,witness,titleWitness:assessment.witness?.sourceChannel==='title'?assessment.witness:undefined,
+    truncated:assessment.truncated||targetLedger.truncated||candidateLedger.truncated,assessment};
+}
+
+/** Legacy omitted-type cards retain explicit original identity, never set/box members. */
+export function sportsCardPlayerComparisonScoped(targetMetadata: string, candidate: MetadataRecord): boolean {
+  const type = normalizeCategory(metadataValue(targetMetadata, 'itemType'));
+  if (/^(?:single_card|single|individual_card)$/.test(type)) return true;
+  if (type) return false;
+  const target = { fullItemDetails: targetDetails(targetMetadata), title: metadataValue(targetMetadata, 'title'), category: 'sports_cards' };
+  const source = { ...candidate, category: 'sports_cards' };
+  if ([target, source].some(input => {
+    const offered = assessSportsCardOfferedProduct(input);
+    return offered.conflicted || ['card_set', 'unopened_product', 'multi_item'].includes(offered.form);
+  })) return false;
+  const player = assessSportsCardOriginalNamedField(targetMetadata, candidate, 'player');
+  return Boolean(assessSportsCardNumber(target).number && assessSportsCardNumber(candidate).number
+    && player.targetObservations.length && player.candidateObservations.length);
+}
+
 /**
  * Returns only explicit, material conflicts. An absent candidate field is not
  * a conflict; this keeps provider omissions reviewable instead of fail-open or
@@ -699,6 +748,28 @@ export function findMaterialMetadataConflicts(
       .filter(Boolean) : [];
   const certificationSeal = assessSportsCardCertificationSeal(targetMetadata, candidate);
   const conflicts: MetadataConflict[] = [];
+  if (category === 'sports_cards') {
+    for (const field of Object.keys(SPORTS_NAMED_ALIASES) as SportsCardNamedField[]) {
+      if (field === 'gradingCompany' && certificationSeal.scoped) continue;
+      if (field === 'player' && !sportsCardPlayerComparisonScoped(targetMetadata, candidate)) continue;
+      const assessment=assessSportsCardOriginalNamedField(targetMetadata,candidate,field);
+      if (assessment.status==='different') conflicts.push({field,targetValue:String(assessment.targetObservations[0]?.rawScalar??''),
+        candidateValue:field==='player'&&!target.itemType&&assessment.candidateObservations.length===1
+          ? String(assessment.candidateObservations[0].rawScalar??'')
+          : assessment.candidateObservations.map(o=>`${o.physicalPath}=${o.rawScalar}`).join('; '),reason:`${field} differs in independent original Sports Card evidence`});
+    }
+    const targetInput={...target,fullItemDetails:targetDetails(targetMetadata),title:String(target.title??''),category,itemType:target.itemType};
+    const sourceInput={title:candidateTitle,description:candidate.description??candidate.shortDescription,raw:candidate,category};
+    for(const [field,assess] of [['autograph',assessSportsCardAutograph],['factorySealed',assessSportsCardSeal]] as const) {
+      if(field==='factorySealed' && certificationSeal.scoped)continue;
+      const a=assess(targetInput),b=assess(sourceInput);
+      if(a.state==='conflicted'||b.state==='conflicted'||(['yes','no'].includes(a.state)&&['yes','no'].includes(b.state)&&a.state!==b.state))conflicts.push({field,targetValue:a.state,candidateValue:b.state,reason:`${field} differs in original offered-item evidence`});
+    }
+    if(normalizeCategory(String(target.itemType??''))==='single_card') {
+      const a=assessSportsCardNumber(targetInput),b=assessSportsCardNumber({...candidate,title:candidateTitle});
+      if(a.state==='conflicted'||b.state==='conflicted'||(a.number&&b.number&&a.number!==b.number))conflicts.push({field:'cardNumber',targetValue:a.number??'',candidateValue:b.number??'Conflicting original card numbers',reason:'cardNumber differs in contextual original card identity evidence'});
+    }
+  }
   if (certificationSeal.negativeConflict && certificationSeal.pairedCertified) {
     conflicts.push({ field: 'factorySealed', targetValue: 'Yes (paired certification policy)',
       candidateValue: certificationSeal.negativeConflict, reason: 'explicit opened/unsealed or contents evidence conflicts with the certified unopened-product comparison' });
@@ -766,6 +837,8 @@ export function findMaterialMetadataConflicts(
     }
   }
   for (const field of fields) {
+    if (category==='sports_cards' && /^(?:manufacturer|brand|maker|setName|set|cardSet|series|player|athlete|subject|playerName|athleteName|sport|typedSport|athleteRole|autograph|autographed|isAutographed|autographStatus|signed|isSigned|factorySealed|sealed|sealedStatus|sealStatus|opened|open|isOpened)$/i.test(field)) continue;
+    if(category==='sports_cards' && /^(?:cardNumber|cardNo|number)$/i.test(field))continue;
     // Only the comparison state is reinterpreted; provider and target facts stay intact.
     if (certificationSeal.derived && /^(?:sealed|factorySealed|sealedStatus|sealStatus|packageStatus)$/i.test(field)) continue;
     // The scoped assessment validates company evidence once, including every

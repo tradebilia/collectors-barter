@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
+import { determineExplicitGradingState } from '../shared/testAiExplicitGradingState';
+
 const offline = vi.hoisted(() => ({
   fetch: vi.fn(), model: vi.fn(), denied: [] as string[],
   db: vi.fn(() => { throw new Error('BBCE Active grading regression forbids DB access'); }),
@@ -30,7 +32,7 @@ const TARGET_DETAILS = {
 const TARGET = {
   title: '1987 Topps Baseball Box', category: 'sports_cards', itemType: 'unopened_product',
   itemDetails: JSON.stringify(TARGET_DETAILS), includeVisualReview: true, imageUrl: TARGET_IMAGE,
-  visualReviewVersion: `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v6`,
+  visualReviewVersion: `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v7`,
 };
 const PROVIDER = {
   itemId: 'v1|199987001250|0', title: TITLE, itemWebUrl: 'https://www.ebay.com/itm/199987001250',
@@ -60,6 +62,7 @@ const MATCH = {
 let provider: Row;
 let responses: Row[];
 let expectedModelCalls: number;
+let expectBoxPolicy: boolean;
 const wire = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 const caller = () => testAIRouter.createCaller({ user: { id: 1, role: 'admin' } as any, req: { headers: {} } as any, res: {} as any });
 
@@ -108,9 +111,28 @@ function expectHardHeld(packet: Row, row: Row) {
   expect(expectNotSubmittedAndRender(packet)).toContain('NOT USED — HARD EXCLUSION');
 }
 
+function expectGradingReview(packet: Row, row: Row) {
+  expect(determineExplicitGradingState(TARGET_DETAILS, {
+    category: TARGET.category, title: TARGET.title, itemType: TARGET.itemType, productFormat: 'Box',
+  }).state).toBe('unknown');
+  expect(determineExplicitGradingState(provider, {
+    category: TARGET.category, title: provider.title, itemType: TARGET.itemType, productFormat: 'Box',
+  }).state).toBe('graded');
+  expect(row.visualExecution).toMatchObject({ state: 'completed', selectedForReview: true, hardExclusion: false });
+  expect(row.visualExecution.attempts).toMatchObject([{ stage: 'initial', outcome: 'usable_review' }]);
+  expect(candidateVisualFinalDecision(row)).toBe('match');
+  expect(currentMarketContextAdmission(row)).toEqual({ eligible: false, basis: 'held' });
+  expect(candidateFinalDecision(row)).toMatchObject({ code: 'ACTIVE_GRADING_REVIEW_REQUIRED', label: 'NOT USED — REVIEW REQUIRED' });
+  const html = expectNotSubmittedAndRender(packet);
+  expect(html).toContain('NOT USED — REVIEW REQUIRED');
+  expect(html).not.toContain('MATCH CONFIRMED — CURRENT MARKET CONTEXT');
+  expect(packet.visualReviewTargetMetadata).not.toContain('isGraded=No');
+}
+
 beforeEach(() => {
   vi.clearAllMocks(); offline.denied.length = 0; expectedModelCalls = 0;
   provider = structuredClone(PROVIDER); responses = [structuredClone(MATCH)];
+  expectBoxPolicy = true;
   vi.stubEnv('EBAY_PROD_CLIENT_ID', 'bbce-active-grading-client');
   vi.stubEnv('EBAY_PROD_CLIENT_SECRET', 'bbce-active-grading-secret');
   vi.stubEnv('DATABASE_URL', '');
@@ -144,9 +166,11 @@ beforeEach(() => {
     expect(images).toHaveLength(2);
     expect(images.map(part => part.image_url.url)).toEqual([TARGET_IMAGE, CANDIDATE_IMAGE]);
     expect(text).toContain(provider.title);
-    expect(text).toContain('SPORTS CARD BOX IDENTITY POLICY');
-    expect(text).toContain('BBCE BOX AUTHENTICATION');
-    expect(text).toContain('Missing grading state remains unknown, not newly raw');
+    if (expectBoxPolicy) {
+      expect(text).toContain('SPORTS CARD BOX IDENTITY POLICY');
+      expect(text).toContain('BBCE BOX AUTHENTICATION');
+      expect(text).toContain('Missing grading state remains unknown, not newly raw');
+    }
     const index = text.match(/CANDIDATE (\d+): title=/)?.[1];
     expect(index).toBeDefined();
     const response = responses.length > 1 ? responses.shift()! : responses[0];
@@ -219,9 +243,14 @@ describe('eBay Active BBCE Certified authentication-only box grading through the
     expect(expectNotSubmittedAndRender(packet)).toContain('MATCH CONFIRMED — CURRENT MARKET CONTEXT');
   });
 
-  it('does not broaden authentication-only box grading handling to a Pack target format alias', async () => {
+  it('allows a format-only Pack label to receive a usable model-owned Match', async () => {
+    expectedModelCalls = 1;
+    expectBoxPolicy = false;
     const { packet, row } = await route(targetWithDetails({ productFormat: undefined, format: 'Pack' }));
-    expectHardHeld(packet, row);
+    expect(candidateVisualFinalDecision(row)).toBe('match');
+    expect(row.visualExecution).toMatchObject({ state: 'completed', selectedForReview: true, hardExclusion: false });
+    expect(currentMarketContextAdmission(row)).toEqual({ eligible: true, basis: 'visual_match' });
+    expect(expectNotSubmittedAndRender(packet)).toContain('MATCH CONFIRMED — CURRENT MARKET CONTEXT');
   });
 
   it.each([
@@ -229,10 +258,12 @@ describe('eBay Active BBCE Certified authentication-only box grading through the
     ['compact PSA10 title', (row: Row) => { row.title += ' PSA10'; }],
     ['actual numerical grade', (row: Row) => { row.itemDetails = { grade: '10' }; }],
     ['explicit graded title', (row: Row) => { row.title += ' Graded'; }],
-  ] as const)('does not dispatch an actually graded candidate against an Unknown target: %s', async (_name, change) => {
+  ] as const)('holds independent grading against an original Unknown target at the actual destination: %s', async (name, change) => {
+    expectedModelCalls = name === 'compact PSA10 title' ? 0 : 1;
     change(provider);
     const { packet, row } = await route();
-    expectHardHeld(packet, row);
+    if (name === 'compact PSA10 title') expectHardHeld(packet, row);
+    else expectGradingReview(packet, row);
   });
 
   it.each([
@@ -240,11 +271,13 @@ describe('eBay Active BBCE Certified authentication-only box grading through the
     ['numericGrade alias with no grader label', (row: Row) => { row.itemDetails = { numericGrade: '10' }; }],
     ['numeric grade in provider aspects', (_row: Row) => { addAspect('Grade', '10'); }],
     ['compact PSA10', (row: Row) => { row.title += ' PSA10'; }],
-  ] as const)('independently blocks real grading without the Certified word: %s', async (_name, change) => {
+  ] as const)('independently holds real grading without changing original Unknown facts: %s', async (name, change) => {
+    expectedModelCalls = name === 'compact PSA10' ? 0 : 1;
     provider.title = '1987 Topps Baseball Unopened Wax Box - BBCE Authentic - FASC!';
     change(provider);
     const { packet, row } = await route();
-    expectHardHeld(packet, row);
+    if (name === 'compact PSA10') expectHardHeld(packet, row);
+    else expectGradingReview(packet, row);
   });
 
   it('does not let primary raw metadata hide an original localized Graded Yes observation', async () => {

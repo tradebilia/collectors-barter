@@ -89,8 +89,11 @@ describe('Sports Card unopened box contents are not transaction quantities', () 
     '', 'category=sports_cards;itemType=single_card', 'category=sports_cards;itemType=set',
     'category=comics;itemType=unopened_product', 'category=sports_cards;itemType=unopened_product;itemDetails={"productFormat":"Pack"};title=1990 Fleer Pack',
   ])('does not reinterpret counted cards without the actual box target: %s', metadata => {
-    expect(extractMarketplaceLotQuantity(TITLE, metadata)).toBe(500);
-    expect(isExplicitMultiItemListing({ title: TITLE }, metadata)).toBe(true);
+    // The context-free/no-target and unrelated-category views remain conservative;
+    // explicit non-box Sports Card targets do not borrow internal box contents.
+    const isNonBoxSportsTarget = /category=sports_cards;itemType=(?:single_card|set)|productFormat.*Pack/i.test(metadata);
+    expect(extractMarketplaceLotQuantity(TITLE, metadata)).toBe(isNonBoxSportsTarget ? null : 500);
+    expect(isExplicitMultiItemListing({ title: TITLE }, metadata)).toBe(!isNonBoxSportsTarget);
   });
 
   it('keeps the context-free quantity parser conservative', () => {

@@ -77,10 +77,16 @@ function evidence(input: unknown, title: string, side: 'target' | 'candidate', i
   } : {}) || readSourceGradeClaimsFromTitle(title, { category: 'sports_cards' })[0]?.grader;
   if (titleCompany) witnesses.push({ company: company(titleCompany), field: 'title', value: title, source: 'title' });
   if (ignoreManufacturers) {
+    // The contextual physical-card parser also recognizes compact graders (PSA10).
+    // Feed every actual grader through the existing negation/uncertainty controls.
+    const physicalGraders = readSourceGradeClaimsFromTitle(title, { category: 'sports_cards' })
+      .flatMap(claim => claim.grader && /^[A-Z]+$/i.test(claim.grader) ? [claim.grader.toUpperCase()] : []);
     // Preserve the existing candidateGrader title-company boundary, including
     // PSA authenticated without a numeric grade. BBCE uses the same scoped
     // token parser; title BBCE must not conceal another actual grader.
-    for (const match of title.matchAll(/\b(PSA|AFA|CGC|CBCS|BGS|SGC|PCGS|NGC|WATA|VGA|HGA|CSG|ISA|GMA|PSE|ASG|AMG)\b/gi)) {
+    const titleGraders = ['PSA', 'AFA', 'CGC', 'CBCS', 'BGS', 'SGC', 'PCGS', 'NGC', 'WATA', 'VGA', 'HGA', 'CSG', 'ISA', 'GMA', 'PSE', 'ASG', 'AMG', ...physicalGraders];
+    for (const match of title.matchAll(new RegExp(`\\b(${[...new Set(titleGraders)].join('|')})(?=\\b|\\d)`, 'gi'))) {
+      if (/^\d/.test(title.slice((match.index ?? 0) + match[0].length)) && !physicalGraders.includes(match[1].toUpperCase())) continue;
       const preceding = title.slice(Math.max(0, (match.index ?? 0) - 48), match.index ?? 0);
       if (/\b(?:not|no|without|non)\b[^.!?;]{0,48}$/i.test(preceding)
         || /\b(?:maybe|possibly|possible|potentially|suspected)(?:[\s-]+(?:a|an|is|by|from))*[\s-]*$/i.test(preceding)

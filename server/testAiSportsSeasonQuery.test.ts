@@ -7,21 +7,49 @@ import { VISUAL_DECISION_CONTRACT_VERSION } from '../shared/testAiVisualDecision
 const source = ts.createSourceFile('TestAI.tsx', readFileSync(new URL('../client/src/pages/TestAI.tsx', import.meta.url), 'utf8'),
   ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 function readVersion(name: string): string {
-  let result = '';
-  const visit = (node: ts.Node) => {
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === name
-      && node.initializer && ts.isTemplateExpression(node.initializer)) {
-      result = node.initializer.head.text;
-      for (const span of node.initializer.templateSpans) {
-        expect(ts.isIdentifier(span.expression) && span.expression.text).toBe('VISUAL_DECISION_CONTRACT_VERSION');
-        result += VISUAL_DECISION_CONTRACT_VERSION + span.literal.text;
+  const page = ts.createSourceFile('TestAI.tsx', readFileSync(new URL('../client/src/pages/TestAI.tsx', import.meta.url), 'utf8'),
+    ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const contracts = ts.createSourceFile('testAiVisualDecision.ts', readFileSync(new URL('../shared/testAiVisualDecision.ts', import.meta.url), 'utf8'),
+    ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const resolve = (ast: ts.SourceFile, binding: string, seen = new Set<string>()): string => {
+    const key = `${ast.fileName}:${binding}`;
+    if (seen.has(key)) throw new Error(`Circular cache version binding: ${key}`);
+    const next = new Set(seen).add(key);
+    let initializer: ts.Expression | undefined;
+    let imported: string | undefined;
+    const visit = (node: ts.Node) => {
+      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === binding) {
+        if (initializer) throw new Error(`Ambiguous cache version binding: ${key}`);
+        initializer = node.initializer;
       }
+      if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)
+        && node.importClause?.namedBindings && ts.isNamedImports(node.importClause.namedBindings)) {
+        const specifier = node.importClause.namedBindings.elements.find(element => element.name.text === binding);
+        if (specifier) {
+          expect(node.moduleSpecifier.text).toBe('@shared/testAiVisualDecision');
+          imported = specifier.propertyName?.text ?? specifier.name.text;
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(ast);
+    if (imported) {
+      if (initializer || ast === contracts) throw new Error(`Invalid imported cache binding: ${key}`);
+      return resolve(contracts, imported, next);
     }
-    ts.forEachChild(node, visit);
+    const evaluate = (expression: ts.Expression): string => {
+      if (ts.isStringLiteral(expression) || ts.isNoSubstitutionTemplateLiteral(expression)) return expression.text;
+      if (ts.isIdentifier(expression)) return resolve(ast, expression.text, next);
+      if (ts.isTemplateExpression(expression)) return expression.head.text + expression.templateSpans.map(span =>
+        evaluate(span.expression) + span.literal.text).join('');
+      throw new Error(`Unsupported actual cache expression: ${expression.getText(ast)}`);
+    };
+    if (!initializer) throw new Error(`Missing actual cache version binding: ${key}`);
+    return evaluate(initializer);
   };
-  visit(source);
-  expect(result).not.toBe('');
-  return result;
+  const value = resolve(page, name);
+  expect(value).not.toBe('');
+  return value;
 }
 function countVersionInputs(name: string): number {
   let count = 0;
@@ -34,13 +62,62 @@ function countVersionInputs(name: string): number {
   return count;
 }
 
+describe('sports-audit v7 actual cache input contract', () => {
+  it.each([
+    ['EBAY_VISUAL_REVIEW_VERSION', 'leftEbayQuery', 'rightEbayQuery', 'ebay-visual-final-v7-sports-audit-sports-season-v4-bbce-box-v7'],
+    ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'leftSoldCompsQuery', 'rightSoldCompsQuery', 'sold-comps-visual-final-v7-sports-audit-sports-season-v4-ba8'],
+  ])('%s is evaluated from the actual page and wired to both target/empty inputs', (version, left, right, expected) => {
+    expect(readVersion(version)).toBe(expected);
+    expect(readVersion(version).length).toBeLessThanOrEqual(80);
+    for (const queryName of [left, right]) {
+      let query: ts.VariableDeclaration | undefined;
+      const find = (node: ts.Node) => {
+        if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === queryName) query = node;
+        ts.forEachChild(node, find);
+      };
+      find(source);
+      expect(query, `Actual query ${queryName}`).toBeDefined();
+      const versions: ts.PropertyAssignment[] = [];
+      const inputs = (node: ts.Node) => {
+        if (ts.isPropertyAssignment(node) && node.name.getText(source) === 'visualReviewVersion') versions.push(node);
+        ts.forEachChild(node, inputs);
+      };
+      inputs(query!);
+      expect(versions).toHaveLength(2);
+      expect(versions.map(node => node.initializer.getText(source))).toEqual([version, version]);
+      expect(query!.getText(source)).toContain("title: '', category: ''");
+    }
+  });
+
+  it.each([
+    ['EBAY_VISUAL_REVIEW_VERSION', 'getEbayData', 'ebay-visual-final-decision-v6-sports-box-bottom-sports-season-v4-bbce-box-v6'],
+    ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'getSoldCompsData', 'sold-comps-visual-final-decision-v6-sports-box-bottom-sports-season-v4-ba7'],
+    ['EBAY_VISUAL_REVIEW_VERSION', 'getEbayData', `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v6`],
+    ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'getSoldCompsData', `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba7`],
+  ])('%s does not relabel or reuse the immediate prior cache %s/%s', (name, endpoint, previous) => {
+    const input = { title: '1990 Fleer Basketball Wax Box', category: 'sports_cards', itemType: 'unopened_product' };
+    const key = (version: string) => [['testAI', endpoint], { input: { ...input, visualReviewVersion: version }, type: 'query' }] as const;
+    const current = readVersion(name);
+    expect(current).not.toBe(previous);
+    const cache = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    const stale = { visualReviewFinalDecision: 'match', cachePolicy: 'prior-sports-audit' };
+    try {
+      cache.setQueryData(key(previous), stale);
+      expect(cache.getQueryData(key(current))).toBeUndefined();
+      cache.setQueryData(key(current), { visualReviewFinalDecision: 'inconclusive', cachePolicy: 'fresh-review-required' });
+      expect(cache.getQueryData(key(previous))).toEqual(stale);
+      expect(cache.getQueryData(key(current))).toEqual({ visualReviewFinalDecision: 'inconclusive', cachePolicy: 'fresh-review-required' });
+    } finally { cache.clear(); }
+  });
+});
+
 describe('Sports season response query cache invalidation', () => {
   it.each([
     ['EBAY_VISUAL_REVIEW_VERSION', 'getEbayData', 'ebay', 'v2'],
     ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'getSoldCompsData', 'sold-comps', 'v3'],
   ])('does not reuse a pre-fix hard hold for %s', (name, endpoint, prefix, previous) => {
     const current = readVersion(name);
-    expect(current).toBe(`${prefix}-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4${prefix === 'ebay' ? '-bbce-box-v6' : '-ba7'}`);
+    expect(current).toBe(`${prefix}-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4${prefix === 'ebay' ? '-bbce-box-v7' : '-ba8'}`);
     expect(current.length).toBeLessThanOrEqual(80); // The real tRPC input contract, not just cache separation.
     // Both sides and their disabled/empty input branches carry the same version.
     expect(countVersionInputs(name)).toBeGreaterThanOrEqual(4);
@@ -72,7 +149,7 @@ describe('Sports season response query cache invalidation', () => {
       cache.setQueryData(old, held);
       expect(cache.getQueryData(fresh)).toBeUndefined();
       expect(cache.getQueryData(old)).toEqual(held);
-      expect(readVersion('SOLD_COMPS_VISUAL_REVIEW_VERSION')).toBe(`sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba7`);
+      expect(readVersion('SOLD_COMPS_VISUAL_REVIEW_VERSION')).toBe(`sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba8`);
     } finally { cache.clear(); }
   });
 
@@ -97,7 +174,7 @@ describe('Sports season response query cache invalidation', () => {
     ['EBAY_VISUAL_REVIEW_VERSION', 'getEbayData', 'ebay'],
     ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'getSoldCompsData', 'sold-comps'],
   ])('requires a fresh bottom-policy review instead of reusing the v5 response for %s', (name, endpoint, prefix) => {
-    expect(VISUAL_DECISION_CONTRACT_VERSION).toBe('visual-final-decision-v6-sports-box-bottom');
+    expect(VISUAL_DECISION_CONTRACT_VERSION).toBe('visual-final-v7-sports-audit');
     const input = { title: '1987 O-Pee-Chee Hockey Box BBCE', category: 'sports_cards', itemType: 'unopened_product' };
     const key = (version: string) => [['testAI', endpoint], { input: { ...input, visualReviewVersion: version }, type: 'query' }] as const;
     const old = key(`${prefix}-visual-final-decision-v5-sports-certification-seal-sports-season-v4`);
@@ -169,7 +246,7 @@ describe('Sports season response query cache invalidation', () => {
 });
 
 describe('numbered unopened-product response cache invalidation', () => {
-  it('does not reuse the immediately prior Sold-Comps boxed-card-count false lot hold', () => {
+  it('does not reuse the older Sold-Comps ba6 boxed-card-count false lot hold', () => {
     const input = { title: '1990 Fleer Basketball Wax Box', category: 'sports_cards', itemType: 'unopened_product' };
     const key = (version: string) => [['testAI', 'getSoldCompsData'], { input: { ...input, visualReviewVersion: version }, type: 'query' }] as const;
     const old = key(`sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba6`);
@@ -184,7 +261,7 @@ describe('numbered unopened-product response cache invalidation', () => {
       expect(cache.getQueryData(old)).toEqual(held);
       expect(readVersion('SOLD_COMPS_VISUAL_REVIEW_VERSION').length).toBeLessThanOrEqual(80);
       expect(countVersionInputs('SOLD_COMPS_VISUAL_REVIEW_VERSION')).toBeGreaterThanOrEqual(4);
-      expect(readVersion('EBAY_VISUAL_REVIEW_VERSION')).toBe(`ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v6`);
+      expect(readVersion('EBAY_VISUAL_REVIEW_VERSION')).toBe(`ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v7`);
     } finally { cache.clear(); }
   });
 

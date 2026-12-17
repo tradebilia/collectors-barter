@@ -1,6 +1,8 @@
 import { meaningfulMetadataText, metadataBooleanState, readMetadataValue, STRUCTURED_GRADE_ALIASES } from './testAiMetadataValues';
 import { parseComparableGrade, readSourceGradeClaimsFromTitle } from './testAiGradeComparison';
 import { isSportsCardBoxProduct } from './testAiSportsCardBoxPolicy';
+import { canonicalSportsCardGradingCompany } from './testAiSportsCardMetadata';
+import { assessSportsCardOfferedProduct } from './testAiSportsCardOfferedProduct';
 
 export type ExplicitGradingWitness = { field: string; source: 'structured' | 'title'; value: string };
 export type ExplicitGradingObservation = ExplicitGradingWitness & {
@@ -80,6 +82,7 @@ export function determineExplicitGradingState(
   const root = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : null;
   const videoGames = key(options.category ?? '') === 'videogames';
   const vintageToys = key(options.category ?? '') === 'vintagetoys';
+  const sportsCards = key(options.category ?? '') === 'sportscards';
   const bbceBoxAuthentication = isSportsCardBoxProduct(options.category,
     options.itemType ?? root?.itemType, options.productFormat ?? root?.productFormat, options.title ?? root?.title);
   function add(name: string, value: unknown, field: string): void {
@@ -101,7 +104,7 @@ export function determineExplicitGradingState(
         if (boolean === 'no' || /^(?:raw|ungraded|not[\s-]*graded)$/i.test(text)) state = 'raw';
         if (boolean === 'yes' || /^(?:graded|slabbed)$/i.test(text)) state = 'graded';
       } else if (kind === 'grade' && parseComparableGrade(entry, { allowBareNumeric: true, category: options.category })) state = 'graded';
-      else if (kind === 'grader' && (RECOGNIZED_GRADER.test(text)
+      else if (kind === 'grader' && ((sportsCards ? Boolean(canonicalSportsCardGradingCompany(text) && /^(?:PSA|AFA|CGC|CBCS|PGX|BGS|BVG|BCCG|SGC|PCGS|NGC|WATA|VGA|HGA|CSG|ISA|GMA|PSE|ASG|PMG|ICG|ANACS|BBCE)$/i.test(canonicalSportsCardGradingCompany(text)!)) : RECOGNIZED_GRADER.test(text))
         || vintageToys && /^(?:CAS|UKG)(?:\s+Grading)?$/i.test(text))) state = 'graded';
       if (kind === 'grader' && bbceBoxAuthentication && /^BBCE$/i.test(text)) state = 'unknown';
       observations.push({ field, source: 'structured', value: text || String(entry ?? ''), state, kind });
@@ -136,7 +139,7 @@ export function determineExplicitGradingState(
     bounded.sort(([a], [b]) => (STATES.indexOf(key(a)) + 1 || 99) - (STATES.indexOf(key(b)) + 1 || 99));
     for (const [name, child] of bounded) add(name, child, path ? `${path}.${name}` : name);
     const wrappers = bounded.filter(([name]) => WRAPPERS.includes(key(name))
-      || vintageToys && ['localizedaspects', 'raw', 'providermetadata'].includes(key(name)))
+      || (vintageToys || sportsCards) && ['localizedaspects', 'raw', 'providermetadata'].includes(key(name)))
       .sort(([a], [b]) => WRAPPERS.indexOf(key(a)) - WRAPPERS.indexOf(key(b)));
     for (const [name, child] of wrappers) visit(child, depth + 1, path ? `${path}.${name}` : name);
   }
@@ -191,7 +194,9 @@ export function determineExplicitGradingState(
       gradeTitle = gradeTitle.slice(0, span.start) + (/^not/i.test(token) ? 'not ' : ' ') + gradeTitle.slice(span.end);
     }
     gradeTitle = gradeTitle.replace(/\b(?:not|never|no|without)\s+(?:(?:yet|professionally|been|being)\s+)*(?:graded|slabbed|encapsulated)\b/gi, 'not');
-    for (const claim of readSourceGradeClaimsFromTitle(gradeTitle, { category: options.category })) {
+    const offeredSet = sportsCards && assessSportsCardOfferedProduct({ title, raw: root ?? {}, category: options.category }).form === 'card_set';
+    const memberGradeTitle = offeredSet && /\b(?:with|including|includes?|featuring|w\s*\/)\b[\s\S]*\b(?:PSA|BGS|SGC|CGC)\b/i.test(gradeTitle);
+    for (const claim of memberGradeTitle ? [] : readSourceGradeClaimsFromTitle(gradeTitle, { category: options.category })) {
       if (remaining-- <= 0) { truncated = true; break; }
       observations.push({ field: 'title', source: 'title',
         value: claim.grader ? `${claim.grader} ${claim.grade}` : claim.grade, state: 'graded', kind: 'grade' });

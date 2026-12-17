@@ -4,6 +4,7 @@ import { withoutMarketplaceLotIdentifiers } from './testAiLotIdentifier';
 import { attachedStampPairAssessment } from './testAiStampPair';
 import { hasMultipleSportsCardBoxes, hasSeparateSportsCardBoxItems, isSportsCardBoxContentsTarget, sportsCardBoxContentsTitle } from './testAiSportsCardBoxPolicy';
 import { collectOriginalMetadataObservations } from './testAiMetadataValues';
+import { assessSportsCardOfferedProduct } from './testAiSportsCardOfferedProduct';
 
 /**
  * Extract an explicit multi-item quantity from marketplace title text.
@@ -11,6 +12,10 @@ import { collectOriginalMetadataObservations } from './testAiMetadataValues';
  */
 export function extractMarketplaceLotQuantity(title: unknown, targetMetadata = ''): number | null {
   const original = withoutMarketplaceLotIdentifiers(title).trim();
+  if (parseTargetMetadata(targetMetadata).category === 'sports_cards') {
+    const offered = assessSportsCardOfferedProduct({ title: original, category: 'sports_cards' });
+    return offered.transactionQuantity !== null && offered.transactionQuantity > 1 ? offered.transactionQuantity : null;
+  }
   // Only a proved box-product context distinguishes enclosed contents. The
   // context-free parser and every original provider transaction count stay conservative.
   const normalized = sportsCardBoxContentsTitle(original, targetMetadata) ?? original;
@@ -96,6 +101,17 @@ export function isExplicitMultiItemListing(listing: unknown, targetMetadata = ""
   if (stampPair.conflict) return true;
   const title = withoutMarketplaceLotIdentifiers(record.title ?? record.itemTitle ?? record.listingTitle ?? record.productName ?? record.name ?? "").trim();
   const context = parseTargetMetadata(targetMetadata);
+  if (context.category === 'sports_cards') {
+    const offered = assessSportsCardOfferedProduct({ title, description: record.description ?? record.shortDescription, raw: record, category: context.category });
+    if (offered.multiItem || offered.conflicted || offered.packagingOnly || offered.selector) return true;
+    if(/\b(?:set|sets)\s+of\s+(?:[2-9]|[1-9]\d+|two|three|four|five|six|seven|eight|nine|ten)\b/i.test(offered.quantityTitle))return true;
+    if(/^(?:single_card|single|individual_card)$/.test(context.itemType)&&offered.form==='card_set')return true;
+    if(/\b(?:empty|replacement)\s+(?:(?:wax|hobby|retail|sealed|unopened)[\s-]+)*(?:box|pack|case)\b/i.test(title)&&offered.contents.length===0)return true;
+    // A real set is not a box contents exemption for an explicitly unopened target.
+    if(/unopened|sealed_product|box_set/.test(context.itemType)&&offered.form==='card_set')return true;
+    if(/\b(?:box|set)\s*(?:and|&)\s*\d+\s*(?:sealed\s+)?(?:packs?|cards?)\b/i.test(title))return true;
+    return false;
+  }
   const disneyIndividualPin = context.category === "disney_pins"
     && /(?:individual_pin|single_pin)/.test(context.itemType);
   const sportsCardSetTarget = context.category === "sports_cards"

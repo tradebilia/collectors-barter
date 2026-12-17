@@ -93,7 +93,8 @@ export function currentMarketContextGradingHold(row: CandidateDisplayRow): Gradi
   const targetTitle = meaningfulMetadataText(row.comparisonTargetTitle) || readMetadataValue(targetFields, ['title']);
   const boxTarget = isSportsCardBoxProduct(category, targetContextValue(['itemtype']),
     targetContextValue(['productformat', 'format']), targetTitle);
-  const originalTarget = boxTarget ? determineExplicitGradingState({ ...targetFields, aspects: [...statusRows, ...gradeRows, ...companyRows]
+  const sportsTarget = fieldKey(category) === 'sportscards';
+  const originalTarget = sportsTarget ? determineExplicitGradingState({ ...targetFields, aspects: [...statusRows, ...gradeRows, ...companyRows]
     .map(comparison => ({ name: key(comparison), value: bareValue(comparison.targetValue) })) },
   { category, title: targetTitle, itemType: targetContextValue(['itemtype']),
     productFormat: targetContextValue(['productformat', 'format']) }) : null;
@@ -108,7 +109,7 @@ export function currentMarketContextGradingHold(row: CandidateDisplayRow): Gradi
     })) : companyRows;
   const targetCompany = targetRaw ? '' : companyRows.map(comparison => meaningfulMetadataText(bareValue(comparison.targetValue)))
     .find(company => company && (!boxTarget || !/^BBCE$/i.test(company))) ?? '';
-  const targetState = explicitTarget ?? (targetGrade || targetCompany ? 'graded' : null);
+  const targetState = explicitTarget ?? (sportsTarget && originalTarget?.state === 'unknown' ? null : targetGrade || targetCompany ? 'graded' : null);
   const gradingRows = [...statusRows, ...(targetRaw ? [] : [...gradeRows, ...gradingCompanyRows])];
   const finalDecision = candidateVisualFinalDecision(row);
   const details = [
@@ -120,8 +121,8 @@ export function currentMarketContextGradingHold(row: CandidateDisplayRow): Gradi
   ].filter((value): value is string => typeof value === 'string' && Boolean(value.trim()));
   const conflict = details.find(reason => /grading state differs|raw\/graded state differs|\b(?:numeric )?grade differs:|\bgrading company differs:/i.test(reason));
   if (conflict) return { kind: 'conflict', reason: conflict };
-  const candidateDetails = boxTarget ? extractCandidateStructuredMetadata(row) : null;
-  const originalCandidate = boxTarget ? determineExplicitGradingState({ ...row,
+  const candidateDetails = sportsTarget ? extractCandidateStructuredMetadata(row) : null;
+  const originalCandidate = sportsTarget ? determineExplicitGradingState({ ...row,
     structuredMetadata: [row.structuredMetadata ?? {}, { aspects: row.localizedAspects }] }, {
     category, title: row.title,
     itemType: readMetadataValue(candidateDetails, ['itemType']) || (/\bbox\b/i.test(String(row.title ?? '')) ? 'unopened_product' : undefined),
@@ -131,6 +132,9 @@ export function currentMarketContextGradingHold(row: CandidateDisplayRow): Gradi
     || gradingRows.some(comparison => [comparison.targetValue, comparison.candidateValue, comparison.titleDerivedValue]
     .some(value => /^conflicted\b/i.test(bareValue(value))))) return { kind: 'review',
     reason: 'The grading declarations are conflicting. Resolve the grading status before including this listing in Current Market Context.' };
+  if (sportsTarget && originalTarget?.state === 'unknown' && originalCandidate?.state === 'graded') return {
+    kind: 'review',
+    reason: 'Independent candidate grading is declared, but target grading compatibility remains Unknown; hold for required grading review.' };
   const candidateStates = statusRows.flatMap(comparison => [comparison.candidateValue, comparison.titleDerivedValue])
     .map(gradingState).filter(Boolean);
   if (originalCandidate?.state === 'raw' || originalCandidate?.state === 'graded') candidateStates.push(originalCandidate.state);

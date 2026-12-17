@@ -24,7 +24,8 @@ import { testAiAnalysisLifecycleKey, isCurrentTestAiFinalRequest } from '@shared
 import { sourceRetainedDisplayGroups, sourceRetainedEmptyMessage, sourceEvidenceStatus, sourceEvidenceMessage, sourceVisualDisplayGroups, sourceReviewedGoldinSales, sourceRecordBucketLabel, sourceMetricDisplay, sourceRetrievalRows } from '@shared/testAiSourceDisplay';
 import { hasActualVisualResponse, formatCandidateDisplayPrice } from '@shared/testAiCandidateStatus';
 import { currentMarketContextAdmission, isPositiveOriginalArtSoldContextPrice } from '@shared/testAiMarketContext';
-import { candidateVisualFinalDecision, VISUAL_DECISION_CONTRACT_VERSION } from '@shared/testAiVisualDecision';
+import { candidateVisualFinalDecision, VISUAL_DECISION_CONTRACT_VERSION, MERCARI_VISUAL_REVIEW_VERSION } from '@shared/testAiVisualDecision';
+
 import { numistaRawConditionReference } from '@/lib/numistaRawConditionReference';
 import { toast } from 'sonner';
 import { buildComicsOriginalArtQueries, buildStructuredItemQuery, isComicsOriginalArt, normalizeTestAiGrade, parseTestAiDetails, resolveTestAiGradingCompany, resolveTestAiManufacturer } from '@shared/testAiCriteria';
@@ -1159,8 +1160,8 @@ const VISUAL_REVIEW_CLIENT_MAX_BATCHES = 5;
 const VISUAL_REVIEW_CLIENT_TARGET_MATCHES = 3;
 // Bump when a server/client admission or final-display contract changes. These
 // fields are query-key discriminators only; they do not alter provider search.
-const EBAY_VISUAL_REVIEW_VERSION = `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v6`;
-const SOLD_COMPS_VISUAL_REVIEW_VERSION = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba7`;
+const EBAY_VISUAL_REVIEW_VERSION = `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v7`;
+const SOLD_COMPS_VISUAL_REVIEW_VERSION = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba8`;
 
 function countAcceptedVisualMatches(data: any): number {
   // Operational legacy batch stop only, not Current Market Context admission.
@@ -4017,19 +4018,19 @@ export default function TestAI() {
     { enabled: !rightIsCollectionLot && !!rightItem && rightSourcesEnabled.has('pokemon_price_tracker') }
   );
   const leftTheCardApiQuery = trpc.testAI.getTheCardApiData.useQuery(
-    leftSearchItem ? { title: leftSearchItem.title, category: leftItem?.category ?? leftSearchItem.category, grade: leftSearchItem.grade ?? undefined, condition: leftSearchItem.condition ?? undefined, certificationCompany: leftSearchItem.certificationCompany ?? undefined, itemDetails: leftSearchItem.itemDetails ?? undefined, itemType: leftSearchItem.itemType ?? undefined, imageUrl: leftItem?.primaryPhotoUrl, visualProvider } : { title: '', category: 'unknown' },
+    leftSearchItem ? { title: leftSearchItem.title, category: leftItem?.category ?? leftSearchItem.category, grade: leftSearchItem.grade ?? undefined, condition: leftSearchItem.condition ?? undefined, certificationCompany: leftSearchItem.certificationCompany ?? undefined, itemDetails: leftSearchItem.itemDetails ?? undefined, itemType: leftSearchItem.itemType ?? undefined, imageUrl: leftItem?.primaryPhotoUrl, visualProvider, visualReviewVersion: VISUAL_DECISION_CONTRACT_VERSION } : { title: '', category: 'unknown', visualReviewVersion: VISUAL_DECISION_CONTRACT_VERSION },
     { enabled: !leftIsCollectionLot && !!leftSearchItem && leftSourcesEnabled.has('the_card_api') }
   );
   const rightTheCardApiQuery = trpc.testAI.getTheCardApiData.useQuery(
-    rightSearchItem ? { title: rightSearchItem.title, category: rightItem?.category ?? rightSearchItem.category, grade: rightSearchItem.grade ?? undefined, condition: rightSearchItem.condition ?? undefined, certificationCompany: rightSearchItem.certificationCompany ?? undefined, itemDetails: rightSearchItem.itemDetails ?? undefined, itemType: rightSearchItem.itemType ?? undefined, imageUrl: rightItem?.primaryPhotoUrl, visualProvider } : { title: '', category: 'unknown' },
+    rightSearchItem ? { title: rightSearchItem.title, category: rightItem?.category ?? rightSearchItem.category, grade: rightSearchItem.grade ?? undefined, condition: rightSearchItem.condition ?? undefined, certificationCompany: rightSearchItem.certificationCompany ?? undefined, itemDetails: rightSearchItem.itemDetails ?? undefined, itemType: rightSearchItem.itemType ?? undefined, imageUrl: rightItem?.primaryPhotoUrl, visualProvider, visualReviewVersion: VISUAL_DECISION_CONTRACT_VERSION } : { title: '', category: 'unknown', visualReviewVersion: VISUAL_DECISION_CONTRACT_VERSION },
     { enabled: !rightIsCollectionLot && !!rightSearchItem && rightSourcesEnabled.has('the_card_api') }
   );
   const leftCardsightAiQuery = trpc.testAI.getCardsightAiData.useQuery(
-    leftSearchItem ? { title: leftSearchItem.title, category: leftItem?.category ?? leftSearchItem.category, itemType: leftSearchItem.itemType ?? undefined, grade: leftSearchItem.grade ?? undefined, condition: leftSearchItem.condition ?? undefined, certificationCompany: leftSearchItem.certificationCompany ?? undefined, itemDetails: leftSearchItem.itemDetails ?? undefined, imageUrl: leftItem?.primaryPhotoUrl, visualProvider, displayProtocolVersion: 'cardsight-provider-dedupe-v2' as const } : { title: '', category: 'unknown' },
+    leftSearchItem ? { title: leftSearchItem.title, category: leftItem?.category ?? leftSearchItem.category, itemType: leftSearchItem.itemType ?? undefined, grade: leftSearchItem.grade ?? undefined, condition: leftSearchItem.condition ?? undefined, certificationCompany: leftSearchItem.certificationCompany ?? undefined, itemDetails: leftSearchItem.itemDetails ?? undefined, imageUrl: leftItem?.primaryPhotoUrl, visualProvider, visualReviewVersion: VISUAL_DECISION_CONTRACT_VERSION, displayProtocolVersion: 'cardsight-provider-dedupe-v2' as const } : { title: '', category: 'unknown', visualReviewVersion: VISUAL_DECISION_CONTRACT_VERSION },
     { enabled: !leftIsCollectionLot && !!leftSearchItem && leftSourcesEnabled.has('cardsight_ai') }
   );
   const rightCardsightAiQuery = trpc.testAI.getCardsightAiData.useQuery(
-    rightSearchItem ? { title: rightSearchItem.title, category: rightItem?.category ?? rightSearchItem.category, itemType: rightSearchItem.itemType ?? undefined, grade: rightSearchItem.grade ?? undefined, condition: rightSearchItem.condition ?? undefined, certificationCompany: rightSearchItem.certificationCompany ?? undefined, itemDetails: rightSearchItem.itemDetails ?? undefined, imageUrl: rightItem?.primaryPhotoUrl, visualProvider, displayProtocolVersion: 'cardsight-provider-dedupe-v2' as const } : { title: '', category: 'unknown' },
+    rightSearchItem ? { title: rightSearchItem.title, category: rightItem?.category ?? rightSearchItem.category, itemType: rightSearchItem.itemType ?? undefined, grade: rightSearchItem.grade ?? undefined, condition: rightSearchItem.condition ?? undefined, certificationCompany: rightSearchItem.certificationCompany ?? undefined, itemDetails: rightSearchItem.itemDetails ?? undefined, imageUrl: rightItem?.primaryPhotoUrl, visualProvider, visualReviewVersion: VISUAL_DECISION_CONTRACT_VERSION, displayProtocolVersion: 'cardsight-provider-dedupe-v2' as const } : { title: '', category: 'unknown', visualReviewVersion: VISUAL_DECISION_CONTRACT_VERSION },
     { enabled: !rightIsCollectionLot && !!rightSearchItem && rightSourcesEnabled.has('cardsight_ai') }
   );
   const leftSiriusSportsAuctionQuery = trpc.testAI.getSiriusSportsAuctionData.useQuery(
@@ -4067,7 +4068,7 @@ export default function TestAI() {
   );
   // Invalidate both columns' pre-mint-contract Mercari visual responses.
   // This changes only the existing query key, not request scope or budgets.
-  const mercariVisualReviewVersion = 'mercari-v4-single-coin-mint-contract';
+  const mercariVisualReviewVersion = MERCARI_VISUAL_REVIEW_VERSION;
   const leftMercariSoldCompsQuery = trpc.testAI.getMercariSoldCompsData.useQuery(
     leftSearchItem ? buildSoldCompsApprovalInput({ title: leftSearchItem.title, category: leftSearchItem.category, itemType: leftSearchItem.itemType, grade: leftSearchItem.grade, condition: leftSearchItem.condition, certificationCompany: leftSearchItem.certificationCompany ?? '', itemDetails: leftSearchItem.itemDetails, statedTradeValue: leftItem?.estimatedValue ?? undefined, imageUrl: leftItem?.primaryPhotoUrl ?? leftSearchItem.primaryPhotoUrl, visualReviewVersion: mercariVisualReviewVersion, visualProvider }, effectiveLeftItem ?? leftSearchItem) : { title: '', category: '', visualReviewVersion: mercariVisualReviewVersion },
     { enabled: !leftIsCollectionLot && !!leftSearchItem && leftSourcesEnabled.has('mercari_sold_comps'), retry: false }

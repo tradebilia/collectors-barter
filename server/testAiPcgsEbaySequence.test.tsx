@@ -19,7 +19,7 @@ import { buildSoldCompsApprovalInput } from '../shared/testAiSoldCompsTransport'
 import { isCollectionLotItemType, isCoinSetTarget, COIN_SET_WHOLE_PRODUCT_POLICY } from '../shared/testAiItemType';
 import { PERMISSION_PENDING_MARKET_SOURCES } from '../shared/permissionPendingMarketSources';
 import { SANDBOX_SPECIALIST_SOURCES, isSandboxSpecialistSourceApplicable } from '../shared/sandboxSpecialistSources';
-import { VISUAL_DECISION_CONTRACT_VERSION } from '../shared/testAiVisualDecision';
+import { VISUAL_DECISION_CONTRACT_VERSION, EBAY_VISUAL_REVIEW_VERSION, SOLD_COMPS_VISUAL_REVIEW_VERSION, MERCARI_VISUAL_REVIEW_VERSION } from '../shared/testAiVisualDecision';
 import { isSandboxSiteBlockedSource } from '../shared/sandboxBlockedSources';
 
 type Side = 'left' | 'right';
@@ -58,16 +58,16 @@ const settled: Record<Side, Item> = {
 const standaloneInputs: Record<Side, Input> = {
   left: { title: '2016-W Silver Eagle $1 PCGS MS70', category: 'coins', itemType: 'single_coin', grade: 'MS70', condition: 'Mint State', certificationCompany: 'PCGS',
     itemDetails: '{"year":"2016","denomination":"$1","variety":"Silver Eagle","country":"United States","isGraded":"Yes","mintMark":"W","savedOnly":"left metadata","coinName":"2016-W Silver Eagle $1","pcgsNo":"601234","certificateNumber":"12345678"}',
-    imageUrl: 'https://synthetic.invalid/left-front.jpg', includeVisualReview: true, visualProvider: 'openai', statedTradeValue: 175, coinSetPolicyVersion: undefined, visualReviewVersion: `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v6` },
+    imageUrl: 'https://synthetic.invalid/left-front.jpg', includeVisualReview: true, visualProvider: 'openai', statedTradeValue: 175, coinSetPolicyVersion: undefined, visualReviewVersion: `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v7` },
   right: { title: '1903-O Morgan Dollar PCGS MS65', category: 'coins', itemType: 'single_coin', grade: 'MS65', condition: 'Uncirculated', certificationCompany: 'PCGS',
     itemDetails: '{"year":"1903","denomination":"$1","variety":"Morgan","country":"United States","isGraded":"Yes","mintMark":"O","savedOnly":"right metadata","coinName":"1903-O Morgan Dollar","pcgsNo":"7284","certificateNumber":"87654321"}',
-    imageUrl: 'https://synthetic.invalid/right-front.jpg', includeVisualReview: true, visualProvider: 'openai', statedTradeValue: 325, coinSetPolicyVersion: undefined, visualReviewVersion: `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v6` },
+    imageUrl: 'https://synthetic.invalid/right-front.jpg', includeVisualReview: true, visualProvider: 'openai', statedTradeValue: 325, coinSetPolicyVersion: undefined, visualReviewVersion: `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v7` },
 };
 const fallbackInputs: Record<Side, Input> = {
   left: { title: 'Saved 2015 Silver Eagle PCGS MS68', category: 'coins', itemType: 'single_coin', grade: 'MS68', condition: 'Mint State', certificationCompany: 'PCGS',
-    itemDetails: saved.left.itemDetails, imageUrl: 'https://synthetic.invalid/left-front.jpg', includeVisualReview: true, visualProvider: 'openai', statedTradeValue: 175, coinSetPolicyVersion: undefined, visualReviewVersion: `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v6` },
+    itemDetails: saved.left.itemDetails, imageUrl: 'https://synthetic.invalid/left-front.jpg', includeVisualReview: true, visualProvider: 'openai', statedTradeValue: 175, coinSetPolicyVersion: undefined, visualReviewVersion: `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v7` },
   right: { title: 'Saved 1902 Morgan PCGS MS63', category: 'coins', itemType: 'single_coin', grade: 'MS63', condition: 'Uncirculated', certificationCompany: 'PCGS',
-    itemDetails: saved.right.itemDetails, imageUrl: 'https://synthetic.invalid/right-front.jpg', includeVisualReview: true, visualProvider: 'openai', statedTradeValue: 325, coinSetPolicyVersion: undefined, visualReviewVersion: `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v6` },
+    itemDetails: saved.right.itemDetails, imageUrl: 'https://synthetic.invalid/right-front.jpg', includeVisualReview: true, visualProvider: 'openai', statedTradeValue: 325, coinSetPolicyVersion: undefined, visualReviewVersion: `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v7` },
 };
 function deferred(): Deferred {
   let fulfill!: Deferred['resolve']; let fail!: Deferred['reject'];
@@ -146,7 +146,20 @@ function extractActualMain(text: string, dependencies: Record<string, unknown>) 
     return ts.isVariableStatement(node) && node.declarationList.declarations.some(declaration => ts.isIdentifier(declaration.name) && wanted.has(declaration.name.text));
   });
   const names = selected.flatMap(node => ts.isFunctionDeclaration(node) ? [node.name!.text] : (node as ts.VariableStatement).declarationList.declarations.map(declaration => declaration.name.getText(source)));
-  for (const name of wanted) if (!names.includes(name)) throw new Error(`Actual-page extraction missing declaration: ${name}`);
+  // Cache constants may be actual local declarations or actual named imports.
+  // An injected value is valid only when the page really imports that binding.
+  for (const name of wanted) if (!names.includes(name)) {
+    const imported = source.statements.filter(ts.isImportDeclaration).find(node =>
+      ts.isStringLiteral(node.moduleSpecifier) && node.moduleSpecifier.text === '@shared/testAiVisualDecision'
+      && node.importClause?.namedBindings && ts.isNamedImports(node.importClause.namedBindings)
+      && node.importClause.namedBindings.elements.some(element => element.name.text === name
+        && (element.propertyName?.text ?? element.name.text) === name));
+    if (!imported || !['EBAY_VISUAL_REVIEW_VERSION', 'SOLD_COMPS_VISUAL_REVIEW_VERSION'].includes(name)
+      || typeof dependencies[name] !== 'string') throw new Error(`Actual-page extraction missing declaration/import: ${name}`);
+  }
+  for (const name of ['EBAY_VISUAL_REVIEW_VERSION', 'SOLD_COMPS_VISUAL_REVIEW_VERSION']) {
+    if (names.includes(name)) delete dependencies[name];
+  }
   const main = selected.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'TestAI') as ts.FunctionDeclaration;
   if (!main.body || !main.body.getText(source).includes('function buildSearchableItem(')) throw new Error('Actual whole main/nested builder absent');
   const printer = ts.createPrinter();
@@ -188,7 +201,7 @@ beforeAll(async () => {
     useRef: React.useRef, useLayoutEffect: React.useLayoutEffect, useTestAiContentState, useTestAiSourceDisplayData, useTestAiPcgsSearchTarget,
     trpc, useAuth: () => ({ user: { id: 1, role: 'admin' }, loading: false }), useLocation: () => ['/test-ai', () => { throw new Error('Unexpected navigation'); }],
     isCollectionLotItemType, isCoinSetTarget, COIN_SET_WHOLE_PRODUCT_POLICY, buildSoldCompsApprovalInput,
-    PERMISSION_PENDING_MARKET_SOURCES, SANDBOX_SPECIALIST_SOURCES, isSandboxSpecialistSourceApplicable, VISUAL_DECISION_CONTRACT_VERSION, isSandboxSiteBlockedSource,
+    PERMISSION_PENDING_MARKET_SOURCES, SANDBOX_SPECIALIST_SOURCES, isSandboxSpecialistSourceApplicable, VISUAL_DECISION_CONTRACT_VERSION, EBAY_VISUAL_REVIEW_VERSION, SOLD_COMPS_VISUAL_REVIEW_VERSION, MERCARI_VISUAL_REVIEW_VERSION, isSandboxSiteBlockedSource,
     ItemPanel, SourceSelector, AIAnalysisSection, Spinner: inertUI, TestAiWorkStatus: inertUI, MarketNewsSection: inertUI, SourceCoverageTracker: inertUI,
     EvidenceNormalizationSummary, EbayActiveSection, TestAiCandidateDisplayProvider: CandidateDisplayProvider, QueryTrace: inertUI,
     HipstampSection: inertUI, PokemonPriceTrackerSection: inertUI, TheCardApiSection: inertUI, CardsightAiSection: inertUI,
@@ -246,6 +259,8 @@ function assertMarket(side: Side, expected: Input = standaloneInputs[side], coun
   const seen = marketCalls(side); expect(seen).toHaveLength(count); expect(seen.at(-1)!.input).toEqual(expected);
   expect(Object.keys(seen.at(-1)!.input).sort()).toEqual(Object.keys(expected).sort());
   expect(seen.at(-1)!.options).toEqual({ enabled: true });
+  expect(seen.at(-1)!.input.visualReviewVersion).toBe('ebay-visual-final-v7-sports-audit-sports-season-v4-bbce-box-v7');
+  expect(String(seen.at(-1)!.input.visualReviewVersion).length).toBeLessThanOrEqual(80);
 }
 function assertWaiting(side: Side) {
   expect(marketCalls(side)).toHaveLength(0); expect(columns[side]).toBeUndefined();
@@ -255,6 +270,7 @@ function assertWaiting(side: Side) {
   expect(key.input).toEqual({ certNumber: saved[side].certId }); expect(key.options).toEqual({ enabled: true });
   const disabledMarket = observations.filter(row => row.route === 'getEbayData' && row.input.title === '').at(-1);
   expect(disabledMarket?.options).toEqual({ enabled: false });
+  expect(disabledMarket?.input.visualReviewVersion).toBe('ebay-visual-final-v7-sports-audit-sports-season-v4-bbce-box-v7');
 }
 
 describe('actual entire TestAI PCGS-first eBay sequencing', () => {

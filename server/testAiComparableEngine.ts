@@ -1,3 +1,7 @@
+import { assessSportsCardOfferedProduct } from '../shared/testAiSportsCardOfferedProduct';
+import { parseSportsCardNumberFromTitle } from '../shared/testAiSportsCardTitleEvidence';
+import { canonicalSportsCardGradingCompany } from '../shared/testAiSportsCardMetadata';
+import { assessSportsCardGrade, compareComparableGrades } from '../shared/testAiGradeComparison';
 import { candidateVisualFinalDecision, type VisualFinalDecision } from '../shared/testAiVisualDecision';
 import { buildTestAiP0Identity } from '../shared/testAiP0Evidence';
 import { classifyStampFormat, stampFormatsCompatible } from './stampFormat';
@@ -52,6 +56,8 @@ export interface ComparableTarget {
   itemDetails?: string;
   /** Binding-only primary-image reference, independent of final vision dispatch. */
   approvalTargetImageReference?: string;
+  /** Actual source-route target image; fallback only when no explicit binding exists. */
+  imageUrl?: string;
   /** Explicit entered/estimated reference only; not collectible identity proof. */
   statedTradeValue?: number;
 }
@@ -431,6 +437,7 @@ function normalizeCompany(value: string | null | undefined): string | null {
 }
 
 function extractComparableNumber(title: string, category?: string): string | null {
+  if (category === 'sports_cards') return parseSportsCardNumberFromTitle(title);
   const labeled = title.match(/\b(?:issue|no\.?|number|card|pin)\s*#?\s*(\d{1,6})\b/i);
   if (labeled) return labeled[1];
   const hash = title.match(/#\s*(\d{1,6})\b/);
@@ -1916,6 +1923,11 @@ export function assessComparableCategoryIdentity(
 /** Only form labels are compared; form-only text cannot invent a player or edition conflict. */
 export function signedComparableFormConflicts(target: ComparableTarget, saleForm: string | null | undefined): string[] {
   if (!saleForm?.trim()) return [];
+  if (target.category === 'sports_cards') {
+    const targetForm = assessSportsCardOfferedProduct({ title: target.title, details: parseDetails(target), itemType: target.itemType, category: target.category }).form;
+    const candidateForm = assessSportsCardOfferedProduct({ details: { saleForm }, category: target.category }).form;
+    return targetForm !== 'unknown' && candidateForm !== 'unknown' && targetForm !== candidateForm ? ['Sports-card offered product form differs'] : [];
+  }
   const assessment = assessComparableCategoryIdentity(target, parseDetails(target), saleForm.replace(/_/g, ' '), null);
   return assessment.conflicts.filter((conflict) => /^(?:Stamp form|Object form|Package state|Format|Pin form|Packaging|Toy form|Signed item form|Movie collectible form|Poster format) differs\b/.test(conflict));
 }
@@ -1966,10 +1978,11 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   // their identity is adjudicated by the category-specific visual gate instead.
   const targetIdentityState = isDisneyPins ? null : extractIdentityState(target);
   const saleIdentityState = isDisneyPins ? null : extractIdentityState({
+    actualCategory: target.category,
     title,
     grade: null,
     certificationCompany: null,
-    itemDetails: sale.normalizedStructuredMetadata ? JSON.stringify(sale.normalizedStructuredMetadata) : null,
+    itemDetails: JSON.stringify({ ...sale.normalizedStructuredMetadata, saleForm: sale.saleForm, lotQuantity: sale.lotQuantity }),
   });
   const universalIdentityConflicts = targetIdentityState && saleIdentityState
     ? identityStateConflicts(targetIdentityState, saleIdentityState, categoryKey === 'comics', categoryKey)
@@ -2011,7 +2024,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
 
   const targetNumber = firstString(details, ['cardNumber', 'issueNumber', 'catalogNumber', 'serialNumber']);
   const normalizedTargetNumber = categoryKey === 'pokemon' ? null : normalizeComparableNumber(targetNumber);
-  const identityApproval = getVerifiedIdentityApproval(sale, target, target.approvalTargetImageReference);
+  const identityApproval = getVerifiedIdentityApproval(sale, target, target.approvalTargetImageReference ?? target.imageUrl);
   // Hake’s completed-sale rows use the specialist route’s signed visual receipt
   // rather than the generic target-image approval object. That receipt is
   // sufficient to resolve bounded category omissions, but never hard conflicts,
@@ -2157,7 +2170,9 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   }
 
   const resolvedTargetCompany = resolveTestAiGradingCompany(details, target.certificationCompany || firstString(details, ['certificationCompany', 'gradingCompany', 'authenticationCompany']) || undefined);
-  const targetCompany = isDisneyPins || /^(?:unknown|other|none|n\/?a|raw|ungraded)$/i.test(resolvedTargetCompany ?? '')
+  const sportsTargetGrade = categoryKey === 'sports_cards' ? assessSportsCardGrade({ ...target, itemDetails: details }) : null;
+  const sportsSaleGrade = categoryKey === 'sports_cards' ? assessSportsCardGrade({ title, itemDetails: sale.normalizedStructuredMetadata }) : null;
+  const targetCompany = categoryKey === 'sports_cards' ? canonicalSportsCardGradingCompany(resolvedTargetCompany)?.toLowerCase() ?? null : isDisneyPins || /^(?:unknown|other|none|n\/?a|raw|ungraded)$/i.test(resolvedTargetCompany ?? '')
     ? '' : normalizeCompany(resolvedTargetCompany);
   const structuredSaleCompany = isDisneyPins ? null
     : firstString(sale.normalizedStructuredMetadata ?? {}, ['certificationCompany', 'gradingCompany', 'authenticationCompany'])
@@ -2167,7 +2182,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   // equivalent (for example CGC versus CGC Comics). Prefer structured source
   // evidence when present; a genuinely different company still reaches the
   // existing certification-adjacent conflict path.
-  const saleCompany = normalizeCompany(structuredSaleCompany ?? saleCompanyMatch);
+  const saleCompany = categoryKey === 'sports_cards' ? canonicalSportsCardGradingCompany(structuredSaleCompany ?? sportsSaleGrade?.observations.find(observation => observation.subject === 'card')?.grader)?.toLowerCase() ?? null : normalizeCompany(structuredSaleCompany ?? saleCompanyMatch);
   // This legacy grader check also receives Autographs authentication companies.
   // Use the same aliases as source scoring and display instead of reopening
   // a PSA/DNA-versus-PSA conflict after the Autographs gate has accepted it.
@@ -2176,8 +2191,8 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   const isPcgsCoin = target.category === 'coins' && targetCompany === 'pcgs';
   const targetPcgsGrade = isPcgsCoin ? normalizePcgsCoinGrade(target.grade) : null;
   const salePcgsGrade = isPcgsCoin && saleCompany === 'pcgs' ? extractPcgsCoinGrade(title) : null;
-  const targetGrade = isDisneyPins ? null : numericGrade(target.grade);
-  const saleGrade = isDisneyPins ? null : numericGrade(title.match(/(?:psa|cgc|bgs|sgc|pcgs|ngc|afa|wata|vga)\s*(?:graded?\s*)?(?:[A-Za-z]{1,8}\s*)?(\d+(?:\.\d+)?)/i)?.[1]);
+  const targetGrade = categoryKey === 'sports_cards' ? numericGrade(sportsTargetGrade?.comparable?.numeric) : isDisneyPins ? null : numericGrade(target.grade);
+  const saleGrade = categoryKey === 'sports_cards' ? numericGrade(sportsSaleGrade?.comparable?.numeric) : isDisneyPins ? null : numericGrade(title.match(/(?:psa|cgc|bgs|sgc|pcgs|ngc|afa|wata|vga)\s*(?:graded?\s*)?(?:[A-Za-z]{1,8}\s*)?(\d+(?:\.\d+)?)/i)?.[1]);
   let materialGradeConflict = false;
   let materialCompanyConflict = false;
   const hasKnownGradeState = !isDisneyPins && (targetGrade !== null || Boolean(target.grade) || Boolean(targetCompany));
@@ -2194,10 +2209,10 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
       score -= 10;
       reasons.push('sale PCGS coin grade is not identifiable');
     }
-  } else if (targetGrade !== null && saleGrade === targetGrade) {
+  } else if (targetGrade !== null && saleGrade === targetGrade && (categoryKey !== 'sports_cards' || compareComparableGrades(sportsTargetGrade?.comparable, sportsSaleGrade?.comparable, { category: 'sports_cards' }) === 'match')) {
     score += 12;
     reasons.push('grade matches');
-  } else if (targetGrade !== null && saleGrade !== null) {
+  } else if (targetGrade !== null && saleGrade !== null && (categoryKey !== 'sports_cards' || compareComparableGrades(sportsTargetGrade?.comparable, sportsSaleGrade?.comparable, { category: 'sports_cards' }) === 'different')) {
     score -= 18;
     materialGradeConflict = true;
     reasons.push('grade differs');
@@ -2233,7 +2248,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
     reasons.push(...blockingUniversalConflicts.map((reason) => `identity state conflict: ${reason}`));
   }
   const universalHardConflict = blockingUniversalConflicts.some((reason) =>
-    /raw\/graded state differs|single item versus lot\/bundle differs|negative listing signal|parallel\/variant differs|sale declares an autograph|signature name(?: set)? differs|signature name is not stated/.test(reason),
+    /raw\/graded state differs|single item versus lot\/bundle differs|negative listing signal|offered sports-card product form differs|parallel\/variant differs|sale declares an autograph|signature name(?: set)? differs|signature name is not stated/.test(reason),
   );
   const universalNeedsReview = blockingUniversalConflicts.some((reason) => reason.includes('not stated'));
   const categoryNeedsReview = categoryIdentity.status === 'needs_review';
@@ -2247,19 +2262,20 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
     && !verifiedHistoricFacts;
   const approvalHardStateConflict = universalIdentityConflicts.some((reason) => /grade differs|grading company differs/.test(reason));
   const signedFormConflicts = identityApproval ? signedComparableFormConflicts(target, sale.saleForm) : [];
-  const transactionLotConflict = signedTransactionLotConflict(target, sale);
+  const sportsSaleOffer = categoryKey === 'sports_cards' ? assessSportsCardOfferedProduct({ title, details: { saleForm: sale.saleForm, lotQuantity: sale.lotQuantity, ...sale.normalizedStructuredMetadata }, category: target.category }) : null;
+  const transactionLotConflict = signedTransactionLotConflict(target, sale) || Boolean(sportsSaleOffer?.multiItem || sportsSaleOffer?.conflicted);
   const unsignedMetadataConflict = !identityApproval && (materialNumberConflict || categoryHardConflict || universalHardConflict || originalArtArtistConflict);
   // A signed target/image-bound visual approval is the final identity decision.
   // Do not reopen it with title metadata after visual review. Keep only the
   // security/economic guards that still make the record incomparable: missing
   // approval, unusable price, explicit lot/bundle, or visual mismatch.
   const approvedIdentity = Boolean(identityApproval || specialistVisualApproval)
-    && !transactionLotConflict && !visualMismatch && !visualInconclusive && !comicSignatureConflict;
+    && !(categoryKey === 'sports_cards' && signedFormConflicts.length) && !transactionLotConflict && !visualMismatch && !visualInconclusive && !comicSignatureConflict;
   const highScoreAdmission = highScoreVisualAdmission({
     metadataMatchScore: sale.metadataMatchScore,
     visualReviewStatus: sale.visualReviewStatus,
     strongVisualContradiction: visualMismatch,
-    existingHardSafeguard: visualInconclusive || transactionLotConflict || unsignedMetadataConflict || materialVariantConflict || materialNumberConflict
+    existingHardSafeguard: visualInconclusive || finalVisualDecision !== undefined && requiredApprovalMissing || transactionLotConflict || unsignedMetadataConflict || materialVariantConflict || materialNumberConflict
       || categoryHardConflict || universalHardConflict || approvalHardStateConflict || signedFormConflicts.length > 0
       || (restrictiveSourceDisposition && sale.evidenceDisposition !== 'warning_review')
       || categoryNeedsReview || universalNeedsReview || (identity.readiness !== 'ready' && !originalArtIdentityReady) || !priceIsUsable,

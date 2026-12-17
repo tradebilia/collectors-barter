@@ -1,4 +1,5 @@
 import { parseTestAiDetails } from './testAiCriteria';
+import { assessSportsCardOfferedProduct } from './testAiSportsCardOfferedProduct';
 
 /** Product-format labels describe packaging; they do not establish offered contents. */
 export type SportsCardProductFormat = 'pack' | 'rack_pack' | 'box' | 'case';
@@ -24,6 +25,7 @@ export function isSportsCardBoxProduct(category: unknown, itemType: unknown, for
 
 /** Candidate-own title context, not a declaration of contents, sealing or identity. */
 export function sportsCardTitleOffersUnopenedProduct(title: string, format?: 'box' | 'boxes'): boolean {
+  if(/#\s*\d+[a-z]?\b[^.;\n]{0,36}\b(?:PSA|BGS|SGC|CGC)\s*(?:NM\s*)?\d+(?:\.\d+)?\b[^.;\n]{0,28}\b(?:wax\s+|hobby\s+)?(?:box|pack|case)\b/i.test(title))return false;
   const products = format ? new RegExp(`\\b(?:(?:factory[\\s-]+sealed|sealed|unopened|wax|hobby|jumbo|retail|blaster|mega|cello|rack)[\\s-]+)*${format}\\b`, 'gi')
     : /\b(?:(?:factory[\s-]+sealed|sealed|unopened|wax|hobby|jumbo|retail|blaster|mega|cello|rack)[\s-]+)*(?:boxes|box|packs?|case)\b|\bunopened[\s-]+product\b/gi;
   return [...title.matchAll(products)].some((match) => {
@@ -48,27 +50,20 @@ export function isSportsCardBoxContentsTarget(metadata: string): boolean {
 /** Multiple offered boxes are not the packs/cards contained in one box. */
 export function hasMultipleSportsCardBoxes(title: string, metadata: string): boolean {
   if (!isSportsCardBoxContentsTarget(metadata)) return false;
-  return sportsCardTitleOffersUnopenedProduct(title, 'boxes')
-    || /\b(?:[2-9]|[1-9]\d+|two|three|four|five|six|seven|eight|nine|ten|pair\s+of)[\s-]*(?:x\s*)?(?:(?:sealed|wax|hobby|retail|unopened)[\s-]+)*box\b/i.test(title)
-    || /\bbox\s*[-:(]*\s*(?:x|qty[.\s]*[:=]?|quantity\s*[:=]?)\s*(?:[2-9]|[1-9]\d+)\b/i.test(title)
-    || /\bbox\s*[\[(]\s*(?:[2-9]|[1-9]\d+)\s*[\])]/i.test(title)
-    || /\b(?:x|qty\s*[:=]?|quantity\s*[:=]?)\s*(?:[2-9]|[1-9]\d+)\s*(?:(?:sealed|wax|hobby|retail|unopened)[\s-]+)*box\b/i.test(title);
+  const offered=assessSportsCardOfferedProduct({title,category:'sports_cards'});
+  return offered.multiItem && offered.witnesses.some(w=>w.role==='transaction_quantity'&&(w.unit==='box'||w.unit==='boxes'||w.unit==='offered_unit')&&(w.quantity??0)>1);
 }
 
 export function hasSeparateSportsCardBoxItems(title: string, metadata: string): boolean {
-  if (!isSportsCardBoxContentsTarget(metadata) || !/\bbox\b/i.test(title)) return false;
-  const units = '(?:an?\\s+|one\\s+|\\d+\\s*)?(?:(?:bonus|extra|additional|loose|sealed|wax)\\s+)*(?:cards?|packs?|boxes|box)\\b';
-  return new RegExp(`(?:\\bplus\\b|\\+)\\s*${units}`, 'i').test(title)
-    || new RegExp(`\\bbox\\s*(?:and|&)\\s*${units}`, 'i').test(title)
-    || /\bwith\s*(?:\d+\s*)?(?:bonus|extra|additional|loose)\s+(?:cards?|packs?|boxes)\b/i.test(title);
+  if (!isSportsCardBoxContentsTarget(metadata)) return false;
+  return assessSportsCardOfferedProduct({title,category:'sports_cards'}).multiItem;
 }
 
 /** A parsing view only. Originals and independently declared transaction counts remain intact. */
 export function sportsCardBoxContentsTitle(title: string, metadata: string): string | null {
-  if (!isSportsCardBoxContentsTarget(metadata) || !sportsCardTitleOffersUnopenedProduct(title, 'box')
-    || hasMultipleSportsCardBoxes(title, metadata) || hasSeparateSportsCardBoxItems(title, metadata)) return null;
-  if (/\b(?:loose|single|individual)\s+(?:(?:sports|trading)\s+)?cards?\b|\bcards?\s*(?:plus|and|with|[+&])\s*(?:a\s+)?(?:wax\s+)?box\b|\bbox\s*(?:plus|and|[+&])\s*\d+\s*(?:loose\s+)?cards?\b/i.test(title)) return null;
-  return title.replace(/\b\d{1,4}\)?[\s-]*(?:(?:sports|trading)\s+)?cards?\b/gi, 'enclosed card contents');
+  if (!isSportsCardBoxContentsTarget(metadata)) return null;
+  const offered=assessSportsCardOfferedProduct({title,category:'sports_cards'});
+  return offered.form==='unopened_product'&&!offered.multiItem&&!offered.conflicted?offered.quantityTitle:null;
 }
 
 /** Descriptive format differences must not turn BBCE box authentication into grading. */

@@ -110,6 +110,8 @@ async function run(input: Row[], target = TARGET) {
   const original = structuredClone(rows);
   const result = await caller().getEbayData({
     ...target, imageUrl: TARGET_IMAGE, includeVisualReview: true, statedTradeValue: 150,
+    grade: target.grade == null ? undefined : String(target.grade),
+    certificationCompany: target.certificationCompany ?? undefined,
   }) as Row;
   expect(result.error).toBeNull();
   expect(rows).toEqual(original);
@@ -257,16 +259,23 @@ describe('actual sports-card eBay Active response to audit and SSR final card (o
     expect(reference.candidate.itemDetails.serialNumbered).toBeUndefined();
     expect(row.title).toBe(reference.candidate.title);
     const decision = candidateFinalDecision(row);
+    // The immutable historical centering capture also carries independent original
+    // transaction-count aliases of two. Current policy preserves those facts;
+    // the separate title-only control below proves centering itself is harmless.
+    const opposingOriginalCount = ['quantity', 'lotQuantity', 'itemCount', 'numberOfItems']
+      .some(field => Number(reference.candidate.itemDetails[field]) > 1);
+    const hardHeld = reference.kind === 'known_bad' || opposingOriginalCount;
     // The broad fixture harness supplies final-use code FINAL_HARD_EXCLUDED;
     // the actual pre-audit route card uses its producer-coded HARD_EXCLUDED.
-    const expectedCode = reference.kind === 'known_bad' ? 'HARD_EXCLUDED' : reference.expected.ui.code;
-    expect(decision).toMatchObject({ code: expectedCode, label: reference.expected.ui.label });
-    for (const reason of reference.expected.ui.reasonIncludes)
+    const expectedCode = hardHeld ? 'HARD_EXCLUDED' : reference.expected.ui.code;
+    const expectedLabel = hardHeld ? 'NOT USED — HARD EXCLUSION' : reference.expected.ui.label;
+    expect(decision).toMatchObject({ code: expectedCode, label: expectedLabel });
+    for (const reason of opposingOriginalCount ? [] : reference.expected.ui.reasonIncludes)
       expect(decision.reason.toLowerCase()).toContain(reason);
     const html = renderCards(displayRows);
-    expect(html).toContain(reference.expected.ui.label);
+    expect(html).toContain(expectedLabel);
     expect(html).toContain(`data-final-decision-code="${expectedCode}"`);
-    if (reference.kind === 'known_good') {
+    if (!hardHeld) {
       expectActiveMatch(row, reference.candidate.title, 125);
       expectUnknownSerial(row);
       expect(offline.model).toHaveBeenCalled();
@@ -284,15 +293,16 @@ describe('actual sports-card eBay Active response to audit and SSR final card (o
     expectUnknownSerial(displayRows[0]);
     expect(offline.model).toHaveBeenCalled();
   });
-  it.each(QUANTITY_CASES)('keeps +50/50+ eligible with $scope $alias > 1', async ({ scope, alias }) => {
+  it.each(QUANTITY_CASES)('hard-holds original $scope $alias > 1 despite +50/50+ centering', async ({ scope, alias }) => {
     const patch = scope === 'root' ? { [alias]: 2 }
       : { itemDetails: { ...POSITIVE_METADATA, [alias]: 2 } };
     const { result, displayRows } = await run([provider(patch)]);
-    expectActiveMatch(displayRows[0], CENTERED_TITLE, 125);
-    expect(offline.model).toHaveBeenCalled();
+    expect(offline.model).not.toHaveBeenCalled();
+    expect(candidateFinalDecision(displayRows[0])).toMatchObject({ code: 'HARD_EXCLUDED', label: 'NOT USED — HARD EXCLUSION' });
+    expect(displayRows[0].visualExecution).toMatchObject({ state: 'not_dispatched', hardExclusion: true });
+    expect(summarizeCurrentMarketPrices(displayRows).count).toBe(0);
     const responseRow = [...result.visualFilter.listings, ...result.visualFilter.contextListings]
       .find((row: Row) => row.title === CENTERED_TITLE);
-    expectUnknownSerial(responseRow);
     // Preserve original count evidence through the compact response DTO.
     expect(scope === 'root' ? responseRow[alias] : responseRow.itemDetails[alias]).toBe(2);
   });
@@ -303,16 +313,17 @@ describe('actual sports-card eBay Active response to audit and SSR final card (o
     expect(displayRows[0].visualDifferences).toEqual(PRESENTATION_DIFFERENCES);
     expect(offline.model).toHaveBeenCalled();
   });
-  it('summarizes both live matches without submitting either asking price as a sale', async () => {
+  it('summarizes only the single-card live match while preserving the opposing-count hold', async () => {
     const { displayRows } = await run([
       provider({ quantity: 2, lotQuantity: 2, itemCount: 2, numberOfItems: 2,
         itemDetails: { ...POSITIVE_METADATA, quantity: 2, lotQuantity: 2, itemCount: 2, numberOfItems: 2 } }),
       presentationProvider(),
     ]);
-    expectActiveMatch(displayRows.find(row => row.title === CENTERED_TITLE)!, CENTERED_TITLE, 125);
-    expectActiveMatch(displayRows.find(row => row.title === PRESENTATION_TITLE)!, PRESENTATION_TITLE, 175);
-    expect(summarizeCurrentMarketPrices(displayRows)).toEqual({ count: 2, low: 125, high: 175, average: 150 });
-    expect(renderCards(displayRows).match(/data-final-decision-code="ACTIVE_MARKET_CONTEXT_MATCH"/g)).toHaveLength(2);
+    const held = displayRows.find((row: Row) => row.title === CENTERED_TITLE)!;
+    expect(candidateFinalDecision(held)).toMatchObject({ code: 'HARD_EXCLUDED', label: 'NOT USED — HARD EXCLUSION' });
+    expectActiveMatch(displayRows.find((row: Row) => row.title === PRESENTATION_TITLE)!, PRESENTATION_TITLE, 175);
+    expect(summarizeCurrentMarketPrices(displayRows)).toEqual({ count: 1, low: 175, high: 175, average: 175 });
+    expect(renderCards(displayRows).match(/data-final-decision-code="ACTIVE_MARKET_CONTEXT_MATCH"/g)).toHaveLength(1);
   });
   it.each(SERIAL_CASES)('hard-blocks genuine $name despite centering, without model dispatch', async ({ patch }) => {
     const { result, displayRows } = await run([provider(patch)]);

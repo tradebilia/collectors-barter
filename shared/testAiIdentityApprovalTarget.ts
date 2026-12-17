@@ -1,3 +1,5 @@
+import { canonicalSportsCardGradingCompany, canonicalSportsCardManufacturer, canonicalSportsCardSetName, canonicalSportsCardPlayer, sportsCardSportsAgree } from './testAiSportsCardMetadata';
+import { compareComparableGrades } from './testAiGradeComparison';
 import { buildTestAiP0Identity } from './testAiP0Evidence';
 import { parseTestAiDetails, resolveTestAiDetailValue } from './testAiCriteria';
 import { canonicalVideoGameGrader } from './videoGameGraderEquivalence';
@@ -247,6 +249,14 @@ export function identityApprovalCandidateFieldsCompatible(target: Readonly<Recor
   if (Object.entries(candidate).some(([key, value]) => {
     const targetValue = target.category === 'movies' && key === 'movieTitle' ? target.title : target[key];
     if (key === 'sealed' && seal.derived) return false;
+    if (target.category === 'sports_cards' && value && targetValue) {
+      if (key === 'grade') return compareComparableGrades(targetValue, value, { category: 'sports_cards', allowBareNumeric: true, grader: canonicalSportsCardGradingCompany(target.certificationCompany || candidate.certificationCompany) ?? undefined }) === 'different';
+      if (key === 'sport') return sportsCardSportsAgree(targetValue, value) === false;
+      const canonical = key === 'certificationCompany' ? canonicalSportsCardGradingCompany
+        : key === 'manufacturer' ? canonicalSportsCardManufacturer : key === 'setName' ? canonicalSportsCardSetName
+        : key === 'player' ? canonicalSportsCardPlayer : null;
+      if (canonical) { const expected = canonical(targetValue), actual = canonical(value); return Boolean(expected && actual && expected !== actual); }
+    }
     return value && targetValue && targetValue !== value && !(hardForm(targetValue) && hardForm(targetValue) === hardForm(value))
       && !(target.category === 'sports_cards' && key === 'year');
   })) return false;

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
+import ts from 'typescript';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
@@ -28,11 +29,50 @@ const TARGET_IMAGE = 'https://example.test/parenthesized-bbce/target-box.jpg';
 const CANDIDATE_IMAGE = 'https://example.test/parenthesized-bbce/candidate-box.jpg';
 const REVIEW_THRESHOLD = 55;
 const FALSE_GRADED_TARGET_HOLD = 'Grading status differs: target is graded, but candidate is ungraded.';
-function actualClientKey(name: string) {
-  const page = readFileSync(new URL('../client/src/pages/TestAI.tsx', import.meta.url), 'utf8');
-  const match = page.match(new RegExp(`const ${name}\\s*=\\s*([\x60'\"])\\s*(.*?)\\1;`));
-  expect(match, `Extract the actual client ${name}, not a fabricated query key`).not.toBeNull();
-  return match![2].replace('${VISUAL_DECISION_CONTRACT_VERSION}', VISUAL_DECISION_CONTRACT_VERSION);
+function actualClientKey(name: string): string {
+  const page = ts.createSourceFile('TestAI.tsx', readFileSync(new URL('../client/src/pages/TestAI.tsx', import.meta.url), 'utf8'),
+    ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const contracts = ts.createSourceFile('testAiVisualDecision.ts', readFileSync(new URL('../shared/testAiVisualDecision.ts', import.meta.url), 'utf8'),
+    ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const resolve = (ast: ts.SourceFile, binding: string, seen = new Set<string>()): string => {
+    const key = `${ast.fileName}:${binding}`;
+    if (seen.has(key)) throw new Error(`Circular cache version binding: ${key}`);
+    const next = new Set(seen).add(key);
+    let initializer: ts.Expression | undefined;
+    let imported: string | undefined;
+    const visit = (node: ts.Node) => {
+      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === binding) {
+        if (initializer) throw new Error(`Ambiguous cache version binding: ${key}`);
+        initializer = node.initializer;
+      }
+      if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)
+        && node.importClause?.namedBindings && ts.isNamedImports(node.importClause.namedBindings)) {
+        const specifier = node.importClause.namedBindings.elements.find(element => element.name.text === binding);
+        if (specifier) {
+          expect(node.moduleSpecifier.text).toBe('@shared/testAiVisualDecision');
+          imported = specifier.propertyName?.text ?? specifier.name.text;
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(ast);
+    if (imported) {
+      if (initializer || ast === contracts) throw new Error(`Invalid imported cache binding: ${key}`);
+      return resolve(contracts, imported, next);
+    }
+    const evaluate = (expression: ts.Expression): string => {
+      if (ts.isStringLiteral(expression) || ts.isNoSubstitutionTemplateLiteral(expression)) return expression.text;
+      if (ts.isIdentifier(expression)) return resolve(ast, expression.text, next);
+      if (ts.isTemplateExpression(expression)) return expression.head.text + expression.templateSpans.map(span =>
+        evaluate(span.expression) + span.literal.text).join('');
+      throw new Error(`Unsupported actual cache expression: ${expression.getText(ast)}`);
+    };
+    if (!initializer) throw new Error(`Missing actual cache version binding: ${key}`);
+    return evaluate(initializer);
+  };
+  const value = resolve(page, name);
+  expect(value).not.toBe('');
+  return value;
 }
 const TARGET_DETAILS = {
   isGraded: 'Unknown', authenticationCompany: 'BBCE', productFormat: 'Box', productType: 'Wax',
@@ -240,11 +280,11 @@ afterEach(() => {
 });
 
 describe('exact USD 143.95 eBay Active parenthesized BBCE Wax box through route, JSON, ledger, audit and SSR', () => {
-  it('uses actual repaired eBay bbce-box-v6 and Sold ba7 cache keys within unchanged 80-character contracts', () => {
+  it('uses actual sports-audit eBay bbce-box-v7 and Sold ba8 cache keys within unchanged 80-character contracts', () => {
     const ebay = actualClientKey('EBAY_VISUAL_REVIEW_VERSION');
     const sold = actualClientKey('SOLD_COMPS_VISUAL_REVIEW_VERSION');
-    expect.soft(ebay).toMatch(/bbce-box-v6$/);
-    expect.soft(sold).toMatch(/ba7$/);
+    expect.soft(ebay).toBe('ebay-visual-final-v7-sports-audit-sports-season-v4-bbce-box-v7');
+    expect.soft(sold).toBe('sold-comps-visual-final-v7-sports-audit-sports-season-v4-ba8');
     expect(ebay.length).toBeLessThanOrEqual(80);
     expect(sold.length).toBeLessThanOrEqual(80);
   });

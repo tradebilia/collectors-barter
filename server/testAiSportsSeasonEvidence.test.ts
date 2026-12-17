@@ -17,6 +17,11 @@ function candidate(season = '1986-87', sport = 'Ice Hockey'): Row {
       { name: 'Manufacturer', value: 'Topps' },
     ] } };
 }
+function cleanSeasonCandidate(season = '1986-87', sport = 'Ice Hockey'): Row {
+  const raw = candidate(season, sport);
+  raw.normalizedStructuredMetadata.localizedAspects[2].value = 'O-Pee-Chee';
+  return raw;
+}
 const scoreFor = (type: string) => type === 'single_card' ? sportsCardSingleVisualScore
   : type === 'set' ? sportsCardSetVisualScore : sportsCardUnopenedVisualScore;
 
@@ -38,7 +43,7 @@ describe('Sports Card title-only adjacent-season evidence contract', () => {
     expect(raw).toEqual(original);
   });
   it.each(['1986-87', '1986/87', '1986–87', '1986—87', '1986 to 87', '1986-1987', '1986/1987'])('accepts the adjacent season %s when no Year aspect exists', season => {
-    const metadata = target(), raw = candidate(season);
+    const metadata = target(), raw = cleanSeasonCandidate(season);
     expect(findMaterialMetadataConflicts(metadata, raw)).toEqual([]);
     expect(buildDeclaredIdentityReviews([raw], metadata)).toEqual([]);
     expect(buildMetadataFieldComparisons(metadata, raw).find(row => row.fieldKey === 'year')).toMatchObject({
@@ -51,7 +56,7 @@ describe('Sports Card title-only adjacent-season evidence contract', () => {
   it.each(['year', 'releaseYear', 'issueYear'])('uses the same season rule for target year alias %s', alias => {
     const metadata = buildVisualTargetMetadata({ title: '1987 O-Pee-Chee Hockey box', category: 'sports_cards', itemType: 'unopened_product',
       fullItemDetails: { [alias]: '1987', sport: 'Hockey', authentication: 'Yes', authenticationCompany: 'BBCE' } });
-    const raw = candidate();
+    const raw = cleanSeasonCandidate();
     expect(findMaterialMetadataConflicts(metadata, raw)).toEqual([]);
     expect(buildDeclaredIdentityReviews([raw], metadata)).toEqual([]);
     expect(sportsCardUnopenedVisualScore(raw, metadata).awards).toEqual(expect.arrayContaining([
@@ -59,7 +64,7 @@ describe('Sports Card title-only adjacent-season evidence contract', () => {
     ]));
   });
   it.each(['single_card', 'set', 'unopened_product'])('preserves the season title witness when a %s original reports only the first endpoint', type => {
-    const metadata = target(type), raw: Row = { ...candidate(), year: '1986' };
+    const metadata = target(type), raw: Row = { ...cleanSeasonCandidate(), year: '1986' };
     const score = scoreFor(type)(raw, metadata);
     const points = type === 'unopened_product' ? 10 : 15;
     expect(score.awards.filter(award => award.field === 'year')).toEqual([
@@ -72,7 +77,7 @@ describe('Sports Card title-only adjacent-season evidence contract', () => {
         rankingContribution: { titleDerived: true, sources: ['title'], awardedPoints: points } });
   });
   it.each(['Hockey', 'Ice Hockey', 'NHL', 'Basketball', 'NBA'])('uses the same narrow %s sport equivalence for title-only season evidence', sport => {
-    const metadata = target('unopened_product', sport), raw = candidate('1986-87', sport);
+    const metadata = target('unopened_product', sport), raw = cleanSeasonCandidate('1986-87', sport);
     expect(findMaterialMetadataConflicts(metadata, raw)).toEqual([]);
     expect(buildMetadataFieldComparisons(metadata, raw).find(row => row.fieldKey === 'year')).toMatchObject({
       status: 'soft_difference', titleDerivedStatus: 'soft_difference',
@@ -81,9 +86,16 @@ describe('Sports Card title-only adjacent-season evidence contract', () => {
   it('uses the Hockey target title and provider sport when the target sport field is absent', () => {
     const metadata = buildVisualTargetMetadata({ title: '1987 O-Pee-Chee Hockey box', category: 'sports_cards', itemType: 'unopened_product',
       fullItemDetails: { year: '1987', manufacturer: 'O-Pee-Chee', productFormat: 'Box' } });
-    const raw = candidate();
-    expect(findMaterialMetadataConflicts(metadata, raw)).toEqual([]);
+    const raw = cleanSeasonCandidate();
+    expect(findMaterialMetadataConflicts(metadata, raw)).toEqual([
+      expect.objectContaining({ field: 'authenticationCompany', candidateValue: 'BBCE' }),
+    ]);
     expect(buildMetadataFieldComparisons(metadata, raw).find(row => row.fieldKey === 'year')).toMatchObject({
+      status: 'soft_difference', titleDerivedStatus: 'soft_difference',
+    });
+    const withoutAuthentication = { ...raw, title: raw.title.replace('BBCE Sealed ', '') };
+    expect(findMaterialMetadataConflicts(metadata, withoutAuthentication)).toEqual([]);
+    expect(buildMetadataFieldComparisons(metadata, withoutAuthentication).find(row => row.fieldKey === 'year')).toMatchObject({
       status: 'soft_difference', titleDerivedStatus: 'soft_difference',
     });
   });

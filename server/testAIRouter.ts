@@ -1,3 +1,8 @@
+import { collectOriginalMetadataObservations } from '../shared/testAiMetadataValues';
+import { assessSportsCardOfferedProduct } from '../shared/testAiSportsCardOfferedProduct';
+import { assessSportsCardNumber, parseSportsCardNumberFromTitle } from '../shared/testAiSportsCardTitleEvidence';
+import { canonicalSportsCardGradingCompany, sportsCardSportsAgree, assessSportsCardMetadataField } from '../shared/testAiSportsCardMetadata';
+import { parseSportsCardGradeFromTitle, assessSportsCardGrade } from '../shared/testAiGradeComparison';
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { createHash, randomUUID } from 'node:crypto';
@@ -34,7 +39,7 @@ import { excludeRetiredTestAiIdentityGate } from '../shared/testAiRetiredSources
 import { deterministicTradeComparison, getHistoricMarketContextSales, marketProfileForPrompt, scoreComparable, signedComparableFormConflicts, type ComparableIdentityGate, type ComparableTarget, type MarketSale } from './testAiComparableEngine';
 import { buildAnalysisSnapshot, buildCashAwareTradeTerms } from './testAiAnalysisSnapshot';
 import { normalizeAnalysisMarketSale, normalizeAnalysisMarketSales } from './testAiMarketEvidence';
-import { attachCanonicalProvenance as attachCanonicalSourceProvenance, createServerFinalIdentityApproval, deriveServerOwnedRowReference, sealCanonicalObservation } from './testAiCanonicalObservation';
+import { attachCanonicalProvenance as attachCanonicalSourceProvenance, createServerFinalIdentityApproval, deriveServerOwnedRowReference, sealCanonicalObservation, verifyCanonicalObservation } from './testAiCanonicalObservation';
 import { auditItemValuation, itemAuditTargetSchema } from './testAiItemAudit';
 import { prepareSourceTransactionIdentity } from './testAiEconomicIntegrity';
 import { mapNamedSourceEconomics, mapNamedSourcePartitions } from './testAiSourceEconomics';
@@ -422,6 +427,10 @@ export function extractGradeFromQuery(query: string): ExtractedGrade | null {
 }
 
 export function extractGradeFromTitle(title: string, sourceCategory?: string): ExtractedGrade | null {
+  if (String(sourceCategory ?? '').toLowerCase().replace(/[^a-z0-9]/g, '') === 'sportscards') {
+    const grade = parseSportsCardGradeFromTitle(title);
+    return typeof grade === 'string' && /^\d+(?:\.\d+)?$/.test(grade) ? Number(grade) : grade;
+  }
   title = stampCertificateMetadataText(title, sourceCategory ?? '');
   if (hasExcludedSourceTitleGradeClaim(title)) return null;
   const pattern = new RegExp(`\\b(${gradeProviderPattern})(?=\\b|\\d)\\s*[:=-]?\\s*(?:graded?\\s*)?\\(?\\s*((?:[QC]\\s*)?${TITLE_GRADE_OBSERVATION_PATTERN})(?![\\d.+])`, 'gi');
@@ -559,7 +568,7 @@ function hasPositiveTitleGradedEvidence(title: string, bbceBoxAuthentication = f
   });
 }
 
-type EbayTargetGradingContext = { category?: string; itemType?: string; productFormat?: unknown; title?: string };
+type EbayTargetGradingContext = { category?: string; itemType?: string; productFormat?: unknown; title?: string; state?: 'raw' | 'graded' | 'unknown' | 'conflicted' };
 
 /**
  * Raw/ungraded targets must not display listings that explicitly identify a
@@ -572,12 +581,21 @@ export function filterListingsByTargetGradingState(
   context: EbayTargetGradingContext = {},
 ): any[] {
   if (targetIsGraded) return summaries;
+  const sports = context.category === 'sports_cards';
+  // An explicit typed Unknown target is not the legacy two-argument raw Boolean.
+  if (sports && context.state === 'unknown') return summaries;
+  if (sports && context.state === 'conflicted') return summaries;
+  if (sports && isSportsCardSetItemType(context.itemType)) return summaries.filter(item => {
+    const state = determineExplicitGradingState(item, { category: context.category, title: item.title, itemType: readMetadataValue(item, ['itemType']) }).state;
+    return state !== 'graded' && state !== 'conflicted';
+  });
   const boxTarget = isSportsCardBoxProduct(context.category, context.itemType, context.productFormat, context.title);
   if (!boxTarget) return summaries.filter((item: any) => !hasPositiveTitleGradedEvidence(String(item?.title ?? '')));
   return summaries.filter((item: any) => {
     const title = String(item?.title ?? '');
     const details = extractCandidateStructuredMetadata(item);
-    const itemType = readMetadataValue(details, ['itemType']) || context.itemType;
+    const offered = assessSportsCardOfferedProduct({ title, raw: item, category: context.category });
+    const itemType = readMetadataValue(details, ['itemType']) || (offered.form === 'unopened_product' ? 'unopened_product' : undefined);
     const productFormat = sportsCardBoxGradingFormat(readMetadataValue(item, ['productFormat', 'format']) || readMetadataValue(details, ['productFormat', 'format']), title);
     const boxCandidate = boxTarget && isSportsCardBoxProduct(context.category, itemType, productFormat, title);
     if (!boxCandidate) return !hasPositiveTitleGradedEvidence(title);
@@ -1033,7 +1051,8 @@ function sealMercariFinalVisualListing(row: any, original: AdditionalSoldCompsLi
     || report.fields.originMarketplace?.present && report.fields.originMarketplace.value !== 'mercari';
   const originalMetadata = original.rawMetadata ?? original.providerMetadata ?? {};
   const originalForm = mercariSafeScalarText(originalMetadata.saleForm ?? row.saleForm);
-  const originalLotConflict = /\b(?:components?|accessory[- ]only|manual[- ]only|box[- ]only)\b/i.test(originalForm)
+  const originalSportsOffer = context.effectiveTarget.category === 'sports_cards' ? assessSportsCardOfferedProduct({ title: original.title, description: (original as any).description, raw: original, category: 'sports_cards' }) : null;
+  const originalLotConflict = originalSportsOffer ? originalSportsOffer.multiItem || originalSportsOffer.conflicted || originalSportsOffer.packagingOnly || originalSportsOffer.selector : /\b(?:components?|accessory[- ]only|manual[- ]only|box[- ]only)\b/i.test(originalForm)
     || !isCoinSetTarget(context.effectiveTarget.category, context.effectiveTarget.itemType)
       && (mercariSafeNumber(originalMetadata.lotQuantity ?? row.lotQuantity) > 1 || /\b(?:lot|bundle)\b/i.test(originalForm));
   if (originalLotConflict) return blocked(['MERCARI_TRANSACTION_LOT_CONFLICT: this transaction is an explicit lot, bundle or partial product, not one comparable item.']);
@@ -1108,7 +1127,7 @@ function sealMercariFinalVisualListing(row: any, original: AdditionalSoldCompsLi
   const setTransactionFacts = isCoinSetTarget(target.category, target.itemType) ? {
     lotQuantity: Number.isSafeInteger(originalSetQuantity) && originalSetQuantity > 0 ? originalSetQuantity : null,
     saleForm: mercariSafeScalarText(originalMetadata.saleForm) || null,
-  } : {};
+  } : originalSportsOffer ? { lotQuantity: originalSportsOffer.transactionQuantity, saleForm: originalSportsOffer.form === 'unknown' ? null : originalSportsOffer.form } : {};
   const sale = prepareSourceTransactionIdentity({ ...row, ...setTransactionFacts, price, currency, date: null, endedAt: null,
     soldAt: null, saleDate: null, soldDate: null, recency: 'undated' as const,
     saleDatePolicy: 'mercari_undated_sold_v1' as const,
@@ -1463,6 +1482,10 @@ export function filterListingsByGrade(summaries: any[], targetGrade: ExtractedGr
   if (!targetGrade) return summaries; // If no grade in query, return all
 
   return summaries.filter((item: any) => {
+    if (category === 'sports_cards') {
+      const grade = assessSportsCardGrade(item).comparable;
+      return !grade || compareComparableGrades(String(targetGrade), grade, { allowBareNumeric: true, category }) !== 'different';
+    }
     const itemGrade = extractGradeFromTitle(item.title, category);
     // An unparsed/omitted grade is evidence uncertainty, not proof of a wrong
     // grade. The Sold-Comps pipeline marks it warning/review so it cannot
@@ -1646,18 +1669,27 @@ function structuredListingNumber(value: unknown, depth = 0): string | null {
 }
 
 // Filter listings to match the expected issue number (comics) or card number (sports cards)
-export function filterListingsByNumber(summaries: any[], targetNumber: string | null, options?: { allowMissingNumber?: boolean }): any[] {
+export function filterListingsByNumber(summaries: any[], targetNumber: string | null, options?: { allowMissingNumber?: boolean; category?: string }): any[] {
   if (!targetNumber) return summaries;
   return summaries.filter((item: any) => {
     // Prefer an explicit provider field over title parsing. This keeps a
     // structured Issue Number=300 from being rejected because the title uses
     // a marketplace format the title parser does not recognize.
-    const itemNumber = structuredListingNumber(item) ?? extractIssueFromTitle(String(item.title ?? ''));
+    const sportsNumber = options?.category === 'sports_cards' ? assessSportsCardNumber(item) : null;
+    if (sportsNumber?.state === 'conflicted') return false;
+    const itemNumber = sportsNumber ? sportsNumber.number : structuredListingNumber(item) ?? extractIssueFromTitle(String(item.title ?? ''));
     // Sports-card listings often omit the card number even when the title,
     // player, certification, and grade identify the correct card. Do not
     // discard those listings; only reject an explicit conflicting number.
     if (!itemNumber) return options?.allowMissingNumber !== false;
     return itemNumber === targetNumber;
+  });
+}
+
+export function filterSportsCardListingsBySport(summaries: any[], targetSport: unknown): any[] {
+  return summaries.filter(item => {
+    return assessSportsCardMetadataField({ field: 'sport', target: { sport: targetSport }, candidate: item,
+      candidateTitle: String(item.title ?? ''), category: 'sports_cards' }).status !== 'different';
   });
 }
 
@@ -1755,6 +1787,15 @@ export function hasExplicitSoldCompLot(title: string): boolean {
 function targetRequiresGradedEvidence(context: { targetGrade: ExtractedGrade | null; certificationCompany: string; category?: string; targetMetadata?: string }): boolean {
   if (context.targetMetadata && hasExplicitlyUngradedTarget(context.targetMetadata)) return false;
   if (String(context.category ?? '').toLowerCase().replace(/[\s-]+/g, '_') === 'disney_pins') return false;
+  if (context.category === 'sports_cards' && context.targetMetadata) {
+    const detailMatch = context.targetMetadata.match(/(?:fullItemDetails|itemDetails)=([\s\S]*)/);
+    let details = {};
+    try { details = detailMatch ? JSON.parse(detailMatch[1]) : {}; } catch { /* Unknown stays unknown. */ }
+    const itemType = context.targetMetadata.match(/(?:^|;)\s*itemType=([^;]*)/)?.[1]?.trim();
+    const title = context.targetMetadata.match(/(?:^|;)\s*title=([^;]*)/)?.[1]?.trim();
+    const state = determineExplicitGradingState({ grade: context.targetGrade, certificationCompany: context.certificationCompany, fullItemDetails: details }, { category: context.category, title, itemType, productFormat: readMetadataValue(details, ['productFormat', 'format']) });
+    return state.state === 'graded';
+  }
   const certificationCompany = normalizeCertificationCompany(context.certificationCompany);
   return Boolean(context.targetGrade)
     || Boolean(certificationCompany && !/^(?:UNKNOWN|OTHER|N\/A|NA|NONE)$/i.test(certificationCompany));
@@ -1796,23 +1837,18 @@ export function annotateSoldComparableCandidate(
 ) {
   const title = String(item?.title ?? '');
   const reasons: string[] = [];
-  if (isSportsCardSerialOrParallelNotation(title, context.targetMetadata ?? '')
-    && !isExplicitMultiItemListing(item, context.targetMetadata ?? '')) {
-    // This is the effective transaction unit, not a rewrite of provider data.
-    // rawMetadata retains the original aliases. Carry one card through both
-    // post-visual security checks and the final signed source-facts boundary.
-    item = { ...item, lotQuantity: 1 };
-  }
-  const targetProvider = normalizeCertificationCompany(context.certificationCompany);
-  const observedProvider = positiveCertificationProviders(title)[0] ?? null;
+  const offer = context.category === 'sports_cards' ? assessSportsCardOfferedProduct({ title, description: item?.description, raw: item, category: context.category }) : null;
+  if (offer) item = { ...item, lotQuantity: offer.transactionQuantity, saleForm: item?.saleForm ?? (offer.form === 'unknown' ? null : offer.form) };
+  const targetProvider = context.category === 'sports_cards' ? canonicalSportsCardGradingCompany(context.certificationCompany) : normalizeCertificationCompany(context.certificationCompany);
+  const observedProvider = context.category === 'sports_cards' ? canonicalSportsCardGradingCompany(readMetadataValue(extractCandidateStructuredMetadata(item), ['gradingCompany', 'certificationCompany', 'grader']) || assessSportsCardGrade(item).observations.find(observation => observation.subject === 'card')?.grader) : positiveCertificationProviders(title)[0] ?? null;
   const isStamp = String(context.category).toLowerCase() === 'stamps';
   // Stamp certificates commonly put the numeric grade before the grader:
   // “XF 90 Grade PSE Cert”. Do not mistake a catalog/price/serial for a grade.
   const stampGrade = isStamp ? parseSourceGradeFromTitle(title, { category: 'stamps' }) : null;
   const observedGrade = isStamp
     ? stampGrade && !stampGrade.comparable.qualifierUncertain ? Number(stampGrade.comparable.numeric) : null
-    : extractGradeFromTitle(title);
-  const lotQuantity = extractSoldCompLotQuantity(title, context.targetMetadata ?? '');
+    : extractGradeFromTitle(title, context.category);
+  const lotQuantity = offer ? offer.transactionQuantity : extractSoldCompLotQuantity(title, context.targetMetadata ?? '');
   // The shared visual filter attaches a review directly to the original
   // provider record before declared-conflict rows are hidden. That carried
   // record is therefore authoritative here. A positional review passed by a
@@ -1852,7 +1888,7 @@ export function annotateSoldComparableCandidate(
       : 'candidate is a multi-item lot or bundle; total lot price is not directly comparable to one target item and is retained as context only');
   }
 
-  if (context.category === 'sports_cards' && isSportsCardSetItemType(context.targetItemType) && hasSingleSportsCardForm(title)) {
+  if (context.category === 'sports_cards' && isSportsCardSetItemType(context.targetItemType) && offer?.form === 'single_card') {
     reasons.push('candidate is an individual graded card, but the target is a sports-card set');
   }
 
@@ -1869,7 +1905,7 @@ export function annotateSoldComparableCandidate(
     && !hasConfirmedGradedVisualEvidence(reviewEvidenceItem)) {
     reasons.push('graded visual confirmation is incomplete or contradictory; a matching title cannot replace the deciding image evidence');
   }
-  if (context.targetNumber && !extractIssueFromTitle(title)) reasons.push('catalog, card, or issue number is not stated in the marketplace title');
+  if (context.targetNumber && !(context.category === 'sports_cards' ? parseSportsCardNumberFromTitle(title) : extractIssueFromTitle(title))) reasons.push('catalog, card, or issue number is not stated in the marketplace title');
   const surname = playerSurname(context.targetPlayer);
   if (context.category === 'sports_cards' && surname && !new RegExp(`\\b${surname.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(title)) {
     reasons.push('player surname is not stated in the marketplace title');
@@ -2200,6 +2236,13 @@ export function sealSandboxEvidence<T extends MarketSale>(
   options?: Parameters<typeof attachCanonicalSourceProvenance>[2],
 ) {
   return sales.map((original) => {
+    // A privately issued approval already carries the exact signed source facts.
+    // Re-wrapping it would strip approval and refresh acquisition time. Preserve
+    // only a verifiable token; this helper cannot mint browser metadata approval.
+    if (original.provenanceToken && original.identityApproval) {
+      const verification = verifyCanonicalObservation(original, { now: new Date(), signingKey: options?.signingKey });
+      if (verification.verified && verification.sale.identityApproval && verification.sale.sourceId === adapterId) return original;
+    }
     const prepared = prepareSourceTransactionIdentity(original);
     const sealed = attachCanonicalSourceProvenance(adapterId, [prepared], options)[0]!;
     // Original URL/ID stay diagnostic only. The token carries sanitized identity
@@ -2820,7 +2863,7 @@ export const testAIRouter = router({
         // differently, so one broad query can miss valid fixed-price listings.
         // Fetch the exact tier first, then add relaxed tiers only until the
         // cumulative deterministic eligible-match target is reached.
-        const targetGrade = extractGradeFromQuery(query);
+        const targetGrade = input.category === 'sports_cards' ? extractGradeFromTitle(query, input.category) : extractGradeFromQuery(query);
         const searchQueries = input.category === 'sports_cards'
           ? buildSportsCardTestAiQueries(details, input.title, cert, grade ? String(grade) : '', input.itemType || '')
           : buildSoldCompsQueryCandidates(query, {
@@ -2841,10 +2884,10 @@ export const testAIRouter = router({
         const playerName = input.category === 'sports_cards' ? (resolveTestAiDetailValue(details, 'player') || null) : null;
         const targetSport = input.category === 'sports_cards' ? resolveTestAiDetailValue(details, 'sport') : '';
         const gradingContext = { category: input.category, itemType: input.itemType, productFormat: readMetadataValue(details, ['productFormat', 'format']), title: input.title };
-        const targetBoxGrading = isSportsCardBoxProduct(input.category, input.itemType, gradingContext.productFormat, input.title)
+        const targetOriginalGrading = input.category === 'sports_cards'
           ? determineExplicitGradingState({ fullItemDetails: details, grade: input.grade, certificationCompany: cert }, gradingContext)
           : null;
-        const targetIsGraded = targetBoxGrading ? targetBoxGrading.state === 'graded' || targetBoxGrading.state === 'conflicted' : Boolean(
+        const targetIsGraded = targetOriginalGrading ? targetOriginalGrading.state === 'graded' || targetOriginalGrading.state === 'conflicted' : Boolean(
           (cert && !/^(?:raw|ungraded|none|n\/a)$/i.test(cert.trim())) || grade,
         );
         const filterEbayCandidates = (summaries: any[]) => {
@@ -2856,10 +2899,11 @@ export const testAIRouter = router({
             ? byYear
             : filterListingsByNumber(byYear, targetNumber, {
               allowMissingNumber: input.category === 'sports_cards' || input.category === 'comics',
+              category: input.category,
             });
           const byPlayer = filterListingsByPlayer(byNumber, playerName);
-          const bySport = filterTestAiListingsBySport(byPlayer, targetSport);
-          const byTargetGradingState = filterListingsByTargetGradingState(bySport, targetIsGraded, gradingContext);
+          const bySport = input.category === 'sports_cards' ? filterSportsCardListingsBySport(byPlayer, targetSport) : filterTestAiListingsBySport(byPlayer, targetSport);
+          const byTargetGradingState = filterListingsByTargetGradingState(bySport, targetIsGraded, { ...gradingContext, state: targetOriginalGrading?.state });
           const filteredSummaries = filterListingsByGrade(byTargetGradingState, targetGrade, input.category, cert)
             .sort((a: any, b: any) => Number(a.__tradebiliaQueryTier ?? 0) - Number(b.__tradebiliaQueryTier ?? 0));
           return { byYear, byNumber, byPlayer, bySport, byTargetGradingState, filteredSummaries };
@@ -3405,6 +3449,7 @@ export const testAIRouter = router({
       itemType: z.string().nullish(),
       imageUrl: z.string().url().optional(),
       visualProvider: z.enum(['manus_forge', 'openai']).optional(),
+      visualReviewVersion: z.string().max(80).optional(),
     }))
     .query(async ({ ctx, input }) => {
       if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
@@ -3462,6 +3507,7 @@ export const testAIRouter = router({
       itemType: z.string().nullish(),
       imageUrl: z.string().url().optional(),
       visualProvider: z.enum(['manus_forge', 'openai']).optional(),
+      visualReviewVersion: z.string().max(80).optional(),
       displayProtocolVersion: z.literal('cardsight-provider-dedupe-v2').optional(),
     }))
     .query(async ({ ctx, input }) => {
@@ -4090,7 +4136,7 @@ export const testAIRouter = router({
         // Use a small, bounded query set: one targeted query plus broader
         // identity queries. The provider can return only one result for an
         // overly specific title, so do not treat that first page as complete.
-        const targetGrade = extractGradeFromQuery(query);
+        const targetGrade = input.category === 'sports_cards' ? extractGradeFromTitle(query, input.category) : extractGradeFromQuery(query);
         const queryCandidates = isComicsOriginalArt(input.itemType)
           ? buildComicsOriginalArtQueries(input.itemDetails, input.title)
           : buildSoldCompsQueryCandidates(query, {
@@ -4240,12 +4286,13 @@ export const testAIRouter = router({
           ? byYear
           : filterListingsByNumber(byYear, targetNumber, {
             allowMissingNumber: input.category === 'sports_cards' || input.category === 'comics',
+              category: input.category,
           });
         // For sports cards: also filter by player name
         const playerName = input.category === 'sports_cards' ? (resolveTestAiDetailValue(details, 'player') || null) : null;
         const byPlayer = filterListingsByPlayer(byNumber, playerName);
         const targetSport = input.category === 'sports_cards' ? resolveTestAiDetailValue(details, 'sport') : '';
-        const bySport = filterTestAiListingsBySport(byPlayer, targetSport);
+        const bySport = input.category === 'sports_cards' ? filterSportsCardListingsBySport(byPlayer, targetSport) : filterTestAiListingsBySport(byPlayer, targetSport);
         const byCertification = filterListingsByCertificationCompany(bySport, cert || null, input.category);
         const filtered = filterListingsByGrade(byCertification, targetGrade, input.category);
         console.log(`[Sold-Comps] After sport filter: ${bySport.length} results (target: ${targetSport || 'none'})`);
@@ -4612,7 +4659,7 @@ export const testAIRouter = router({
         const canonicalListings = sealSoldCompsFinalVisualListings(annotatedListings.map((item: any) => ({
           ...item,
           price: Number(item.soldPrice ?? item.price),
-          currency: item.soldCurrency ?? item.currency ?? null,
+          currency: item.rawMetadata && Object.prototype.hasOwnProperty.call(item.rawMetadata, 'soldCurrency') ? item.rawMetadata.soldCurrency : item.soldCurrency ?? item.currency ?? null,
           date: item.endedAt ?? null,
           // Preserve the original scalar type for the existing financial
           // identity check; display normalization must not launder invalid IDs.
@@ -4627,8 +4674,11 @@ export const testAIRouter = router({
           saleStatus: 'completed' as const,
           completedStatusBasis: 'Sold-Comps completed-sale endpoint',
           priceBasis: 'sold' as const,
-          saleForm: item.saleForm ?? null,
-          lotQuantity: item.lotQuantity ?? extractMarketplaceLotQuantity(item.title, soldCompsTargetMetadata) ?? null,
+          ...(() => {
+            const offer = input.category === 'sports_cards' ? assessSportsCardOfferedProduct({ title: item.title, description: item.description, raw: item, category: input.category }) : null;
+            return { saleForm: item.saleForm ?? (offer && offer.form !== 'unknown' ? offer.form : null),
+              lotQuantity: offer ? offer.transactionQuantity : item.lotQuantity ?? extractMarketplaceLotQuantity(item.title, soldCompsTargetMetadata) ?? null };
+          })(),
         })), {
           // Review and approval must use the exact same canonical target.
           reviewedTarget: approvalTarget,

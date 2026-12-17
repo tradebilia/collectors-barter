@@ -166,8 +166,11 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
     : autographNoVisual || mercariSourceIdentityMissing ? 'not_required'
     : sourceId === 'mercari_sold_comps' || trustedInput.visualRequirement === 'required' ? 'required' : 'not_required';
   const requiresFinalVisual = !originalArtNoVisual && (visualRequirement === 'required' || /^not_required_/.test(String(trustedInput.visualRequirement ?? '')));
+  // Source-route targets can carry the actual reviewed image as imageUrl.
+  // An explicit binding always wins; verification still checks its fingerprint.
+  const targetImageReference = options?.target?.approvalTargetImageReference ?? options?.target?.imageUrl;
   const identityApproval = verification.verified && options?.target
-    ? getVerifiedIdentityApproval(trustedInput, options.target, options.target.approvalTargetImageReference)
+    ? getVerifiedIdentityApproval(trustedInput, options.target, targetImageReference)
     : null;
   const hakesVisualApproval = verification.verified && sourceId === 'hakes'
     && trustedInput.evidenceDisposition === 'valuation_eligible'
@@ -176,7 +179,7 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
     && (trustedInput.visualExecution as { state?: string } | undefined)?.state === 'completed';
   const finalVisualApproval = Boolean(identityApproval || hakesVisualApproval);
   const mercariUndated = Boolean(identityApproval && options?.target
-    && hasVerifiedMercariUndatedSale(trustedInput, options.target, options.target.approvalTargetImageReference));
+    && hasVerifiedMercariUndatedSale(trustedInput, options.target, targetImageReference));
   const mercariAutographUndated = Boolean(autographNoVisual && verification.verified
     && trustedInput.saleDatePolicy === 'mercari_undated_sold_v1'
     && trustedInput.date === null && trustedInput.saleStatus === 'completed'

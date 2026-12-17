@@ -6850,13 +6850,23 @@ describe("Stage 1 safe visual confirmation", () => {
     });
     const conflicts = findMaterialMetadataConflicts(target, candidate);
     expect(conflicts.some(conflict => conflict.field === 'year')).toBe(false);
-    expect(conflicts).toEqual([expect.objectContaining({ field: 'authenticationCompany', candidateValue: 'BBCE' })]);
+    expect(conflicts).toEqual(expect.arrayContaining([
+      expect.objectContaining({ field: 'manufacturer', candidateValue: 'normalizedStructuredMetadata.localizedAspects[2].value=Topps' }),
+      expect.objectContaining({ field: 'authenticationCompany', candidateValue: 'BBCE' }),
+    ]));
     expect(buildDeclaredIdentityReviews([candidate], target)).not.toEqual([]);
-    // The season exception remains intact when there is no independent BBCE claim.
+    // Removing BBCE does not erase the independent original Topps manufacturer.
     const plainTitle = candidate.title.replace('BBCE Sealed ', '');
     const plain = { ...candidate, title: plainTitle, normalizedListingTitle: plainTitle };
-    expect(findMaterialMetadataConflicts(target, plain)).toEqual([]);
-    expect(buildDeclaredIdentityReviews([plain], target)).toEqual([]);
+    expect(findMaterialMetadataConflicts(target, plain)).toEqual([
+      expect.objectContaining({ field: 'manufacturer', candidateValue: 'normalizedStructuredMetadata.localizedAspects[2].value=Topps' }),
+    ]);
+    expect(buildDeclaredIdentityReviews([plain], target)).not.toEqual([]);
+    const aligned = { ...plain, normalizedStructuredMetadata: { localizedAspects:
+      plain.normalizedStructuredMetadata.localizedAspects.map(aspect => aspect.name === 'Manufacturer'
+        ? { ...aspect, value: 'O-Pee-Chee' } : aspect) } };
+    expect(findMaterialMetadataConflicts(target, aligned)).toEqual([]);
+    expect(buildDeclaredIdentityReviews([aligned], target)).toEqual([]);
     const nonAdjacentTitle = '1985-86 O-Pee-Chee Hockey BBCE Sealed Wax Box Unopened';
     const nonAdjacent = { ...candidate, title: nonAdjacentTitle, normalizedListingTitle: nonAdjacentTitle };
     expect(findMaterialMetadataConflicts(target, nonAdjacent).some(conflict => conflict.field === 'year')).toBe(true);

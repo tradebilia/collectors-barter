@@ -253,10 +253,10 @@ describe('actual sold McGwire sports-card route through final signed valuation (
     expect(row.approvalFailure).toBeUndefined();
     expect(row.evidenceDisposition).toBe('valuation_eligible');
   });
-  it.each(QUANTITY_CASES)('uses one priced card while preserving $scope $alias > 1 raw evidence', async ({ scope, alias }) => {
+  it.each(QUANTITY_CASES)('hard-holds original $scope $alias > 1 while preserving raw evidence', async ({ scope, alias }) => {
     const patch = scope === 'root' ? { [alias]: 2 } : { itemDetails: { ...METADATA, [alias]: 2 } };
-    const { row } = await assertSoldAdmission(patch);
-    expect(row.lotQuantity).toBe(1);
+    const { row } = await assertHardExclusion(patch);
+    expect(row.lotQuantity).not.toBe(1);
     expect(scope === 'root' ? row.rawMetadata[alias] : row.rawMetadata.itemDetails[alias]).toBe(2);
     expect(scope === 'root' ? row.providerMetadata[alias] : row.providerMetadata.itemDetails[alias]).toBe(2);
     expectUnknownSerial(row);

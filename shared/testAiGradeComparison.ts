@@ -1,7 +1,7 @@
-import { meaningfulMetadataText, readMetadataValue, STRUCTURED_GRADE_ALIASES } from './testAiMetadataValues';
+import { collectOriginalMetadataObservations, meaningfulMetadataText, readMetadataValue, STRUCTURED_GRADE_ALIASES } from './testAiMetadataValues';
 import { stampCertificateMetadataFieldText, stampCertificateMetadataText } from './testAiStampCertificateDate';
 
-export type ComparableGradeOptions = { allowBareNumeric?: boolean; category?: string };
+export type ComparableGradeOptions = { allowBareNumeric?: boolean; category?: string; grader?: string };
 export type ComparableGrade = {
   numeric: string;
   designation: string | null;
@@ -41,6 +41,9 @@ function isVideoGames(category = ''): boolean {
 }
 function isVintageToys(category = ''): boolean {
   return category.toLowerCase().replace(/[^a-z0-9]+/g, '') === 'vintagetoys';
+}
+function isSportsCards(category = ''): boolean {
+  return category.toLowerCase().replace(/[^a-z0-9]+/g, '') === 'sportscards';
 }
 
 /** Canonical decimal strings avoid rounding or IEEE-754 equality collapse. */
@@ -95,7 +98,13 @@ function parseObservedGrade(value: string, options: ComparableGradeOptions): Com
  * grade syntax is required; arbitrary years, issue numbers and negated grade
  * claims are not evidence. Retain independent claims even without a winner.
  */
-export function readSourceGradeClaimsFromTitle(value: unknown, options: Pick<ComparableGradeOptions, 'category'> = {}): SourceTitleGrade[] {
+export function readSourceGradeClaimsFromTitle(value: unknown, options: Pick<ComparableGradeOptions, 'category' | 'grader'> = {}): SourceTitleGrade[] {
+  if (isSportsCards(options.category)) {
+    if (typeof value === 'string' && hasExcludedSourceTitleGradeClaim(value)) return [];
+    return readSportsCardGradeObservationsFromTitle(value, options.grader)
+      .filter(observation => observation.subject === 'card' && observation.comparable !== null)
+      .map(observation => ({ grade: observation.grade, grader: observation.grader, comparable: observation.comparable! }));
+  }
   const title = stampCertificateMetadataText(stripPresentationNote(meaningfulMetadataText(value)), options.category ?? '');
   if (!title || hasExcludedSourceTitleGradeClaim(title)) return [];
   const claims: SourceTitleGrade[] = [];
@@ -170,7 +179,12 @@ export function readSourceGradeClaimsFromTitle(value: unknown, options: Pick<Com
 }
 
 /** Multiple incompatible or incomplete claims cannot select an aggregate grade. */
-export function parseSourceGradeFromTitle(value: unknown, options: Pick<ComparableGradeOptions, 'category'> = {}): SourceTitleGrade | null {
+export function parseSourceGradeFromTitle(value: unknown, options: Pick<ComparableGradeOptions, 'category' | 'grader'> = {}): SourceTitleGrade | null {
+  if (isSportsCards(options.category)) {
+    const observations = readSportsCardGradeObservationsFromTitle(value, options.grader);
+    if (observations.some(observation => observation.subject === 'unknown'
+      || observation.subject === 'card' && observation.comparable === null)) return null;
+  }
   const claims = readSourceGradeClaimsFromTitle(value, options);
   if (!claims.length) return null;
   const first = claims[0];
@@ -183,10 +197,17 @@ export function parseSourceGradeFromTitle(value: unknown, options: Pick<Comparab
 export function parseComparableGrade(value: unknown, options: ComparableGradeOptions = {}): ComparableGrade | null {
   const text = stampCertificateMetadataFieldText(stripPresentationNote(meaningfulMetadataText(value)), options.category ?? '', 'grade');
   if (!text || /\b(?:raw|ungraded|not\s+graded)\b/i.test(text)) return null;
+  if (isSportsCards(options.category)) {
+    if (options.allowBareNumeric) {
+      const observed = sportsCardComparable(text, options.grader ?? null).comparable;
+      if (observed) return observed;
+    }
+    return parseSourceGradeFromTitle(text, { category: options.category, grader: options.grader })?.comparable ?? null;
+  }
   const parsed = parseObservedGrade(text, options);
   if (parsed && (options.allowBareNumeric || parsed.designation || /^\s*\(/.test(text))) return parsed;
   if (new RegExp(`^\\s*\\(?\\s*(?:(?:${DESIGNATIONS})\\s*)?\\d`, 'i').test(text)) return null;
-  return parseSourceGradeFromTitle(text, { category: options.category })?.comparable ?? null;
+  return parseSourceGradeFromTitle(text, { category: options.category, grader: options.grader })?.comparable ?? null;
 }
 
 function comparableObject(value: unknown): value is ComparableGrade {
@@ -232,9 +253,164 @@ export function findStructuredGradeConflict(
   structuredMetadata: unknown,
   options: Pick<ComparableGradeOptions, 'category'> = {},
 ): string | null {
+  if (isSportsCards(options.category)) {
+    const assessment = assessSportsCardGrade(structuredMetadata);
+    return assessment.observations.find(observation => observation.subject === 'card' && observation.comparable
+      && compareComparableGrades(targetGrade, observation.comparable, { allowBareNumeric: true, category: options.category }) === 'different')?.grade ?? null;
+  }
   for (const alias of STRUCTURED_GRADE_ALIASES) {
     const observed = readMetadataValue(structuredMetadata, [alias]);
     if (observed && compareComparableGrades(targetGrade, observed, { allowBareNumeric: true, category: options.category }) === 'different') return observed;
   }
   return null;
+}
+
+export type SportsCardGradeObservation = {
+  grade: string;
+  grader: string | null;
+  subject: 'card' | 'autograph' | 'unknown';
+  comparable: ComparableGrade | null;
+  descriptiveLabel: string | null;
+  sourceChannel: 'title' | 'structured';
+  physicalPath: string;
+  raw: string;
+  start?: number;
+  end?: number;
+};
+export type SportsCardGradeAssessment = {
+  state: 'known' | 'unknown' | 'conflicted';
+  grade: string | null;
+  comparable: ComparableGrade | null;
+  observations: SportsCardGradeObservation[];
+  witness?: SportsCardGradeObservation;
+  truncated: boolean;
+};
+
+// A grading-system definition, never a list of audited titles or target grades.
+const PSA_DESCRIPTIONS: Record<string, string> = {
+  GEMMT: '10', MT: '9', NMMT: '8', NM: '7', EXMT: '6', EX: '5', VGEX: '4', VG: '3', G: '2', FR: '1.5', F: '1.5', PR: '1',
+};
+const CARD_LABELS = 'GEM[- ]?(?:MT|MINT)|NM[- ]?MT|EX[- ]?MT|VG[- ]?EX|NEAR[- ]?MINT|EXCELLENT|VERY[- ]?GOOD|MINT';
+function sportsCardComparable(value: string, grader: string | null): { comparable: ComparableGrade | null; label: string | null } {
+  let text = stripPresentationNote(value).toUpperCase().trim();
+  const psa = /^PSA$/i.test(grader ?? '');
+  if (psa) {
+    text = text.replace(/GEM[- ]?MINT/g, 'GEM MT').replace(/NEAR[- ]?MINT/g, 'NM')
+      .replace(/EXCELLENT/g, 'EX').replace(/VERY[- ]?GOOD/g, 'VG').replace(/\bMINT\b/g, 'MT');
+    const after = text.match(new RegExp(`^(\\d+(?:\\.\\d+)?\\+?)\\s+(${DESIGNATIONS})(?=\\s|$)(.*)$`, 'i'));
+    if (after) text = `${after[2]} ${after[1]}${after[3]}`;
+  }
+  // VG-EX is a PSA description but not a general-category designation.
+  const vgex = psa && /^VG[- ]?EX\s*\d/.test(text);
+  const comparable = parseObservedGrade(vgex ? text.replace(/^VG[- ]?EX/, 'VG') : text, { allowBareNumeric: true, category: 'sports_cards' });
+  if (!comparable) return { comparable: null, label: null };
+  const label = vgex ? 'VGEX' : comparable.designation;
+  if (psa && label && PSA_DESCRIPTIONS[label]) {
+    if (PSA_DESCRIPTIONS[label] === comparable.numeric) comparable.designation = null;
+    else comparable.qualifierUncertain = true;
+  }
+  return { comparable, label };
+}
+
+/** Subject classification precedes extraction; PSA/DNA never falls through as card grade. */
+export function readSportsCardGradeObservationsFromTitle(value: unknown, grader?: string): SportsCardGradeObservation[] {
+  if (typeof value !== 'string' || value.length > 20000) return [];
+  const title = value;
+  const observations: SportsCardGradeObservation[] = [];
+  const grade = `(?:(?:${CARD_LABELS}|${DESIGNATIONS})\\s*)?\\d{1,3}(?:\\.\\d+)?\\+?(?:${SUFFIX_SEPARATOR}${SUFFIX_TOKEN}(?![A-Z+])\\s*\\)?)*`;
+  // A terminal sentence period is punctuation; an attached decimal/model
+  // continuation remains unresolved rather than selecting a numeric prefix.
+  const pattern = new RegExp(`\\b(?:(${GRADERS})(?=\\b|\\d)(\\s*\\/\\s*DNA\\b)?\\s*[:=-]?\\s*(?:(?:card|physical|auto(?:graph)?|signature)\\s*)?(?:grade[ds]?\\s*[:=-]?\\s*)?|((?:card|physical|auto(?:graph)?|signature)\\s+)?(?:grade|graded|score|rating)\\b\\s*(?:(?:is|of)\\s*)?[:=-]?\\s*)\\(?\\s*(${grade})(?![\\d+]|\\.(?=\\S))`, 'gi');
+  for (const match of title.matchAll(pattern)) {
+    const start = match.index!;
+    let end = start + match[0].length;
+    const before = title.slice(Math.max(0, start - 48), start);
+    if (/\b(?:not|non|no|without|fake|faux|replica|raw|ungraded)(?:[-\s]+(?:a|an|by|for|grade|graded))?[-\s]*$/i.test(before)) continue;
+    let observed = match[4].trim();
+    while (observed.endsWith(')') && (observed.match(/\)/g)?.length ?? 0) > (observed.match(/\(/g)?.length ?? 0)) observed = observed.slice(0, -1).trim();
+    let following = title.slice(end);
+    if (/^[A-Za-z0-9_+]/.test(following) && !/\s$/.test(match[0])) continue;
+    const trailing = following.match(new RegExp(`^\\s+(${CARD_LABELS}|${DESIGNATIONS})(?=\\s|$)`, 'i'));
+    if (trailing && !new RegExp(`^(?:${DESIGNATIONS}|${CARD_LABELS})`, 'i').test(observed)) {
+      observed += trailing[0];
+      end += trailing[0].length;
+      following = title.slice(end);
+    }
+    const ownGrader = match[1]?.toUpperCase() ?? grader ?? null;
+    const context = `${before} ${match[0]}`;
+    const subject: SportsCardGradeObservation['subject'] = match[2] || /\b(?:auto(?:graph)?|signature)\s*(?:grade[ds]?\s*[:=-]?\s*)?$/i.test(before)
+      || /\b(?:auto(?:graph)?|signature)\b/i.test(match[3] ?? '') || /\b(?:AUTO|AUTOGRAPH|SIGNATURE)\s*(?:GRADE[DS]?\s*)?\d/i.test(match[0])
+      || /^\s*(?:auto(?:graph)?|signature)(?:\s+grade)?\b/i.test(following) ? 'autograph'
+      : /\b(?:auto(?:graph)?|signature)\s+and\s+card\b/i.test(context) ? 'unknown' : 'card';
+    const parsed = sportsCardComparable(observed, ownGrader);
+    if (parsed.comparable) {
+      if (/^\s*(?:-\s*[A-Z?]|\()/i.test(following)
+        || /^\s*(?:grade\s+)?qualifiers?\s*[:=-]?\s*(?:unknown|unreadable|unspecified|\?)/i.test(following)
+        || (observed.match(/\(/g)?.length ?? 0) > (observed.match(/\)/g)?.length ?? 0)) parsed.comparable.qualifierUncertain = true;
+    }
+    observations.push({ grade: observed, grader: ownGrader, subject, comparable: parsed.comparable,
+      descriptiveLabel: parsed.label, sourceChannel: 'title', physicalPath: 'title', raw: title.slice(start, end), start, end });
+  }
+  // Preserve independent unresolved claims instead of selecting a neighboring
+  // readable grade. These spans never become numerical physical-grade facts.
+  const unresolved = new RegExp(`\\b(?:(${GRADERS})(?=\\b|\\d)(\\s*\\/\\s*DNA)?\\s*[:=-]?\\s*|((?:auto(?:graph)?|signature|card|physical)\\s+)?grade\\s*[:=-]?\\s*)(?:\\d[\\w.+]*|unknown|unreadable|unspecified|\\?)`, 'gi');
+  for (const match of title.matchAll(unresolved)) {
+    const start = match.index!;
+    const end = start + match[0].length;
+    if (observations.some(observation => start < observation.end! && end > observation.start!)) continue;
+    const before = title.slice(Math.max(0, start - 40), start);
+    if (/\b(?:not|no|non|without|raw|ungraded)[-\s]*$/i.test(before)) continue;
+    const subject = match[2] || /\b(?:auto(?:graph)?|signature)\b/i.test(match[3] ?? '') ? 'autograph' : 'card';
+    observations.push({ grade: match[0], grader: match[1]?.toUpperCase() ?? grader ?? null, subject,
+      comparable: null, descriptiveLabel: null, sourceChannel: 'title', physicalPath: 'title', raw: match[0], start, end });
+  }
+  return observations;
+}
+
+/** Original structured card-grade aliases are independent of title autograph grades. */
+export function assessSportsCardGrade(input: unknown, grader?: string): SportsCardGradeAssessment {
+  const record = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : { title: input };
+  const observations = readSportsCardGradeObservationsFromTitle(record.title, grader);
+  let truncated = typeof record.title === 'string' && record.title.length > 20000;
+  for (const channel of [{ value: record, prefix: '' }, { value: record.raw, prefix: 'raw.' }]) {
+    // Supported specialist aliases (lot_grade/autograph_grade) may be root
+    // fields not in the generic primary-display registry. The existing bounded
+    // details wrapper reads them without admitting arbitrary nested objects.
+    const ledger = collectOriginalMetadataObservations({ details: channel.value });
+    truncated ||= ledger.truncated;
+    const companies = ledger.observations.filter(observation => /^(?:gradingcompany|certificationcompany|grader)$/.test(observation.normalizedLookupLabel))
+      .map(observation => meaningfulMetadataText(observation.rawScalar)).filter(Boolean);
+    const ownGrader = companies.length ? new Set(companies.map(company => company.toUpperCase())).size === 1 ? companies[0] : null : grader ?? null;
+    for (const original of ledger.observations) {
+      const field = original.normalizedLookupLabel;
+      const physical = /^(?:grade|numericgrade|finalgrade|professionalgrade|lotgrade|custom(?:grade|numericgrade|finalgrade|professionalgrade))$/.test(field);
+      const autograph = /^(?:autographgrade|autograde|signaturegrade)$/.test(field);
+      if (!physical && !autograph) continue;
+      const raw = meaningfulMetadataText(original.rawScalar);
+      if (!raw) continue;
+      const parsed = sportsCardComparable(raw, ownGrader);
+      observations.push({ grade: raw, grader: ownGrader, subject: autograph ? 'autograph' : 'card', comparable: parsed.comparable,
+        descriptiveLabel: parsed.label, sourceChannel: 'structured', physicalPath: channel.prefix + original.physicalPath.replace(/^details\.?/, ''), raw });
+    }
+  }
+  const physical = observations.filter(observation => observation.subject === 'card');
+  const known = physical.filter(observation => observation.comparable !== null);
+  const first = known[0];
+  const conflicted = first && known.slice(1).some(observation => compareParsedGrades(first.comparable!, observation.comparable!) === 'different');
+  const uncertain = truncated || typeof record.title === 'string' && hasExcludedSourceTitleGradeClaim(record.title)
+    || physical.some(observation => !observation.comparable || observation.comparable.qualifierUncertain)
+    || observations.some(observation => observation.subject === 'unknown')
+    || first && known.slice(1).some(observation => compareParsedGrades(first.comparable!, observation.comparable!) !== 'match');
+  const state = conflicted ? 'conflicted' : first && !uncertain ? 'known' : 'unknown';
+  return { state, grade: state === 'known' ? first.grade : null, comparable: state === 'known' ? first.comparable : null,
+    observations, ...(state === 'known' ? { witness: first } : {}), truncated };
+}
+
+/** Exact strings preserve plus, decimals and qualifiers for legacy number|string consumers. */
+export function parseSportsCardGradeFromTitle(title: string, grader?: string): number | string | null {
+  const assessment = assessSportsCardGrade({ title }, grader);
+  const comparable = assessment.comparable;
+  if (!comparable) return null;
+  if (!comparable.designation && !comparable.plus && !comparable.qualifiers.length) return comparable.numeric;
+  return `${comparable.designation ?? ''}${comparable.numeric}${comparable.plus ? '+' : ''}${comparable.qualifiers.length ? ` ${comparable.qualifiers.join(' ')}` : ''}`;
 }
