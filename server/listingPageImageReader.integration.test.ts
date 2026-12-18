@@ -140,6 +140,15 @@ beforeEach(() => {
       rationale: deciding === 'match' ? 'Controlled fixture pixels confirm this one 1989 Upper Deck Ken Griffey Jr. #1 PSA 10 card.'
         : 'Controlled deciding response does not establish a matching product; retain for review.', visualDifferences: [],
       visualEvidence: { slabVisible: true, gradingLabelVisible: true, graderVisible: true, numericGradeVisible: true,
+        autographAssessment: {
+          target: { signature: 'unsigned', label: 'ordinary_card_grade', labelText: 'PSA 10',
+            observation: 'Controlled model-response target: clear card surfaces have no added signature ink, and PSA 10 is an ordinary card grade. This synthetic observation is not inferred from the title or captured photos.' },
+          candidate: deciding === 'inconclusive'
+            ? { signature: 'unreadable', label: 'unreadable', labelText: '',
+              observation: 'Controlled inconclusive model-response candidate: relevant card surfaces and label remain unresolved in this pass. No signed or unsigned conclusion is made about the original listing photos.' }
+            : { signature: 'unsigned', label: 'ordinary_card_grade', labelText: 'PSA 10',
+              observation: 'Controlled model-response candidate: clear card surfaces have no added signature ink, and PSA 10 is an ordinary card grade. This separate synthetic observation is not inferred from listing text or captured photos.' },
+        },
         gradeMatches: true, rawOrLooseVisible: false, identityMatches: mode !== 'no_match', artworkMatches: mode !== 'no_match',
         dateMatches: true, varietyMatches: true } }] }) } }] };
   });

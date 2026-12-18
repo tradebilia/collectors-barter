@@ -2229,6 +2229,18 @@ export const analysisMarketSaleTransportSchema = z.object({
   identityApproval: z.unknown().optional(),
   visualEvidence: z.object({
     boxIdentityAssessment: z.enum(['same_product', 'form_or_presentation_only', 'unresolved', 'different_identity_or_contents']).optional(),
+    autographAssessment: z.object({
+      target: z.object({
+        signature: z.enum(['hand_signed', 'printed_facsimile_only', 'unsigned', 'unreadable']),
+        label: z.enum(['autograph_authenticated', 'ordinary_card_grade', 'unreadable', 'not_applicable']),
+        labelText: z.string().max(300), observation: z.string().trim().min(1).max(600),
+      }).strict(),
+      candidate: z.object({
+        signature: z.enum(['hand_signed', 'printed_facsimile_only', 'unsigned', 'unreadable']),
+        label: z.enum(['autograph_authenticated', 'ordinary_card_grade', 'unreadable', 'not_applicable']),
+        labelText: z.string().max(300), observation: z.string().trim().min(1).max(600),
+      }).strict(),
+    }).strict().optional(),
   }).catchall(z.boolean()).nullish(),
   visualAudit: z.unknown().optional(),
   provenance: z.unknown().optional(),

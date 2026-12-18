@@ -19,6 +19,11 @@ import { isCoinSetTarget } from '../shared/testAiItemType';
 import { compareCoinMintMarks, isUsCoinMintContext } from '../shared/testAiCoinMint';
 import { assessSingleCoinIdentity } from '../shared/testAiCoinIdentity';
 import { parseTestAiDetails } from '../shared/testAiCriteria';
+import { assessSportsCardAutograph } from '../shared/testAiSportsCardSubjectEvidence';
+import {
+  isSportsCardAutographVisualScope, normalizeSportsCardAutographVisualAssessment,
+  sportsCardAutographVisualStatus,
+} from '../shared/testAiSportsCardAutographVisual';
 
 /**
  * Server-owned observation contract for the Test AI sandbox.
@@ -497,8 +502,11 @@ const EVIDENCE_KEYS: Array<keyof VisualEvidence> = [
 ];
 function boundedEvidence(evidence: VisualEvidence | undefined): VisualEvidence {
   const boxIdentityAssessment = normalizeSportsCardBoxIdentityAssessment(evidence?.boxIdentityAssessment);
+  const autographAssessment = validAutographAssessment(evidence?.autographAssessment)
+    ? normalizeSportsCardAutographVisualAssessment(evidence?.autographAssessment) : undefined;
   return { ...Object.fromEntries(EVIDENCE_KEYS.filter((key) => typeof evidence?.[key] === 'boolean')
-    .map((key) => [key, evidence![key]])), ...(boxIdentityAssessment ? { boxIdentityAssessment } : {}) };
+    .map((key) => [key, evidence![key]])), ...(boxIdentityAssessment ? { boxIdentityAssessment } : {}),
+    ...(autographAssessment ? { autographAssessment } : {}) };
 }
 function immutableCopy<T>(value: T): T {
   const copy = JSON.parse(JSON.stringify(value)) as T;
@@ -597,6 +605,32 @@ function hasCandidateDObservation(differences: VisualSourceReview['visualDiffere
     && typeof difference.candidateObservation === 'string' && difference.candidateObservation.trim().toUpperCase() === 'D');
 }
 
+/** Bind original autograph state only for the new single-card decision contract. */
+function canonicalApprovalTarget(target: IdentityApprovalTargetInput, explicitFinalDecision: boolean) {
+  const canonical = canonicalizeIdentityApprovalTarget(target);
+  if (!explicitFinalDecision || !isSportsCardAutographVisualScope(canonical.fields.category, canonical.fields.itemType)) return canonical;
+  const state = assessSportsCardAutograph({ title: target.title, category: target.category,
+    itemType: target.itemType, details: target.itemDetails }).state;
+  if (state === 'unknown') return canonical;
+  const originalFields = { ...canonical.fields, autograph: state };
+  const fields = Object.freeze(Object.fromEntries(Object.keys(originalFields).sort()
+    .map(key => [key, originalFields[key as keyof typeof originalFields]])));
+  return { ...canonical, fields, serialized: JSON.stringify({ version: canonical.version, fields }) };
+}
+
+function validAutographAssessment(value: unknown): boolean {
+  const knownObject = (value: unknown, keys: string[]): value is Record<string, unknown> => Boolean(value)
+    && typeof value === 'object' && !Array.isArray(value)
+    && Object.keys(value as object).length === keys.length
+    && Object.keys(value as object).every(key => keys.includes(key));
+  if (!knownObject(value, ['target', 'candidate']) || !normalizeSportsCardAutographVisualAssessment(value)) return false;
+  return ['target', 'candidate'].every(side => {
+    const observation = value[side];
+    return knownObject(observation, ['signature', 'label', 'labelText', 'observation'])
+      && Object.values(observation).every(field => typeof field === 'string');
+  });
+}
+
 export type ServerFinalIdentityApprovalOptions = {
   sale: MarketSale;
   target: IdentityApprovalTargetInput;
@@ -631,10 +665,13 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
     || sale.saleStatus !== 'completed' || sale.priceBasis !== 'realized' || sale.buyerPremium !== 'included')) return reject('CARDSIGHT_POLICY_BINDING_INVALID: only resolved pricing-endpoint completed auctions reported as buyer-paid realized amounts can issue this approval.');
   if (adapterId === 'mercari_sold_comps' && (sale.originMarketplace !== 'mercari' || sale.recency !== 'undated'
     || sale.completedStatusBasis !== MERCARI_REPORTED_SOLD_PRICE_BASIS)) return reject('MERCARI_POLICY_BINDING_INVALID: marketplace, undated classification or sold=true basis does not match the approved exception.');
-  const canonical = canonicalizeIdentityApprovalTarget(target);
-  if (canonical.conflicts.length || canonical.serialized.length > 3_000 || !identityApprovalTargetsEquivalent(reviewedTarget, target)) return reject('APPROVAL_TARGET_BINDING_INVALID: reviewed target differs from the valuation target, has conflicting fields or exceeds the identity limit.');
+  const explicitFinalDecision = review.finalDecision !== undefined;
+  const canonical = canonicalApprovalTarget(target, explicitFinalDecision);
+  if (canonical.conflicts.length || canonical.serialized.length > 3_000 || !identityApprovalTargetsEquivalent(reviewedTarget, target)
+    || canonicalApprovalTarget(reviewedTarget, explicitFinalDecision).serialized !== canonical.serialized) return reject('APPROVAL_TARGET_BINDING_INVALID: reviewed target differs from the valuation target, has conflicting fields or exceeds the identity limit.');
   const actualMetadataTarget = metadataTarget(targetMetadata);
-  if (!actualMetadataTarget || !identityApprovalTargetsEquivalent(reviewedTarget, actualMetadataTarget)) return reject('APPROVAL_REVIEW_METADATA_BINDING_INVALID: the metadata supplied to image review does not bind to this target.');
+  if (!actualMetadataTarget || !identityApprovalTargetsEquivalent(reviewedTarget, actualMetadataTarget)
+    || canonicalApprovalTarget(actualMetadataTarget, explicitFinalDecision).serialized !== canonical.serialized) return reject('APPROVAL_REVIEW_METADATA_BINDING_INVALID: the metadata supplied to image review does not bind to this target.');
   const candidate = visualIsFinal || options.candidateIdentityFields === undefined ? undefined
     : canonicalizeIdentityApprovalCandidateFields(canonical.fields.category, options.candidateIdentityFields);
   if (candidate && (candidate.conflicts.length || !identityApprovalCandidateFieldsCompatible(canonical.fields, candidate.fields))) return reject('APPROVAL_CANDIDATE_FIELDS_CONFLICT: parsed candidate identity or grading fields conflict with the target.');
@@ -694,6 +731,8 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
   const evidence = boundedEvidence(decidingVisualEvidence({ visualEvidence: ownEvidence, visualAudit: audit }));
   if (review.finalDecision !== undefined && sportsCardBoxTarget(targetMetadata)
     && evidence.boxIdentityAssessment !== 'same_product') return reject('APPROVAL_BOX_IDENTITY_UNCONFIRMED: deciding evidence did not confirm the same offered box product and compatible contents.');
+  if (explicitFinalDecision && isSportsCardAutographVisualScope(canonical.fields.category, canonical.fields.itemType)
+    && sportsCardAutographVisualStatus(evidence.autographAssessment, canonical.fields.autograph) !== 'match') return reject('APPROVAL_AUTOGRAPH_IDENTITY_UNCONFIRMED: deciding per-image autograph evidence is missing, conflicting or inconsistent with the original target.');
   const mint = coinMintMarkVisualAssessment(targetMetadata, sale as any, evidence, review.visualDifferences);
   if (mint.state === 'conflict') return reject(`APPROVAL_COIN_MINT_MARK_CONFLICT: ${mint.reason}`);
   if (mint.state === 'unresolved') return reject(`APPROVAL_COIN_MINT_MARK_UNRESOLVED: ${mint.reason}`);
@@ -790,10 +829,10 @@ function validApproval(approval: IdentityApprovalV1, facts: CanonicalObservation
   const fields = Object.fromEntries(Object.keys(approval.targetFields).sort().map((key) => [key, approval.targetFields[key]]));
   if (sha256(JSON.stringify({ version: approval.targetVersion, fields })) !== approval.targetFingerprint
     || !/^[a-f0-9]{64}$/.test(approval.targetImageReferenceFingerprint)) return false;
-  const reconstructedTarget = canonicalizeIdentityApprovalTarget({
+  const reconstructedTarget = canonicalApprovalTarget({
     title: fields.title, category: fields.category, itemType: fields.itemType, grade: fields.grade,
     certificationCompany: fields.certificationCompany, condition: fields.hardCondition, itemDetails: fields,
-  });
+  }, facts.visualReviewFinalDecision !== undefined);
   if (reconstructedTarget.conflicts.length || sha256(reconstructedTarget.serialized) !== approval.targetFingerprint) return false;
   if (!approvalFactsAreEligible(facts, provenance.acquiredAt, approval.adapterId, fields)) return false;
   if (fields.category === 'autographs' || /original art|signed item|reference/.test(fields.itemType ?? '')) return false;
@@ -811,9 +850,12 @@ function validApproval(approval: IdentityApprovalV1, facts: CanonicalObservation
   if (!evidence || typeof evidence !== 'object' || Array.isArray(evidence)
     || Object.keys(evidence).some((key) => key === 'boxIdentityAssessment'
       ? normalizeSportsCardBoxIdentityAssessment(evidence.boxIdentityAssessment) === undefined
+      : key === 'autographAssessment' ? !validAutographAssessment(evidence.autographAssessment)
       : !EVIDENCE_KEYS.includes(key as keyof VisualEvidence) || typeof evidence[key as keyof VisualEvidence] !== 'boolean')) return false;
   if (isSportsCardBoxProduct(fields.category, fields.itemType, fields.productFormat, fields.title)
     && facts.visualReviewFinalDecision !== undefined && evidence.boxIdentityAssessment !== 'same_product') return false;
+  if (facts.visualReviewFinalDecision !== undefined && isSportsCardAutographVisualScope(fields.category, fields.itemType)
+    && sportsCardAutographVisualStatus(evidence.autographAssessment, fields.autograph) !== 'match') return false;
   const singleCoin = fields.category === 'coins' && (!fields.itemType || fields.itemType === 'single coin');
   // Re-check the same narrow contradiction policy using signed facts only.
   // Final-v2 has no candidate metadata authority; client overlays are irrelevant.
@@ -911,7 +953,7 @@ export function getVerifiedIdentityApproval(
 ): IdentityApprovalV1 | null {
   const authority = verifiedIdentityApprovals.get(sale);
   if (!authority || !authorityStillBound(sale, authority)) return null;
-  const canonical = canonicalizeIdentityApprovalTarget(target);
+  const canonical = canonicalApprovalTarget(target, authority.facts.visualReviewFinalDecision !== undefined);
   if (canonical.conflicts.length || sha256(canonical.serialized) !== authority.approval.targetFingerprint
     || imageFingerprint(imageReference ?? target.approvalTargetImageReference) !== authority.approval.targetImageReferenceFingerprint) return null;
   return authority.approval;

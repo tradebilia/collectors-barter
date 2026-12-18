@@ -137,7 +137,13 @@ beforeEach(() => {
       visualDifferences: [],
       visualEvidence: { slabVisible: false, gradingLabelVisible: false, graderVisible: false, numericGradeVisible: false,
         gradeMatches: false, rawOrLooseVisible: true, identityMatches: decision === 'match', artworkMatches: decision === 'match',
-        dateMatches: true, varietyMatches: true },
+        dateMatches: true, varietyMatches: true,
+        autographAssessment: {
+          target: { signature: 'unsigned', label: 'not_applicable', labelText: '',
+            observation: 'Controlled raw target card has no added autograph.' },
+          candidate: { signature: 'unsigned', label: 'not_applicable', labelText: '',
+            observation: 'Controlled raw candidate card has no added autograph.' },
+        } },
     }] }) } }] };
   });
 });

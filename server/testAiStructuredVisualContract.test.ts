@@ -41,6 +41,12 @@ const evidence = {
   slabVisible: true, gradingLabelVisible: true, graderVisible: true, numericGradeVisible: true,
   gradeMatches: true, rawOrLooseVisible: false, identityMatches: true, artworkMatches: true,
   dateMatches: true, varietyMatches: true, mintMarkMatches: true, denominationMatches: true,
+  autographAssessment: {
+    target: { signature: 'unsigned' as const, label: 'ordinary_card_grade' as const,
+      labelText: 'PSA 10', observation: 'Controlled target card surface has no added hand autograph.' },
+    candidate: { signature: 'unsigned' as const, label: 'ordinary_card_grade' as const,
+      labelText: 'PSA 10', observation: 'Controlled candidate card surface has no added hand autograph.' },
+  },
 };
 const difference = { field: 'arbitrary descriptive observation', targetObservation: 'first presentation',
   candidateObservation: 'second presentation', impact: 'material' };
@@ -421,5 +427,49 @@ describe('signed canonical visual decision and forged browser overlays', () => {
     expect(comparable.accepted).toBe(true);
     expect(comparable.visualExecution).toEqual(receipt());
     expect(candidateVisualFinalDecision(comparable)).toBe('match');
+  });
+});
+
+describe('signed per-image Sports Card autograph consistency', () => {
+  it.each(['missing', 'candidate hand-signed', 'target conflicts with original No'] as const)('refuses approval for %s deciding autograph evidence', state => {
+    const changed = structuredClone(evidence);
+    if (state === 'missing') delete (changed as any).autographAssessment;
+    else if (state === 'candidate hand-signed') changed.autographAssessment.candidate.signature = 'hand_signed' as any;
+    else {
+      changed.autographAssessment.target.signature = 'hand_signed' as any;
+      changed.autographAssessment.candidate.signature = 'hand_signed' as any;
+    }
+    const sale = { ...completed('match'), visualExecution: receipt() };
+    const input = auditedReview({ visualEvidence: changed });
+    input.visualAudit = { ...input.visualAudit!, initialEvidence: changed, finalEvidence: changed };
+    expect(createServerFinalIdentityApproval({ sale, target, reviewedTarget: target,
+      targetImageReference: targetImage, expectedImageReference: targetImage, targetMetadata: metadata,
+      review: input, acquiredAt, visualAcceptanceIsFinal: true })).toBeNull();
+  });
+
+  it.each(['missing', 'candidate hand-signed', 'target conflicts with original No'] as const)('rejects correctly re-signed %s evidence despite compatible browser observations', state => {
+    const sale = { ...completed('match'), visualExecution: receipt() };
+    const handle = createServerFinalIdentityApproval({ sale, target, reviewedTarget: target,
+      targetImageReference: targetImage, expectedImageReference: targetImage, targetMetadata: metadata,
+      review: auditedReview(), acquiredAt, visualAcceptanceIsFinal: true });
+    expect(handle).not.toBeNull();
+    const sealed = sealCanonicalObservation('sold_comps', sale, { signingKey, acquiredAt, identityApproval: handle });
+    const good = verifyCanonicalObservation({ ...sale, provenanceToken: sealed.provenanceToken }, { signingKey, now: acquiredAt });
+    expect(good.verified).toBe(true);
+    expect(good.sale.visualEvidence?.autographAssessment).toEqual(evidence.autographAssessment);
+    const payload = JSON.parse(Buffer.from(sealed.provenanceToken!.split('.')[0], 'base64url').toString('utf8'));
+    if (state === 'missing') delete payload.identityApproval.decidingEvidence.autographAssessment;
+    else if (state === 'candidate hand-signed') payload.identityApproval.decidingEvidence.autographAssessment.candidate.signature = 'hand_signed';
+    else {
+      payload.identityApproval.decidingEvidence.autographAssessment.target.signature = 'hand_signed';
+      payload.identityApproval.decidingEvidence.autographAssessment.candidate.signature = 'hand_signed';
+    }
+    payload.provenance.payloadHash = createHash('sha256').update(JSON.stringify({ adapterId: payload.provenance.adapterId,
+      facts: payload.facts, acquiredAt: payload.provenance.acquiredAt, identityApproval: payload.identityApproval })).digest('hex');
+    const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
+    const token = `${encoded}.${createHmac('sha256', signingKey).update(encoded).digest('base64url')}`;
+    const forged = { ...sale, provenanceToken: token, identityApproval: sealed.identityApproval, visualEvidence: evidence, valuationEligible: true };
+    expect(verifyCanonicalObservation(forged, { signingKey, now: acquiredAt }).verified).toBe(false);
+    expect(normalizeAnalysisMarketSale(forged, acquiredAt, { signingKey, target }).valuationEligible).toBe(false);
   });
 });

@@ -158,7 +158,13 @@ beforeEach(() => {
           : 'Synthetic deciding review does not establish the same card identity; retain for review.', visualDifferences: [],
       visualEvidence: { slabVisible: true, gradingLabelVisible: true, graderVisible: true, numericGradeVisible: true,
         gradeMatches: true, rawOrLooseVisible: false, identityMatches: decision !== 'no_match', artworkMatches: decision !== 'no_match',
-        dateMatches: true, varietyMatches: true, boxIdentityAssessment: decision === 'match' ? 'same_product' : 'form_or_presentation_only' } }] }) } }] };
+        dateMatches: true, varietyMatches: true, boxIdentityAssessment: decision === 'match' ? 'same_product' : 'form_or_presentation_only',
+        ...(!capture ? { autographAssessment: {
+          target: { signature: 'unsigned', label: 'ordinary_card_grade', labelText: 'PSA 10',
+            observation: 'Synthetic target card surface has no added hand autograph.' },
+          candidate: { signature: 'unsigned', label: 'ordinary_card_grade', labelText: 'PSA 10',
+            observation: 'Synthetic candidate card surface has no added hand autograph.' },
+        } } : {}) } }] }) } }] };
   });
 });
 afterEach(() => {

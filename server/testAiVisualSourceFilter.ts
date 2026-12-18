@@ -56,6 +56,7 @@ import { assessSportsCardOfferedProduct } from '../shared/testAiSportsCardOffere
 import { canonicalSportsCardGradingCompany, canonicalSportsCardSport, sportsCardSportsAgree, canonicalSportsCardManufacturer, canonicalSportsCardSetName, canonicalSportsCardPlayer, assessSportsCardMetadataField } from '../shared/testAiSportsCardMetadata';
 import { assessSportsCardAutograph, assessSportsCardSeal, type SportsCardSubjectAssessment } from '../shared/testAiSportsCardSubjectEvidence';
 import { assessSportsCardNumber, parseSportsCardNumberFromTitle, sportsCardSeasonSpans, assessSportsCardSerialFromTitle } from '../shared/testAiSportsCardTitleEvidence';
+import { isSportsCardAutographVisualScope, normalizeSportsCardAutographVisualAssessment, sportsCardAutographVisualStatus, SPORTS_CARD_AUTOGRAPH_VISUAL_SCHEMA, SPORTS_CARD_AUTOGRAPH_VISUAL_INSTRUCTION, type SportsCardAutographVisualAssessment } from "../shared/testAiSportsCardAutographVisual";
 import { assessSportsCardRookie, assessSportsCardRookieFromTitle } from '../shared/testAiSportsCardRookieEvidence';
 import { assessSportsCardOriginalNamedField, compareSportsCardNamedValues, sportsCardPlayerComparisonScoped, type SportsCardNamedField } from '../shared/testAiMetadataConflict';
 import { assessSportsCardGrade, hasExcludedSourceTitleGradeClaim } from '../shared/testAiGradeComparison';
@@ -217,6 +218,8 @@ export type VisualEvidence = {
   setIdentityMatches?: boolean;
   /** Offered product identity/contents, separate from packaging terminology. */
   boxIdentityAssessment?: SportsCardBoxIdentityAssessment;
+  /** Independent per-image added-ink/label observations, never title-derived presence. */
+  autographAssessment?: SportsCardAutographVisualAssessment;
   identityMatches?: boolean;
   dateMatches?: boolean;
   varietyMatches?: boolean;
@@ -271,9 +274,11 @@ function normalizeVisualEvidence(value: unknown): VisualEvidence | undefined {
     "dateMatches", "varietyMatches", "mintMarkMatches", "denominationMatches",
   ];
   const boxIdentityAssessment = normalizeSportsCardBoxIdentityAssessment(observed.boxIdentityAssessment);
+  const autographAssessment = normalizeSportsCardAutographVisualAssessment(observed.autographAssessment);
   return { ...Object.fromEntries(keys.filter((key) => typeof observed[key] === "boolean")
     .map((key) => [key, observed[key]])),
-    ...(boxIdentityAssessment ? { boxIdentityAssessment } : {}) } as VisualEvidence;
+    ...(boxIdentityAssessment ? { boxIdentityAssessment } : {}),
+    ...(autographAssessment ? { autographAssessment } : {}) } as VisualEvidence;
 }
 
 /** A later deciding pass must never borrow positive evidence from an older pass. */
@@ -2337,6 +2342,14 @@ export function normalizeExplicitUngradedVisualReviews(
   });
 }
 
+function sportsCardAutographTarget(metadata: string): boolean {
+  return isSportsCardAutographVisualScope(metadataValue(metadata, "category"), targetItemTypeValue(metadata));
+}
+function sportsCardAutographEvidenceConfirmed(metadata: string, evidence: VisualEvidence | undefined): boolean {
+  return !sportsCardAutographTarget(metadata) || sportsCardAutographVisualStatus(evidence?.autographAssessment,
+    assessSportsCardAutograph(sportsCardTargetInput(metadata)).state) === "match";
+}
+
 /** Preserve the model's final enum; contradictory structured evidence fails closed.
  * Never attempt to decide a new-contract review by parsing its explanation. */
 export function reconcileStructuredVisualReview(review: VisualSourceReview, targetMetadata: string): VisualSourceReview {
@@ -2369,11 +2382,12 @@ export function reconcileStructuredVisualReview(review: VisualSourceReview, targ
       rationale: `${review.rationale} Final visual decision is inconclusive: box-form terminology or presentation alone does not establish a conflicting collectible or contents.` };
   }
   const missingBoxIdentity = box && boxBasis !== "same_product";
+  const missingAutographIdentity = !sportsCardAutographEvidenceConfirmed(targetMetadata, evidence);
   const failedDecidingPass = review.visualAudit?.retryStatus === "failed";
-  if (decision === "match" && (review.confidence === "low" || conflictingFacts || missingRequiredFacts || missingBoxIdentity || failedDecidingPass)) {
+  if (decision === "match" && (review.confidence === "low" || conflictingFacts || missingRequiredFacts || missingBoxIdentity || missingAutographIdentity || failedDecidingPass)) {
     decision = "inconclusive";
     return { ...review, finalDecision: decision, verdict: "unreadable",
-      rationale: `${review.rationale} Final visual decision is inconclusive: required structured identity/grading evidence is missing, contradictory, or the deciding pass failed.` };
+      rationale: `${review.rationale} Final visual decision is inconclusive: required structured identity/grading/autograph evidence is missing, contradictory, or the deciding pass failed.` };
   }
   return { ...review, finalDecision: decision, verdict: visualDecisionLegacyStatus(decision) };
 }
@@ -12741,6 +12755,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
                       setDesignMatches: { type: "boolean" },
                       setIdentityMatches: { type: "boolean" },
                       boxIdentityAssessment: { type: "string", enum: ["same_product", "form_or_presentation_only", "unresolved", "different_identity_or_contents"] },
+                      autographAssessment: SPORTS_CARD_AUTOGRAPH_VISUAL_SCHEMA,
                       identityMatches: { type: "boolean" },
                       dateMatches: { type: "boolean" },
                       varietyMatches: { type: "boolean" },
@@ -12750,6 +12765,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
                     required: ["slabVisible", "gradingLabelVisible", "graderVisible", "numericGradeVisible", "gradeMatches", "rawOrLooseVisible", "identityMatches", "dateMatches", "varietyMatches",
                       ...(sportsCardSetTarget(targetMetadata) ? ["setIdentityMatches"] : []),
                       ...(sportsCardBoxTarget(targetMetadata) ? ["boxIdentityAssessment"] : []),
+                      ...(sportsCardAutographTarget(targetMetadata) ? ["autographAssessment"] : []),
                       ...(isCoinMetadata(targetMetadata) && (!targetItemTypeValue(targetMetadata) || targetItemTypeValue(targetMetadata) === "single_coin") ? [] : ["mintMarkMatches"]), "denominationMatches"],
                     additionalProperties: false,
                   },
@@ -12811,6 +12827,8 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
         { type: "image_url", image_url: { url: target, detail: "high" } },
       ];
       content.push({ type: "text", text: FINAL_VISUAL_DECISION_INSTRUCTION });
+      const autographInstruction = sportsCardAutographTarget(targetMetadata) ? SPORTS_CARD_AUTOGRAPH_VISUAL_INSTRUCTION : "";
+      if (autographInstruction) content.push({ type: "text", text: autographInstruction });
       const sportsAdmissionInstruction=sportsCardAdmissionInstruction(targetMetadata,candidate.item);
       if(sportsAdmissionInstruction)content.push({type:"text",text:sportsAdmissionInstruction});
       const boxInstruction = sportsCardBoxInstruction(targetMetadata);
@@ -12870,9 +12888,12 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
       const boxPrimaryReview = primaryReviews.find(review => review.candidateIndex === candidate.candidateIndex);
       const sportsCardBoxNeedsStructuredRetry = sportsCardBoxTarget(targetMetadata) && Boolean(boxPrimaryReview)
         && reconcileStructuredVisualReview(boxPrimaryReview!, targetMetadata).finalDecision === "inconclusive";
+      const sportsCardAutographNeedsStructuredRetry = sportsCardAutographTarget(targetMetadata) && Boolean(boxPrimaryReview)
+        && boxPrimaryReview!.finalDecision !== "no_match"
+        && !sportsCardAutographEvidenceConfirmed(targetMetadata, boxPrimaryReview!.visualEvidence);
       const primaryAccepted = primaryReviews.some(review => review.candidateIndex === candidate.candidateIndex
         && review.verdict === 'match' && (review.confidence === 'high' || review.confidence === 'medium')
-        && !sportsCardSetNeedsStructuredRetry && !sportsCardBoxNeedsStructuredRetry);
+        && !sportsCardSetNeedsStructuredRetry && !sportsCardBoxNeedsStructuredRetry && !sportsCardAutographNeedsStructuredRetry);
       const reconciledPrimaryReviews = primaryReviews.map((review) => !primaryAccepted && review.candidateIndex === candidate.candidateIndex
         ? reconcileCoinPrimaryReviewForAdjudication(review, targetMetadata, String(candidate.item.title ?? ""))
         : review);
@@ -12890,7 +12911,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
         review: primaryReview,
         title: String(candidate.item.title ?? ""),
         targetMetadata: targetMetadata,
-      }) || needsDisneyAdjudication || needsCoinAdjudication || sportsCardSetNeedsStructuredRetry || sportsCardBoxNeedsStructuredRetry || initialProviderFailure);
+      }) || needsDisneyAdjudication || needsCoinAdjudication || sportsCardSetNeedsStructuredRetry || sportsCardBoxNeedsStructuredRetry || sportsCardAutographNeedsStructuredRetry || initialProviderFailure);
       const needsFocusedGradeEscalation = hasTitleDeclaredGradeVisualRawConflict({
         review: primaryReview,
         title: String(candidate.item.title ?? ""),
@@ -12916,6 +12937,8 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
             ? "Disney Pins require an independent second visual adjudication for every apparent match before analyzer admission."
             : needsCoinAdjudication
             ? "Coins require an independent second visual adjudication of date, variety, identity, and raw/graded state before analyzer admission."
+            : sportsCardAutographNeedsStructuredRetry
+            ? "The preliminary Sports Card response did not independently confirm compatible added autograph and label observations for both cards; an independent visual retry is required."
             : sportsCardBoxNeedsStructuredRetry
             ? "The preliminary Sports Card box response did not establish a consistent offered-product identity decision; an independent visual retry is required."
             : sportsCardSetNeedsStructuredRetry
@@ -12979,6 +13002,10 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
             ...candidate.imageUrls.slice(1).map((url) => ({ type: "image_url" as const, image_url: { url: promoteEbayImageUrl(url) ?? url, detail: "high" as const }, })),
           ];
       galleryContent.push({ type: "text", text: FINAL_VISUAL_DECISION_INSTRUCTION });
+      if (autographInstruction) {
+        galleryContent.push({ type: "text", text: `INDEPENDENT SPORTS CARD AUTOGRAPH ADJUDICATION: Ignore any preliminary verdict. Independently inspect the target and candidate actual card surfaces and labels. ${autographInstruction}` });
+        galleryContent.push({ type: "text", text: candidateTitleInstruction });
+      }
       if (boxInstruction) {
         galleryContent.push({ type: "text", text: boxInstruction });
         // Rebuilt grading prompts must retain the same actual box-product title context.

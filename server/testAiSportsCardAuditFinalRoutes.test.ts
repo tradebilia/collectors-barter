@@ -44,6 +44,12 @@ const MATCH_EVIDENCE = {
   slabVisible: true, gradingLabelVisible: true, graderVisible: true, numericGradeVisible: true,
   gradeMatches: true, rawOrLooseVisible: false, identityMatches: true, artworkMatches: true,
   dateMatches: true, varietyMatches: true, mintMarkMatches: true, denominationMatches: true,
+  autographAssessment: {
+    target: { signature: 'unsigned', label: 'ordinary_card_grade', labelText: 'PSA 10',
+      observation: 'Controlled target card surface has no added hand autograph.' },
+    candidate: { signature: 'unsigned', label: 'ordinary_card_grade', labelText: 'PSA 10',
+      observation: 'Controlled candidate card surface has no added hand autograph.' },
+  },
 };
 const caller = () => testAIRouter.createCaller({
   user: { id: 1, role: 'admin' } as any, req: { headers: {} } as any, res: {} as any,
