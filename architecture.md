@@ -103,3 +103,5 @@ Use real router calls and real signer/verifier/normalizer/scorer functions, repl
 ## Visual design
 
 Reuse Tradebilia's existing dark comparison-card layout, typography, cyan/amber side accents, and green/red/amber outcome colors. The final visual decision is a small always-visible status line; the existing collapsible difference list and separate economic destination card remain intact. No new animation, decorative assets, or redesign is required.
+
+The shared Full Metadata Comparison renderer displays only the existing status conclusion in each Result cell. It does not render `scoreExplanation`; backend evidence/provenance remains available unchanged for internal use. All other columns, title-match projection, status labels/colors, score computation and visual/market-use logic are unchanged.

@@ -131,7 +131,6 @@ export function MetadataComparisonTable({ listing }: { listing: any }) {
           <td className="p-1 text-center font-semibold text-amber-200" data-ranking-score>{rowScores.scores[comparisonIndex] ?? 0}</td>
           <td className={`p-1 font-semibold uppercase ${statusClass[titleMatch ? 'match' : comparison.status] ?? statusClass.unknown}`}>
             {titleMatch ? 'match' : statusLabel[comparison.status] ?? 'unknown'}
-            {comparison.scoreExplanation && <div className="mt-1 max-w-[150px] font-normal normal-case text-slate-400" data-ranking-score-explanation>{comparison.scoreExplanation}</div>}
           </td>
         </tr>;
       })}</tbody>
