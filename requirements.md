@@ -58,6 +58,10 @@ Use subject-bound autograph and seal evidence. Authentication-field labels, sign
 
 The Card API catalog request must omit its unsupported category parameter while preserving supported identity parameters, sales requests, native limits and original catalog-failure diagnostics. Catalog failure is not exhaustive zero inventory and catalog identity alone is not a sale or visual approval.
 
+## Deferred performance review
+
+Finish testing all categories before starting the performance-optimization stage. Then measure where end-to-end processing time is spent, discuss the findings and proposed improvements with the user, document the agreed approach, and obtain explicit approval before implementation. Seek faster processing without weakening matching accuracy, metadata completeness, candidate visibility, required visual decisions, existing review caps or valuation/admission safeguards. Verify any approved improvement with comparable before-and-after timings and regression checks; do not assume that resolving OpenAI credit availability alone resolves application processing overhead. This is a recorded follow-up, not an unattended trigger or authorization to optimize now.
+
 ## Safety and delivery
 
 Every non-trivial correction requires automated regression coverage. Double-check the real route, signed transport, normalization, valuation, and rendered UI, not only a narrow helper. Do not write to the shared database, run migrations or seeds, switch repositories, publish, or change production domains for this repair. Save a dated, checked, unpublished WebDev checkpoint and synchronize verified changes to the existing tradebilia/collectors-barter repository as authorized; the user decides when to publish. Retain unresolved audit findings and report pre-existing test failures and any live verification limits accurately.
