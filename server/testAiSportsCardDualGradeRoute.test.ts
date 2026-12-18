@@ -33,6 +33,14 @@ const NOW = new Date('2026-12-18T12:00:00Z');
 const TITLE_GRADE = 'PSA 7 AUTO 10';
 const TITLE = `1980 Topps #482 Rickey Henderson Signed Rookie Card RC NM NR-MINT ${TITLE_GRADE}`;
 const REVERSED_TITLE = 'Topps 1980 Topps Rickey Henderson Athletics #482 Signed Auto 10/PSA 7(115013135)';
+const AUTHENTIC_TITLE = '1980 Topps - Rickey Henderson #482 (RC) PSA 7 Auto Authentic';
+const AUTHENTICATION_TITLES = [
+  { name: 'exact reported Auto Authentic title', title: AUTHENTIC_TITLE },
+  ...['Auto Authenticated', 'Autograph Authentic', 'Signature Authentication',
+    '/ Auto Authentic', '- Auto Authentic', '(Auto Authentic)'].map(wording => ({
+    name: wording, title: AUTHENTIC_TITLE.replace('Auto Authentic', wording),
+  })),
+];
 const REVERSED_TITLES = [
   { name: 'exact reported nine-digit identifier', title: REVERSED_TITLE },
   { name: 'same reversed grades without an identifier', title: REVERSED_TITLE.replace('(115013135)', '') },
@@ -48,6 +56,11 @@ const DETAILS = { year: '1980', sport: 'Baseball', manufacturer: 'Topps', setNam
 const SIGNED = { signature: 'hand_signed', label: 'autograph_authenticated',
   labelText: '1980 TOPPS #482 RICKEY HENDERSON NM 7 AUTO 10',
   observation: 'An added blue-ink hand autograph crosses the card image, separate from the printed facsimile; the label gives physical card grade NM 7 and authenticates the autograph AUTO 10.' };
+const AUTHENTIC_SIGNED = { signature: 'hand_signed', label: 'autograph_authenticated',
+  labelText: '1980 TOPPS #482 RICKEY HENDERSON NM 7 AUTO AUTHENTIC',
+  observation: 'Controlled fixture: added hand ink is distinct from the printed facsimile; the label gives physical card grade NM 7 and qualitative AUTO AUTHENTIC authentication, with no numeric autograph grade.' };
+const AUTHENTICATION_CLAIMS = { autographGrade: 'Authentic', autographAuthentication: 'PSA/DNA',
+  authenticationNumber: 'fixture-unverified-authentication', authenticated: 'Unknown' };
 const PRINTED = { signature: 'printed_facsimile_only', label: 'ordinary_card_grade',
   labelText: '1980 TOPPS #482 RICKEY HENDERSON NM 7',
   observation: 'Only the factory-printed facsimile signature is visible, with no added hand ink; the ordinary PSA NM 7 label grades the physical card, not an autograph.' };
@@ -166,9 +179,9 @@ afterEach(() => {
   } finally { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); }
 });
 
-async function route(source: Source, targetImage: string | null = TARGET_IMAGE) {
+async function route(source: Source, targetImage: string | null = TARGET_IMAGE, structuredGradeControl = false) {
   const originalTarget = wire(target), originalProviders = wire(providers), originalSale = wire(sale);
-  absentProviderGrades(providers); absentProviderGrades(sale);
+  if (!structuredGradeControl) { absentProviderGrades(providers); absentProviderGrades(sale); }
   const input = { ...target, ...(targetImage ? { imageUrl: targetImage } : {}),
     includeVisualReview: true, visualReviewVersion: VISUAL_DECISION_CONTRACT_VERSION };
   const packet = wire(source === 'active' ? await caller().getEbayData(input as any) : await caller().getTheCardApiData(input as any)) as Row;
@@ -178,7 +191,7 @@ async function route(source: Source, targetImage: string | null = TARGET_IMAGE) 
     label: source === 'active' ? 'eBay Active' : 'The Card API', kind: source === 'active' ? 'market_current' : 'market_completed', packet }], runId);
   const rows = intake.sources[0].rows as Row[];
   expect(rows, JSON.stringify(packet)).toHaveLength(source === 'active' ? providers.length : 1);
-  const row = source === 'active' ? rows.find(entry => JSON.stringify([entry.itemId, entry.itemUrl, entry.itemWebUrl, entry.url]).includes('176198004482'))! : rows[0];
+  const row = source === 'active' ? rows.find(entry => JSON.stringify([entry.itemId, entry.itemUrl, entry.itemWebUrl, entry.url]).includes(provider.itemId.split('|')[1]))! : rows[0];
   expect(row).toBeDefined(); expect(row.title).toBe(source === 'active' ? provider.title : sale.title);
   if (source === 'active') {
     expect(packet.sourcePopulation.retainedIngressCount).toBe(providers.length);
@@ -447,6 +460,230 @@ describe('dual-grade bounds and signed authority', () => {
     const [encoded, signature] = changed.provenanceToken.split('.');
     const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
     payload.facts.title = TITLE.replace(TITLE_GRADE, 'PSA 8 AUTO 10');
+    changed.provenanceToken = `${Buffer.from(JSON.stringify(payload)).toString('base64url')}.${signature}`;
+    const verification = verifyCanonicalObservation(changed, { now: NOW, signingKey: KEY });
+    expect(verification.verified).toBe(false);
+    expect(verification.reasons).toContain('server provenance signature is invalid');
+    const normalized = normalizeAnalysisMarketSales([changed], NOW, { target: result.auditTarget as any, signingKey: KEY });
+    expect(getVerifiedIdentityApproval(normalized[0], result.auditTarget as any)).toBeNull();
+    const calls = { http: offline.fetch.mock.calls.length, model: offline.model.mock.calls.length };
+    const audit = await caller().auditItemValuation(wire({ item: result.auditTarget, sales: [changed] }) as any);
+    expect(offline.fetch).toHaveBeenCalledTimes(calls.http); expect(offline.model).toHaveBeenCalledTimes(calls.model);
+    expect(audit.snapshot.profile.primaryValue).toBeNull(); expect(audit.snapshot.profile.authoritativeSaleCount).toBe(0);
+  });
+});
+
+function authenticationReview(decision: Decision = 'match', candidate: Row = AUTHENTIC_SIGNED): Row {
+  const response = review(decision, candidate as any);
+  response.rationale = decision === 'match'
+    ? 'Controlled fixture confirms the same 1980 Topps Rickey Henderson #482, PSA physical card grade 7 and added hand autograph with qualitative AUTO AUTHENTIC authentication. No numeric autograph grade is supplied.'
+    : decision === 'no_match'
+      ? 'Controlled target has an added hand autograph and AUTO AUTHENTIC label; candidate has only the printed facsimile and ordinary PSA 7 label. This is a material signature difference.'
+      : 'Controlled review cannot establish compatible identity or autograph authentication; retain Inconclusive.';
+  response.visualEvidence.autographAssessment = { target: wire(AUTHENTIC_SIGNED), candidate: wire(candidate) };
+  if (decision === 'no_match') response.visualDifferences[0].targetObservation = AUTHENTIC_SIGNED.observation;
+  return response;
+}
+function authenticationFixture(title = AUTHENTIC_TITLE) {
+  provider.title = sale.title = title;
+  provider.itemId = 'v1|236516742682|0';
+  provider.itemWebUrl = 'https://www.ebay.com/itm/236516742682';
+  provider.price = { value: '800', currency: 'USD' };
+  sale.id = sale.listing_id = '236516742682';
+  sale.listing_url = provider.itemWebUrl;
+  sale.price = sale.price_usd = 800;
+  responses = [authenticationReview()];
+}
+function authenticationGradeAward(result: Result, title = AUTHENTIC_TITLE) {
+  titleGradeEvidenceAndTable(result);
+  expect(target.grade).toBe('7.00'); expect(result.row.title).toBe(title);
+  const metadata = buildVisualTargetMetadata(target as any);
+  const withoutPhysicalGrade = title.replace('PSA 7', 'PSA');
+  expect(withoutPhysicalGrade).not.toBe(title);
+  const score = sportsCardSingleVisualScore(result.row, metadata);
+  expect(result.row.metadataMatchScore).toBe(score.score);
+  if (title === AUTHENTIC_TITLE) expect(score.score).toBe(96);
+  expect(score.awards?.filter(award => award.field === 'grade')).toEqual([
+    { field: 'grade', source: 'title', awardedPoints: 10, evidence: [{ field: 'title', source: 'title', value: 'PSA 7' }] },
+  ]);
+  // Removing the physical grade must remove its own ten-point award. Nearby
+  // wording may independently affect autograph/company evidence, not this rule.
+  expect(sportsCardSingleVisualScore({ ...result.row, title: withoutPhysicalGrade,
+    normalizedListingTitle: withoutPhysicalGrade, marketplaceCandidate: undefined }, metadata)
+    .awards?.filter(award => award.field === 'grade')).toEqual([]);
+  // Parsing the title supplies only the physical grade witness, never a new
+  // numeric autograph grade, certificate, signer or verified-authentication fact.
+  for (const key of ['autographGrade', 'autoGrade', 'signatureGrade', 'autographAuthentication',
+    'authenticationNumber', 'autographAuthenticationNumber', 'certificationNumber', 'certificateNumber',
+    'certNumber', 'psaCertNumber', 'signer', 'authenticated', 'authenticationVerified'])
+    expect(result.row[key], key).toBeUndefined();
+}
+function authenticationDestination(result: Result, source: Source, historic = false) {
+  expect(offline.model).toHaveBeenCalledTimes(1);
+  expect(candidateVisualFinalDecision(result.row)).toBe('match');
+  expect(result.row.visualEvidence?.autographAssessment).toEqual({ target: AUTHENTIC_SIGNED, candidate: AUTHENTIC_SIGNED });
+  expect(JSON.stringify(result.row.visualEvidence)).not.toContain('AUTO 10');
+  if (source === 'active') {
+    expect(currentMarketContextAdmission(result.row)).toEqual({ eligible: true, basis: 'visual_match' });
+    expect(candidateFinalDecision(result.row).code).toBe('ACTIVE_MARKET_CONTEXT_MATCH');
+    expect(summarizeCurrentMarketPrices([result.row])).toEqual({ count: 1, low: 800, high: 800, average: 800 });
+    expect(result.html).toContain('MATCH CONFIRMED — CURRENT MARKET CONTEXT');
+    expect(result.profile.primaryValue).toBeNull(); expect(result.profile.authoritativeSaleCount).toBe(0);
+    expect(result.intake.submitted).toEqual([]); expect(result.html).not.toContain('USED IN VALUATION');
+  } else {
+    expect(result.row.identityApproval).toMatchObject({ status: 'approved', origin: 'server_final_visual' });
+    expect(verifyCanonicalObservation(wire(result.row), { now: NOW, signingKey: KEY }).verified).toBe(true);
+    expect(getVerifiedIdentityApproval(result.normalized[0], result.auditTarget as any)).not.toBeNull();
+    expect(result.normalized[0].title).toBe(result.row.title);
+    expect(result.normalized[0].visualEvidence?.autographAssessment).toEqual({ target: AUTHENTIC_SIGNED, candidate: AUTHENTIC_SIGNED });
+    const payload = JSON.parse(Buffer.from(result.row.provenanceToken.split('.')[0], 'base64url').toString('utf8'));
+    expect(payload.facts).toMatchObject({ title: result.row.title, price: 800, currency: 'USD',
+      sourceRecordId: '236516742682', canonicalUrl: 'ebay.com/itm/236516742682',
+      date: historic ? '2024-11-30T00:00:00.000Z' : '2026-11-30T00:00:00.000Z', visualReviewFinalDecision: 'match' });
+    expect(payload.identityApproval.decidingEvidence.autographAssessment).toEqual({ target: AUTHENTIC_SIGNED, candidate: AUTHENTIC_SIGNED });
+    for (const key of ['autographGrade', 'autoGrade', 'signatureGrade', 'authenticated', 'authenticationVerified',
+      'authenticationNumber', 'autographAuthenticationNumber']) expect(payload.facts[key], key).toBeUndefined();
+    expect(result.profile.primaryValue).toBe(historic ? null : 800);
+    expect(result.profile.authoritativeSaleCount).toBe(historic ? 0 : 1);
+    expect(result.profile.comparables[0].valuationUse?.use.code).toBe(historic ? 'HISTORIC_MARKET_CONTEXT' : 'CURRENT_SALES_PRIMARY');
+    if (historic) {
+      expect(result.html).toContain('HISTORIC MARKET CONTEXT'); expect(result.html).not.toContain('USED IN VALUATION');
+    } else expect(result.html).toContain('USED IN VALUATION');
+  }
+}
+
+// Exact source identity/price are reported facts; the images and model replies
+// remain controlled offline fixtures, not live eBay, certificate or pixel proof.
+describe.each(SOURCES)('Sports Card separate autograph authentication through real %s route (offline)', source => {
+  it.each(AUTHENTICATION_TITLES)('awards physical PSA 7 only and admits controlled compatible signed Match: $name', async ({ title }) => {
+    authenticationFixture(title);
+    const result = await route(source); authenticationGradeAward(result, title);
+    authenticationDestination(result, source);
+  });
+
+  it.each(['no_match', 'inconclusive', 'no response'] as const)('retains the exact USD 800 listing hold after %s despite physical-grade points', async decision => {
+    authenticationFixture();
+    responses = [decision === 'no response' ? null : authenticationReview(decision, decision === 'no_match' ? PRINTED : AUTHENTIC_SIGNED)];
+    const result = await route(source); authenticationGradeAward(result);
+    expect(offline.model.mock.calls.length).toBeGreaterThan(0);
+    expect(candidateVisualFinalDecision(result.row)).toBe(decision === 'no_match' ? 'no_match' : 'inconclusive');
+    if (decision === 'no_match') {
+      expect(result.row.visualExecution.hardExclusion).toBe(true);
+      expect(result.row.visualEvidence?.autographAssessment).toEqual({ target: AUTHENTIC_SIGNED, candidate: PRINTED });
+      expect(result.html).toContain('NOT USED — HARD EXCLUSION');
+    }
+    held(result);
+  });
+
+  it('does not treat exact Auto Authentic wording as a substitute for the missing target image', async () => {
+    authenticationFixture();
+    const result = await route(source, null); authenticationGradeAward(result);
+    expect(offline.model).not.toHaveBeenCalled(); held(result);
+  });
+
+  it.each([
+    { grade: 'PSA 7 Auto', targetGrade: '7.00' },
+    { grade: 'PSA 10 Auto', targetGrade: '10.00' },
+    { grade: 'PSA/DNA 7 Auto Authentic', targetGrade: '7.00' },
+    { grade: 'PSA Autograph 7 Auto Authentic', targetGrade: '7.00' },
+    { grade: 'Auto Grade PSA 7 Auto Authentic', targetGrade: '7.00' },
+    { grade: 'PSA Auto Grade: 7 Auto Authentic', targetGrade: '7.00' },
+    { grade: 'PSA Auto Grade= 7 Auto Authentic', targetGrade: '7.00' },
+    { grade: 'PSA Auto Grade- 7 Auto Authentic', targetGrade: '7.00' },
+    { grade: 'PSA Auto Authentic', targetGrade: '7.00' },
+    { grade: 'Auto Authentic', targetGrade: '7.00' },
+    { grade: 'PSA 7 Auto AuthenticXYZ', targetGrade: '7.00' },
+    { grade: 'PSA 7 (Auto Authentic', targetGrade: '7.00' },
+    { grade: 'PSA 7 (Auto Authentic) (unknown)', targetGrade: '7.00' },
+    { grade: 'PSA 7 (Auto Authentic) qualifier unknown', targetGrade: '7.00' },
+    { grade: 'PSA 7 (Auto Authentic) )', targetGrade: '7.00' },
+    { grade: 'PSA 7 (Auto Authentic). qualifier unknown', targetGrade: '7.00' },
+    { grade: 'PSA 7 (Auto Authentic). (unknown)', targetGrade: '7.00' },
+    { grade: 'PSA 7 (Auto Authentic); / qualifier unknown', targetGrade: '7.00' },
+    { grade: 'PSA 7 (Auto Authentic) qualifier N/A', targetGrade: '7.00' },
+    { grade: 'PSA 7 Auto Authentic N/A', targetGrade: '7.00' },
+    { grade: 'PSA 7 Auto Authentic OC', targetGrade: '7.00' },
+    { grade: 'PSA 7 Auto Authentic / PSA 8', targetGrade: '7.00' },
+    { grade: 'PSA 8 Auto Authentic', targetGrade: '7.00' },
+    { grade: 'PSA 7 (UNKNOWN) Auto Authentic', targetGrade: '7.00' },
+  ])('does not award physical grade or bypass the hold for $grade', async ({ grade, targetGrade }) => {
+    authenticationFixture(AUTHENTIC_TITLE.replace('PSA 7 Auto Authentic', grade)); target.grade = targetGrade;
+    responses = [authenticationReview('inconclusive')];
+    const result = await route(source);
+    expect(field(result.row, 'grade').candidateValue).toBe('Unknown');
+    expect(field(result.row, 'grade').rankingContribution.awardedPoints).toBe(0);
+    expect(result.row.metadataScoreAwards.filter((award: Row) => award.field === 'grade')).toEqual([]);
+    expect(candidateVisualFinalDecision(result.row)).not.toBe('match'); held(result);
+  });
+
+  it.each(['structured grade eight', 'opposing structured aliases'] as const)('does not erase %s with exact title-derived PSA 7', async control => {
+    authenticationFixture();
+    if (control === 'structured grade eight') {
+      provider.itemDetails.grade = provider.itemSpecifics.grade = '8'; sale.grade = '8';
+    } else {
+      provider.itemDetails.grade = '7'; provider.itemSpecifics.numericGrade = '8';
+      sale.grade = '7'; sale.itemDetails = { numericGrade: '8' };
+    }
+    responses = [authenticationReview('inconclusive')];
+    const result = await route(source, TARGET_IMAGE, true);
+    expect(field(result.row, 'grade').rankingContribution.awardedPoints).toBe(0);
+    expect(result.row.metadataScoreAwards.filter((award: Row) => award.field === 'grade')).toEqual([]);
+    expect(candidateVisualFinalDecision(result.row)).not.toBe('match'); held(result);
+  });
+
+  it('preserves original qualitative authentication claims without converting them to numeric grades or verified facts', async () => {
+    authenticationFixture();
+    Object.assign(provider.itemDetails, wire(AUTHENTICATION_CLAIMS));
+    Object.assign(provider.itemSpecifics, wire(AUTHENTICATION_CLAIMS));
+    Object.assign(sale, wire(AUTHENTICATION_CLAIMS));
+    responses = [authenticationReview('inconclusive')];
+    const result = await route(source);
+    titleGradeEvidenceAndTable(result);
+    const originalClaims = source === 'active' ? provider.itemDetails : result.packet.raw.sales.data[0];
+    expect(originalClaims).toMatchObject(AUTHENTICATION_CLAIMS);
+    expect(JSON.stringify(result.row)).toContain('fixture-unverified-authentication');
+    const collect = (value: unknown, fieldKey: string): unknown[] => {
+      if (!value || typeof value !== 'object') return [];
+      return Object.entries(value).flatMap(([key, child]) => [
+        ...(key === fieldKey ? [child] : []), ...collect(child, fieldKey),
+      ]);
+    };
+    for (const [key, original] of Object.entries(AUTHENTICATION_CLAIMS)) {
+      const transported = collect(result.row, key);
+      expect(transported.length, key).toBeGreaterThan(0);
+      for (const claim of transported) expect(claim, key).toEqual(original);
+      // Canonical normalization may omit raw source metadata, but must not
+      // convert an unknown authentication claim into a verified assertion.
+      for (const claim of collect(result.normalized, key)) expect(claim, key).toEqual(original);
+    }
+    expect(JSON.stringify(result.row)).not.toContain('AUTO 10');
+    expect(candidateVisualFinalDecision(result.row)).toBe('inconclusive'); held(result);
+  });
+});
+
+describe('exact autograph-authentication recency and signed authority', () => {
+  it('admits a controlled exact historic signed Match only as Historic Market Context', async () => {
+    authenticationFixture(); sale.sold_at = sale.sale_date = '2024-11-30T00:00:00Z';
+    const result = await route('completed'); authenticationGradeAward(result);
+    authenticationDestination(result, 'completed', true);
+  });
+
+  it('retains exact historic printed-only No Match as a hard exclusion', async () => {
+    authenticationFixture(); sale.sold_at = sale.sale_date = '2024-11-30T00:00:00Z';
+    responses = [authenticationReview('no_match', PRINTED)];
+    const result = await route('completed'); authenticationGradeAward(result);
+    expect(candidateVisualFinalDecision(result.row)).toBe('no_match');
+    expect(result.row.visualExecution.hardExclusion).toBe(true);
+    expect(result.html).toContain('NOT USED — HARD EXCLUSION'); held(result);
+  });
+
+  it('rejects a changed signed authentication title without manufacturing approval for a numeric autograph grade', async () => {
+    authenticationFixture();
+    const result = await route('completed'); authenticationGradeAward(result);
+    authenticationDestination(result, 'completed');
+    const changed = wire(result.row), [encoded, signature] = changed.provenanceToken.split('.');
+    const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    payload.facts.title = AUTHENTIC_TITLE.replace('Auto Authentic', 'Auto 10');
     changed.provenanceToken = `${Buffer.from(JSON.stringify(payload)).toString('base64url')}.${signature}`;
     const verification = verifyCanonicalObservation(changed, { now: NOW, signingKey: KEY });
     expect(verification.verified).toBe(false);

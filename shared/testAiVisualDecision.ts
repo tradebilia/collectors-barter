@@ -1,8 +1,8 @@
 /** One identity decision. Explanatory observations never override this enum. */
 export type VisualFinalDecision = 'match' | 'no_match' | 'inconclusive';
-// Fresh terminal-identifier grades retain dual-grade, autograph and reader evidence.
+// Separate autograph authentication from card grades; retain all prior evidence.
 // Correct card-grade parsing never supplies a deciding visual Match or admission.
-export const VISUAL_DECISION_CONTRACT_VERSION = 'visual-final-v14-grade-id';
+export const VISUAL_DECISION_CONTRACT_VERSION = 'visual-final-v15-auto-auth';
 export const EBAY_VISUAL_REVIEW_VERSION = `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v7`;
 export const SOLD_COMPS_VISUAL_REVIEW_VERSION = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba8`;
 export const MERCARI_VISUAL_REVIEW_VERSION = `mercari-v5-single-coin-mint-${VISUAL_DECISION_CONTRACT_VERSION}`;
