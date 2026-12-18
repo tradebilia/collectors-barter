@@ -64,8 +64,8 @@ function countVersionInputs(name: string): number {
 
 describe('sports-audit v7 actual cache input contract', () => {
   it.each([
-    ['EBAY_VISUAL_REVIEW_VERSION', 'leftEbayQuery', 'rightEbayQuery', 'ebay-visual-final-v13-dualgrade-sports-season-v4-bbce-box-v7'],
-    ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'leftSoldCompsQuery', 'rightSoldCompsQuery', 'sold-comps-visual-final-v13-dualgrade-sports-season-v4-ba8'],
+    ['EBAY_VISUAL_REVIEW_VERSION', 'leftEbayQuery', 'rightEbayQuery', 'ebay-visual-final-v14-grade-id-sports-season-v4-bbce-box-v7'],
+    ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'leftSoldCompsQuery', 'rightSoldCompsQuery', 'sold-comps-visual-final-v14-grade-id-sports-season-v4-ba8'],
   ])('%s is evaluated from the actual page and wired to both target/empty inputs', (version, left, right, expected) => {
     expect(readVersion(version)).toBe(expected);
     expect(readVersion(version).length).toBeLessThanOrEqual(80);
@@ -174,7 +174,7 @@ describe('Sports season response query cache invalidation', () => {
     ['EBAY_VISUAL_REVIEW_VERSION', 'getEbayData', 'ebay'],
     ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'getSoldCompsData', 'sold-comps'],
   ])('requires a fresh bottom-policy review instead of reusing the v5 response for %s', (name, endpoint, prefix) => {
-    expect(VISUAL_DECISION_CONTRACT_VERSION).toBe('visual-final-v13-dualgrade');
+    expect(VISUAL_DECISION_CONTRACT_VERSION).toBe('visual-final-v14-grade-id');
     const input = { title: '1987 O-Pee-Chee Hockey Box BBCE', category: 'sports_cards', itemType: 'unopened_product' };
     const key = (version: string) => [['testAI', endpoint], { input: { ...input, visualReviewVersion: version }, type: 'query' }] as const;
     const old = key(`${prefix}-visual-final-decision-v5-sports-certification-seal-sports-season-v4`);
@@ -297,7 +297,7 @@ describe('restored visual-review cap cache separation', () => {
     const oldResult = { reviewMode: 'all_images', candidateCount: 184 };
     try {
       cache.setQueryData(key(previous), oldResult);
-      expect(readVersion(name)).toContain('visual-final-v13-dualgrade');
+      expect(readVersion(name)).toContain('visual-final-v14-grade-id');
       expect(readVersion(name).length).toBeLessThanOrEqual(80);
       expect(cache.getQueryData(key(readVersion(name)))).toBeUndefined();
       expect(cache.getQueryData(key(previous))).toEqual(oldResult);
@@ -323,7 +323,7 @@ describe('image-preserving reader response cache separation', () => {
       imageRetrieval: { method: 'unavailable', reason: 'listing page returned HTTP 403' } };
     try {
       cache.setQueryData(key(previous), stale);
-      expect(current).toContain('visual-final-v13-dualgrade');
+      expect(current).toContain('visual-final-v14-grade-id');
       expect(current.length).toBeLessThanOrEqual(80);
       expect(cache.getQueryData(key(current))).toBeUndefined();
       expect(cache.getQueryData(key(previous))).toEqual(stale);
@@ -346,7 +346,7 @@ describe('rookie metadata response cache separation', () => {
     const stale = { metadataMatchScore: 70, rookieCard: 'Unknown', visualReviewFinalDecision: 'inconclusive' };
     try {
       cache.setQueryData(key(previous), stale);
-      expect(current).toContain('visual-final-v13-dualgrade');
+      expect(current).toContain('visual-final-v14-grade-id');
       expect(current.length).toBeLessThanOrEqual(80);
       expect(cache.getQueryData(key(current))).toBeUndefined();
       expect(cache.getQueryData(key(previous))).toEqual(stale);
@@ -369,7 +369,7 @@ describe('independent autograph visual response cache separation', () => {
     const stale = { visualReviewFinalDecision: 'match', visualEvidence: { gradeMatches: true } };
     try {
       cache.setQueryData(key(previous), stale);
-      expect(current).toContain('visual-final-v13-dualgrade');
+      expect(current).toContain('visual-final-v14-grade-id');
       expect(current.length).toBeLessThanOrEqual(80);
       expect(cache.getQueryData(key(current))).toBeUndefined();
       expect(cache.getQueryData(key(previous))).toEqual(stale);
@@ -394,7 +394,33 @@ describe('separate card/autograph grade response cache separation', () => {
     const stale = { metadataMatchScore: 86, grade: 'Unknown', isGraded: 'Unknown', decision: 'review_required' };
     try {
       cache.setQueryData(key(previous), stale);
-      expect(current).toContain('visual-final-v13-dualgrade');
+      expect(current).toContain('visual-final-v14-grade-id');
+      expect(current.length).toBeLessThanOrEqual(80);
+      expect(cache.getQueryData(key(current))).toBeUndefined();
+      expect(cache.getQueryData(key(previous))).toEqual(stale);
+    } finally { cache.clear(); }
+  });
+});
+
+describe('terminal numeric grade identifier response cache separation', () => {
+  it.each([
+    ['EBAY_VISUAL_REVIEW_VERSION', 'getEbayData', 'ebay-visual-final-v13-dualgrade-sports-season-v4-bbce-box-v7'],
+    ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'getSoldCompsData', 'sold-comps-visual-final-v13-dualgrade-sports-season-v4-ba8'],
+    ['MERCARI_VISUAL_REVIEW_VERSION', 'getMercariData', 'mercari-v5-single-coin-mint-visual-final-v13-dualgrade'],
+    ['VISUAL_DECISION_CONTRACT_VERSION', 'getTheCardApiData', 'visual-final-v13-dualgrade'],
+    ['VISUAL_DECISION_CONTRACT_VERSION', 'getCardsightAiData', 'visual-final-v13-dualgrade'],
+    ['VISUAL_DECISION_CONTRACT_VERSION', 'getSpecialistMarketplaceData', 'visual-final-v13-dualgrade'],
+  ])('requests fresh title-grade evidence for %s/%s without relabeling cached uncertainty', (binding, endpoint, previous) => {
+    const current = readVersion(binding);
+    const key = (version: string) => [['testAI', endpoint], { input: {
+      title: 'Topps 1980 Topps Rickey Henderson Athletics #482 Signed Auto 10/PSA 7(115013135)',
+      visualReviewVersion: version,
+    }, type: 'query' }] as const;
+    const cache = new QueryClient();
+    const stale = { grade: '7 (unknown)', gradePoints: 0, decision: 'review_required' };
+    try {
+      cache.setQueryData(key(previous), stale);
+      expect(current).toContain('visual-final-v14-grade-id');
       expect(current.length).toBeLessThanOrEqual(80);
       expect(cache.getQueryData(key(current))).toBeUndefined();
       expect(cache.getQueryData(key(previous))).toEqual(stale);

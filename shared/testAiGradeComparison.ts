@@ -13,6 +13,11 @@ export type ComparableGrade = {
 export type GradeComparison = 'match' | 'different' | 'unknown';
 export type SourceTitleGrade = { grade: string; grader: string | null; comparable: ComparableGrade };
 
+type SourceTitleGradeOptions = Pick<ComparableGradeOptions, 'category' | 'grader'> & {
+  /** Structured-grade fallback must not acquire title-only identifier certainty. */
+  allowTerminalNumericIdentifier?: boolean;
+};
+
 const GRADERS = 'PSA|AFA|CGC|CBCS|BGS|BVG|BCCG|SGC|PCGS|NGC|WATA|VGA|HGA|CSG|ISA|GMA|PSE|ASG|PMG|ICG|ANACS|AMG';
 const DESIGNATIONS = 'EX[- ]?MT|NM[- ]?MT|GEM[- ]?MT|MS|PR|PF|SP|AU|AG|PO|FR|VG|VF|XF|EF|EX|NM|MT|FN|FA|G|F';
 const QUALIFIERS = 'DCAM|DMPL|DPL|CAM|PL|RD|RB|BN|OC|MC|ST|PD|MK|OF|NQ|EPQ|PPQ|FH|FBL|FB|FS|FT|SMS|STAR|CAC';
@@ -98,10 +103,10 @@ function parseObservedGrade(value: string, options: ComparableGradeOptions): Com
  * grade syntax is required; arbitrary years, issue numbers and negated grade
  * claims are not evidence. Retain independent claims even without a winner.
  */
-export function readSourceGradeClaimsFromTitle(value: unknown, options: Pick<ComparableGradeOptions, 'category' | 'grader'> = {}): SourceTitleGrade[] {
+export function readSourceGradeClaimsFromTitle(value: unknown, options: SourceTitleGradeOptions = {}): SourceTitleGrade[] {
   if (isSportsCards(options.category)) {
     if (typeof value === 'string' && hasExcludedSourceTitleGradeClaim(value)) return [];
-    return readSportsCardGradeObservationsFromTitle(value, options.grader)
+    return readSportsCardGradeObservationsFromTitle(value, options.grader, options.allowTerminalNumericIdentifier)
       .filter(observation => observation.subject === 'card' && observation.comparable !== null)
       .map(observation => ({ grade: observation.grade, grader: observation.grader, comparable: observation.comparable! }));
   }
@@ -179,9 +184,9 @@ export function readSourceGradeClaimsFromTitle(value: unknown, options: Pick<Com
 }
 
 /** Multiple incompatible or incomplete claims cannot select an aggregate grade. */
-export function parseSourceGradeFromTitle(value: unknown, options: Pick<ComparableGradeOptions, 'category' | 'grader'> = {}): SourceTitleGrade | null {
+export function parseSourceGradeFromTitle(value: unknown, options: SourceTitleGradeOptions = {}): SourceTitleGrade | null {
   if (isSportsCards(options.category)) {
-    const observations = readSportsCardGradeObservationsFromTitle(value, options.grader);
+    const observations = readSportsCardGradeObservationsFromTitle(value, options.grader, options.allowTerminalNumericIdentifier);
     if (observations.some(observation => observation.subject === 'unknown'
       || observation.subject === 'card' && observation.comparable === null)) return null;
   }
@@ -202,7 +207,8 @@ export function parseComparableGrade(value: unknown, options: ComparableGradeOpt
       const observed = sportsCardComparable(text, options.grader ?? null).comparable;
       if (observed) return observed;
     }
-    return parseSourceGradeFromTitle(text, { category: options.category, grader: options.grader })?.comparable ?? null;
+    return parseSourceGradeFromTitle(text, { category: options.category, grader: options.grader,
+      allowTerminalNumericIdentifier: false })?.comparable ?? null;
   }
   const parsed = parseObservedGrade(text, options);
   if (parsed && (options.allowBareNumeric || parsed.designation || /^\s*\(/.test(text))) return parsed;
@@ -313,7 +319,7 @@ function sportsCardComparable(value: string, grader: string | null): { comparabl
 }
 
 /** Subject classification precedes extraction; PSA/DNA never falls through as card grade. */
-export function readSportsCardGradeObservationsFromTitle(value: unknown, grader?: string): SportsCardGradeObservation[] {
+export function readSportsCardGradeObservationsFromTitle(value: unknown, grader?: string, allowTerminalNumericIdentifier = true): SportsCardGradeObservation[] {
   if (typeof value !== 'string' || value.length > 20000) return [];
   const title = value;
   const observations: SportsCardGradeObservation[] = [];
@@ -347,8 +353,13 @@ export function readSportsCardGradeObservationsFromTitle(value: unknown, grader?
       || /^\s*(?:auto(?:graph)?|signature)(?:\s+grade)?\b/i.test(following) && !separateAutographGrade.test(following) ? 'autograph'
       : /\b(?:auto(?:graph)?|signature)\s+and\s+card\b/i.test(context) ? 'unknown' : 'card';
     const parsed = sportsCardComparable(observed, ownGrader);
+    // A complete terminal long integer is an opaque listing/certificate ID,
+    // not a grade qualifier or proof of authentication. Keep all other tails.
+    const terminalNumericIdentifier = allowTerminalNumericIdentifier && subject === 'card' && Boolean(match[1])
+      && (match[0].match(/\(/g)?.length ?? 0) === (match[0].match(/\)/g)?.length ?? 0)
+      && /^\s*\(\s*\d{6,12}\s*\)\s*$/.test(following);
     if (parsed.comparable) {
-      if (/^\s*(?:-\s*[A-Z?]|\()/i.test(following) && !separateAutographGrade.test(following)
+      if (/^\s*(?:-\s*[A-Z?]|\()/i.test(following) && !separateAutographGrade.test(following) && !terminalNumericIdentifier
         || /^\s*(?:grade\s+)?qualifiers?\s*[:=-]?\s*(?:unknown|unreadable|unspecified|\?)/i.test(following)
         || (observed.match(/\(/g)?.length ?? 0) > (observed.match(/\)/g)?.length ?? 0)) parsed.comparable.qualifierUncertain = true;
     }

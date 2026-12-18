@@ -32,6 +32,13 @@ const SOURCES: Source[] = ['active', 'completed'];
 const NOW = new Date('2026-12-18T12:00:00Z');
 const TITLE_GRADE = 'PSA 7 AUTO 10';
 const TITLE = `1980 Topps #482 Rickey Henderson Signed Rookie Card RC NM NR-MINT ${TITLE_GRADE}`;
+const REVERSED_TITLE = 'Topps 1980 Topps Rickey Henderson Athletics #482 Signed Auto 10/PSA 7(115013135)';
+const REVERSED_TITLES = [
+  { name: 'exact reported nine-digit identifier', title: REVERSED_TITLE },
+  { name: 'same reversed grades without an identifier', title: REVERSED_TITLE.replace('(115013135)', '') },
+  { name: 'six-digit terminal identifier', title: REVERSED_TITLE.replace('(115013135)', '(115013)') },
+  { name: 'twelve-digit terminal identifier', title: REVERSED_TITLE.replace('(115013135)', '(115013135000)') },
+] as const;
 const TARGET_IMAGE = 'https://example.test/dual-grade/target-auto10.jpg';
 const IMAGE = 'https://example.test/dual-grade/candidate-auto10.jpg';
 const KEY = 'dual-grade-route-key';
@@ -196,7 +203,7 @@ async function route(source: Source, targetImage: string | null = TARGET_IMAGE) 
   return { packet, row, rows, intake, normalized, auditTarget, profile, html };
 }
 type Result = Awaited<ReturnType<typeof route>>;
-function titleGradeAward(result: Result) {
+function titleGradeEvidenceAndTable(result: Result) {
   expect(field(result.row, 'grade')).toMatchObject({ candidateValue: 'Unknown', titleDerivedValue: '7',
     titleDerivedStatus: 'match', status: 'match', scoreComponent: 'grade',
     rankingContribution: { awardedPoints: 10, potentialPoints: 10, structured: false, titleDerived: true } });
@@ -204,13 +211,6 @@ function titleGradeAward(result: Result) {
   expect(result.row.metadataScoreAwards.filter((award: Row) => award.field === 'grade')).toEqual([
     { field: 'grade', source: 'title', awardedPoints: 10, evidence: [{ field: 'title', source: 'title', value: 'PSA 7' }] },
   ]);
-  const metadata = buildVisualTargetMetadata(target as any);
-  const candidate = result.row;
-  const withoutPhysicalGrade = { ...candidate, title: TITLE.replace(TITLE_GRADE, 'PSA AUTO 10'),
-    normalizedListingTitle: TITLE.replace(TITLE_GRADE, 'PSA AUTO 10'), marketplaceCandidate: undefined };
-  expect(sportsCardSingleVisualScore(candidate, metadata).score).toBe(96);
-  expect(sportsCardSingleVisualScore(withoutPhysicalGrade, metadata).score).toBe(86);
-  expect(result.row.metadataMatchScore).toBe(96);
   const table = renderToStaticMarkup(createElement(MetadataComparisonTable, { listing: {
     ...result.row, metadataFieldComparisons: [field(result.row, 'grade'), field(result.row, 'isGraded')] } }));
   const body = table.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1] ?? '';
@@ -219,6 +219,62 @@ function titleGradeAward(result: Result) {
   expect(cells[3]).toBe('Unknown'); expect(cells[4]).toMatch(/^7(?:Title evidence|$)/);
   expect(cells[6]).toBe('10'); expect(cells[7]).toBe('match');
   expect(cells[11]).toBe('Unknown'); expect(cells[12]).toContain('Yes (inferred from title)');
+}
+function titleGradeAward(result: Result) {
+  titleGradeEvidenceAndTable(result);
+  const metadata = buildVisualTargetMetadata(target as any);
+  const candidate = result.row;
+  const withoutPhysicalGrade = { ...candidate, title: TITLE.replace(TITLE_GRADE, 'PSA AUTO 10'),
+    normalizedListingTitle: TITLE.replace(TITLE_GRADE, 'PSA AUTO 10'), marketplaceCandidate: undefined };
+  expect(sportsCardSingleVisualScore(candidate, metadata).score).toBe(96);
+  expect(sportsCardSingleVisualScore(withoutPhysicalGrade, metadata).score).toBe(86);
+  expect(result.row.metadataMatchScore).toBe(96);
+}
+function reversedTitleGradeAward(result: Result, title: string, source: Source = 'completed') {
+  // Reuse the original ten-point, Unknown-cell and real React table checks.
+  titleGradeEvidenceAndTable(result);
+  expect(result.row.title).toBe(title);
+  const withoutPhysicalGrade = title.replace(/PSA 7(?:\(\d{6,12}\))?$/, 'PSA');
+  expect(withoutPhysicalGrade).not.toBe(title);
+  const metadata = buildVisualTargetMetadata(target as any);
+  // The exact title has no RC/Rookie token. Only eBay's original structured
+  // rookieCard field supplies those separate three points; Card API omits it.
+  const expectedScore = source === 'active' ? 96 : 93;
+  expect(sportsCardSingleVisualScore(result.row, metadata).score).toBe(expectedScore);
+  expect(result.row.metadataMatchScore).toBe(expectedScore);
+  expect(sportsCardSingleVisualScore({ ...result.row, title: withoutPhysicalGrade,
+    normalizedListingTitle: withoutPhysicalGrade, marketplaceCandidate: undefined }, metadata).score).toBe(expectedScore - 10);
+  // The opaque title identifier must not be promoted to certificate, signer or
+  // authentication evidence. No certificate lookup is configured by this suite.
+  for (const key of ['certificationNumber', 'certificateNumber', 'certNumber', 'authenticationNumber',
+    'autographAuthenticationNumber', 'psaCertNumber']) expect(result.row[key]).toBeUndefined();
+}
+function compatibleSignedDestination(result: Result, source: Source) {
+  expect(offline.model).toHaveBeenCalledTimes(1);
+  expect(candidateVisualFinalDecision(result.row)).toBe('match');
+  expect(result.row.visualEvidence?.autographAssessment).toEqual({ target: SIGNED, candidate: SIGNED });
+  if (source === 'active') {
+    expect(currentMarketContextAdmission(result.row)).toEqual({ eligible: true, basis: 'visual_match' });
+    expect(candidateFinalDecision(result.row).code).toBe('ACTIVE_MARKET_CONTEXT_MATCH');
+    expect(summarizeCurrentMarketPrices([result.row])).toEqual({ count: 1, low: 175, high: 175, average: 175 });
+    expect(result.html).toContain('MATCH CONFIRMED — CURRENT MARKET CONTEXT');
+    expect(result.profile.primaryValue).toBeNull(); expect(result.profile.authoritativeSaleCount).toBe(0);
+    expect(result.html).not.toContain('USED IN VALUATION'); expect(result.intake.submitted).toEqual([]);
+  } else {
+    expect(result.row.identityApproval).toMatchObject({ status: 'approved', origin: 'server_final_visual' });
+    expect(verifyCanonicalObservation(wire(result.row), { now: NOW, signingKey: KEY }).verified).toBe(true);
+    expect(getVerifiedIdentityApproval(result.normalized[0], result.auditTarget as any)).not.toBeNull();
+    expect(result.normalized[0].title).toBe(result.row.title);
+    expect(result.normalized[0].visualEvidence?.autographAssessment).toEqual({ target: SIGNED, candidate: SIGNED });
+    const payload = JSON.parse(Buffer.from(result.row.provenanceToken.split('.')[0], 'base64url').toString('utf8'));
+    expect(payload.facts.title).toBe(result.row.title);
+    expect(payload.facts.visualReviewFinalDecision).toBe('match');
+    expect(payload.identityApproval.decidingEvidence.autographAssessment).toEqual({ target: SIGNED, candidate: SIGNED });
+    expect(result.profile.primaryValue, JSON.stringify(result.profile.comparables[0]?.valuationUse)).toBe(175);
+    expect(result.profile.authoritativeSaleCount).toBe(1);
+    expect(result.profile.comparables[0].valuationUse?.use.code).toBe('CURRENT_SALES_PRIMARY');
+    expect(result.html).toContain('USED IN VALUATION');
+  }
 }
 function held(result: Result) {
   expect(result.row.identityApproval).toBeUndefined();
@@ -284,6 +340,90 @@ describe.each(SOURCES)('Sports Card physical/autograph dual grade through real %
     expect(field(result.row, 'grade').rankingContribution.awardedPoints).toBe(0);
     expect(field(result.row, 'grade').titleDerivedValue).not.toBe('10');
     expect(candidateVisualFinalDecision(result.row)).not.toBe('match'); held(result);
+  });
+});
+
+describe.each(SOURCES)('Sports Card reversed dual grade and opaque terminal identifier through real %s route (offline)', source => {
+  it.each(REVERSED_TITLES)('awards exactly the existing physical-grade points and admits controlled signed Match: $name', async ({ title }) => {
+    provider.title = sale.title = title;
+    const result = await route(source); reversedTitleGradeAward(result, title, source);
+    compatibleSignedDestination(result, source);
+  });
+
+  it.each(REVERSED_TITLES)('retains actual printed-only No Match and hard exclusion despite ten grade points: $name', async ({ title }) => {
+    provider.title = sale.title = title; responses = [review('no_match', PRINTED as any)];
+    const result = await route(source); reversedTitleGradeAward(result, title, source);
+    expect(offline.model).toHaveBeenCalledTimes(2); // existing bounded independent review
+    expect(candidateVisualFinalDecision(result.row)).toBe('no_match');
+    expect(result.row.visualExecution.hardExclusion).toBe(true);
+    expect(result.row.visualEvidence?.autographAssessment).toEqual({ target: SIGNED, candidate: PRINTED });
+    expect(result.html).toContain('NOT USED — HARD EXCLUSION'); held(result);
+  });
+
+  it.each(['inconclusive', 'no response'] as const)('does not make the exact identifier into deciding authority after %s', async decision => {
+    provider.title = sale.title = REVERSED_TITLE;
+    responses = [decision === 'no response' ? null : review('inconclusive')];
+    const result = await route(source); reversedTitleGradeAward(result, REVERSED_TITLE, source);
+    expect(offline.model.mock.calls.length).toBeGreaterThan(0);
+    expect(candidateVisualFinalDecision(result.row)).toBe('inconclusive'); held(result);
+  });
+
+  it('does not make the exact identifier an image substitute', async () => {
+    provider.title = sale.title = REVERSED_TITLE;
+    const result = await route(source, null); reversedTitleGradeAward(result, REVERSED_TITLE, source);
+    expect(offline.model).not.toHaveBeenCalled(); held(result);
+  });
+
+  it.each([
+    { name: 'known qualifier still differs from unqualified target', grade: 'PSA 7(OC)(115013135)' },
+    { name: 'unknown qualifier', grade: 'PSA 7(UNKNOWN)' },
+    { name: 'unrecognized qualifier', grade: 'PSA 7(XYZ)' },
+    { name: 'short numeric parenthetical', grade: 'PSA 7(11501)' },
+    { name: 'overlong numeric parenthetical', grade: 'PSA 7(1150131350000)' },
+    { name: 'incomplete numeric parenthetical', grade: 'PSA 7(115013135' },
+    { name: 'nonterminal numeric parenthetical', grade: 'PSA 7(115013135) Card' },
+    { name: 'mixed alphanumeric parenthetical', grade: 'PSA 7(11501313A)' },
+    { name: 'following unknown qualifier', grade: 'PSA 7(115013135)(UNKNOWN)' },
+    { name: 'independent unknown physical grade', grade: 'PSA 7(115013135) PSA unknown' },
+    { name: 'independent differing physical grade', grade: 'PSA 7(115013135) PSA 8' },
+    { name: 'actual physical grade eight', grade: 'PSA 8(115013135)' },
+    { name: 'physical grade plus remains meaningful', grade: 'PSA 7+(115013135)' },
+  ])('keeps independent uncertainty or conflict held: $name', async ({ grade }) => {
+    provider.title = sale.title = REVERSED_TITLE.replace('PSA 7(115013135)', grade);
+    // Supply no synthetic Match to mask qualifier uncertainty or grade conflict.
+    responses = [review('inconclusive')];
+    const result = await route(source);
+    expect(field(result.row, 'grade').candidateValue).toBe('Unknown');
+    expect(field(result.row, 'grade').rankingContribution.awardedPoints).toBe(0);
+    expect(field(result.row, 'grade').titleDerivedValue).not.toBe('10');
+    expect(result.row.metadataScoreAwards.filter((award: Row) => award.field === 'grade')).toEqual([]);
+    expect(candidateVisualFinalDecision(result.row)).not.toBe('match'); held(result);
+  });
+});
+
+describe('reversed dual-grade identifier recency and signed source preservation', () => {
+  it('keeps the exact signed historic sale in Historic Market Context, never recent valuation', async () => {
+    provider.title = sale.title = REVERSED_TITLE; sale.sold_at = sale.sale_date = '2024-11-30T00:00:00Z';
+    const result = await route('completed'); reversedTitleGradeAward(result, REVERSED_TITLE);
+    expect(offline.model).toHaveBeenCalledTimes(1);
+    expect(candidateVisualFinalDecision(result.row)).toBe('match');
+    expect(verifyCanonicalObservation(wire(result.row), { now: NOW, signingKey: KEY }).verified).toBe(true);
+    expect(getVerifiedIdentityApproval(result.normalized[0], result.auditTarget as any)).not.toBeNull();
+    const payload = JSON.parse(Buffer.from(result.row.provenanceToken.split('.')[0], 'base64url').toString('utf8'));
+    expect(payload.facts).toMatchObject({ title: REVERSED_TITLE, visualReviewFinalDecision: 'match', date: '2024-11-30T00:00:00.000Z' });
+    expect(payload.identityApproval.decidingEvidence.autographAssessment).toEqual({ target: SIGNED, candidate: SIGNED });
+    expect(result.profile.primaryValue).toBeNull(); expect(result.profile.authoritativeSaleCount).toBe(0);
+    expect(result.profile.comparables[0].valuationUse?.use.code).toBe('HISTORIC_MARKET_CONTEXT');
+    expect(result.html).toContain('HISTORIC MARKET CONTEXT'); expect(result.html).not.toContain('USED IN VALUATION');
+  });
+
+  it('retains hard exclusion for the exact historic printed-only No Match despite ten grade points', async () => {
+    provider.title = sale.title = REVERSED_TITLE; sale.sold_at = sale.sale_date = '2024-11-30T00:00:00Z';
+    responses = [review('no_match', PRINTED as any)];
+    const result = await route('completed'); reversedTitleGradeAward(result, REVERSED_TITLE);
+    expect(candidateVisualFinalDecision(result.row)).toBe('no_match');
+    expect(result.row.visualExecution.hardExclusion).toBe(true);
+    expect(result.html).toContain('NOT USED — HARD EXCLUSION'); held(result);
   });
 });
 
