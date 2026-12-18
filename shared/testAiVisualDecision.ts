@@ -1,8 +1,8 @@
 /** One identity decision. Explanatory observations never override this enum. */
 export type VisualFinalDecision = 'match' | 'no_match' | 'inconclusive';
-// Fresh per-image autograph evidence retains rookie, reader and review-limit repairs.
-// Neither shared artwork nor a metadata score supplies a deciding visual Match.
-export const VISUAL_DECISION_CONTRACT_VERSION = 'visual-final-v12-autograph';
+// Fresh dual-grade metadata retains independent autograph, rookie and reader evidence.
+// Correct card-grade parsing never supplies a deciding visual Match or admission.
+export const VISUAL_DECISION_CONTRACT_VERSION = 'visual-final-v13-dualgrade';
 export const EBAY_VISUAL_REVIEW_VERSION = `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v7`;
 export const SOLD_COMPS_VISUAL_REVIEW_VERSION = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba8`;
 export const MERCARI_VISUAL_REVIEW_VERSION = `mercari-v5-single-coin-mint-${VISUAL_DECISION_CONTRACT_VERSION}`;

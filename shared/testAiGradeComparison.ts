@@ -318,9 +318,11 @@ export function readSportsCardGradeObservationsFromTitle(value: unknown, grader?
   const title = value;
   const observations: SportsCardGradeObservation[] = [];
   const grade = `(?:(?:${CARD_LABELS}|${DESIGNATIONS})\\s*)?\\d{1,3}(?:\\.\\d+)?\\+?(?:${SUFFIX_SEPARATOR}${SUFFIX_TOKEN}(?![A-Z+])\\s*\\)?)*`;
+  const autographPrefix = '(?:auto(?:graph)?|signature)(?=\\b|\\d)\\s*(?:grade[ds]?\\s*)?[:=-]?\\s*';
+  const separateAutographGrade = new RegExp(`^\\s*(?:[-/,;:]\\s*|\\(\\s*)?${autographPrefix}\\(?\\s*(?:${grade}|unknown|unreadable|unspecified|\\?)(?![A-Z0-9_+]|\\.(?=\\S))`, 'i');
   // A terminal sentence period is punctuation; an attached decimal/model
   // continuation remains unresolved rather than selecting a numeric prefix.
-  const pattern = new RegExp(`\\b(?:(${GRADERS})(?=\\b|\\d)(\\s*\\/\\s*DNA\\b)?\\s*[:=-]?\\s*(?:(?:card|physical|auto(?:graph)?|signature)\\s*)?(?:grade[ds]?\\s*[:=-]?\\s*)?|((?:card|physical|auto(?:graph)?|signature)\\s+)?(?:grade|graded|score|rating)\\b\\s*(?:(?:is|of)\\s*)?[:=-]?\\s*)\\(?\\s*(${grade})(?![\\d+]|\\.(?=\\S))`, 'gi');
+  const pattern = new RegExp(`\\b(?:(${GRADERS})(?=\\b|\\d)(\\s*\\/\\s*DNA\\b)?\\s*[:=-]?\\s*(?:(?:card|physical|auto(?:graph)?|signature)\\s*)?(?:grade[ds]?\\s*[:=-]?\\s*)?|((?:(?:card|physical|auto(?:graph)?|signature)\\s+)?(?:grade|graded|score|rating)\\b\\s*(?:(?:is|of)\\s*)?[:=-]?\\s*|${autographPrefix}))\\(?\\s*(${grade})(?![\\d+]|\\.(?=\\S))`, 'gi');
   for (const match of title.matchAll(pattern)) {
     const start = match.index!;
     let end = start + match[0].length;
@@ -338,13 +340,15 @@ export function readSportsCardGradeObservationsFromTitle(value: unknown, grader?
     }
     const ownGrader = match[1]?.toUpperCase() ?? grader ?? null;
     const context = `${before} ${match[0]}`;
+    // `PSA 10 Auto` describes one autograph grade; `PSA 7 AUTO 10`
+    // starts a second subject-bound claim and must retain card grade 7.
     const subject: SportsCardGradeObservation['subject'] = match[2] || /\b(?:auto(?:graph)?|signature)\s*(?:grade[ds]?\s*[:=-]?\s*)?$/i.test(before)
       || /\b(?:auto(?:graph)?|signature)\b/i.test(match[3] ?? '') || /\b(?:AUTO|AUTOGRAPH|SIGNATURE)\s*(?:GRADE[DS]?\s*)?\d/i.test(match[0])
-      || /^\s*(?:auto(?:graph)?|signature)(?:\s+grade)?\b/i.test(following) ? 'autograph'
+      || /^\s*(?:auto(?:graph)?|signature)(?:\s+grade)?\b/i.test(following) && !separateAutographGrade.test(following) ? 'autograph'
       : /\b(?:auto(?:graph)?|signature)\s+and\s+card\b/i.test(context) ? 'unknown' : 'card';
     const parsed = sportsCardComparable(observed, ownGrader);
     if (parsed.comparable) {
-      if (/^\s*(?:-\s*[A-Z?]|\()/i.test(following)
+      if (/^\s*(?:-\s*[A-Z?]|\()/i.test(following) && !separateAutographGrade.test(following)
         || /^\s*(?:grade\s+)?qualifiers?\s*[:=-]?\s*(?:unknown|unreadable|unspecified|\?)/i.test(following)
         || (observed.match(/\(/g)?.length ?? 0) > (observed.match(/\)/g)?.length ?? 0)) parsed.comparable.qualifierUncertain = true;
     }
@@ -353,7 +357,7 @@ export function readSportsCardGradeObservationsFromTitle(value: unknown, grader?
   }
   // Preserve independent unresolved claims instead of selecting a neighboring
   // readable grade. These spans never become numerical physical-grade facts.
-  const unresolved = new RegExp(`\\b(?:(${GRADERS})(?=\\b|\\d)(\\s*\\/\\s*DNA)?\\s*[:=-]?\\s*|((?:auto(?:graph)?|signature|card|physical)\\s+)?grade\\s*[:=-]?\\s*)(?:\\d[\\w.+]*|unknown|unreadable|unspecified|\\?)`, 'gi');
+  const unresolved = new RegExp(`\\b(?:(${GRADERS})(?=\\b|\\d)(\\s*\\/\\s*DNA)?\\s*[:=-]?\\s*|((?:(?:auto(?:graph)?|signature|card|physical)\\s+)?grade\\s*[:=-]?\\s*|${autographPrefix}))(?:\\d[\\w.+]*|unknown|unreadable|unspecified|\\?)`, 'gi');
   for (const match of title.matchAll(unresolved)) {
     const start = match.index!;
     const end = start + match[0].length;
