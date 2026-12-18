@@ -56,6 +56,7 @@ import { assessSportsCardOfferedProduct } from '../shared/testAiSportsCardOffere
 import { canonicalSportsCardGradingCompany, canonicalSportsCardSport, sportsCardSportsAgree, canonicalSportsCardManufacturer, canonicalSportsCardSetName, canonicalSportsCardPlayer, assessSportsCardMetadataField } from '../shared/testAiSportsCardMetadata';
 import { assessSportsCardAutograph, assessSportsCardSeal, type SportsCardSubjectAssessment } from '../shared/testAiSportsCardSubjectEvidence';
 import { assessSportsCardNumber, parseSportsCardNumberFromTitle, sportsCardSeasonSpans, assessSportsCardSerialFromTitle } from '../shared/testAiSportsCardTitleEvidence';
+import { assessSportsCardRookie, assessSportsCardRookieFromTitle } from '../shared/testAiSportsCardRookieEvidence';
 import { assessSportsCardOriginalNamedField, compareSportsCardNamedValues, sportsCardPlayerComparisonScoped, type SportsCardNamedField } from '../shared/testAiMetadataConflict';
 import { assessSportsCardGrade, hasExcludedSourceTitleGradeClaim } from '../shared/testAiGradeComparison';
 
@@ -68,6 +69,14 @@ function sportsCardTargetInput(metadata: string) {
   return { ...directMetadataFields(metadata), fullItemDetails: extractTargetItemDetails(metadata),
     title: extractTargetTitle(metadata), category: 'sports_cards', itemType: targetItemTypeValue(metadata),
     isGraded:metadataValue(metadata,'isGraded'),grade:metadataValue(metadata,'grade'),certificationCompany:metadataValue(metadata,'certificationCompany') };
+}
+function sportsCardRookiePair(metadata: string, listing: VisualSourceCandidate) {
+  const target = assessSportsCardRookie(sportsCardTargetInput(metadata));
+  const candidate = assessSportsCardRookie({ ...listing, title: canonicalCandidateTitle(listing) });
+  const status: MetadataFieldComparison['status'] = target.state === 'conflicted' || candidate.state === 'conflicted' ? 'different'
+    : !['yes', 'no'].includes(target.state) || !['yes', 'no'].includes(candidate.state) ? 'unknown'
+    : target.state === candidate.state ? 'match' : 'different';
+  return { target, candidate, status };
 }
 function sportsCardSubjectPair(metadata: string, listing: VisualSourceCandidate, kind: 'autograph'|'seal') {
   const assess=kind==='autograph'?assessSportsCardAutograph:assessSportsCardSeal;
@@ -136,7 +145,8 @@ export function sportsCardAdmissionInstruction(metadata: string, listing?: Visua
   if(normalizedChoice(metadataValue(metadata,'category'))!=='sports_cards')return '';
   const facts=listing?{title:canonicalCandidateTitle(listing),description:listing.description??listing.shortDescription??null,
     offered:assessSportsCardOfferedProduct(sportsCardSourceInput(listing)),autograph:assessSportsCardAutograph(sportsCardSourceInput(listing)),
-    seal:assessSportsCardSeal(sportsCardSourceInput(listing)),number:assessSportsCardNumber({...listing,title:canonicalCandidateTitle(listing)}),serial:sportsCardSerialAssessment(listing)}:undefined;
+    seal:assessSportsCardSeal(sportsCardSourceInput(listing)),number:assessSportsCardNumber({...listing,title:canonicalCandidateTitle(listing)}),serial:sportsCardSerialAssessment(listing),
+    rookie:assessSportsCardRookie({...listing,title:canonicalCandidateTitle(listing)})}:undefined;
   return ' SPORTS CARD ORIGINAL-EVIDENCE POLICY: Compare the PHYSICAL CARD grade separately from an AUTOGRAPH grade. PSA/DNA GEM MT 10 is autograph-grade evidence, not physical card grade; independently stated physical PSA 7 or structured card grade remains material. PSA NM 7 denotes numeric card grade 7 in its proper grader context; preserve decimals, plus and MC/OC qualifiers. A token such as (f5) alone is unknown. A graded member of an offered set is not a whole-set numeric grade. Affirmative set offers own their included members and internal counts. Collection provenance, accompanying packaging and references are not independent offered items, but genuine quantities, opposing forms, lots, selectors and missing contents remain restrictive. Season spans are issue evidence, not serial numbering; independent print-run claims remain material. Athlete roles and generic Complete Set labels are not named identities. Typed autograph claims are independent of title wording; authentication field labels and shipping signatures alone do not establish an autograph. Used/Pre-Owned is not unsealed; never opened is not an affirmative opening. Missing or conflicted fields are UNKNOWN and cannot create score, identity or Match. Resolve mandatory evidence in images and retain the actual finalDecision match/no_match/inconclusive; no title or parser forces Match.'+(facts?' Candidate-owned assessment diagnostics (not pixel evidence or verdict): '+JSON.stringify(facts).slice(0,18000):'');
 }
 
@@ -3271,6 +3281,10 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
     : firstTitle, category);
     const title = category === 'stamps' ? withoutMarketplaceLotIdentifiers(evidenceTitle) : evidenceTitle;
     if(category==='sports_cards') {
+      if (/^(?:rookieCard|rookieStatus)$/i.test(key)) {
+        const state = assessSportsCardRookieFromTitle(title).state;
+        return state === 'yes' ? 'Yes (inferred from title)' : state === 'no' ? 'No (inferred from title)' : 'Unknown';
+      }
       if(/^(?:sealed|factorySealed|sealedStatus|sealStatus|unopened)$/i.test(key)) {const state=assessSportsCardSeal({title,category}).state;return state==='yes'?'Yes (inferred from title)':state==='no'?'No (inferred from title)':'Unknown';}
       if(/^(?:autograph|autographed|isAutographed|autographStatus|signed|isSigned)$/i.test(key)) {const state=assessSportsCardAutograph({title,category}).state;return state==='yes'?'Yes (inferred from title)':state==='no'?'No (inferred from title)':'Unknown';}
       if(/^(?:serialNumbered|isSerialNumbered)$/i.test(key)) {const state=assessSportsCardSerialFromTitle(title).state;return state==='yes'?'Yes (inferred from title)':state==='no'?'No (inferred from title)':'Unknown';}
@@ -4626,6 +4640,23 @@ function alignSportsCardAdmissionRow(row: MetadataFieldComparison, metadata: str
     titleDerivedStatus=compareSportsCardNamedValues(field,row.targetValue,titleDerivedValue.replace(/\s*\((?:inferred from|detected in) title\)\s*$/i,''));
     explanation='Sports Card typed original evidence: '+[...assessment.targetObservations,...assessment.candidateObservations].map(o=>`${o.inputSide}:${o.physicalPath}=${o.rawScalar}`).join('; ');
     // Missing/placeholder originals never become structured matching facts.
+  } else if (['rookiecard', 'rookiestatus'].includes(key)) {
+    const pair = sportsCardRookiePair(metadata, listing);
+    const title = assessSportsCardRookieFromTitle(canonicalCandidateTitle(listing));
+    status = pair.status;
+    titleDerivedValue = title.state === 'yes' ? 'Yes (inferred from title)' : title.state === 'no' ? 'No (inferred from title)' : 'Unknown';
+    titleDerivedStatus = !['yes', 'no'].includes(pair.target.state) || !['yes', 'no'].includes(title.state) ? 'unknown'
+      : pair.target.state === title.state ? 'match' : 'different';
+    const originals = pair.candidate.observations.filter(observation => observation.source === 'structured');
+    if (!originals.length && ['yes', 'no'].includes(pair.candidate.state)) candidateValue = pair.candidate.state === 'yes' ? 'Yes' : 'No';
+    else if (originals.length) candidateValue = [...new Set(originals.map(observation => String(observation.raw)))].join('; ');
+    explanation = 'Original rookie witnesses: ' + pair.candidate.observations.map(observation => `${observation.source}:${observation.physicalPath}=${observation.raw}`).join('; ');
+    return { ...row, targetValue: ['yes', 'no'].includes(pair.target.state) ? pair.target.state : row.targetValue,
+      status, candidateValue, titleDerivedValue, titleDerivedStatus,
+      scoreExplanation: [row.scoreExplanation, explanation].filter(Boolean).join(' '),
+      rankingContribution: row.rankingContribution ? { ...row.rankingContribution,
+        structured: (row.rankingContribution.awards ?? []).some(award => award.source === 'structured'),
+        titleDerived: (row.rankingContribution.awards ?? []).some(award => award.source === 'title') } : row.rankingContribution };
   } else if(['autograph','autographed','isautographed','autographstatus','signed','issigned','factorysealed','sealedstatus','sealstatus','sealed'].includes(key)) {
     if(!['autograph','autographed','isautographed','autographstatus','signed','issigned'].includes(key)&&paired.scoped)return row;
     const kind=['autograph','autographed','isautographed','autographstatus','signed','issigned'].includes(key)?'autograph':'seal';
@@ -4775,7 +4806,10 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
   // Alternate original fields remain visible information, never additional owners.
   originalKeys.forEach(key => {
     const stampAlias = category === 'stamps' && /^(?:gum|gumCondition|setNameDescription|series)$/i.test(key);
-    if (!stampAlias && scopedMetadataOwner(category,targetType,key)?.fieldKey !== key) keys.add(key);
+    const syntheticRookieAlias = category === 'sports_cards' && key === 'rookieStatus'
+      && !collectOriginalMetadataObservations(sportsCardTargetInput(targetMetadata)).observations.some(observation => observation.normalizedLookupLabel === 'rookiestatus')
+      && !collectOriginalMetadataObservations(listing).observations.some(observation => observation.normalizedLookupLabel === 'rookiestatus');
+    if (!stampAlias && !syntheticRookieAlias && scopedMetadataOwner(category,targetType,key)?.fieldKey !== key) keys.add(key);
   });
   // The listing title supplies evidence for specific metadata fields; it is
   // not itself a scored metadata field. Movie identity is the one deliberate
@@ -6022,6 +6056,10 @@ function sportsCardExplicitState(
   listing: VisualSourceCandidate,
   field: "rookieCard" | "autograph" | "relicMemorabilia" | "serialNumbered",
 ): SportsCardBinaryState {
+  if (field === 'rookieCard') {
+    const state = assessSportsCardRookie({ ...listing, title: canonicalCandidateTitle(listing) }).state;
+    return state === 'yes' || state === 'no' ? state : null;
+  }
   if(field==='autograph') {
     const assessed=assessSportsCardAutograph(sportsCardSourceInput(listing));
     return assessed.state==='yes'||assessed.state==='no'?assessed.state:null;
@@ -6030,16 +6068,10 @@ function sportsCardExplicitState(
     const assessed=sportsCardSerialAssessment(listing);return assessed.state==='yes'||assessed.state==='no'?assessed.state:null;
   }
   const details = candidateStructuredDetails(listing);
-  const structuredValue = field === "rookieCard"
-    ? listing.rookieCard ?? details.rookieCard ?? details.rookieStatus
-    : listing.relicMemorabilia ?? details.relicMemorabilia ?? details.relic ?? details.memorabilia;
+  const structuredValue = listing.relicMemorabilia ?? details.relicMemorabilia ?? details.relic ?? details.memorabilia;
   const structured = sportsCardBinaryState(structuredValue);
   if (structured) return structured;
   const title = canonicalCandidateTitle(listing);
-  if (field === "rookieCard") {
-    if (/\b(?:non[-\s]?rookie|not\s+rookie|no\s+rookie|non[-\s]?rc)\b/i.test(title)) return "no";
-    if (/\b(?:rookie|RC)\b/i.test(title)) return "yes";
-  }
   if (field === "relicMemorabilia") {
     if (/\b(?:non[-\s]?relic|no\s+(?:relic|memorabilia)|base\s+card)\b/i.test(title)) return "no";
     if (/\b(?:relic|memorabilia|patch|jersey|bat|ball)\b/i.test(title)) return "yes";
@@ -6059,6 +6091,11 @@ function sportsCardSingleCardConflict(targetMetadata: string, listing: VisualSou
     ["serialNumbered", "Serial-numbered status"],
   ] as const;
   for (const [field, label] of fields) {
+    if (field === 'rookieCard') {
+      const pair = sportsCardRookiePair(targetMetadata, listing);
+      if (pair.status === 'different') return 'Rookie-card status differs in original structured/title evidence.';
+      continue;
+    }
     if(field==='autograph') {const pair=sportsCardSubjectPair(targetMetadata,listing,'autograph');if(pair.status==='different')return 'Autograph status differs in original offered-card evidence.';continue;}
     if(field==='serialNumbered') {
       const a=sportsCardSerialAssessment(sportsCardTargetInput(targetMetadata)),b=sportsCardSerialAssessment(listing);
@@ -6066,9 +6103,7 @@ function sportsCardSingleCardConflict(targetMetadata: string, listing: VisualSou
       if(['yes','no'].includes(a.state)&&['yes','no'].includes(b.state)&&a.state!==b.state)return 'Serial-numbered status differs in explicit print-run evidence.';
       continue;
     }
-    const targetValue = field === "rookieCard"
-      ? details.rookieCard ?? details.rookieStatus
-      : details.relicMemorabilia ?? details.relic ?? details.memorabilia;
+    const targetValue = details.relicMemorabilia ?? details.relic ?? details.memorabilia;
     const targetState = sportsCardBinaryState(targetValue);
     const candidateState = sportsCardExplicitState(listing, field);
     if (targetState && candidateState && targetState !== candidateState) {
@@ -10750,13 +10785,15 @@ export function sportsCardSingleVisualScore(listing: VisualSourceCandidate, targ
   const stripGradeState = (value: string) => value.replace(/\b(?:isGraded|grade|gradingCompany|certificationCompany)\b\s*[:=]\s*["']?[^,;}\]"']+/gi, '');
   const targetFeatureText = stripGradeState(targetTextValue);
   const candidateFeatureText = stripGradeState(candidateTextValue);
-  const targetRookie = `${targetFeatureText} ${JSON.stringify(targetFeatureDetails)}`;
   const targetAutograph = `${targetFeatureText} ${JSON.stringify(targetFeatureDetails)}`;
   const targetRelic = `${targetFeatureText} ${JSON.stringify(targetFeatureDetails)}`;
   const targetSerial = `${targetFeatureText} ${JSON.stringify(targetFeatureDetails)}`;
   const candidateIdentityText = `${candidateFeatureText} ${JSON.stringify(candidateFeatureDetails)}`;
   const candidateSerialText = withoutSportsCardCenteringNotation(candidateIdentityText);
-  add('rookieStatus', 3, sportsCardBooleanSignal(targetRookie, candidateIdentityText, /\b(?:rookie|rc)\b/i) === 'match', sportsCardBooleanSignal(targetRookie, candidateIdentityText, /\b(?:rookie|rc)\b/i) !== 'unknown');
+  const rookie = sportsCardRookiePair(targetMetadata, listing);
+  const rookieWitness = rookie.candidate.witness;
+  add('rookieStatus', 3, scoreMatch(rookie.status === 'match', rookieWitness
+    ? { field: rookieWitness.field, value: String(rookieWitness.raw), source: rookieWitness.source } : null), rookie.status !== 'unknown');
   const autographPair=sportsCardSubjectPair(targetMetadata,listing,'autograph');
   add('autographStatus',3,sportsCardSubjectScore(autographPair),autographPair.status!=='unknown');
   add('relicStatus', 2, sportsCardBooleanSignal(targetRelic, candidateIdentityText, /\b(?:relic|memorabilia|patch|jersey)\b/i) === 'match', sportsCardBooleanSignal(targetRelic, candidateIdentityText, /\b(?:relic|memorabilia|patch|jersey)\b/i) !== 'unknown');
