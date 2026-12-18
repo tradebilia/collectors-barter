@@ -5598,7 +5598,7 @@ export function explicitGradingStateConflict(targetMetadata: string, listing: Vi
     const targetCompany = seal.scoped ? seal.targetCompany?.company ?? '' : targetGrader(targetMetadata);
     const candidateCompany = seal.scoped ? seal.candidateCompany?.company ?? '' : candidateGrader(normalizeVisualSourceCandidate(listing), category);
     if (/^bbce$/i.test(candidateCompany) && !/^bbce$/i.test(targetCompany)) {
-      return `Certification company differs: target is ${targetCompany || 'not BBCE-certified'}, but the candidate explicitly declares BBCE.`;
+      return `${seal.scoped ? 'Authentication' : 'Certification'} company differs: target is ${targetCompany || 'not BBCE-certified'}, but the candidate explicitly declares BBCE.`;
     }
     const details = extractTargetItemDetails(targetMetadata);
     if (!sportsCardBoxTarget(targetMetadata)) {
@@ -8103,19 +8103,18 @@ export function prioritizeVisualSourceCandidates<T extends VisualSourceCandidate
   targetMetadata: string,
   declaredReviews: VisualSourceReview[],
   preserveCategoryScoreOrder = false,
-  reviewAllImages = false,
 ) {
   const declaredConflicts = new Set(declaredReviews.filter(review => review.verdict === "mismatch").map(review => review.candidateIndex));
-  const ordered = candidates
-    .filter(candidate => reviewAllImages || !declaredConflicts.has(candidate.candidateIndex))
+  return candidates
+    .filter(candidate => !declaredConflicts.has(candidate.candidateIndex))
     // An explicit matching grader and numeric grade in the marketplace title
     // are the strongest available pre-vision identity signals. They must reach
     // vision before merely exact-tier rows; otherwise a clearly graded match
     // can remain outside the bounded review window behind weaker results.
     .sort((a, b) => preserveCategoryScoreOrder
       ? Number(b.item.metadataMatchScore ?? 0) - Number(a.item.metadataMatchScore ?? 0) || a.candidateIndex - b.candidateIndex
-      : visualPriorityScore(b.item, targetMetadata) - visualPriorityScore(a.item, targetMetadata) || visualQueryTierPriority(b.item) - visualQueryTierPriority(a.item) || a.candidateIndex - b.candidateIndex);
-  return reviewAllImages ? ordered : ordered.slice(0, VISUAL_REVIEW_MAX_CANDIDATES);
+      : visualPriorityScore(b.item, targetMetadata) - visualPriorityScore(a.item, targetMetadata) || visualQueryTierPriority(b.item) - visualQueryTierPriority(a.item) || a.candidateIndex - b.candidateIndex)
+    .slice(0, VISUAL_REVIEW_MAX_CANDIDATES);
 }
 
 export function applyDeclaredIdentityFilter<T extends VisualSourceCandidate>(
@@ -12287,7 +12286,7 @@ export async function filterVisualSourceCandidates<T extends VisualSourceCandida
   // provider requests trying to recover images they will never use.
   const enrichedListings = !visualComparableWorkflow
     ? args.listings
-    : await enrichListingPageImages(args.listings, { recoverAllCandidates: true });
+    : await enrichListingPageImages(args.listings);
   let population = args.rankingPopulation;
   if (!population) {
     const role = isOriginalArt ? "original_art_relevance" : isAutographSignedItemTarget(targetMetadata) ? "signed_item_relevance"
@@ -12328,10 +12327,9 @@ export async function filterVisualSourceCandidates<T extends VisualSourceCandida
 }
 
 async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandidate>(args: VisualSourceFilterArguments<T>): Promise<VisualSourceFilterResult<T>> {
-  // Image-bearing exact-comparable candidates always require an independent
-  // visual attempt. Ranking controls order, never whether review is dispatched.
-  // Intentional non-visual workflows return below before this selection applies.
-  args = { ...args, reviewAllImageBearingCandidates: true };
+  // Ordinary routes use their native score/category shortlist. An unreviewed
+  // candidate remains held regardless of score; only explicit specialist audit
+  // callers may widen selection, still within the bounded execution queue.
   const { targetMetadata, universalPreparation, preparedListings } = prepareVisualSourceReviewPopulation(args);
   let reviewBudget: VisualSourceFilterResult<T>['reviewBudget'];
   // Invocation-owned reporting lives outside the provider try/catch. No receipt
@@ -12528,7 +12526,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
       } as T)),
       cap: selected.length } as typeof rankedSelection;
   }
-  if (args.reviewBudgetRole === 'sold_source' && rankedSelection && !args.reviewAllImageBearingCandidates) {
+  if (args.reviewBudgetRole === 'sold_source' && rankedSelection) {
     const minimum = selectionPreparation.minimumMetadataScore!;
     const eligible = rankedSelection.ranked.filter(candidate => !preVisualExcludedIndexes.has(candidate.candidateIndex)
       && candidate.item.evidenceDisposition !== 'context_only'
@@ -12731,7 +12729,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
         .map((candidate) => ({ ...candidate, imageUrl: candidate.imageUrl as string }))
       : candidates;
     const reviewQueue = prioritizeVisualSourceCandidates(reviewCandidates, targetMetadata,
-      declaredReviews, Boolean(reviewBudget), args.reviewAllImageBearingCandidates);
+      args.reviewAllImageBearingCandidates ? [] : declaredReviews, Boolean(reviewBudget));
     if (reviewBudget) reviewBudget.queuedCount = reviewQueue.length;
     const queuedIndexes = new Set(reviewQueue.map((candidate) => candidate.candidateIndex));
     reviewCandidates.filter((candidate) => !queuedIndexes.has(candidate.candidateIndex))
@@ -12748,10 +12746,10 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
     let timedOutCount = 0;
     let deadlineReached = false;
     let lastError: unknown;
-		    const reviewDeadline = Math.min(
-			      args.reviewAllImageBearingCandidates ? Number.POSITIVE_INFINITY : Date.now() + VISUAL_REVIEW_OVERALL_DEADLINE_MS,
-			      Number.isFinite(args.reviewDeadlineAt) ? Number(args.reviewDeadlineAt) : Number.POSITIVE_INFINITY,
-			    );
+    const reviewDeadline = Math.min(
+      Date.now() + VISUAL_REVIEW_OVERALL_DEADLINE_MS,
+      Number.isFinite(args.reviewDeadlineAt) ? Number(args.reviewDeadlineAt) : Number.POSITIVE_INFINITY,
+    );
     // Keep one-to-one comparisons and four complete chains active. Refill only
     // within the current adaptive window, preserving ordered finalization.
     for (let windowOffset = 0; windowOffset < reviewQueue.length; windowOffset += VISUAL_REVIEW_BATCH_SIZE) {
@@ -13116,7 +13114,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
       if (deadlineReached) break;
       const acceptedMatches = finalizeVisualIdentityReviews(reviews, preparedListings, targetMetadata)
         .filter(review => review.verdict === 'match' || review.verdict === 'rough_match').length;
-      if (!args.reviewAllImageBearingCandidates && !reviewBudget && acceptedMatches >= VISUAL_REVIEW_TARGET_MATCHES) {
+      if (!reviewBudget && acceptedMatches >= VISUAL_REVIEW_TARGET_MATCHES) {
         markUnreachedQueue("adaptive_match_target");
         break;
       }
@@ -13261,17 +13259,17 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
       reviews: uniqueReviews,
       timedOutCount,
       deadlineReached,
-		      note: `${buildVisualSourceFilterNote(args.sourceLabel, { ...applied, removedCount: contextListings.length })} Mandatory visual review sent ${reviewedCandidateCount} of ${candidates.length} image-bearing candidates in batches of ${VISUAL_REVIEW_BATCH_SIZE}, without score, candidate-count or early-match limits. Per-candidate provider timeouts remain active; ${timedOutCount} candidate${timedOutCount === 1 ? "" : "s"} timed out. ${preVisualUniversalReasons.size} universal holds, ${preVisualLotReasons.size} multi-item holds and ${declaredConflictIndexes.size} other deterministic identity holds remain independent of visual comparison.${completedWithTimeout ? " Unfinished comparisons remain review-required and cannot enter market use implicitly." : ""}`,
+      note: `${buildVisualSourceFilterNote(args.sourceLabel, { ...applied, removedCount: contextListings.length })} Adaptive visual review sent ${reviewedCandidateCount} of ${candidates.length} image-bearing candidates in batches of ${VISUAL_REVIEW_BATCH_SIZE}, stopping after ${reviewBudget ? "the bounded selected sold-source queue has been visited" : `${VISUAL_REVIEW_TARGET_MATCHES} accepted visual matches`}, the ${VISUAL_REVIEW_MAX_CANDIDATES}-image maximum, or the ${VISUAL_REVIEW_OVERALL_DEADLINE_MS / 1000}-second overall deadline; ${timedOutCount} candidate${timedOutCount === 1 ? "" : "s"} timed out; ${preVisualUniversalReasons.size} universal duplicate, quantity, state, grade, component, or image-readiness record${preVisualUniversalReasons.size === 1 ? " was" : "s were"} retained as context-only; ${preVisualLotReasons.size} multi-item listing${preVisualLotReasons.size === 1 ? " was" : "s were"} excluded before vision and retained as context-only; ${declaredConflictIndexes.size} other explicit identity conflict${declaredConflictIndexes.size === 1 ? " was" : "s were"} excluded before vision and retained in context for audit.${completedWithTimeout ? " Remaining candidates are retained for manual review and cannot enter valuation implicitly." : ""}`,
     });
   } catch {
-		    executionReceipts.forEach((receipt) => {
+    executionReceipts.forEach((receipt) => {
       // No final attachment survived this catch: retain operations, never
       // reconstruct an identity approval from preliminary response attempts.
       if (receipt.attempts.length) receipt.identity = { result: "manual_unknown", origin: "unknown" };
       else if (receipt.selectedForReview && receipt.reasonCode === "selected_not_dispatched") receipt.reasonCode = "provider_error";
     });
-    // Mandatory dispatch clears the old pre-visual exclusion list, not the
-    // independent admission holds. Provider failure cannot promote those rows.
+    // Explicit specialist audit selection may widen dispatch, never admission.
+    // Provider failure cannot promote independently held or unreviewed rows.
     const unavailableContextIndexes = new Set([
       ...preVisualExcludedIndexes, ...preVisualScoreExcludedIndexes, ...imageLessIndexes,
       ...independentReasonsByIndex.keys(),

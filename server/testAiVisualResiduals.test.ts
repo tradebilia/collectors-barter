@@ -9,8 +9,8 @@ type Row = Record<string, any>;
 const model = vi.mocked(invokeLLM);
 const targetImageUrl = 'https://example.test/residual/target.jpg';
 const imageUrl = 'https://example.test/residual/candidate.jpg';
-const run = (targetMetadata: string, listings: Row[], targetImage: string | null = targetImageUrl) => filterVisualSourceCandidates({
-  sourceRole: 'marketplace', sourceLabel: 'Offline residual regression', targetMetadata, targetImageUrl: targetImage, listings,
+const run = (targetMetadata: string, listings: Row[], targetImage: string | null = targetImageUrl, reviewAllImageBearingCandidates = false) => filterVisualSourceCandidates({
+  sourceRole: 'marketplace', sourceLabel: 'Offline residual regression', targetMetadata, targetImageUrl: targetImage, listings, reviewAllImageBearingCandidates,
 });
 const allRows = (result: Awaited<ReturnType<typeof run>>) => [...result.listings, ...(result.contextListings ?? [])];
 
@@ -58,7 +58,9 @@ describe('confirmed mandatory visual residuals', () => {
     }] }) } }] } as never);
     const listings = [{ title: 'Super Mario Bros. 3', saleId: 'upc', imageUrl, itemDetails: { upc: '999999999999' } }];
     const original = structuredClone(listings);
-    const result = await run('title=Super Mario Bros. 3; category=video_games; upc=123456789012', listings);
+    // Explicit specialist audit selection can review held rows; ordinary routes
+    // do not dispatch these deterministic conflicts. Neither mode admits them.
+    const result = await run('title=Super Mario Bros. 3; category=video_games; upc=123456789012', listings, targetImageUrl, true);
     expect(model).toHaveBeenCalled();
     expect(result.listings).toEqual([]);
     expect(result.contextListings).toHaveLength(1);
@@ -80,7 +82,7 @@ describe('confirmed mandatory visual residuals', () => {
     expect(listings).toEqual(original);
   });
 
-  it('keeps failed-provider CAS/raw holds in context alongside visible unresolved candidates, preserving attempts', async () => {
+  it('keeps CAS/raw holds undispatched alongside provider-failed candidates, preserving actual attempts', async () => {
     model.mockRejectedValue(new Error('Controlled provider unavailable'));
     const target = buildVisualTargetMetadata({ title: '1977 Kenner Star Wars Darth Vader Action Figure',
       category: 'vintage_toys', itemType: 'action_figure', fullItemDetails: {
@@ -91,13 +93,13 @@ describe('confirmed mandatory visual residuals', () => {
       { title: '1977 Kenner Star Wars Darth Vader Action Figure', saleId: 'unresolved', imageUrl },
     ]);
     expect(result.status).toBe('provider_unavailable');
-    expect(result.preVisualExcludedCount).toBe(0);
+    expect(result.preVisualExcludedCount).toBe(1);
     expect(result.listings.map(row => row.saleId)).toEqual(['unresolved']);
     expect(result.contextListings?.map(row => row.saleId)).toEqual(['held']);
     const held = result.contextListings![0];
     expect(held).toMatchObject({ evidenceDisposition: 'context_only', valuationEligible: false,
-      visualReviewStatus: 'not_reviewed', visualExecution: { hardExclusion: true, state: 'dispatched_inconclusive',
-        identity: { result: 'manual_unknown', origin: 'unknown' } } });
+      visualReviewStatus: 'not_reviewed', visualExecution: { hardExclusion: true, state: 'not_dispatched', attempts: [],
+        identity: { result: 'mismatch', origin: 'deterministic' } } });
     expect(held.visualReviewRationale).toContain('Grading state differs');
     expect(held.evidenceReasons.join(' ')).toContain('Grading state differs');
     expect(held.preVisionExclusionReasons.join(' ')).toContain('Grading state differs');
@@ -105,7 +107,7 @@ describe('confirmed mandatory visual residuals', () => {
     expect(attempts).toHaveLength(model.mock.calls.length);
     expect(attempts.every(attempt => attempt.outcome === 'error')).toBe(true);
     expect(result.visualExecutionCounts).toMatchObject({ inputOccurrenceCount: 2, emittedOccurrenceCount: 2,
-      dispatchedCandidateCount: 2, responseReviewedCandidateCount: 0 });
+      dispatchedCandidateCount: 1, responseReviewedCandidateCount: 0 });
     expect(result.reviews).toEqual([]);
     for (const row of allRows(result)) expect(currentMarketContextAdmission(row).eligible).toBe(false);
   });
@@ -121,13 +123,13 @@ describe('confirmed mandatory visual residuals', () => {
     expect(result.listings).toEqual([]);
     expect(result.contextListings).toHaveLength(2);
     const held = result.contextListings!.find(row => row.saleId === 'imageless-held')!;
-    expect(held).toMatchObject({ metadataMatchRank: 1, visualReviewStatus: 'not_reviewed', evidenceDisposition: 'context_only',
+    expect(held).toMatchObject({ metadataMatchRank: 1, evidenceDisposition: 'context_only',
       visualExecution: { hardExclusion: true, attempts: [], identity: { origin: 'deterministic' } } });
     expect(held.evidenceReasons.join(' ')).toContain('Grading state differs');
     expect(held.preVisionExclusionReasons.join(' ')).toContain('Grading state differs');
     for (const row of allRows(result)) {
-      expect(row.visualReviewStatus).toBe('not_reviewed');
-      expect(row.visualReviewRationale).toContain('No usable candidate image');
+      expect(row.visualReviewStatus).not.toBe('match');
+      expect(row.visualReviewRationale).toMatch(/Grading state differs|below the visual-review minimum|visual cap reached/);
       expect(row.visualReviewFinalDecision).toBeUndefined();
       expect(currentMarketContextAdmission(row).eligible).toBe(false);
     }

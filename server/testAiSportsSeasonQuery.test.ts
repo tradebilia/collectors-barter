@@ -64,8 +64,8 @@ function countVersionInputs(name: string): number {
 
 describe('sports-audit v7 actual cache input contract', () => {
   it.each([
-    ['EBAY_VISUAL_REVIEW_VERSION', 'leftEbayQuery', 'rightEbayQuery', 'ebay-visual-final-v8-all-images-sports-season-v4-bbce-box-v7'],
-    ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'leftSoldCompsQuery', 'rightSoldCompsQuery', 'sold-comps-visual-final-v8-all-images-sports-season-v4-ba8'],
+    ['EBAY_VISUAL_REVIEW_VERSION', 'leftEbayQuery', 'rightEbayQuery', 'ebay-visual-final-v9-capped-sports-season-v4-bbce-box-v7'],
+    ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'leftSoldCompsQuery', 'rightSoldCompsQuery', 'sold-comps-visual-final-v9-capped-sports-season-v4-ba8'],
   ])('%s is evaluated from the actual page and wired to both target/empty inputs', (version, left, right, expected) => {
     expect(readVersion(version)).toBe(expected);
     expect(readVersion(version).length).toBeLessThanOrEqual(80);
@@ -174,7 +174,7 @@ describe('Sports season response query cache invalidation', () => {
     ['EBAY_VISUAL_REVIEW_VERSION', 'getEbayData', 'ebay'],
     ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'getSoldCompsData', 'sold-comps'],
   ])('requires a fresh bottom-policy review instead of reusing the v5 response for %s', (name, endpoint, prefix) => {
-    expect(VISUAL_DECISION_CONTRACT_VERSION).toBe('visual-final-v8-all-images');
+    expect(VISUAL_DECISION_CONTRACT_VERSION).toBe('visual-final-v9-capped');
     const input = { title: '1987 O-Pee-Chee Hockey Box BBCE', category: 'sports_cards', itemType: 'unopened_product' };
     const key = (version: string) => [['testAI', endpoint], { input: { ...input, visualReviewVersion: version }, type: 'query' }] as const;
     const old = key(`${prefix}-visual-final-decision-v5-sports-certification-seal-sports-season-v4`);
@@ -283,6 +283,24 @@ describe('numbered unopened-product response cache invalidation', () => {
       expect(cache.getQueryData(old)).toEqual(held); // A new request, not an invented Match.
       expect(readVersion(name).length).toBeLessThanOrEqual(80);
       expect(countVersionInputs(name)).toBeGreaterThanOrEqual(4);
+    } finally { cache.clear(); }
+  });
+});
+
+describe('restored visual-review cap cache separation', () => {
+  it.each([
+    ['EBAY_VISUAL_REVIEW_VERSION', 'getEbayData', 'ebay-visual-final-v8-all-images-sports-season-v4-bbce-box-v7'],
+    ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'getSoldCompsData', 'sold-comps-visual-final-v8-all-images-sports-season-v4-ba8'],
+  ])('does not reuse the uncapped v8 result for %s', (name, endpoint, previous) => {
+    const key = (version: string) => [['testAI', endpoint], { input: { title: '1989 Upper Deck Ken Griffey Jr PSA 10', visualReviewVersion: version }, type: 'query' }] as const;
+    const cache = new QueryClient();
+    const oldResult = { reviewMode: 'all_images', candidateCount: 184 };
+    try {
+      cache.setQueryData(key(previous), oldResult);
+      expect(readVersion(name)).toContain('visual-final-v9-capped');
+      expect(readVersion(name).length).toBeLessThanOrEqual(80);
+      expect(cache.getQueryData(key(readVersion(name)))).toBeUndefined();
+      expect(cache.getQueryData(key(previous))).toEqual(oldResult);
     } finally { cache.clear(); }
   });
 });

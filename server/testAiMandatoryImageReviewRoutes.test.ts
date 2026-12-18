@@ -53,6 +53,13 @@ function assertReviewedHeld(row: Row, decision = 'match') {
   expect(row.evidenceDisposition).not.toBe('valuation_eligible');
   expect(currentMarketContextAdmission({ ...row, sourceId: 'ebay_active' }).eligible).toBe(false);
 }
+function assertUnreviewedHeld(row: Row) {
+  expect(row.visualExecution).toMatchObject({ state: 'not_dispatched', hardExclusion: true, attempts: [] });
+  expect(candidateVisualFinalDecision(row)).not.toBe('match');
+  expect(row.identityApproval).toBeUndefined();
+  expect(row.evidenceDisposition).not.toBe('valuation_eligible');
+  expect(currentMarketContextAdmission({ ...row, sourceId: 'ebay_active' }).eligible).toBe(false);
+}
 beforeEach(() => {
   vi.clearAllMocks(); offline.denied.length = 0;
   active = []; sold = []; mercari = []; goldin = []; pricing = []; extraPricingGrades = []; marketplace = { graded: [], raw: [] };
@@ -129,8 +136,8 @@ afterEach(() => {
   finally { vi.restoreAllMocks(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); }
 });
 
-describe('mandatory comparison at actual source route boundaries', () => {
-  it('reviews all 35 Active rows, including a held grading conflict and the USD20 Griffey T-shirt, without transport truncation', async () => {
+describe('bounded comparison and mandatory admission at actual source route boundaries', () => {
+  it('bounds Active reviews, retains all 35 display rows, and never admits the capped-out USD20 T-shirt', async () => {
     active = Array.from({ length: 35 }, (_, index) => activeRow(index));
     active[33] = activeRow(33, { title: TARGET.title.replace('PSA', 'BGS'), itemDetails: { ...DETAILS, gradingCompany: 'BGS' }, itemSpecifics: { ...DETAILS, gradingCompany: 'BGS' } });
     active[34] = activeRow(34, { title: 'Ken Griffey Jr. 1989 Upper Deck #1 T-shirt XL', price: { value: '20', currency: 'USD' } });
@@ -138,13 +145,18 @@ describe('mandatory comparison at actual source route boundaries', () => {
     const original = wire(active);
     const packet: any = wire(await CALLER().getEbayData({ ...TARGET, imageUrl: TARGET_IMAGE, includeVisualReview: true }));
     expect(packet.error).toBeNull(); expect(active).toEqual(original);
-    expect(new Set(seenImages).size).toBe(35); expect(offline.model.mock.calls.length).toBeGreaterThanOrEqual(35);
-    expect(packet.visualReviewListings).toHaveLength(35); expect(buildEbayVisualReviewListings(packet)).toHaveLength(35);
-    expect(packet.sourcePopulation.execution).toMatchObject({ inputOccurrenceCount: 35, dispatchedCandidateCount: 35, responseReviewedCandidateCount: 35 });
+    expect(new Set(seenImages).size).toBeGreaterThan(0);
+    expect(offline.model.mock.calls.length).toBeLessThanOrEqual(10);
+    expect(packet.visualReviewListings).toHaveLength(35); expect(buildEbayVisualReviewListings(packet)).toHaveLength(30);
+    expect(packet.sourcePopulation.execution).toMatchObject({ inputOccurrenceCount: 35,
+      dispatchedCandidateCount: offline.model.mock.calls.length, responseReviewedCandidateCount: offline.model.mock.calls.length });
     const held = packet.visualReviewListings.find((row: Row) => row.itemUrl === active[33].itemWebUrl);
-    assertReviewedHeld(held); expect(held.evidenceReasons.join(' ')).toMatch(/company|grader/i);
+    expect(held.visualExecution).toMatchObject({ state: 'not_dispatched', hardExclusion: true });
+    expect(held.evidenceReasons.join(' ')).toMatch(/company|grader/i);
     const shirt = packet.visualReviewListings.find((row: Row) => row.price === 20);
-    assertReviewedHeld(shirt, 'no_match'); expect(shirt.visualReviewRationale).toContain('T-shirt');
+    expect(shirt.visualExecution.attempts).toEqual([]);
+    expect(candidateVisualFinalDecision(shirt)).not.toBe('match');
+    expect(currentMarketContextAdmission({ ...shirt, sourceId: 'ebay_active' }).eligible).toBe(false);
     const intake = buildItemAuditSubmission([{ id: 'ebay_active', label: 'eBay Active', kind: 'market_current', packet }]);
     expect(intake.submitted).toEqual([]); expect(intake.sources[0].rows).toHaveLength(35);
     const html = renderToStaticMarkup(createElement(TestAiCandidateDisplayProvider, { side: 'item_a',
@@ -152,23 +164,33 @@ describe('mandatory comparison at actual source route boundaries', () => {
     expect(html).toContain('T-shirt'); expect(html).not.toContain('MATCH CONFIRMED — CURRENT MARKET CONTEXT');
   }, 90_000);
 
-  it('accepts and actually compares more than 30 images through the standalone POST mutation', async () => {
+  it('still rejects the actual offered T-shirt when selected for a controlled No Match review', async () => {
+    active = [activeRow(1, { title: 'Ken Griffey Jr. 1989 Upper Deck #1 T-shirt XL', price: { value: '20', currency: 'USD' } })];
+    decisions.set(active[0].image.imageUrl, 'no_match');
+    const packet: any = wire(await CALLER().getEbayData({ ...TARGET, imageUrl: TARGET_IMAGE, includeVisualReview: true }));
+    const shirt = packet.visualReviewListings[0];
+    expect(offline.model).toHaveBeenCalled();
+    assertReviewedHeld(shirt, 'no_match');
+    expect(shirt.visualReviewRationale).toContain('T-shirt');
+    expect(packet.visualMatchMetrics).toBeNull();
+  });
+
+  it('rejects more than 30 images through the standalone POST mutation before any provider call', async () => {
     const listings = Array.from({ length: 31 }, (_, index) => ({ ...activeRow(index), price: 125, imageUrl: `https://example.test/mandatory/subset-${index}.jpg` }));
-    const packet: any = await CALLER().reviewEbayVisualData({ targetImageUrl: TARGET_IMAGE,
-      targetMetadata: `title=${TARGET.title}; category=sports_cards; itemType=single_card; grade=10; certificationCompany=PSA; itemDetails=${TARGET.itemDetails}`, listings });
-    expect(new Set(seenImages).size).toBe(31); expect(offline.model).toHaveBeenCalledTimes(31);
-    expect([...packet.visualFilter.listings, ...(packet.visualFilter.contextListings ?? [])]).toHaveLength(31);
+    await expect(CALLER().reviewEbayVisualData({ targetImageUrl: TARGET_IMAGE,
+      targetMetadata: `title=${TARGET.title}; category=sports_cards; itemType=single_card; grade=10; certificationCompany=PSA; itemDetails=${TARGET.itemDetails}`, listings })).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    expect(offline.model).not.toHaveBeenCalled(); expect(offline.fetch).not.toHaveBeenCalled();
   }, 90_000);
 
-  it('preserves Sold-Comps outer grading and quantity holds after actual Match, with one reviewed audit occurrence per sale', async () => {
+  it('preserves Sold-Comps grading and quantity holds without visual calls, with one audit occurrence per sale', async () => {
     sold = [soldRow(1, { title: TARGET.title.replace('PSA', 'BGS'), itemDetails: { ...DETAILS, gradingCompany: 'BGS' } }),
       soldRow(2, { title: `${TARGET.title} Lot of 2`, lotQuantity: 2, imageUrl: 'https://example.test/mandatory/lot.jpg' })];
     const packet: any = wire(await CALLER().getSoldCompsData({ ...TARGET, imageUrl: TARGET_IMAGE,
       approvalTarget: TARGET, approvalTargetImageReference: TARGET_IMAGE }));
-    expect(packet.error).toBeNull(); expect(offline.model).toHaveBeenCalledTimes(2);
-    expect(packet.audit.ledger).toHaveLength(2); packet.audit.ledger.forEach((row: Row) => assertReviewedHeld(row));
+    expect(packet.error).toBeNull(); expect(offline.model).not.toHaveBeenCalled();
+    expect(packet.audit.ledger).toHaveLength(2); packet.audit.ledger.forEach((row: Row) => assertUnreviewedHeld(row));
     expect(packet.metrics).toBeNull(); expect(packet.audit.valuationEligible).toBe(0);
-    expect(packet.sourcePopulation.execution.dispatchedCandidateCount).toBe(2);
+    expect(packet.sourcePopulation.execution.dispatchedCandidateCount).toBe(0);
   });
 
   it('does not let high metadata score admit an unfinished candidate comparison', async () => {
@@ -232,18 +254,18 @@ describe('mandatory comparison at actual source route boundaries', () => {
     expect(candidateVisualFinalDecision(packet.visualReviewListings[0])).not.toBe('match');
   });
 
-  it('reviews Cardsight secondary grade images without admitting the broader partition', async () => {
+  it('reviews the selected Cardsight grade while retaining off-grade rows without model calls or admission', async () => {
     marketplace = { graded: [{ company_name: 'PSA', grades: [
       { grade_value: '10', grade_id: 'exact', records: [{ title: TARGET.title, url: 'https://www.ebay.com/itm/17619890001', price: 125, image_url: IMAGE, listing_type: 'fixed' }] },
       { grade_value: '9', grade_id: 'secondary', records: [{ title: TARGET.title.replace('10', '9'), url: 'https://www.ebay.com/itm/17619890002', price: 90, image_url: 'https://example.test/mandatory/secondary.jpg', listing_type: 'fixed' }] },
     ] }] };
     const packet: any = wire(await CALLER().getCardsightAiData({ ...TARGET, imageUrl: TARGET_IMAGE }));
-    expect(packet.status).toBe('success'); expect(offline.model).toHaveBeenCalledTimes(2);
+    expect(packet.status).toBe('success'); expect(offline.model).toHaveBeenCalledTimes(1);
     expect(packet.activeListings).toHaveLength(1); expect(packet.broaderActiveListings).toHaveLength(1);
-    assertReviewedHeld(packet.broaderActiveListings[0]); expect(packet.sales).toHaveLength(0);
+    assertUnreviewedHeld(packet.broaderActiveListings[0]); expect(packet.sales).toHaveLength(0);
   });
 
-  it('reviews captured off-grade pricing even when no selected sale or marketplace row exists', async () => {
+  it('retains captured off-grade pricing without reviewing or admitting it when no selected record exists', async () => {
     extraPricingGrades = [{ grade_value: '9', grade_id: 'pricing-psa9', records: [{
       saleId: 'captured-pricing-psa9', title: TARGET.title.replace('10', '9'),
       url: 'https://www.ebay.com/itm/17619890003', price: 90, currency: 'USD',
@@ -251,10 +273,11 @@ describe('mandatory comparison at actual source route boundaries', () => {
     }] }];
     const packet: any = wire(await CALLER().getCardsightAiData({ ...TARGET, imageUrl: TARGET_IMAGE }));
     expect(packet.status).toBe('success');
-    expect(seenImages).toContain('https://example.test/mandatory/pricing-psa9.jpg');
+    expect(offline.model).not.toHaveBeenCalled();
+    expect(seenImages).not.toContain('https://example.test/mandatory/pricing-psa9.jpg');
     expect(packet.sales).toHaveLength(0);
     expect(packet.pricingContext).toHaveLength(1);
-    assertReviewedHeld(packet.pricingContext[0]);
+    assertUnreviewedHeld(packet.pricingContext[0]);
     expect(packet.pricingContext[0].price).toBe(90);
     expect(packet.pricingContext[0].completed).toBe(true);
     expect(packet.pricingContext[0].evidenceReasons.join(' ')).toContain('outside the selected');
@@ -285,7 +308,7 @@ describe('mandatory comparison at actual source route boundaries', () => {
   });
 });
 
-describe('complete eBay transport and fallback queue', () => {
+describe('bounded eBay transport and fallback queue', () => {
   it('uses a later captured photo when the first projection of the same occurrence has no image', () => {
     const binding = { occurrenceKey: 'recovered-parent-occurrence' };
     const rows = buildEbayVisualReviewListings({
@@ -298,14 +321,14 @@ describe('complete eBay transport and fallback queue', () => {
     expect(rows[0].metadataRanking).toEqual(binding);
   });
 
-  it('unions complementary row projections by actual occurrence, preserves repeated unbound observations, and never slices at 30', () => {
+  it('unions complementary projections by actual occurrence before applying the restored 30-row review cap', () => {
     const rows = Array.from({ length: 42 }, (_, index) => ({ id: String(index), title: TARGET.title, imageUrl: IMAGE,
       metadataRanking: { occurrenceKey: `occ:${index}` } }));
     const repeated = { id: 'same-provider-id', imageUrl: IMAGE, title: TARGET.title };
     const result = buildEbayVisualReviewListings({ visualReviewListings: rows.slice(0, 2), listings: rows.slice(1, 20),
       visualFilter: { contextListings: [...rows.slice(19), repeated, { ...repeated }] } });
-    expect(result).toHaveLength(44); expect(result.filter(row => row.id === 'same-provider-id')).toHaveLength(2);
-    expect(new Set(result.filter(row => row.metadataRanking).map(row => row.metadataRanking.occurrenceKey)).size).toBe(42);
+    expect(result).toHaveLength(30);
+    expect(result.map(row => row.metadataRanking.occurrenceKey)).toEqual(rows.slice(0, 30).map(row => row.metadataRanking.occurrenceKey));
   });
 
   it('retains a known parent source hold while replacing its unreviewed receipt with completed actual visual evidence', () => {
@@ -321,11 +344,11 @@ describe('complete eBay transport and fallback queue', () => {
     expect(merged.visualExecution.attempts).toEqual(reviewed.visualExecution.attempts);
   });
 
-  it('legacy queue derives all batch count from population and has neither match-target nor aggregate deadline stops', () => {
+  it('legacy queue enforces the prior batch, target-match and aggregate deadline stops', () => {
     const page = readFileSync(new URL('../client/src/pages/TestAI.tsx', import.meta.url), 'utf8');
     const queue = page.slice(page.indexOf('const reviewBatchInputs ='), page.indexOf('// Newer eBay requests'));
-    expect(queue).toContain('Math.ceil(visualReviewInput.listings.length / VISUAL_REVIEW_CLIENT_BATCH_SIZE)');
-    expect(queue).not.toContain('deadlineAt'); expect(queue).not.toContain('TARGET_MATCHES'); expect(queue).not.toContain('MAX_BATCHES');
-    expect(queue).toContain('visualReviewMutateAsyncRef.current(batch)'); expect(queue).toContain('continue;');
+    expect(queue).toContain('VISUAL_REVIEW_CLIENT_MAX_BATCHES');
+    expect(queue).toContain('deadlineAt'); expect(queue).toContain('VISUAL_REVIEW_CLIENT_TARGET_MATCHES');
+    expect(queue).toContain('visualReviewMutateAsyncRef.current('); expect(queue).toContain('break;');
   });
 });

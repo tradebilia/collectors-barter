@@ -6,6 +6,7 @@ vi.mock('./_core/llm', () => ({ invokeLLM: vi.fn() }));
 import { invokeLLM } from './_core/llm';
 import { bindMetadataRankingPopulation, freezeMetadataRankingPopulation } from '../shared/testAiRankingPopulation';
 import { filterVisualSourceCandidates, type VisualSourceCandidate } from './testAiVisualSourceFilter';
+import { currentMarketContextAdmission } from '../shared/testAiMarketContext';
 
 const model = vi.mocked(invokeLLM);
 const modelMatch = (): Awaited<ReturnType<typeof invokeLLM>> => ({
@@ -36,7 +37,7 @@ afterEach(() => {
 });
 
 describe('captured listing page recovery through the actual visual filter', () => {
-  it('recovers and compares all 45 frozen ranked occurrences without losing their source/ordinal/rank bindings', async () => {
+  it('bounds recovery and visual dispatch while retaining all 45 ranked occurrences and holding unreviewed prices', async () => {
     const captured: VisualSourceCandidate[] = Array.from({ length: 45 }, (_, index) => ({
       saleId: `captured-sale-${index}`, title: 'Example collectible', url: `https://market.example/captured/${index}`,
     }));
@@ -56,24 +57,31 @@ describe('captured listing page recovery through the actual visual filter', () =
       listings: population.listings, rankingPopulation: population,
     });
 
-    expect(fetch).toHaveBeenCalledTimes(45);
-    expect(model).toHaveBeenCalledTimes(45);
-    expect(result.reviewedCount).toBe(45);
+    expect(fetch).toHaveBeenCalledTimes(32);
+    expect(model.mock.calls.length).toBeGreaterThan(0);
+    expect(model.mock.calls.length).toBeLessThanOrEqual(30);
+    expect(result.reviewedCount).toBeLessThanOrEqual(30);
     expect(result.visualExecutionCounts).toMatchObject({ inputOccurrenceCount: 45, emittedOccurrenceCount: 45,
-      selectedCandidateCount: 45, dispatchedCandidateCount: 45, responseReviewedCandidateCount: 45 });
+      dispatchedCandidateCount: model.mock.calls.length, responseReviewedCandidateCount: model.mock.calls.length });
     const emitted = [...result.listings, ...(result.contextListings ?? [])];
     expect(emitted).toHaveLength(45);
     const bySale = new Map(emitted.map((listing) => [listing.saleId, listing]));
     population.listings.forEach((original, index) => {
       const row = bySale.get(original.saleId)!;
-      expect(row.imageUrl).toBe(`https://cdn.example/recovered-${index}.jpg`);
-      expect(row.imageRetrieval).toMatchObject({ method: 'listing_page_fallback', listingUrl: original.url });
+      if (index < 32) expect(row.imageUrl).toBe(`https://cdn.example/recovered-${index}.jpg`);
+      else expect(row.imageUrl ?? null).toBeNull();
+      if (index < 32) expect(row.imageRetrieval).toMatchObject({ method: 'listing_page_fallback', listingUrl: original.url });
       expect(row.metadataRanking).toEqual(originalBindings[index]);
       expect(row.metadataMatchScore).toBe(original.metadataMatchScore);
       expect(row.metadataMatchRank).toBe(original.metadataMatchRank);
       expect(row.metadataScoreAwards).toEqual(original.metadataScoreAwards);
-      expect(row.visualExecution).toMatchObject({ state: 'completed',
-        identity: { result: 'match', origin: 'visual' }, attempts: [{ stage: 'initial', outcome: 'usable_review' }] });
+      if (row.visualExecution?.attempts.length) {
+        expect(row.visualExecution).toMatchObject({ state: 'completed',
+          identity: { result: 'match', origin: 'visual' }, attempts: [{ stage: 'initial', outcome: 'usable_review' }] });
+      } else {
+        expect(currentMarketContextAdmission({ ...row, sourceId: 'ebay_active', price: 125,
+          visualRequirement: 'required', saleStatus: 'active', priceBasis: 'asking' }).eligible).toBe(false);
+      }
       expect(original).not.toHaveProperty('imageUrl');
       expect(original).not.toHaveProperty('imageRetrieval');
     });

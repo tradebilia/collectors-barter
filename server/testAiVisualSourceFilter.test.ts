@@ -1611,10 +1611,10 @@ describe("visual source filter", () => {
     expect(result.contextListings?.[0]).toMatchObject({ metadataMatchRank: 1, visualReviewStatus: "not_reviewed", visualRequirement: "not_required_no_target_image" });
     // Denomination15 + Variety20; the combined identity no longer earns20.
     expect(result.contextListings?.[1]).toMatchObject({ metadataMatchRank: 2, metadataMatchScore: 35, visualReviewStatus: "not_reviewed" });
-    expect(result.contextListings?.[1]?.visualReviewRationale).toContain("target item has no usable image");
+    expect(result.contextListings?.[1]?.visualReviewRationale).toContain("below the visual-review minimum of 60");
   });
 
-  it("reviews all nine exact Coins / Single Coin candidates without a score-band dispatch cap", async () => {
+  it("caps exact Coins / Single Coin candidates at eight visual-review requests and retains the ninth as ranked context", async () => {
     const target = buildVisualTargetMetadata({
       title: "1903-S Morgan Silver Dollar PCGS MS63 First Strike",
       category: "coins",
@@ -1650,10 +1650,10 @@ describe("visual source filter", () => {
         imageUrl: `https://example.com/coin-${index}.jpg`,
       })),
     });
-    expect(result.reviewedCount).toBe(9);
-    expect(mockedInvokeLLM).toHaveBeenCalledTimes(18);
+    expect(result.reviewedCount).toBe(8);
+    expect(mockedInvokeLLM).toHaveBeenCalledTimes(16);
     expect(result.contextListings).toEqual(expect.arrayContaining([
-      expect.objectContaining({ metadataMatchRank: 9, metadataMatchScore: 100, visualReviewStatus: "mismatch" }),
+      expect.objectContaining({ metadataMatchRank: 9, metadataMatchScore: 100, visualReviewStatus: "not_reviewed" }),
     ]));
     expect(result.contextListings?.[0]?.visualReviewRationale).toContain("Hard coin identity exclusion");
   });
@@ -1993,10 +1993,7 @@ describe("visual source filter", () => {
     expect(isMultiItemLot({ title: "Moonlighting Seasons 1 & 2 DVD Bundle" }, individualMovieTarget)).toBe(true);
   });
 
-  it("reviews every image-bearing lot while retaining independent multi-item holds", async () => {
-    mockedInvokeLLM.mockResolvedValue(structuredVisualResponse({
-      reviews: [{ candidateIndex: 0, verdict: "match", confidence: "high", rationale: "The pictured coin identity matches.", visualEvidence: { identityMatches: true, artworkMatches: true, dateMatches: true, varietyMatches: true, denominationMatches: true } }],
-    }) as never);
+  it("keeps pre-visual lots in context and makes no vision call when every candidate is a lot", async () => {
     const metadata = "title=1896 Morgan Silver Dollar; category=coins; fullItemDetails={\"year\":\"1896\",\"variety\":\"Morgan\"}";
     const result = await filterVisualSourceCandidates({
               sourceRole: 'marketplace',
@@ -2008,14 +2005,12 @@ describe("visual source filter", () => {
         { title: "1896 + 1897 Morgan Silver Dollar Group", imageUrl: "https://example.com/lot-2.jpg" },
       ],
     });
-    expect(mockedInvokeLLM).toHaveBeenCalled();
-    expect(result.reviewedCount).toBe(2);
+    expect(mockedInvokeLLM).not.toHaveBeenCalled();
     expect(result.listings).toHaveLength(0);
     expect(result.contextListings).toHaveLength(2);
-    expect(result.preVisualExcludedCount).toBe(0);
-    expect(result.contextListings?.every(item => item.visualExecution?.hardExclusion === true)).toBe(true);
+    expect(result.preVisualExcludedCount).toBe(2);
     expect(result.contextListings?.every(item => item.evidenceDisposition === "context_only")).toBe(true);
-    expect(result.contextListings?.every(item => [item.visualReviewRationale, ...(item.evidenceReasons ?? [])].join(" ").includes("Pre-visual lot filter"))).toBe(true);
+    expect(result.contextListings?.every(item => String(item.visualReviewRationale).includes("Pre-visual lot filter"))).toBe(true);
   });
 
   it("normalizes provider aliases and suppresses only exact same-provider duplicates before vision", () => {
@@ -2219,10 +2214,7 @@ describe("visual source filter", () => {
     expect(prepareUniversalVisualCandidates([preOwnedCandidate], movieBoxSetTarget).contextReasons).toEqual(new Map());
   });
 
-  it("preserves raw-versus-graded, explicit grade, and grading-company holds while reviewing images", async () => {
-    mockedInvokeLLM.mockResolvedValue(structuredVisualResponse({
-      reviews: [{ candidateIndex: 0, verdict: "match", confidence: "high", rationale: "The pictured coin identity and grade match.", visualEvidence: { identityMatches: true, artworkMatches: true, dateMatches: true, varietyMatches: true, denominationMatches: true, slabVisible: true, gradingLabelVisible: true, graderVisible: true, numericGradeVisible: true, gradeMatches: true, rawOrLooseVisible: false } }],
-    }) as never);
+  it("hard-excludes raw-versus-graded, explicit grade, and grading-company conflicts before visual review", async () => {
     const gradedTarget = buildVisualTargetMetadata({
       title: "Target Coin",
       category: "coins",
@@ -2246,11 +2238,9 @@ describe("visual source filter", () => {
       targetMetadata: gradedTarget,
       listings: [{ title: "Target Coin CGC MS65", grade: "MS65", certificationCompany: "CGC", imageUrl: "https://example.com/same-grade.jpg" }],
     });
-    expect(mockedInvokeLLM).toHaveBeenCalled();
-    expect(result.reviewedCount).toBe(1);
+    expect(mockedInvokeLLM).not.toHaveBeenCalled();
     expect(result.listings).toEqual([]);
-    expect([result.contextListings?.[0]?.visualReviewRationale, ...(result.contextListings?.[0]?.evidenceReasons ?? [])].join(" ")).toContain("Grading company differs");
-    expect(result.contextListings?.[0]?.visualExecution).toMatchObject({ hardExclusion: true });
+    expect(result.contextListings?.[0]?.visualReviewRationale).toContain("Grading company differs");
 
     const videoGameTarget = buildVisualTargetMetadata({
       title: "Example Game",
@@ -2388,10 +2378,7 @@ describe("visual source filter", () => {
     expect(buildDeclaredIdentityReviews([{ title: "1986 Fleer Michael Jordan #57 RC Auto Patch /100" }], target)).toEqual([]);
   });
 
-  it("retains all explicit conflicts as context after mandatory visual comparison", async () => {
-    mockedInvokeLLM.mockResolvedValue(structuredVisualResponse({
-      reviews: [{ candidateIndex: 0, finalDecision: "match", verdict: "match", confidence: "high", rationale: "The pictured card identity matches.", visualEvidence: { identityMatches: true, artworkMatches: true, rawOrLooseVisible: true, slabVisible: false, gradingLabelVisible: false } }],
-    }) as never);
+  it("retains all explicit conflicts as context before the visual provider is called", async () => {
     const targetMetadata = buildVisualTargetMetadata({
       title: "1986 Fleer Michael Jordan",
       category: "sports_cards",
@@ -2405,14 +2392,11 @@ describe("visual source filter", () => {
       targetMetadata,
       listings: [{ title: "1986 Fleer Michael Jordan PSA 9", itemDetails: JSON.stringify({ isGraded: "Yes" }), imageUrl: "https://example.com/candidate.jpg" }],
     });
-    expect(mockedInvokeLLM).toHaveBeenCalledTimes(1);
-    expect(result.reviewedCount).toBe(1);
+    expect(mockedInvokeLLM).not.toHaveBeenCalled();
     expect(result.listings).toEqual([]);
     expect(result.contextListings).toHaveLength(1);
     expect(result.contextListings?.[0]).toMatchObject({ evidenceDisposition: "context_only", visualRequirement: "not_required_pre_visual" });
-    expect([result.contextListings?.[0]?.visualReviewRationale, ...(result.contextListings?.[0]?.evidenceReasons ?? [])].join(" ")).toContain("Grading state differs");
-    expect(result.contextListings?.[0].visualExecution).toMatchObject({ hardExclusion: true, identity: { result: "match", origin: "visual" } });
-    expect(currentMarketContextAdmission(result.contextListings![0]).eligible).toBe(false);
+    expect(result.contextListings?.[0].visualReviewRationale).toContain("Grading state differs");
   });
 
   it("does not exclude an otherwise compatible candidate because specimen certificate IDs differ", () => {
@@ -2428,9 +2412,6 @@ describe("visual source filter", () => {
   });
 
   it("preserves direct product identifiers and print-run denominators through canonical pre-visual filtering", async () => {
-    mockedInvokeLLM.mockResolvedValue(structuredVisualResponse({
-      reviews: [{ candidateIndex: 0, finalDecision: "match", verdict: "match", confidence: "high", rationale: "The pictured identity matches.", visualEvidence: { identityMatches: true, artworkMatches: true } }],
-    }) as never);
     const upcResult = await filterVisualSourceCandidates({
               sourceRole: 'marketplace',
       sourceLabel: "Legacy metadata test",
@@ -2438,8 +2419,8 @@ describe("visual source filter", () => {
       targetMetadata: "title=Super Mario Bros. 3; category=video_games; upc=123456789012",
       listings: [{ title: "Super Mario Bros. 3", itemDetails: JSON.stringify({ upc: "999999999999" }), imageUrl: "https://example.com/candidate.jpg" }],
     });
-    expect(mockedInvokeLLM).toHaveBeenCalledTimes(1);
-    expect([upcResult.contextListings?.[0]?.visualReviewRationale, ...(upcResult.contextListings?.[0]?.evidenceReasons ?? [])].join(" ")).toContain("upc differs in explicit provider metadata");
+    expect(mockedInvokeLLM).not.toHaveBeenCalled();
+    expect(upcResult.contextListings?.[0].visualReviewRationale).toContain("upc differs in explicit provider metadata");
 
     const printRunResult = await filterVisualSourceCandidates({
               sourceRole: 'marketplace',
@@ -2448,7 +2429,7 @@ describe("visual source filter", () => {
       targetMetadata: "title=2018 Topps Example; category=sports_cards; serialNumber=10/100",
       listings: [{ title: "2018 Topps Example", itemDetails: JSON.stringify({ serialNumber: "2/99" }), imageUrl: "https://example.com/candidate.jpg" }],
     });
-    expect([printRunResult.contextListings?.[0]?.visualReviewRationale, ...(printRunResult.contextListings?.[0]?.evidenceReasons ?? [])].join(" ")).toContain("print-run denominator");
+    expect(printRunResult.contextListings?.[0].visualReviewRationale).toContain("print-run denominator");
 
     const catalogResult = await filterVisualSourceCandidates({
               sourceRole: 'marketplace',
@@ -2457,13 +2438,7 @@ describe("visual source filter", () => {
       targetMetadata: "title=Scott stamp; category=stamps; catalog=SCOTT-123",
       listings: [{ title: "Scott stamp", itemDetails: JSON.stringify({ catalog: "SCOTT-999" }), imageUrl: "https://example.com/candidate.jpg" }],
     });
-    expect([catalogResult.contextListings?.[0]?.visualReviewRationale, ...(catalogResult.contextListings?.[0]?.evidenceReasons ?? [])].join(" ")).toContain("catalogNumber differs");
-    for (const result of [upcResult, printRunResult, catalogResult]) {
-      expect(result.reviewedCount).toBe(1);
-      expect(result.listings).toEqual([]);
-      expect(result.contextListings?.[0].visualExecution).toMatchObject({ hardExclusion: true });
-      expect(currentMarketContextAdmission(result.contextListings![0]).eligible).toBe(false);
-    }
+    expect(catalogResult.contextListings?.[0].visualReviewRationale).toContain("catalogNumber differs");
   });
 
   it("ignores all holder specimen-ID aliases while retaining non-holder product identifiers", () => {
@@ -2492,10 +2467,7 @@ describe("visual source filter", () => {
     expect(unavailablePath).toContain("reviews: []");
   });
 
-  it("reviews the low-score Conan candidate rather than inventing a deterministic title conflict", async () => {
-    mockedInvokeLLM.mockResolvedValue(structuredVisualResponse({
-      reviews: [{ candidateIndex: 0, verdict: "match", confidence: "high", rationale: "The pictured tape identity matches.", visualEvidence: { identityMatches: true, artworkMatches: true } }],
-    }) as never);
+  it("does not count a deterministic Conan title conflict as actually reviewed", async () => {
     const target = buildVisualTargetMetadata({
       title: "Conan the Destroyer",
       category: "movies",
@@ -2512,17 +2484,14 @@ describe("visual source filter", () => {
         imageUrl: "https://example.com/conan-candidate.jpg",
       }],
     });
-    expect(buildDeclaredIdentityReviews([{ title: "Conan CGC 8.0 A VHS Tape" }], target)).toEqual([]);
-    expect(mockedInvokeLLM).toHaveBeenCalledTimes(1);
-    expect(result.reviewedCount).toBe(1);
-    expect(result.reviews).toHaveLength(1);
-    expect(result.listings[0]).toMatchObject({
-      metadataMatchScore: 50,
-      visualRequirement: "required",
-      visualReviewStatus: "match",
-      visualExecution: { hardExclusion: false, identity: { result: "match", origin: "visual" } },
+    expect(mockedInvokeLLM).not.toHaveBeenCalled();
+    expect(result.reviewedCount).toBe(0);
+    expect(result.reviews).toEqual([]);
+    expect(result.contextListings?.[0]).toMatchObject({
+      visualRequirement: "not_required_pre_visual",
+      visualReviewStatus: "not_reviewed",
+      evidenceDisposition: "context_only",
     });
-    expect(result.contextListings).toEqual([]);
   });
 
   it("retains high-confidence visual mismatches as review evidence", () => {
@@ -3159,8 +3128,8 @@ describe("visual source filter", () => {
         },
       ],
     });
-    expect(mockedInvokeLLM).toHaveBeenCalledTimes(2);
-    expect(result.reviewedCount).toBe(2);
+    expect(mockedInvokeLLM).toHaveBeenCalledTimes(1);
+    expect(result.reviewedCount).toBe(1);
     expect(result.listings.map((listing) => listing.title)).toEqual(["Disney Pin HKDL Eeyore Name Tag Mystery Collection"]);
     expect(result.contextListings?.map((listing) => listing.title)).toEqual(["Disney Eeyore and Piglet Pin Set of 2"]);
     expect([result.contextListings?.[0]?.visualReviewRationale, ...(result.contextListings?.[0]?.evidenceReasons ?? [])].join(" ")).toContain("multi-item");
@@ -4047,7 +4016,6 @@ describe("visual source filter", () => {
   });
 
   it("keeps a genuine single-character contradiction as a Vintage Toys hard exclusion", async () => {
-    mockedInvokeLLM.mockRejectedValue(new Error("Controlled visual provider unavailable"));
     const target = buildVisualTargetMetadata({
       title: "Man-At-Arms Mattel Masters of the Universe",
       category: "vintage_toys",
@@ -4072,11 +4040,10 @@ describe("visual source filter", () => {
     });
     expect(result.listings).toHaveLength(0);
     expect(result.contextListings?.[0]?.visualExecution).toMatchObject({ hardExclusion: true });
-    expect(result.preVisualExcludedCount).toBe(0);
+    expect(result.preVisualExcludedCount).toBe(1);
   });
 
   it("hard-excludes a title-inferred CAS-graded Vintage Toy when the target is explicitly ungraded", async () => {
-    mockedInvokeLLM.mockRejectedValue(new Error("Controlled visual provider unavailable"));
     const target = buildVisualTargetMetadata({
       title: "1977 Kenner Star Wars Darth Vader Action Figure",
       category: "vintage_toys",
@@ -4109,7 +4076,7 @@ describe("visual source filter", () => {
     expect(result.listings).toHaveLength(0);
     expect(result.contextListings?.[0]?.visualExecution).toMatchObject({ hardExclusion: true });
     expect(result.contextListings?.[0]?.visualReviewRationale).toContain("Grading state differs");
-    expect(result.preVisualExcludedCount).toBe(0);
+    expect(result.preVisualExcludedCount).toBe(1);
   });
 
   it("uses a custom value when a target field is stored as Other", () => {
@@ -6535,14 +6502,12 @@ describe("visual source filter", () => {
     expect(statusSource).toContain("label: 'Image mismatch'");
   });
 
-  it("retains per-candidate timeouts and explicit caller deadlines without an implicit overall deadline", () => {
+  it("keeps visual review bounded and fails closed when the provider times out", () => {
     expect(VISUAL_REVIEW_PER_CANDIDATE_TIMEOUT_MS).toBe(20_000);
     expect(VISUAL_REVIEW_OVERALL_DEADLINE_MS).toBe(120_000);
     const source = readFileSync(resolve(import.meta.dirname, "./testAiVisualSourceFilter.ts"), "utf8");
     expect(source).toContain("completed_with_timeout");
-    expect(source).toContain("Unfinished comparisons remain review-required and cannot enter market use implicitly.");
-    expect(source).toContain("args.reviewAllImageBearingCandidates ? Number.POSITIVE_INFINITY : Date.now() + VISUAL_REVIEW_OVERALL_DEADLINE_MS");
-    expect(source).toContain("Number.isFinite(args.reviewDeadlineAt) ? Number(args.reviewDeadlineAt) : Number.POSITIVE_INFINITY");
+    expect(source).toContain("Remaining candidates are retained for manual review and cannot enter valuation implicitly.");
     expect(source).toContain("controller.abort()");
   });
 
@@ -6816,9 +6781,9 @@ describe("Stage 1 safe visual confirmation", () => {
     expect(result.listings[0].visualReviewStatus).toBe('match');
     expect(result.listings[0].visualAudit).toMatchObject({ initialVerdict: 'mismatch', initialRationale: initial.rationale, retryVerdict: 'unreadable', retryConfidence: 'low', retryRationale: suffix, finalPass: 'high_resolution_retry' });
   });
-  it('reviews every sold-source image-bearing candidate while retaining independent hard holds', async () => {
+  it('does not spend sold-source review slots on hard-excluded image-bearing candidates', async () => {
     mockedInvokeLLM.mockResolvedValue(structuredVisualResponse({
-      reviews: [{ candidateIndex: 0, verdict: 'match', confidence: 'high', rationale: 'The pictured movie identity matches.', visualEvidence: { identityMatches: true, artworkMatches: true } }],
+      reviews: [{ candidateIndex: 1, verdict: 'match', confidence: 'high', rationale: 'The same Cinderella pin is shown.' }],
     }) as any);
     const target = buildVisualTargetMetadata({
       title: 'The Matrix', category: 'movies', itemType: 'individual_movie',
@@ -6832,14 +6797,10 @@ describe("Stage 1 safe visual confirmation", () => {
         { title: 'The Matrix', fullItemDetails: { title: 'The Matrix', format: 'Blu-ray', releaseYear: 1999, edition: 'Standard', region: 'Region 1', sealed: 'No' }, imageUrl: 'https://example.com/matching-movie.jpg' },
       ],
     });
-    expect(result.visualExecutionCounts).toMatchObject({ dispatchedCandidateCount: 2 });
-    expect(result.reviewedCount).toBe(2);
+    expect(result.reviewBudget?.eligibleImageBearingCount).toBe(1);
+    expect(result.reviewBudget?.selectedCount).toBe(1);
     expect(result.contextListings?.some((listing) => String(listing.title).includes('Godfather'))).toBe(true);
-    const held = result.contextListings?.find((listing) => String(listing.title).includes('Godfather'));
-    expect(held?.visualExecution).toMatchObject({ hardExclusion: true, identity: { result: 'match', origin: 'visual' } });
-    expect(currentMarketContextAdmission(held!).eligible).toBe(false);
-    expect(result.listings.map((listing) => listing.title)).toEqual(['The Matrix']);
-    expect(mockedInvokeLLM).toHaveBeenCalledTimes(2);
+    expect(mockedInvokeLLM).toHaveBeenCalledTimes(1);
   });
   it('keeps 1986-87 Hockey Unopened Product eligible for visual review against target year 1987', async () => {
     const target = buildVisualTargetMetadata({

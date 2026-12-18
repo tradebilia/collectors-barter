@@ -24,7 +24,7 @@ import { testAiAnalysisLifecycleKey, isCurrentTestAiFinalRequest } from '@shared
 import { sourceRetainedDisplayGroups, sourceRetainedEmptyMessage, sourceEvidenceStatus, sourceEvidenceMessage, sourceVisualDisplayGroups, sourceReviewedGoldinSales, sourceRecordBucketLabel, sourceMetricDisplay, sourceRetrievalRows } from '@shared/testAiSourceDisplay';
 import { hasActualVisualResponse, formatCandidateDisplayPrice } from '@shared/testAiCandidateStatus';
 import { currentMarketContextAdmission, isPositiveOriginalArtSoldContextPrice } from '@shared/testAiMarketContext';
-import { candidateVisualFinalDecision, VISUAL_DECISION_CONTRACT_VERSION, MERCARI_VISUAL_REVIEW_VERSION } from '@shared/testAiVisualDecision';
+import { candidateVisualFinalDecision, VISUAL_DECISION_CONTRACT_VERSION, EBAY_VISUAL_REVIEW_VERSION, SOLD_COMPS_VISUAL_REVIEW_VERSION, MERCARI_VISUAL_REVIEW_VERSION } from '@shared/testAiVisualDecision';
 
 import { numistaRawConditionReference } from '@/lib/numistaRawConditionReference';
 import { toast } from 'sonner';
@@ -1156,10 +1156,14 @@ function MarketplaceVisualReview({ data, targetImageUrl, sourceLabel, open: cont
 
 // ─── eBay Active Listings Section ────────────────────────────────────────────
 const VISUAL_REVIEW_CLIENT_BATCH_SIZE = 10;
-// Bump when a server/client admission or final-display contract changes. These
-// fields are query-key discriminators only; they do not alter provider search.
-const EBAY_VISUAL_REVIEW_VERSION = `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v7`;
-const SOLD_COMPS_VISUAL_REVIEW_VERSION = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba8`;
+const VISUAL_REVIEW_CLIENT_MAX_BATCHES = 5;
+const VISUAL_REVIEW_CLIENT_TARGET_MATCHES = 3;
+
+function countAcceptedVisualMatches(data: any): number {
+  // Operational legacy batch stop only, not Current Market Context admission.
+  // Preserve its existing dispatch budget; rough rows still fail the context gate.
+  return (data?.listings ?? []).filter((listing: any) => listing.visualReviewStatus === 'match' || listing.visualReviewStatus === 'rough_match').length;
+}
 
 /**
  * A visual result is part of the analyzer contract, not presentation-only
@@ -1239,7 +1243,7 @@ function EbayActiveSection({ item, side, data, isLoading, onVisualReviewData }: 
   const accentColor = side === 'left' ? 'text-cyan-300' : 'text-amber-300';
   // A target image makes visual confirmation mandatory before an eBay Active
   // listing can enter current-value evidence. Asking-price context can render
-  // while the complete review runs, but it cannot be counted as analyzer
+  // while the bounded review runs, but it cannot be counted as analyzer
   // evidence until the review result is available.
   const [reviewRequested, setReviewRequested] = useState(Boolean(item.primaryPhotoUrl));
   const [showVisualMatchMetrics, setShowVisualMatchMetrics] = useState(false);
@@ -1281,7 +1285,7 @@ function EbayActiveSection({ item, side, data, isLoading, onVisualReviewData }: 
     listings: buildEbayVisualReviewListings(data),
   }), [data?.visualReviewListings, data?.listings, data?.visualReviewTargetMetadata, item.primaryPhotoUrl, requestQueryPreview]);
   const reviewBaseEnabled = reviewRequested && !!item.primaryPhotoUrl && !!data?.visualReviewTargetMetadata && !data?.visualFilter;
-  const reviewBatchInputs = useMemo(() => Array.from({ length: Math.ceil(visualReviewInput.listings.length / VISUAL_REVIEW_CLIENT_BATCH_SIZE) }, (_, batchIndex) => ({
+  const reviewBatchInputs = useMemo(() => Array.from({ length: VISUAL_REVIEW_CLIENT_MAX_BATCHES }, (_, batchIndex) => ({
     ...visualReviewInput,
     listings: visualReviewInput.listings.slice(batchIndex * VISUAL_REVIEW_CLIENT_BATCH_SIZE, (batchIndex + 1) * VISUAL_REVIEW_CLIENT_BATCH_SIZE),
   })), [visualReviewInput]);
@@ -1294,23 +1298,24 @@ function EbayActiveSection({ item, side, data, isLoading, onVisualReviewData }: 
       return;
     }
     let cancelled = false;
+    const deadlineAt = Date.now() + 120_000;
     setVisualReviewLoading(true);
     const runBatches = async () => {
       const completed: any[] = [];
       for (const batch of reviewBatchInputs) {
-        if (cancelled || !batch.listings.length) break;
+        if (cancelled || Date.now() >= deadlineAt || !batch.listings.length) break;
         try {
-          const result = await visualReviewMutateAsyncRef.current(batch);
+          const result = await visualReviewMutateAsyncRef.current({ ...batch, reviewDeadlineAt: deadlineAt });
           if (cancelled || runId !== reviewRunId.current) return;
           completed.push(result);
           const operationalBatch = mergeVisualReviewBatches(completed);
           const displayBatch = mergeVisualReviewDisplayBatches(completed);
           setVisualReviewData({ ...operationalBatch, candidateDisplayBatch: displayBatch, candidateDisplayParentData: data });
+          if (countAcceptedVisualMatches(operationalBatch) >= VISUAL_REVIEW_CLIENT_TARGET_MATCHES) break;
         } catch (error) {
           if (cancelled || runId !== reviewRunId.current) return;
           setVisualReviewErrorMessage(error instanceof Error ? error.message : String(error));
-          // Keep failed rows unfinished; still compare candidates in later batches.
-          continue;
+          break;
         }
       }
       if (!cancelled && runId === reviewRunId.current) setVisualReviewLoading(false);
@@ -1322,7 +1327,7 @@ function EbayActiveSection({ item, side, data, isLoading, onVisualReviewData }: 
     setReviewRequested(Boolean(item.primaryPhotoUrl));
     setShowVisualMatchMetrics(false);
   }, [item.id, item.title, item.primaryPhotoUrl]);
-  // Newer eBay requests complete the visual pass server-side. Treat
+  // Newer eBay requests complete the bounded visual pass server-side. Treat
   // that response as first-class review evidence instead of waiting for the
   // legacy client mutation (which is intentionally suppressed in this mode).
   const effectiveVisualReviewData = (visualReviewData?.candidateDisplayParentData === data ? visualReviewData : undefined) ?? (data?.visualFilter ? data : undefined);

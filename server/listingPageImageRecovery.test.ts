@@ -31,20 +31,25 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('captured-candidate mandatory image recovery', () => {
-  it('recovers all 45 image-less occurrences, including low-score rows after 32, using supported page markup', async () => {
+describe('captured-candidate bounded image recovery', () => {
+  it('recovers only the first 32 of 45 image-less occurrences without changing their native scores', async () => {
     const listings = capturedRows();
     const fetchMock = vi.mocked(fetch).mockImplementation(async (input) => {
       const index = Number(String(input).split('/').at(-1));
       return htmlResponse(recoveredPage(index));
     });
 
-    const result = await enrichListingPageImages(listings, { recoverAllCandidates: true });
+    const result = await enrichListingPageImages(listings);
 
-    expect(fetchMock).toHaveBeenCalledTimes(listings.length);
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(listings.map((row) => row.url));
+    expect(fetchMock).toHaveBeenCalledTimes(32);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(listings.slice(0, 32).map((row) => row.url));
     expect(result).toHaveLength(listings.length);
     result.forEach((row, index) => {
+      if (index >= 32) {
+        expect(row).toEqual(listings[index]);
+        expect(row).not.toHaveProperty('imageRetrieval');
+        return;
+      }
       expect(row).toMatchObject({
         id: listings[index].id,
         metadataMatchScore: listings[index].metadataMatchScore,
@@ -59,7 +64,7 @@ describe('captured-candidate mandatory image recovery', () => {
     });
   });
 
-  it('preserves existing recovery behavior for callers that do not opt into mandatory review', async () => {
+  it('keeps the default recovery ceiling and per-request limits', async () => {
     vi.mocked(fetch).mockImplementation(async () => htmlResponse('<img src="/legacy.jpg">'));
     const result = await enrichListingPageImages(capturedRows());
     expect(fetch).toHaveBeenCalledTimes(32);
@@ -83,14 +88,14 @@ describe('captured-candidate mandatory image recovery', () => {
     const snapshots = new Map(population.entries);
     vi.mocked(fetch).mockImplementation(async () => htmlResponse('<meta property="og:image" content="/recovered.jpg">'));
 
-    const enrichedListings = await enrichListingPageImages(population.listings, { recoverAllCandidates: true });
+    const enrichedListings = await enrichListingPageImages(population.listings);
     const projected = overlayMetadataRankingPopulation(enrichedListings, population);
 
-    expect(fetch).toHaveBeenCalledTimes(45);
+    expect(fetch).toHaveBeenCalledTimes(32);
     expect(new Set(projected.map((row) => (row.metadataRanking as { occurrenceKey: string }).occurrenceKey)).size).toBe(45);
     projected.forEach((row, index) => {
       const original = population.listings[index];
-      expect(row.imageUrl).toBe('https://market.example/recovered.jpg');
+      expect(row.imageUrl).toBe(index < 32 ? 'https://market.example/recovered.jpg' : undefined);
       for (const field of ['metadataRanking', 'metadataMatchScore', 'metadataMatchRank', 'metadataMatchReasons', 'metadataScoreAwards', 'metadataFieldComparisons']) {
         expect(row[field]).toBe(original[field]);
       }
@@ -101,7 +106,7 @@ describe('captured-candidate mandatory image recovery', () => {
     for (const [key, snapshot] of population.entries) expect(snapshot).toBe(snapshots.get(key));
   });
 
-  it('retains four-request concurrency and the five-second per-request abort signal for all captured rows', async () => {
+  it('retains four-request concurrency and the five-second abort signal within the restored cap', async () => {
     const timeout = vi.spyOn(AbortSignal, 'timeout');
     let active = 0;
     let peak = 0;
@@ -113,13 +118,13 @@ describe('captured-candidate mandatory image recovery', () => {
       return htmlResponse('<meta property="og:image" content="/bounded.jpg">');
     });
 
-    const result = await enrichListingPageImages(capturedRows(), { recoverAllCandidates: true });
+    const result = await enrichListingPageImages(capturedRows());
 
-    expect(result.every((row) => Boolean(row.imageUrl))).toBe(true);
-    expect(fetchMock).toHaveBeenCalledTimes(45);
+    expect(result.filter((row) => Boolean(row.imageUrl))).toHaveLength(32);
+    expect(fetchMock).toHaveBeenCalledTimes(32);
     expect(peak).toBe(4);
     expect(active).toBe(0);
-    expect(timeout).toHaveBeenCalledTimes(45);
+    expect(timeout).toHaveBeenCalledTimes(32);
     expect(timeout.mock.calls.every(([duration]) => duration === 5000)).toBe(true);
     for (const [, init] of fetchMock.mock.calls) {
       expect(init?.signal).toBeInstanceOf(AbortSignal);
@@ -132,7 +137,7 @@ describe('captured-candidate mandatory image recovery', () => {
     const oversizedPage = ' '.repeat(listingPageImageFallbackLimits.maxBytes)
       + '<meta property="og:image" content="/beyond-bound.jpg">';
     vi.mocked(fetch).mockImplementation(async () => htmlResponse(oversizedPage));
-    const result = await enrichListingPageImages([{ url: 'https://market.example/item/large' }], { recoverAllCandidates: true });
+    const result = await enrichListingPageImages([{ url: 'https://market.example/item/large' }]);
     expect(result[0]).not.toHaveProperty('imageUrl');
     expect(result[0]).toMatchObject({ imageRetrieval: { method: 'unavailable', reason: 'listing page contained no supported image metadata' } });
   });
@@ -155,7 +160,7 @@ describe('captured-candidate mandatory image recovery', () => {
     const recoverableRows = urlFields.map((field, index) => ({ [field]: `https://market.example/alias/${index}` }));
     vi.mocked(fetch).mockImplementation(async () => htmlResponse('<meta property="og:image" content="https://127.0.0.1/unsafe.jpg"><img src="/safe.jpg">'));
 
-    const result = await enrichListingPageImages<Row>([...providerRows, ...rejectedRows, ...recoverableRows], { recoverAllCandidates: true });
+    const result = await enrichListingPageImages<Row>([...providerRows, ...rejectedRows, ...recoverableRows]);
 
     expect(fetch).toHaveBeenCalledTimes(recoverableRows.length);
     expect(result.slice(0, providerRows.length)).toEqual(providerRows);
@@ -171,20 +176,22 @@ describe('captured-candidate mandatory image recovery', () => {
         case 0: return new Response('unavailable', { status: 503 });
         case 1: return new Response('binary', { headers: { 'content-type': 'image/jpeg' } });
         case 2: return htmlResponse('<p>No image available.</p>');
-        case 33: throw new Error('private-provider-token must not be logged or returned');
+        case 13: throw new Error('private-provider-token must not be logged or returned');
         default: return htmlResponse(recoveredPage(index));
       }
     });
 
-    const result = await enrichListingPageImages(capturedRows(), { recoverAllCandidates: true });
+    const result = await enrichListingPageImages(capturedRows());
 
-    expect(fetch).toHaveBeenCalledTimes(45);
-    for (const index of [0, 1, 2, 33]) {
+    expect(fetch).toHaveBeenCalledTimes(32);
+    for (const index of [0, 1, 2, 13]) {
       expect(result[index]).not.toHaveProperty('imageUrl');
       expect(result[index]).toMatchObject({ imageRetrieval: { method: 'unavailable' } });
     }
-    expect(result[33]).toMatchObject({ imageRetrieval: { reason: 'Error' } });
-    expect(result[44].imageUrl).toBe(recoveredUrl(44));
+    expect(result[13]).toMatchObject({ imageRetrieval: { reason: 'Error' } });
+    expect(result[31].imageUrl).toBe(recoveredUrl(31));
+    expect(result[32]).not.toHaveProperty('imageRetrieval');
+    expect(result[44]).not.toHaveProperty('imageUrl');
     expect(JSON.stringify(result)).not.toContain('private-provider-token');
     for (const log of logs) expect(log).not.toHaveBeenCalled();
   });

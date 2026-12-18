@@ -62,7 +62,7 @@ export function collectEbayDisplayCandidates(data: Record<string, any> | null | 
   }));
 }
 
-/** Small explicit DTO per occurrence, without truncating the retained population. */
+/** Bounded legacy review DTO; the full display population above stays lossless. */
 export function buildEbayVisualReviewListings(data: Record<string, any> | null | undefined): Record<string, any>[] {
   const groups = [data?.visualReviewListings, data?.listings, data?.visualFilter?.listings,
     data?.visualFilter?.contextListings, data?.preVisionFilter?.excludedListings];
@@ -95,9 +95,10 @@ export function buildEbayVisualReviewListings(data: Record<string, any> | null |
         imageUrl: row.imageUrl ?? row.thumbnailUrl ?? row.imageUrls?.[0] });
     });
   });
-  return sourceListings.map((listing: Record<string, any>) => {
+  // Merge complementary projections/photos first, then bound only transport.
+  return sourceListings.slice(0, 30).map((listing: Record<string, any>) => {
     const imageUrls = Array.isArray(listing.imageUrls)
-      ? listing.imageUrls.filter((url: unknown) => typeof url === 'string') : [];
+      ? listing.imageUrls.filter((url: unknown) => typeof url === 'string').slice(0, 3) : [];
     return {
       id: String(listing.id ?? listing.itemId ?? listing.itemUrl ?? ''),
       title: String(listing.title ?? ''), price: Number(listing.price?.value ?? listing.price) || null,

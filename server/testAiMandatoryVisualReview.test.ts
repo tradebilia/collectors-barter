@@ -48,41 +48,54 @@ beforeEach(() => {
 afterEach(() => { expect(offline.db).not.toHaveBeenCalled(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe('mandatory visual comparison of image-bearing market candidates', () => {
-  it('reviews all 54 images, including the shirt at rank 14, without stopping after early matches or 30 images', async () => {
+  it('reviews only the native ten-card shortlist and leaves the rank-14 USD20 shirt unreviewed and unused', async () => {
     const listings = Array.from({ length: 54 }, (_, index) => candidate(index));
     listings[13] = { ...listings[13], title: SHIRT, price: 20 };
     const original = structuredClone(listings);
     const result = await run(listings);
-    expect(new Set(indices).size).toBe(54);
-    expect(result.visualExecutionCounts).toMatchObject({ inputOccurrenceCount: 54, emittedOccurrenceCount: 54, dispatchedCandidateCount: 54, responseReviewedCandidateCount: 54 });
-    expect(result.reviews).toHaveLength(54);
+    expect(new Set(indices).size).toBe(10);
+    expect(result.visualExecutionCounts).toMatchObject({ inputOccurrenceCount: 54, emittedOccurrenceCount: 54, dispatchedCandidateCount: 10, responseReviewedCandidateCount: 10 });
+    expect(result.reviews).toHaveLength(10);
     expect(rows(result)).toHaveLength(54);
-    for (const row of rows(result)) {
-      expect(row.visualExecution.state).toBe('completed');
-      expect(row.visualExecution.attempts.length).toBeGreaterThan(0);
-      expect(row.visualExecution.reasonCode).not.toMatch(/selection_excluded|adaptive_match_target|adaptive_window_limit/);
+    for (const row of rows(result).filter(row => !row.visualExecution.attempts.length)) {
+      expect(row.visualReviewStatus).toBe('not_reviewed');
+      expect(row.visualExecution.reasonCode).toBe('selection_excluded');
+      expect(currentMarketContextAdmission(row).eligible).toBe(false);
     }
     const shirt = rows(result).find(row => row.saleId === 'mandatory-13')!;
-    expect(candidateVisualFinalDecision(shirt)).toBe('no_match');
+    expect(shirt.metadataMatchScore).toBeGreaterThanOrEqual(90);
+    expect(shirt.visualExecution.attempts).toEqual([]);
+    expect(candidateVisualFinalDecision(shirt)).not.toBe('match');
     expect(currentMarketContextAdmission(shirt)).toEqual({ eligible: false, basis: 'held' });
     expect(listings).toEqual(original);
   });
-  it('sends a zero-score image-bearing candidate to the real review path', async () => {
+  it('retains a below-threshold image as unreviewed without spending model requests', async () => {
     decision = 'no_match';
     const result = await run([{ title: 'Unidentified item', imageUrl: 'https://example.test/mandatory-review/unidentified.jpg', saleId: 'unknown-product', sourceId: 'ebay_active', price: 20 }]);
-    expect(indices).toContain(0);
-    expect(rows(result)[0].visualExecution.attempts.length).toBeGreaterThan(0);
+    expect(offline.model).not.toHaveBeenCalled();
+    expect(rows(result)[0].visualExecution).toMatchObject({ reasonCode: 'selection_excluded', attempts: [] });
     expect(currentMarketContextAdmission(rows(result)[0]).eligible).toBe(false);
   });
-  it.each(['Goldin', 'eBay Sold-Comps', 'Mercari', 'The Card API', 'Cardsight.ai', 'Hakes'])('reviews every image for %s regardless of sold-source budget', async sourceLabel => {
+  it.each(['Goldin', 'eBay Sold-Comps', 'Mercari', 'The Card API', 'Cardsight.ai', 'Hakes'])('uses the native sold-source budget for %s without source-label bypass', async sourceLabel => {
     const result = await run(Array.from({ length: 35 }, (_, index) => candidate(index)), { sourceRole: 'marketplace', sourceLabel, reviewBudgetRole: 'sold_source' });
-    expect(new Set(indices).size).toBe(35);
-    expect(result.visualExecutionCounts?.dispatchedCandidateCount).toBe(35);
+    expect(new Set(indices).size).toBe(10);
+    expect(result.reviewBudget).toMatchObject({ existingScoreBandCap: 10, requestedSelectionBudget: 10, eligibleImageBearingCount: 35, selectedCount: 10, queuedCount: 10 });
+    expect(result.visualExecutionCounts?.dispatchedCandidateCount).toBe(10);
+    expect(rows(result)).toHaveLength(35);
   });
-  it('attempts an image with a deterministic grade conflict but keeps that independent market-use hold', async () => {
+  it('does not dispatch a deterministic grade conflict and keeps the independent hold', async () => {
     const result = await run([{ ...candidate(0), title: '1989 Upper Deck Ken Griffey Jr. #1 PSA 9', grade: '9' }]);
+    expect(offline.model).not.toHaveBeenCalled();
+    expect(rows(result)[0].visualExecution).toMatchObject({ hardExclusion: true, attempts: [], selectedForReview: false });
+    expect(currentMarketContextAdmission(rows(result)[0]).eligible).toBe(false);
+  });
+  it('compares the actual offered product when the shirt is inside the bounded shortlist', async () => {
+    const result = await run([{ ...candidate(0), title: SHIRT, price: 20 }]);
     expect(indices).toContain(0);
-    expect(rows(result)[0].visualExecution.attempts.length).toBeGreaterThan(0);
+    const prompt = JSON.stringify(offline.model.mock.calls[0][0].messages);
+    expect(prompt).toContain('Compare the actual physical product offered');
+    expect(prompt).toContain('A sports card printed on apparel');
+    expect(candidateVisualFinalDecision(rows(result)[0])).toBe('no_match');
     expect(currentMarketContextAdmission(rows(result)[0]).eligible).toBe(false);
   });
   it('does not invent a visual review when the target image is missing', async () => {
@@ -105,7 +118,7 @@ describe('mandatory visual comparison of image-bearing market candidates', () =>
 });
 
 describe('actual eBay retrieval to final candidate rendering', () => {
-  it('dispatches the rank-14 shirt, preserves No Match through JSON and ledger, and excludes its USD20 ask from market context', async () => {
+  it('preserves the cap-skipped rank-14 shirt through JSON and ledger without admitting its USD20 ask', async () => {
     vi.stubEnv('EBAY_PROD_CLIENT_ID', 'offline-mandatory-client');
     vi.stubEnv('EBAY_PROD_CLIENT_SECRET', 'offline-mandatory-secret');
     const providers = Array.from({ length: 16 }, (_, index) => ({ itemId: `v1|mandatory-${index}|0`, title: index === 13 ? SHIRT : CARD, itemWebUrl: `https://www.ebay.com/itm/mandatory-${index}`, price: { value: index === 13 ? '20' : '200', currency: 'USD' }, buyingOptions: ['FIXED_PRICE'], image: { imageUrl: candidate(index).imageUrl }, itemDetails: DETAILS }));
@@ -126,8 +139,9 @@ describe('actual eBay retrieval to final candidate rendering', () => {
     expect(merged).toHaveLength(16);
     const shirt = merged.find(row => row.title === SHIRT)!;
     expect(shirt).toBeDefined();
-    expect(shirt.visualExecution.attempts.length).toBeGreaterThan(0);
-    expect(candidateVisualFinalDecision(shirt)).toBe('no_match');
+    expect(shirt.visualExecution.attempts).toEqual([]);
+    expect(shirt.visualExecution.reasonCode).toBe('selection_excluded');
+    expect(candidateVisualFinalDecision(shirt)).not.toBe('match');
     expect(currentMarketContextAdmission(shirt)).toEqual({ eligible: false, basis: 'held' });
     expect(candidateFinalDecision(shirt).label).not.toContain('CURRENT MARKET CONTEXT');
     const card = merged.find(row => row.title === CARD)!;
@@ -138,6 +152,6 @@ describe('actual eBay retrieval to final candidate rendering', () => {
     expect(html).toContain(SHIRT);
     expect(html).not.toContain('CURRENT MARKET CONTEXT');
     expect(html).not.toContain('HIGH METADATA SCORE');
-    expect(html).not.toContain('Visual decision: NOT AVAILABLE');
+    expect(html).not.toContain('Visual decision: MATCH');
   });
 });

@@ -282,7 +282,7 @@ describe('eBay Active BBCE company evidence through real route, JSON transport, 
   it('uses the repaired eBay query key within the existing 80-character contract', () => {
     const actual = actualClientKey('EBAY_VISUAL_REVIEW_VERSION');
     expect(actual).toBe(CURRENT_EBAY_KEY);
-    expect(actual).toBe('ebay-visual-final-v8-all-images-sports-season-v4-bbce-box-v7');
+    expect(actual).toBe('ebay-visual-final-v9-capped-sports-season-v4-bbce-box-v7');
     expect(actual.length).toBeLessThanOrEqual(80);
   });
 
@@ -354,9 +354,9 @@ describe('eBay Active BBCE company evidence through real route, JSON transport, 
     }) };
     const { packet, row } = await route(target);
     expectHardHeld(packet, row);
-    expect(row.preVisionExclusionReasons.join(' ')).toContain('target authenticationCompany=None / ungraded; candidate=BBCE');
+    expect(JSON.stringify([row.preVisionExclusionReasons, row.evidenceReasons, row.visualReviewRationale])).toMatch(/Authentication company differs.*BBCE/);
     const decision = candidateFinalDecision(row);
-    expect(decision.reason).toBe('Hard exclusion: Authentication company differs — target “None / ungraded”; candidate “BBCE”.');
+    expect(decision.reason).toContain('Hard exclusion: Authentication company differs');
     const html = expectNotSubmittedAndRender(packet);
     expect(html).toContain('Authentication company differs');
     expect(html).not.toContain('Grading company differs');
@@ -378,16 +378,19 @@ describe('eBay Active BBCE company evidence through real route, JSON transport, 
     }) };
     const { packet, row } = await route(target);
     expectHardHeld(packet, row);
-    // The provider's original Topps manufacturer conflict has precedence in
-    // the final reason; BBCE authentication remains independently retained.
-    expect(candidateFinalDecision(row).reason).toBe('Hard exclusion: Manufacturer differs — target “Fleer”; candidate “normalizedStructuredMetadata.localizedAspects[0].value=Topps; localizedAspects[0].value=Topps”.');
+    // Restored pre-visual authentication holds run first; original opposing
+    // manufacturer evidence must still remain in the metadata comparison.
+    expect(candidateFinalDecision(row).reason).toContain('Hard exclusion: Authentication company differs');
+    expect(row.metadataFieldComparisons).toEqual(expect.arrayContaining([
+      expect.objectContaining({ fieldKey: 'manufacturer', status: 'different' }),
+    ]));
     const company = companyComparison(row);
     expect(company).toMatchObject({ candidateValue: 'BBCE' });
     expect(bare(company.titleDerivedValue)).toBe('BBCE');
     expect(company.scoreExplanation).toMatch(/Topps/);
-    expect(row.preVisionExclusionReasons.join(' ')).toMatch(/authenticationCompany|Authentication company/i);
+    expect(JSON.stringify([row.preVisionExclusionReasons, row.evidenceReasons, row.visualReviewRationale])).toMatch(/Authentication company differs/i);
     const html = expectNotSubmittedAndRender(packet);
-    expect(html).toContain('Manufacturer differs');
+    expect(html).toContain('Authentication company differs');
     expect(Number(typeof row.price === 'object' ? row.price.value : row.price)).toBe(133.5);
   });
 

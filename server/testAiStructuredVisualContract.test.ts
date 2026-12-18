@@ -294,12 +294,15 @@ describe('Sports Card authoritative structured visual contract', () => {
     { name: 'transaction quantity', patch: {
       itemDetails: { ...facts, itemCount: 2 }, itemSpecifics: { ...facts, itemCount: 2 } } },
   ])('keeps true material $name metadata conflicts hard-excluded even when the model would match', async ({ patch }) => {
-    const { row } = await live(review(), patch);
-    expect(offline.model).toHaveBeenCalled();
-    expect(row.visualExecution).toMatchObject({ state: 'completed', selectedForReview: true, hardExclusion: true });
-    expect(row.visualExecution.attempts.length).toBeGreaterThan(0);
-    expect(row.visualExecution.identity).toMatchObject({ origin: 'visual', finalDecision: 'match' });
-    expect(row.valuationEligible).toBe(false);
+    const { result, row } = await live(review(), patch);
+    expect(offline.model).not.toHaveBeenCalled();
+    expect(row.visualExecution).toMatchObject({ state: 'not_dispatched', selectedForReview: false, hardExclusion: true, attempts: [] });
+    expect(candidateVisualFinalDecision(row)).not.toBe('match');
+    expect(result.listings).toEqual([]);
+    expect(result.contextListings).toHaveLength(1);
+    expect(row.valuationEligible).not.toBe(true);
+    expect(row.identityApproval).toBeUndefined();
+    expect(row.evidenceDisposition).not.toBe('valuation_eligible');
     expect(currentMarketContextAdmission(row).eligible).toBe(false);
   });
 });

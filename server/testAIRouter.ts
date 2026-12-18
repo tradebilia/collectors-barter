@@ -1,6 +1,7 @@
 import { collectOriginalMetadataObservations } from '../shared/testAiMetadataValues';
 import { assessSportsCardOfferedProduct } from '../shared/testAiSportsCardOfferedProduct';
 import { assessSportsCardNumber, parseSportsCardNumberFromTitle } from '../shared/testAiSportsCardTitleEvidence';
+import { VISUAL_REVIEW_MAX_CANDIDATES } from './testAiVisualSourceFilter';
 import { canonicalSportsCardGradingCompany, sportsCardSportsAgree, assessSportsCardMetadataField } from '../shared/testAiSportsCardMetadata';
 import { parseSportsCardGradeFromTitle, assessSportsCardGrade } from '../shared/testAiGradeComparison';
 import { z } from "zod";
@@ -3379,7 +3380,7 @@ export const testAIRouter = router({
     .input(z.object({
       targetImageUrl: z.string().url(),
       targetMetadata: z.string().min(1).max(12000),
-      listings: z.array(z.record(z.string(), z.any())),
+      listings: z.array(z.record(z.string(), z.any())).max(VISUAL_REVIEW_MAX_CANDIDATES),
       reviewDeadlineAt: z.number().int().optional(),
       visualProvider: z.enum(['manus_forge', 'openai']).optional(),
     }))

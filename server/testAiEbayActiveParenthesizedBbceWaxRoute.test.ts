@@ -212,12 +212,11 @@ function assertContextMatch(packet: Row, row: Row) {
 }
 function assertHardHeld(packet: Row, row: Row) {
   const debug = diagnostics(packet, row);
-  expect(row.visualExecution, debug).toMatchObject({ state: 'completed', selectedForReview: true, hardExclusion: true });
-  expect(row.visualExecution.attempts.length, debug).toBeGreaterThan(0);
-  expect(row.visualExecution.identity.origin, debug).toBe('visual');
-  expect(row.visualExecution.attempts.at(-1).outcome, debug).toBe('usable_review');
-  expectedModelCalls = row.visualExecution.attempts.length;
-  expect(offline.model, debug).toHaveBeenCalledTimes(expectedModelCalls);
+  expect(row.visualExecution, debug).toMatchObject({ state: 'not_dispatched', selectedForReview: false, hardExclusion: true });
+  expect(row.visualExecution.attempts, debug).toEqual([]);
+  expect(row.visualExecution.identity.origin, debug).toBe('deterministic');
+  expectedModelCalls = 0;
+  expect(offline.model, debug).not.toHaveBeenCalled();
   expect(currentMarketContextAdmission(row), debug).toEqual({ eligible: false, basis: 'held' });
   expect(candidateFinalDecision(row).label, debug).toBe('NOT USED — HARD EXCLUSION');
   const html = assertAuditAndRender(packet);
@@ -286,8 +285,8 @@ describe('exact USD 143.95 eBay Active parenthesized BBCE Wax box through route,
   it('uses actual sports-audit eBay bbce-box-v7 and Sold ba8 cache keys within unchanged 80-character contracts', () => {
     const ebay = actualClientKey('EBAY_VISUAL_REVIEW_VERSION');
     const sold = actualClientKey('SOLD_COMPS_VISUAL_REVIEW_VERSION');
-    expect.soft(ebay).toBe('ebay-visual-final-v8-all-images-sports-season-v4-bbce-box-v7');
-    expect.soft(sold).toBe('sold-comps-visual-final-v8-all-images-sports-season-v4-ba8');
+    expect.soft(ebay).toBe('ebay-visual-final-v9-capped-sports-season-v4-bbce-box-v7');
+    expect.soft(sold).toBe('sold-comps-visual-final-v9-capped-sports-season-v4-ba8');
     expect(ebay.length).toBeLessThanOrEqual(80);
     expect(sold.length).toBeLessThanOrEqual(80);
   });
