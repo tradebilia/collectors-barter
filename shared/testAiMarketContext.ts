@@ -245,6 +245,14 @@ function isOriginalArtContextRow(row: CandidateDisplayRow): boolean {
     || /^not_required_original_art(?:$|_)/i.test(String(row.visualRequirement ?? ''));
 }
 
+/** The explicit signed-item source policy is broad market relevance, not exact pixels. */
+function isSignedItemNonVisualContextRow(row: CandidateDisplayRow): boolean {
+  return /^not_required_autograph(?:$|_)/i.test(String(row.visualRequirement ?? ''))
+    || row.metadataRanking?.scorerRole === 'signed_item_relevance'
+    || fieldKey(row.category ?? row.identityApproval?.targetFields?.category) === 'autographs'
+      && row.visualRequirement === 'not_required';
+}
+
 /** Original Art sold rows are broad market evidence, not exact comparables. */
 export function isPositiveOriginalArtSoldContextPrice(row: CandidateDisplayRow): boolean {
   const reasons = [...(Array.isArray(row.evidenceReasons) ? row.evidenceReasons : []), String(row.visualReviewRationale ?? '')].join(' ');
@@ -257,6 +265,12 @@ export function isPositiveOriginalArtSoldContextPrice(row: CandidateDisplayRow):
     && !row.valuationUse?.use?.code?.includes('HARD_EXCLUDED')
     && !/rejected_objective_conflict|unproven|printed comic|reproduction|replica|copy|non[- ]original/i.test(reasons)
     && /Original Art market-range context only/i.test(reasons);
+}
+function requiresCompletedExactVisualMatch(row: CandidateDisplayRow): boolean {
+  if (isOriginalArtContextRow(row) || isSignedItemNonVisualContextRow(row)) return false;
+  const receipt = candidateExecutionReceipt(row);
+  return row.visualRequirement === 'required' || hasCandidateImageReference(row)
+    || Boolean(receipt?.selectedForReview || receipt?.attempts.length);
 }
 function highScoreContextAdmission(row: CandidateDisplayRow) {
   const finalDecision = candidateVisualFinalDecision(row);
@@ -274,6 +288,8 @@ function highScoreContextAdmission(row: CandidateDisplayRow) {
   const nonMaterialComicPresentation = nonMaterialComicSignaturePresentation || nonMaterialComicProtectiveSleeve || nonMaterialComicUnlabeledClearHolder;
   const nonMaterialPresentation = nonMaterialComicPresentation || nonMaterialGradedHolderPresentation;
   return highScoreVisualAdmission({ metadataMatchScore: row.metadataMatchScore,
+    requiredVisualReview: requiresCompletedExactVisualMatch(row),
+    completedVisualMatch: isConfirmedCurrentMarketVisualMatch(row),
     visualReviewStatus: finalDecision === 'match' ? 'match' : finalDecision === 'no_match' ? 'mismatch' : finalDecision === 'inconclusive' ? 'unreadable' : nonMaterialPresentation ? 'unreadable' : row.visualReviewStatus,
     strongVisualContradiction: finalDecision === 'no_match'
       || (!finalDecision && ((row.visualReviewStatus === 'mismatch' && !nonMaterialPresentation)
@@ -315,6 +331,9 @@ export function currentMarketContextAdmission(row: CandidateDisplayRow): Current
   // remain excluded.
   if (isOriginalArtContextRow(row)) return { eligible: true, basis: 'original_art_context' };
   if (isConfirmedCurrentMarketVisualMatch(row)) return { eligible: true, basis: 'visual_match' };
+  // References establish review eligibility, not retrieval success. A failed,
+  // skipped or inconclusive deciding review cannot use the high-score fallback.
+  if (requiresCompletedExactVisualMatch(row)) return held;
   if (highScoreAdmission.eligible) return { eligible: true, basis: 'high_score_visual_uncertainty' };
   if (hasCandidateImageReference(row) || formatCandidateDisplayPrice(row) === 'Price unavailable') return held;
   if ([row.visualReviewStatus, row.visualIdentityResult].some(value => value && value !== 'not_reviewed')) return held;

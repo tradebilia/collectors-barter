@@ -212,9 +212,12 @@ function assertContextMatch(packet: Row, row: Row) {
 }
 function assertHardHeld(packet: Row, row: Row) {
   const debug = diagnostics(packet, row);
-  expect(row.visualExecution, debug).toMatchObject({ state: 'not_dispatched', selectedForReview: false, hardExclusion: true });
-  expect(row.visualExecution.attempts, debug).toEqual([]);
-  expect(offline.model, debug).not.toHaveBeenCalled();
+  expect(row.visualExecution, debug).toMatchObject({ state: 'completed', selectedForReview: true, hardExclusion: true });
+  expect(row.visualExecution.attempts.length, debug).toBeGreaterThan(0);
+  expect(row.visualExecution.identity.origin, debug).toBe('visual');
+  expect(row.visualExecution.attempts.at(-1).outcome, debug).toBe('usable_review');
+  expectedModelCalls = row.visualExecution.attempts.length;
+  expect(offline.model, debug).toHaveBeenCalledTimes(expectedModelCalls);
   expect(currentMarketContextAdmission(row), debug).toEqual({ eligible: false, basis: 'held' });
   expect(candidateFinalDecision(row).label, debug).toBe('NOT USED — HARD EXCLUSION');
   const html = assertAuditAndRender(packet);
@@ -265,7 +268,7 @@ beforeEach(() => {
       else expect(text).not.toContain(instruction);
     }
     expect(request.response_format.type).toMatch(/^json_(?:object|schema)$/);
-    const index = text.match(/CANDIDATE (\d+): title=/)?.[1];
+    const index = text.match(/CANDIDATE (\d+)(?::|\s)/)?.[1];
     expect(index).toBeDefined();
     const response = responses.length > 1 ? responses.shift()! : responses[0];
     return { choices: [{ message: { content: JSON.stringify({ reviews: [{ ...response, candidateIndex: Number(index) }] }) } }] };
@@ -283,8 +286,8 @@ describe('exact USD 143.95 eBay Active parenthesized BBCE Wax box through route,
   it('uses actual sports-audit eBay bbce-box-v7 and Sold ba8 cache keys within unchanged 80-character contracts', () => {
     const ebay = actualClientKey('EBAY_VISUAL_REVIEW_VERSION');
     const sold = actualClientKey('SOLD_COMPS_VISUAL_REVIEW_VERSION');
-    expect.soft(ebay).toBe('ebay-visual-final-v7-sports-audit-sports-season-v4-bbce-box-v7');
-    expect.soft(sold).toBe('sold-comps-visual-final-v7-sports-audit-sports-season-v4-ba8');
+    expect.soft(ebay).toBe('ebay-visual-final-v8-all-images-sports-season-v4-bbce-box-v7');
+    expect.soft(sold).toBe('sold-comps-visual-final-v8-all-images-sports-season-v4-ba8');
     expect(ebay.length).toBeLessThanOrEqual(80);
     expect(sold.length).toBeLessThanOrEqual(80);
   });
@@ -405,11 +408,13 @@ describe('exact USD 143.95 eBay Active parenthesized BBCE Wax box through route,
   });
 
   it.each(['PSA', 'iCert', 'Example Independent Authenticator'])('retains explicit non-BBCE target company conflict %s', async company => {
+    expectBbceOnlyInstructions = false;
     const { packet, row } = await route(targetWithDetails({ authenticationCompany: company }));
     assertHardHeld(packet, row);
   });
 
   it.each(['', 'Unknown', undefined])('does not invent a missing/unknown target BBCE company %s from Wax or an unqualified target title', async company => {
+    expectBbceOnlyInstructions = false;
     const target = { ...targetWithDetails({ authenticationCompany: company }), title: '1987 Topps Baseball Wax Box' };
     const { packet, row } = await route(target);
     assertHardHeld(packet, row);
@@ -622,7 +627,7 @@ describe('exact USD 270 eBay Active 1990 Fleer Basketball Wax Box #900 through r
     ['negated coordinated box or pack', '1990 Fleer Basketball Michael Jordan #900 not a box or pack'],
     ['packaging-only box offer', '1990 Fleer Basketball Wax Box Packaging Only #900'],
     ['wrapper-only box offer', '1990 Fleer Basketball Wax Box Wrapper Only #900'],
-  ])('retains the genuine %s hard hold without model dispatch', async (_name, title) => {
+  ])('retains the genuine %s hard hold independently of image comparison', async (_name, title) => {
     provider.title = title;
     const { packet, row } = await route(fleerTarget());
     assertHardHeld(packet, row);
@@ -647,8 +652,9 @@ describe('exact USD 270 eBay Active 1990 Fleer Basketball Wax Box #900 through r
     expect(bare(comparison(row, 'authenticationCompany')?.targetValue)).not.toBe('BBCE');
   });
 
-  it('preserves explicit opposing authentication companies on the #900 box without model dispatch', async () => {
+  it('preserves explicit opposing authentication companies on the #900 box after image comparison', async () => {
     provider.itemDetails.authenticationCompany = 'iCert';
+    expectBbceOnlyInstructions = true;
     const { packet, row } = await route(fleerTarget({ authenticationCompany: 'BBCE' }));
     assertHardHeld(packet, row);
     expect(originalProvider(packet).itemDetails.authenticationCompany).toBe('iCert');

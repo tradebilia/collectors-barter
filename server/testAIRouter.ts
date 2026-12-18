@@ -50,7 +50,7 @@ import { fetchMarketNewsForItems, getMarketNewsFeedRegistry } from './marketNews
 import { applyHighConfidenceVisualFields, buildFieldCompletionPrompt, extractFieldCompletionText, FIELD_COMPLETION_RESPONSE_FORMAT, FIELD_COMPLETION_SYSTEM, getFieldTableForItem, normalizeFieldCompletion, parseFieldCompletionJson, type FieldCompletionResult } from './testAiFieldCompletion';
 import { evaluateVisionImpact, type VisionReview, VISUAL_IDENTITY_RESPONSE_FORMAT } from './testAiVisionImpact';
 import { buildVisualComparableContext, buildVisualComparableQuery, VISUAL_COMPARABLE_QUERY_NOTE, type VisualComparableQuery } from './testAiVisualComparable';
-import { annotatePreVisualComparableScores, applyDeclaredIdentityFilter, autographMarketExclusionReason, autographMarketRelevanceScore, autographValuationEligibility, buildMetadataFieldComparisons, buildVisualTargetMetadata, decidingVisualEvidence, explicitGradingStateConflict, filterVisualSourceCandidates, prepareVisualSourceReviewOpportunity, gradedVisualEvidenceIsConfirmed, hasExplicitlyUngradedTarget, isAutographSignedItemTarget, originalArtMarketRelevanceScore, promoteEbayImageUrl, visualSourceCandidateImage, VISUAL_REVIEW_MAX_CANDIDATES, withMetadataFieldComparisons, type VisualSourceReview, videoGameTargetTypeLabel } from './testAiVisualSourceFilter';
+import { annotatePreVisualComparableScores, applyDeclaredIdentityFilter, autographMarketExclusionReason, autographMarketRelevanceScore, autographValuationEligibility, buildMetadataFieldComparisons, buildVisualTargetMetadata, decidingVisualEvidence, explicitGradingStateConflict, filterVisualSourceCandidates, prepareVisualSourceReviewOpportunity, gradedVisualEvidenceIsConfirmed, hasExplicitlyUngradedTarget, isAutographSignedItemTarget, originalArtMarketRelevanceScore, promoteEbayImageUrl, visualSourceCandidateImage, withMetadataFieldComparisons, type VisualSourceReview, videoGameTargetTypeLabel } from './testAiVisualSourceFilter';
 import { autographReplicaReasonFromText } from '../shared/testAiAutographEvidence';
 import { metadataConflictReviewReason } from '../shared/testAiMetadataConflict';
 import { coinSetMaterialMetadataConflicts } from './testAiVisualSourceFilter';
@@ -84,6 +84,47 @@ import { applyAutographSoldCompsOfferPricePolicy } from './testAiSoldCompsOfferP
 import { determineExplicitGradingState } from '../shared/testAiExplicitGradingState';
 import { isSportsCardBoxProduct, sportsCardBoxGradingFormat } from '../shared/testAiSportsCardBoxPolicy';
 import { ENV } from './_core/env';
+
+/** Outer source restrictions affect market use, never whether pixels are compared.
+ * Join only this invocation's occurrence, retaining its actual deciding evidence. */
+function applyOuterMarketHoldsAfterReview<T extends { listings: any[]; contextListings?: any[]; removedCount?: number }>(result: T, holds: any[]): any[] {
+  const keyOf = (row: any) => row?.metadataRanking?.occurrenceKey;
+  const byOccurrence = new Map<string, any[]>();
+  for (const hold of holds) {
+    const key = keyOf(hold);
+    if (typeof key === 'string') byOccurrence.set(key, [...(byOccurrence.get(key) ?? []), hold]);
+  }
+  const heldRows: any[] = [];
+  const seen = new Set<string>();
+  const project = (row: any) => {
+    const key = keyOf(row);
+    const restrictions = byOccurrence.get(key);
+    if (!restrictions) return row;
+    seen.add(key);
+    const reasons = [...new Set(restrictions.flatMap(hold => hold.preVisionExclusionReasons
+      ?? hold.evidenceReasons ?? [hold.visualReviewRationale]).filter(Boolean))];
+    const held = { ...row, valuationEligible: false,
+      evidenceDisposition: restrictions.some(hold => hold.evidenceDisposition === 'rejected_objective_conflict')
+        ? 'rejected_objective_conflict' : restrictions[0].evidenceDisposition ?? 'context_only',
+      evidenceReasons: [...new Set([...(row.evidenceReasons ?? []), ...reasons])],
+      preVisionExclusionReasons: reasons,
+      visualExecution: { ...(row.visualExecution ?? createNotDispatchedVisualExecution('outer_metadata_hold')), hardExclusion: true },
+    };
+    heldRows.push(held);
+    return held;
+  };
+  const visible = result.listings.map(project);
+  const context = (result.contextListings ?? []).map(project);
+  result.listings = visible.filter(row => !byOccurrence.has(keyOf(row)));
+  result.contextListings = [...visible.filter(row => byOccurrence.has(keyOf(row))), ...context];
+  // Intentional non-visual workflows may not have dispatched the held partition.
+  for (const [key, restrictions] of byOccurrence) if (!seen.has(key)) {
+    const held = project(restrictions[0]);
+    result.contextListings.push(held);
+  }
+  result.removedCount = result.contextListings.length;
+  return heldRows;
+}
 
 // ─── Shared eBay helpers (mirrors tradeFlowRouter logic) ────────────────────
 // eBay can take several seconds to return a Browse response even for a bounded
@@ -1721,19 +1762,18 @@ function soldComparableKey(item: any): string {
 }
 
 function hakesCompletedSaleKey(item: any): string {
-  const rawPrice = item?.price && typeof item.price === 'object' ? item.price.value ?? item.price.amount ?? item.price.price : item?.price;
-  const normalizedPrice = Number.isFinite(Number(rawPrice)) ? Number(rawPrice) : String(rawPrice ?? '').trim().toLowerCase();
-  const normalizedTitle = String(item?.title ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
-  const facts = [normalizedTitle, normalizedPrice]
-    .map((value) => String(value ?? '').trim().toLowerCase()).join('|');
-  if (facts.replace(/\|/g, '')) return `facts:${facts}`;
-  return `id:${String(item?.canonicalTransactionId ?? item?.sourceRecordId ?? item?.lotId ?? item?.saleId ?? item?.url ?? '').trim().toLowerCase()}`;
+  const identity = item?.url ?? item?.itemUrl ?? item?.canonicalTransactionId ?? item?.sourceRecordId ?? item?.lotId ?? item?.saleId ?? item?.id;
+  if (identity == null || !String(identity).trim()) return '';
+  const images = [visualSourceCandidateImage(item), ...(Array.isArray(item?.imageUrls) ? item.imageUrls : [])]
+    .filter(Boolean).map(String).sort();
+  return JSON.stringify([String(identity).trim(), [...new Set(images)]]);
 }
 
 function dedupeHakesRecords(records: any[]): any[] {
   const seen = new Set<string>();
   return records.filter((record) => {
     const key = hakesCompletedSaleKey(record);
+    if (!key) return true;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -3029,12 +3069,12 @@ export const testAIRouter = router({
             sourceLabel: 'eBay active listings',
           })),
         });
-        const preVisionExcludedListings = [
+        let preVisionExcludedListings = [
           ...summaries.filter((listing: any) => !filteredSummaries.includes(listing)).map((listing: any) => ({
             ...listing, visualReviewStatus: 'not_reviewed', evidenceDisposition: 'pre_vision_excluded',
             visualExecution: createNotDispatchedVisualExecution('outer_identity_filter', { hardExclusion: true, identity: { result: 'mismatch', origin: 'deterministic' } }),
-            visualReviewRationale: `${outerIdentityFilterReason(listing, eligibility)} Not sent to visual review.`,
-            preVisionExclusionReasons: [`${outerIdentityFilterReason(listing, eligibility)} Not sent to visual review.`],
+            visualReviewRationale: `${outerIdentityFilterReason(listing, eligibility)} Independent market-use hold.`,
+            preVisionExclusionReasons: [`${outerIdentityFilterReason(listing, eligibility)} Independent market-use hold.`],
           })),
           ...rawAutographReplicaListings.map(({ listing, reason }) => withMetadataFieldComparisons(targetMetadata, {
             ...listing,
@@ -3058,7 +3098,8 @@ export const testAIRouter = router({
         // The shared visual filter owns all universal and declared pre-vision
         // checks. Sending rows through a separate declared filter here caused
         // eBay Active to apply the same rule twice and lose one audit reason.
-        const visualInputListings = preVisionAssessment.eligible.map((item: any) => {
+        const intentionalNonVisual = isAutographSignedItemTarget(targetMetadata) || isComicsOriginalArt(input.itemType);
+        const visualInputListings = (intentionalNonVisual ? preVisionAssessment.eligible : rankingPopulation.listings).map((item: any) => {
           const imageUrls = collectEbayImageUrls(item);
           const marketplaceCandidate = normalizeEbayMarketplaceCandidate({
             ...item,
@@ -3116,12 +3157,13 @@ export const testAIRouter = router({
             });
         visualActiveFilter.listings = overlayMetadataRankingPopulation(visualActiveFilter.listings, rankingPopulation);
         visualActiveFilter.contextListings = overlayMetadataRankingPopulation(visualActiveFilter.contextListings ?? [], rankingPopulation);
+        preVisionExcludedListings = applyOuterMarketHoldsAfterReview(visualActiveFilter, preVisionExcludedListings);
         const combinedVisualFilter = visualActiveFilter
           ? {
               ...visualActiveFilter,
-              contextListings: [...preVisionExcludedListings, ...(visualActiveFilter.contextListings ?? [])],
-              preVisualExcludedCount: preVisionExcludedListings.length + (visualActiveFilter.preVisualExcludedCount ?? 0),
-              removedCount: preVisionExcludedListings.length + visualActiveFilter.removedCount,
+              contextListings: visualActiveFilter.contextListings,
+              preVisualExcludedCount: preVisionExcludedListings.length,
+              removedCount: visualActiveFilter.removedCount,
             }
           : null;
         // Legacy performance contract: const displaySummaries = visualActiveFilter?.listings ?? visualInputListings;
@@ -3153,7 +3195,8 @@ export const testAIRouter = router({
         }
         const metrics = computeMetrics(autographMarketContext
           ? displaySummaries.filter((listing: any) => listing.evidenceDisposition === 'valuation_eligible')
-          : displaySummaries);
+          : isComicsOriginalArt(input.itemType) ? displaySummaries
+            : displaySummaries.filter((listing: any) => currentMarketContextAdmission({ ...listing, sourceId: 'ebay_active' }).eligible));
         // Legacy performance contract: const metrics = computeMetrics(displaySummaries);
         const visualMatchMetrics = visualActiveFilter && !autographMarketContext ? computeVisualMatchMetrics(displaySummaries) : null;
         const activeMarketContextOnly = autographMarketContext;
@@ -3169,7 +3212,7 @@ export const testAIRouter = router({
             ? `eBay retrieval had ${retrievalFailures.length} failed or unreadable search replies and ${rejectedRowCount} rejected malformed rows; valid returned candidates are kept, but marketplace coverage is incomplete.`
             : null,
           retrievalCoverage,
-          sourcePopulation: buildSourcePopulationReport(rankingPopulation, [...displaySummaries, ...preVisionExcludedListings], retrievalCoverage),
+          sourcePopulation: buildSourcePopulationReport(rankingPopulation, displaySummaries, retrievalCoverage),
           debug: {
             totalFetched: summaries.length,
             afterYearFilter: byYear.length,
@@ -3179,7 +3222,7 @@ export const testAIRouter = router({
               ? (visualActiveFilter?.contextListings?.length ?? 0)
               : (visualActiveFilter?.listings.length ?? visualInputListings.length),
             preVisionExcludedCount: preVisionExcludedListings.length,
-            preVisualExcludedCount: preVisionExcludedListings.length + (visualActiveFilter?.preVisualExcludedCount ?? 0),
+            preVisualExcludedCount: preVisionExcludedListings.length,
             autographValuationEligibleCount: autographMarketContext
               ? displaySummaries.filter((listing: any) => listing.evidenceDisposition === 'valuation_eligible').length
               : undefined,
@@ -3201,10 +3244,8 @@ export const testAIRouter = router({
             failedQueries: retrievalFailures,
           },
           visualReviewTargetMetadata: targetMetadata,
-          // Keep the separately transported review payload within the same
-          // bounded contract enforced by reviewEbayVisualData.
-          // Legacy performance contract: visualReviewListings: displaySummaries.slice(0, VISUAL_REVIEW_MAX_CANDIDATES).map
-          visualReviewListings: autographMarketContext ? [] : displaySummaries.slice(0, VISUAL_REVIEW_MAX_CANDIDATES).map((s: any) => {
+          // Transport every retained occurrence, including independently held rows.
+          visualReviewListings: autographMarketContext ? [] : displaySummaries.map((s: any) => {
             const normalizedImageUrls = Array.isArray(s.imageUrls) && s.imageUrls.length > 0
               ? s.imageUrls
               : collectEbayImageUrls(s);
@@ -3218,9 +3259,8 @@ export const testAIRouter = router({
             seller: s.seller?.username,
             itemUrl: s.itemWebUrl,
             imageUrl: normalizedImageUrls[0] ?? s.image?.imageUrl ?? null,
-            // Keep the review transport bounded; the normal listing response
-            // below still retains the full gallery for UI inspection.
-            imageUrls: normalizedImageUrls.slice(0, 3),
+            // Preserve captured gallery evidence for the deciding review and retries.
+            imageUrls: normalizedImageUrls,
             listingType: s.buyingOptions?.[0],
             bidCount: s.bidCount ?? null,
             uniqueBidderCount: s.uniqueBidderCount ?? null,
@@ -3333,13 +3373,13 @@ export const testAIRouter = router({
       }
     }),
 
-  // Run the bounded eBay image review separately from market retrieval so the
+  // Run complete eBay image review separately from market retrieval so the
   // asking-price context can render immediately while AI review is pending.
   reviewEbayVisualData: protectedProcedure
     .input(z.object({
       targetImageUrl: z.string().url(),
       targetMetadata: z.string().min(1).max(12000),
-      listings: z.array(z.record(z.string(), z.any())).max(VISUAL_REVIEW_MAX_CANDIDATES),
+      listings: z.array(z.record(z.string(), z.any())),
       reviewDeadlineAt: z.number().int().optional(),
       visualProvider: z.enum(['manus_forge', 'openai']).optional(),
     }))
@@ -3515,20 +3555,34 @@ export const testAIRouter = router({
       const collectionLotBlock = collectionLotGuard(input);
       if (collectionLotBlock) return collectionLotBlock;
       const result = await lookupCardsightAi(input);
-      if (!(result.sales?.length ?? 0) && !(result.activeListings?.length ?? 0)) return { ...result, visualFilter: null };
+      const pricingContext = result.pricingContext ?? [];
+      if (!(result.sales?.length ?? 0) && !(result.activeListings?.length ?? 0) && !pricingContext.length) return { ...result, visualFilter: null };
       const marketplacePartitions = splitCardsightMarketplacePartitions(result.activeListings ?? [], input);
       const targetMetadata = buildVisualTargetMetadata({ title: input.title, category: input.category, itemType: input.itemType, grade: input.grade, certificationCompany: input.certificationCompany, itemDetails: input.itemDetails });
+      const rankingPopulation = sourceMetadataRankingPopulation([...result.sales, ...marketplacePartitions.primary, ...marketplacePartitions.secondary, ...pricingContext], 'cardsight_ai', targetMetadata);
+      const secondaryOffset = result.sales.length + marketplacePartitions.primary.length;
+      const secondaryRows = rankingPopulation.listings.slice(secondaryOffset, secondaryOffset + marketplacePartitions.secondary.length);
+      const pricingContextRows = rankingPopulation.listings.slice(secondaryOffset + marketplacePartitions.secondary.length);
       const visualFilter = await filterVisualSourceCandidates({
         visualProvider: input.visualProvider,
+        rankingPopulation,
         sourceRole: 'marketplace',
         sourceLabel: 'Cardsight.ai pricing sales and live marketplace listings',
         targetImageUrl: input.imageUrl,
         targetMetadata,
-        // Only the selected grading-company/grade partition is eligible for the
-        // primary source pipeline. Other grades and raw rows remain visible in
-        // the response but cannot reach Current Market Context or valuation.
-        listings: [...result.sales, ...marketplacePartitions.primary],
+        // Every captured image is reviewed; grade partition remains a separate market-use hold.
+        listings: rankingPopulation.listings,
       });
+      applyOuterMarketHoldsAfterReview(visualFilter, [
+        ...secondaryRows.map(row => ({ ...row,
+          evidenceDisposition: 'context_only', evidenceReasons: ['Cardsight marketplace row is outside the selected grade/company partition.'] })),
+        ...pricingContextRows.map(row => ({ ...row, evidenceDisposition: 'context_only',
+          evidenceReasons: row.marketUseHoldReasons?.length ? row.marketUseHoldReasons
+            : ['Cardsight pricing row is outside the selected grade/company partition.'] })),
+      ]);
+      const reviewedRows = [...visualFilter.listings, ...(visualFilter.contextListings ?? [])];
+      const reviewedPrimary = reviewedRows.filter(row => row.sourceEndpoint === 'marketplace' && !secondaryRows.some(secondary => secondary.metadataRanking?.occurrenceKey === row.metadataRanking?.occurrenceKey));
+      const reviewedSecondary = reviewedRows.filter(row => secondaryRows.some(secondary => secondary.metadataRanking?.occurrenceKey === row.metadataRanking?.occurrenceKey));
       const reviewedSales = dedupeCardsightProviderRows(visualFilter.listings.filter((row: any) => row.sourceEndpoint === 'pricing'));
       const reviewedContext = dedupeCardsightProviderRows([
         ...(visualFilter.contextListings ?? []),
@@ -3536,7 +3590,7 @@ export const testAIRouter = router({
         // candidate projection did not admit it to the main reviewed-sales
         // partition. The overlap removal below prevents a row from rendering
         // twice, while the context partition remains valuation-ineligible.
-        ...result.sales,
+        ...reviewedRows.filter((row: any) => row.sourceEndpoint === 'pricing'),
         ...visualFilter.listings.filter((row: any) => row.sourceEndpoint === 'marketplace'),
       ]);
       const nonOverlappingContext = removeOverlappingCardsightProviderRows(reviewedSales, reviewedContext);
@@ -3547,8 +3601,9 @@ export const testAIRouter = router({
       });
       return {
         ...result,
-        activeListings: marketplacePartitions.primary,
-        broaderActiveListings: marketplacePartitions.secondary,
+        activeListings: reviewedPrimary,
+        broaderActiveListings: reviewedSecondary,
+        pricingContext: reviewedRows.filter(row => pricingContextRows.some(held => held.metadataRanking?.occurrenceKey === row.metadataRanking?.occurrenceKey)),
         sales: attachCanonicalProvenance('cardsight_ai', sealedSales, { query: input.title }),
         context: attachCanonicalProvenance('cardsight_ai', mapped.context, { query: input.title }),
         visualFilter,
@@ -3669,6 +3724,7 @@ export const testAIRouter = router({
           imageUrl: visualSourceCandidateImage(record),
           imageUrls: visualSourceCandidateImage(record) ? [visualSourceCandidateImage(record)] : [],
         }));
+        const rankingPopulation = sourceMetadataRankingPopulation(candidateRecords, 'hakes', targetMetadata);
         // Hake’s is reviewed for image evidence even when its metadata score
         // is below the normal Vintage Toys visual minimum. A verified closed
         // USD sale may enter valuation only after that independent visual
@@ -3680,9 +3736,14 @@ export const testAIRouter = router({
           targetImageUrl: input.imageUrl,
           visualProvider: input.visualProvider,
           targetMetadata,
-          listings: candidateRecords,
+          rankingPopulation,
+          listings: rankingPopulation.listings,
           reviewAllImageBearingCandidates: true,
         });
+        applyOuterMarketHoldsAfterReview(visualFilter, rankingPopulation.listings
+          .filter((record: any) => record.marketUseHoldReasons?.length)
+          .map((record: any) => ({ ...record, evidenceDisposition: 'context_only',
+            evidenceReasons: record.marketUseHoldReasons })));
         const reviewed = [...visualFilter.listings, ...(visualFilter.contextListings ?? [])].map((record: any) => {
           const approvedRecord = propagateHakesVisualApproval(record);
           const verifiedCompletedSale = approvedRecord.completed === true
@@ -3696,6 +3757,7 @@ export const testAIRouter = router({
             && approvedRecord.visualExecution?.state === 'completed'
             && approvedRecord.visualExecution?.identity?.result === 'match';
           const eligible = verifiedCompletedSale && hasVisualRequirement && visualMatch
+            && approvedRecord.visualExecution?.hardExclusion !== true && approvedRecord.hardException !== true
             && approvedRecord.evidenceDisposition !== 'rejected_objective_conflict';
           if (eligible) {
             return {
@@ -3814,15 +3876,15 @@ export const testAIRouter = router({
       // ran the authoritative item-type scorer. Reproject each record after
       // scoring so the visible breakdown and the rank/score use one source of
       // truth instead of retaining zero-point pre-scoring rows.
-      const scoredGoldinRecords = annotatePreVisualComparableScores(candidateRecords, targetMetadata)
-        .map((record) => withMetadataFieldComparisons(targetMetadata, record));
+      const goldinRankingPopulation = sourceMetadataRankingPopulation(candidateRecords, 'goldin', targetMetadata);
+      const scoredGoldinRecords = goldinRankingPopulation.listings;
       // Goldin is metadata/economic-only only when visual evidence cannot be
       // used. Once both images exist, use the shared visual identity pipeline
       // so Goldin receives the same artwork/grade/form safeguards as other
       // image-bearing marketplace records. Signed-item Goldin policy remains
       // context-only, and a deterministic grading conflict remains a hold.
-      const visualGoldinRecords = !autographTarget && Boolean(input.imageUrl)
-        ? scoredGoldinRecords.filter((record: any) => Boolean(visualSourceCandidateImage(record)) && !explicitGradingStateConflict(targetMetadata, record))
+      const visualGoldinRecords = !autographTarget && !isComicsOriginalArt(input.itemType)
+        ? scoredGoldinRecords.filter((record: any) => Boolean(visualSourceCandidateImage(record)))
         : [];
       const metadataOnlyGoldin = scoredGoldinRecords.filter((record) => !visualGoldinRecords.includes(record)).map((record: any) => {
         const gradingConflict = explicitGradingStateConflict(targetMetadata, record);
@@ -3861,12 +3923,21 @@ export const testAIRouter = router({
       const visualFilter = await filterVisualSourceCandidates({
               sourceRole: 'marketplace',
         sourceLabel: 'Goldin specialist auction records',
+        rankingPopulation: goldinRankingPopulation,
         targetImageUrl: input.imageUrl,
         visualProvider: input.visualProvider,
         targetMetadata,
         listings: visualCandidateRecords,
         reviewAllImageBearingCandidates: true,
       });
+      if (!autographTarget && !isComicsOriginalArt(input.itemType)) {
+        visualFilter.listings = visualFilter.listings.map(row => ({ ...row, visualRequirement: 'required' }));
+        visualFilter.contextListings = (visualFilter.contextListings ?? []).map(row => ({ ...row, visualRequirement: 'required' }));
+      }
+      applyOuterMarketHoldsAfterReview(visualFilter, visualGoldinRecords.flatMap((record: any) => {
+        const conflict = explicitGradingStateConflict(targetMetadata, record);
+        return conflict ? [{ ...record, evidenceDisposition: 'rejected_objective_conflict', evidenceReasons: [conflict] }] : [];
+      }));
       const visible = visualFilter.listings;
       const context = visualFilter.contextListings ?? [];
       const allReviewed = [...metadataOnlyGoldin, ...visible, ...context].map((record: any) => {
@@ -4530,10 +4601,10 @@ export const testAIRouter = router({
           evidenceReasons: reasons,
           visualExecution: createNotDispatchedVisualExecution('outer_metadata_hold', { hardExclusion: true }),
           visualReviewStatus: 'not_reviewed' as const,
-          visualReviewRationale: 'Excluded before visual review by explicit metadata, lot/bundle, or high-value price-safety evidence.',
+          visualReviewRationale: 'Independent market-use hold from explicit metadata, lot/bundle, or high-value price-safety evidence.',
         }));
 
-        const visualEligibleListings = preVisionAssessment.eligible.map((item: any) => ({
+        const visualEligibleListings = rankingPopulation.listings.map((item: any) => ({
           ...normalizeEbayMarketplaceCandidate({
             ...item,
             imageUrls: collectEbayImageUrls(item),
@@ -4620,6 +4691,7 @@ export const testAIRouter = router({
         });
         sharedVisualFilter.listings = overlayMetadataRankingPopulation(sharedVisualFilter.listings, rankingPopulation);
         sharedVisualFilter.contextListings = overlayMetadataRankingPopulation(sharedVisualFilter.contextListings ?? [], rankingPopulation);
+        applyOuterMarketHoldsAfterReview(sharedVisualFilter, [...rawAuditLedger, ...preVisionAuditLedger]);
         const visuallyFiltered = sharedVisualFilter.listings;
         const visualSoldFilter: any = {
           ...sharedVisualFilter,
@@ -4769,7 +4841,7 @@ export const testAIRouter = router({
           attemptIssues,
           partial,
           retrievalDiagnostics: normalizationHeld,
-          sourcePopulation: buildSourcePopulationReport(rankingPopulation, [...canonicalListings, ...visualContextAuditLedger, ...rawAuditLedger, ...preVisionAuditLedger, ...scoreExcludedListings], retrievalCoverage),
+          sourcePopulation: buildSourcePopulationReport(rankingPopulation, [...canonicalListings, ...visualContextAuditLedger], retrievalCoverage),
           priceSafety: {
             applies: Number(input.statedTradeValue) > HIGH_VALUE_SOLD_COMP_TRADE_VALUE_THRESHOLD,
             statedTradeValue: input.statedTradeValue ?? null,
@@ -4783,8 +4855,8 @@ export const testAIRouter = router({
             objectiveConflicts: rawAuditLedger.length,
             warningReview: canonicalListings.filter((item: any) => item.evidenceDisposition === 'warning_review').length,
             valuationEligible: valuationEligibleListings.length,
-            notVisuallyReviewed: canonicalListings.filter((item: any) => item.visualReviewStatus === 'not_reviewed').length + visualContextAuditLedger.length + preVisionAuditLedger.length + scoreExcludedListings.length,
-            ledger: [...canonicalListings, ...visualContextAuditLedger, ...rawAuditLedger, ...preVisionAuditLedger, ...scoreExcludedListings, ...normalizationHeld],
+            notVisuallyReviewed: [...canonicalListings, ...visualContextAuditLedger].filter((item: any) => !(item.visualExecution?.attempts?.length > 0)).length,
+            ledger: [...canonicalListings, ...visualContextAuditLedger, ...normalizationHeld],
           },
           error: null,
         };
@@ -4881,12 +4953,12 @@ export const testAIRouter = router({
           rankingPopulation,
           visualProvider: input.visualProvider,
           ignoreSubjectiveConditionDifferences: true,
-          listings: assessment.eligible.map(toVisualCandidate),
+          listings: ingress.population.listings.map(toVisualCandidate),
         });
         universalPreFilter.listings = overlayMetadataRankingPopulation(universalPreFilter.listings, rankingPopulation);
         universalPreFilter.contextListings = overlayMetadataRankingPopulation(universalPreFilter.contextListings ?? [], rankingPopulation);
         establishedVisualRows = [...universalPreFilter.listings, ...universalPreFilter.contextListings];
-        const excluded = assessment.excluded.map(({ item, metadata, reasons }) => ({
+        let excluded = assessment.excluded.map(({ item, metadata, reasons }) => ({
           ...item,
           itemUrl: item.itemUrl ?? item.url ?? null,
           evidenceDisposition: 'pre_vision_excluded' as const,
@@ -4901,12 +4973,14 @@ export const testAIRouter = router({
           // "Score unavailable" / zero points in the UI.
           ...withMetadataFieldComparisons(targetMetadata, item),
         })).concat(ingress.statusHeld);
+        excluded = applyOuterMarketHoldsAfterReview(universalPreFilter, excluded);
+        establishedVisualRows = [...universalPreFilter.listings, ...(universalPreFilter.contextListings ?? [])];
         if (!safeTargetImage || !universalPreFilter.listings.length) {
           const reason = !safeTargetImage
             ? 'Mercari Video Game visual review requires a target image; retained records remain context-only.'
             : 'No Mercari Video Game candidate remained eligible after the shared universal and item-type filters; retained records remain context-only.';
-          // One retained occurrence per row: shared context once, then the
-          // disjoint outer/status holds. Never concatenate both projections.
+          // All outer/status holds are already joined onto the reviewed context.
+          // Never append an older unreviewed projection of those occurrences.
           const sharedContext = (universalPreFilter.contextListings ?? []).map((listing: any) => ({
             ...listing,
             metadataFieldComparisons: listing.metadataFieldComparisons ?? buildMetadataFieldComparisons(targetMetadata, listing),
@@ -4915,11 +4989,11 @@ export const testAIRouter = router({
           // missing is context, not a pre-vision exclusion.
           const sharedHeld = sharedContext.filter((listing: any) => !(listing.visualExecution?.selectedForReview === true
             || listing.visualExecution?.reasonCode === 'target_image_unavailable'));
-          const retained = [...sharedContext, ...excluded];
+          const retained = sharedContext;
           return finalizeMercariContextResult({
             ...result,
             listings: sharedContext,
-            preVisionExcludedListings: [...excluded, ...sharedHeld],
+            preVisionExcludedListings: sharedContext,
             sourcePopulation: buildSourcePopulationReport(rankingPopulation, retained, retrievalCoverage),
             visualFilter: {
               ...universalPreFilter,
@@ -4982,8 +5056,8 @@ export const testAIRouter = router({
         return finalizeMercariContextResult({
           ...result,
           listings: annotatedListings,
-          preVisionExcludedListings: [...excluded, ...visualContextListings],
-          sourcePopulation: buildSourcePopulationReport(rankingPopulation, [...annotatedListings, ...excluded, ...visualContextListings], retrievalCoverage),
+          preVisionExcludedListings: visualContextListings,
+          sourcePopulation: buildSourcePopulationReport(rankingPopulation, [...annotatedListings, ...visualContextListings], retrievalCoverage),
           visualFilter: {
             ...visualFilter,
             note: `Mercari Video Game candidates use the shared universal and item-type ranking pipeline. ${visualFilter.note}`,
@@ -4992,7 +5066,7 @@ export const testAIRouter = router({
             rawReceived: result.listings.length,
             retrievalCoverage,
             preVisionExcluded: excluded.length,
-            ledger: [...annotatedListings, ...excluded, ...visualContextListings],
+            ledger: [...annotatedListings, ...visualContextListings],
           },
         }, result.listings, { input, effectiveTarget: approvalTarget, targetMetadata, targetImageReference: safeTargetImage, approvalImageReference });
       }
@@ -5010,7 +5084,7 @@ export const testAIRouter = router({
         visualProvider: input.visualProvider,
         ignoreSubjectiveConditionDifferences: true,
         rankingPopulation: ingress.population,
-        listings: ingress.assessment.eligible.map((listing) => ({
+        listings: ingress.population.listings.map((listing) => ({
           ...(listing.canonicalCandidate ?? {}),
           ...listing,
           // The common sold-comparable annotator uses the eBay-shaped aliases;
@@ -5028,6 +5102,7 @@ export const testAIRouter = router({
           evidenceReasons: [],
         })),
       });
+      applyOuterMarketHoldsAfterReview(visualFilter, ingress.statusHeld);
       establishedVisualRows = [...visualFilter.listings, ...(visualFilter.contextListings ?? [])];
 
       const annotatedListings = visualFilter.listings.map((listing: any) => {
@@ -5066,7 +5141,7 @@ export const testAIRouter = router({
         sourceId: 'mercari_sold_comps' as const,
         sourceLabel: 'Sold-Comps (Mercari Sold)',
         marketplace: 'Mercari' as const,
-      })).concat(ingress.statusHeld);
+      }));
       return finalizeMercariContextResult({
         ...result,
         searchMetrics: null,

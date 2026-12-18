@@ -74,7 +74,7 @@ function cardsightObservationAliases(row: any): string[] {
   if (row?.sourceId !== 'cardsight_ai' && row?.sourceAdapter !== 'cardsight_ai') return [];
   const values = [row?.providerRecordId, row?.recordId, row?.listingId, row?.saleId, row?.id,
     row?.raw?.providerRecordId, row?.raw?.recordId, row?.raw?.listingId, row?.raw?.id,
-    row?.url, row?.link].filter((value) => typeof value === 'string' && value.trim());
+    row?.url, row?.link].filter((value) => typeof value === 'string' && value.trim() || typeof value === 'number' && Number.isFinite(value));
   return [...new Set(values.map((value) => {
     const normalized = String(value).trim().replace(/\/$/, '').toLowerCase();
     return /^https?:\/\//.test(normalized) ? `url:${normalized}` : `id:${normalized}`;
@@ -85,17 +85,54 @@ function cardsightProjectionStrength(row: any): number {
   return (row?.sourceEndpoint === 'pricing' ? 8 : 0)
     + (String(row?.listingType ?? '').toLowerCase() === 'auction' ? 4 : 0)
     + (row?.completed === true || row?.saleStatus === 'completed' ? 4 : 0)
-    + (row?.visualReviewFinalDecision === 'match' || row?.visualReviewStatus === 'match' ? 4 : 0)
-    + (row?.visualExecution?.state === 'completed' ? 2 : 0)
-    + (row?.evidenceDisposition === 'valuation_eligible' ? 2 : 0)
     + (row?.provenance?.payloadHash ? 1 : 0);
 }
 
-/** Keep authoritative fields from the stronger projection, but never discard
- * enrichment fields (especially listing-page image recovery) carried by a
- * weaker duplicate projection. */
-function mergeCardsightProviderProjection(preferred: any, supplemental: any): any {
+function cardsightOccurrence(row: any): string | null {
+  return row?.metadataOriginOccurrenceKey ?? row?.metadataRanking?.originOccurrenceKey
+    ?? row?.metadataRanking?.occurrenceKey ?? row?.candidateDisplayOccurrenceKey ?? row?.displayCorrelation?.occurrenceKey ?? null;
+}
+function cardsightObservedImages(row: any): string[] {
+  return [...new Set([row?.imageUrl, row?.thumbnailUrl, row?.image_url, row?.thumbnail_url, ...(Array.isArray(row?.imageUrls) ? row.imageUrls : [])]
+    .filter((value): value is string => typeof value === 'string' && Boolean(value.trim())).map((value) => value.trim()))].sort();
+}
+function sameCardsightObservation(left: any, right: any): boolean {
+  for (const field of ['observationId', 'providerRecordId', 'recordId', 'listingId', 'saleId', 'id']) {
+    if (left?.[field] && right?.[field] && left[field] !== right[field]) return false;
+  }
+  const leftOccurrence = cardsightOccurrence(left), rightOccurrence = cardsightOccurrence(right);
+  if (leftOccurrence && rightOccurrence && leftOccurrence !== rightOccurrence) return false;
+  const leftImages = cardsightObservedImages(left), rightImages = cardsightObservedImages(right);
+  return !leftImages.length || !rightImages.length || JSON.stringify(leftImages) === JSON.stringify(rightImages);
+}
+const cardsightVisualFields = ['visualExecution', 'visualReviewStatus', 'visualReviewFinalDecision', 'visualReviewRationale',
+  'visualReview', 'visualAudit', 'visualEvidence', 'visualDifferences', 'visualRequirement', 'evidenceDisposition', 'evidenceReasons'] as const;
+function cardsightReviewOrder(row: any): number[] {
+  const receipt = row?.visualExecution;
+  const attempts = Array.isArray(receipt?.attempts) ? receipt.attempts : [];
+  const usable = receipt?.version === 1 && receipt?.identity?.origin === 'visual'
+    && ['completed', 'dispatched_inconclusive'].includes(receipt.state)
+    && attempts.some((attempt: any) => attempt.outcome === 'usable_review' && attempt.candidateBinding !== 'not_recorded');
+  return [receipt?.version === 1 && attempts.length > 0 ? 1 : 0, receipt?.version === 1 ? 1 : 0,
+    attempts.reduce((max: number, attempt: any) => Math.max(max, Number(attempt.ordinal) || 0), 0),
+    attempts.filter((attempt: any) => attempt.outcome !== 'started').length, usable ? 1 : 0];
+}
+function cardsightDecidingProjection(first: any, second: any): any {
+  const left = cardsightReviewOrder(first), right = cardsightReviewOrder(second);
+  for (let index = 0; index < left.length; index++) {
+    if (left[index] !== right[index]) return left[index] > right[index] ? first : second;
+  }
+  // Equal receipts keep producer order; Match has no special strength.
+  return first;
+}
+
+/** Economic projection and image enrichment never choose visual outcomes. */
+function mergeCardsightProviderProjection(preferred: any, supplemental: any, deciding: any): any {
   const merged = { ...supplemental, ...preferred };
+  for (const key of cardsightVisualFields) {
+    if (key in deciding) merged[key] = deciding[key];
+    else delete merged[key];
+  }
   const firstValue = (...values: unknown[]) => values.find((value) => value !== null && value !== undefined && value !== '') ?? null;
   for (const key of ['imageUrl', 'thumbnailUrl', 'image_url', 'thumbnail_url', 'imageRetrieval', 'imageAvailability']) {
     const value = firstValue(preferred?.[key], supplemental?.[key]);
@@ -112,35 +149,38 @@ function mergeCardsightProviderProjection(preferred: any, supplemental: any): an
 
 /** Join only explicit Cardsight provider identity; title/price/date are not identity. */
 export function dedupeCardsightProviderRows(rows: any[]): any[] {
-  const byAlias = new Map<string, any>();
+  const byAlias = new Map<string, Set<number>>();
   const output: any[] = [];
   for (const row of rows) {
     const aliases = cardsightObservationAliases(row);
     if (!aliases.length) { output.push(row); continue; }
-    const previous = aliases.map((alias) => byAlias.get(alias)).find(Boolean);
-    if (!previous) {
+    const indices = [...new Set(aliases.flatMap((alias) => [...(byAlias.get(alias) ?? [])]))];
+    const compatible = indices.filter((index) => sameCardsightObservation(output[index], row));
+    const previousIndex = compatible.length === 1 ? compatible[0] : undefined;
+    if (previousIndex === undefined) {
+      const index = output.length;
       output.push(row);
-      aliases.forEach((alias) => byAlias.set(alias, row));
+      aliases.forEach((alias) => byAlias.set(alias, new Set([...(byAlias.get(alias) ?? []), index])));
       continue;
     }
-    if (cardsightProjectionStrength(row) > cardsightProjectionStrength(previous)) {
-      const index = output.indexOf(previous);
-      const merged = mergeCardsightProviderProjection(row, previous);
-      if (index >= 0) output[index] = merged;
-      aliases.forEach((alias) => byAlias.set(alias, merged));
-    } else {
-      const merged = mergeCardsightProviderProjection(previous, row);
-      const index = output.indexOf(previous);
-      if (index >= 0) output[index] = merged;
-      aliases.forEach((alias) => byAlias.set(alias, merged));
-    }
+    const previous = output[previousIndex];
+    // Stable input order breaks ties, independent of endpoint/decision positivity.
+    const deciding = cardsightDecidingProjection(previous, row);
+    const preferred = cardsightProjectionStrength(row) > cardsightProjectionStrength(previous) ? row : previous;
+    const merged = mergeCardsightProviderProjection(preferred, preferred === row ? previous : row, deciding);
+    output[previousIndex] = merged;
+    aliases.forEach((alias) => byAlias.set(alias, new Set([...(byAlias.get(alias) ?? []), previousIndex])));
   }
   return output;
 }
 
 export function removeOverlappingCardsightProviderRows(authoritative: any[], rows: any[]): any[] {
-  const aliases = new Set(authoritative.flatMap(cardsightObservationAliases));
-  return rows.filter((row) => !cardsightObservationAliases(row).some((alias) => aliases.has(alias)));
+  return rows.filter((row) => {
+    const aliases = new Set(cardsightObservationAliases(row));
+    const overlapping = authoritative.filter((other) => sameCardsightObservation(row, other)
+      && cardsightObservationAliases(other).some((alias) => aliases.has(alias)));
+    return overlapping.length !== 1;
+  });
 }
 
 /** Prefer the actual mapped source projections for display. The diagnostic tag
@@ -151,14 +191,17 @@ export function sourceVisualDisplayGroups(data: any): any[][] {
   const array = (value: unknown): any[] => Array.isArray(value) ? value : [];
   const legacy = [array(data?.visualReviewListings), array(data?.listings), array(data?.sales),
     array(data?.visualFilter?.contextListings), array(data?.data?.items)];
-  const mappedSales = dedupeCardsightProviderRows(array(data?.sales));
-  const mappedContext = removeOverlappingCardsightProviderRows(mappedSales, dedupeCardsightProviderRows(array(data?.context)));
+  const sales = dedupeCardsightProviderRows(array(data?.sales));
+  const context = dedupeCardsightProviderRows(array(data?.context));
+  const supplements = [...context, ...legacy.flat()];
+  const mappedSales = dedupeCardsightProviderRows([...sales, ...supplements.filter((row) => removeOverlappingCardsightProviderRows(sales, [row]).length === 0)]);
+  const mappedContext = removeOverlappingCardsightProviderRows(mappedSales, context);
   const mapped = [mappedSales, mappedContext];
-  const cardsightMapped = mappedSales.some((row) => row?.sourceId === 'cardsight_ai' || row?.sourceAdapter === 'cardsight_ai');
+  const cardsightMapped = [...mappedSales, ...mappedContext].some((row) => row?.sourceId === 'cardsight_ai' || row?.sourceAdapter === 'cardsight_ai');
   const filteredLegacy = cardsightMapped
     ? legacy.map((group) => removeOverlappingCardsightProviderRows(mappedSales, group))
     : legacy;
-  return mapped.some((group) => group.some((row) => row?.sourceEconomics?.policy === 'stage6-named-source-mapping-v1'))
+  return cardsightMapped || mapped.some((group) => group.some((row) => row?.sourceEconomics?.policy === 'stage6-named-source-mapping-v1'))
     ? [...mapped, ...filteredLegacy] : filteredLegacy;
 }
 

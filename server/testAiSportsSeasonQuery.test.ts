@@ -64,8 +64,8 @@ function countVersionInputs(name: string): number {
 
 describe('sports-audit v7 actual cache input contract', () => {
   it.each([
-    ['EBAY_VISUAL_REVIEW_VERSION', 'leftEbayQuery', 'rightEbayQuery', 'ebay-visual-final-v7-sports-audit-sports-season-v4-bbce-box-v7'],
-    ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'leftSoldCompsQuery', 'rightSoldCompsQuery', 'sold-comps-visual-final-v7-sports-audit-sports-season-v4-ba8'],
+    ['EBAY_VISUAL_REVIEW_VERSION', 'leftEbayQuery', 'rightEbayQuery', 'ebay-visual-final-v8-all-images-sports-season-v4-bbce-box-v7'],
+    ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'leftSoldCompsQuery', 'rightSoldCompsQuery', 'sold-comps-visual-final-v8-all-images-sports-season-v4-ba8'],
   ])('%s is evaluated from the actual page and wired to both target/empty inputs', (version, left, right, expected) => {
     expect(readVersion(version)).toBe(expected);
     expect(readVersion(version).length).toBeLessThanOrEqual(80);
@@ -174,7 +174,7 @@ describe('Sports season response query cache invalidation', () => {
     ['EBAY_VISUAL_REVIEW_VERSION', 'getEbayData', 'ebay'],
     ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'getSoldCompsData', 'sold-comps'],
   ])('requires a fresh bottom-policy review instead of reusing the v5 response for %s', (name, endpoint, prefix) => {
-    expect(VISUAL_DECISION_CONTRACT_VERSION).toBe('visual-final-v7-sports-audit');
+    expect(VISUAL_DECISION_CONTRACT_VERSION).toBe('visual-final-v8-all-images');
     const input = { title: '1987 O-Pee-Chee Hockey Box BBCE', category: 'sports_cards', itemType: 'unopened_product' };
     const key = (version: string) => [['testAI', endpoint], { input: { ...input, visualReviewVersion: version }, type: 'query' }] as const;
     const old = key(`${prefix}-visual-final-decision-v5-sports-certification-seal-sports-season-v4`);

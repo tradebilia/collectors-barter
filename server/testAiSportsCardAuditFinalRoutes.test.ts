@@ -31,6 +31,8 @@ const TARGET_IMAGE = 'https://example.test/sports-card-sold-route/target.jpg';
 const CANDIDATE_IMAGE = 'https://example.test/sports-card-sold-route/candidate.jpg';
 const TITLE = reference.candidate.title;
 const TARGET = { ...reference.target, category: reference.category, itemType: reference.itemType,
+  grade: reference.target.grade == null ? undefined : String(reference.target.grade),
+  certificationCompany: reference.target.certificationCompany ?? undefined,
   itemDetails: JSON.stringify(reference.target.itemDetails) };
 const AUDIT_TARGET = { ...TARGET, approvalTargetImageReference: TARGET_IMAGE };
 const METADATA = { ...reference.target.itemDetails, quantity: undefined, serialNumbered: undefined, grade: reference.candidate.grade,
@@ -180,8 +182,10 @@ async function assertHardExclusion(patch: Row, reasonIncludes?: string) {
   const { packet, row } = await route(patch);
   const diagnostic = JSON.stringify({ decision: candidateFinalDecision(row),
     execution: row.visualExecution, reasons: row.evidenceReasons });
-  expect(offline.model, diagnostic).not.toHaveBeenCalled();
-  expect(row.visualExecution, diagnostic).toMatchObject({ state: 'not_dispatched', hardExclusion: true });
+  expect(offline.model, diagnostic).toHaveBeenCalled();
+  expect(row.visualExecution, diagnostic).toMatchObject({ state: 'completed', selectedForReview: true, hardExclusion: true });
+  expect(row.visualExecution.identity, diagnostic).toMatchObject({ origin: 'visual', finalDecision: 'match' });
+  expect(row.visualExecution.attempts.at(-1).outcome, diagnostic).toBe('usable_review');
   expect(candidateFinalDecision(row), diagnostic).toMatchObject({ code: 'HARD_EXCLUDED', label: 'NOT USED — HARD EXCLUSION' });
   if (reasonIncludes)
     expect(candidateFinalDecision(row).reason.toLowerCase(), diagnostic).toContain(reasonIncludes);
@@ -241,7 +245,7 @@ describe('sports audit route-to-final authoritative integration (offline)', () =
     expect(row.lotQuantity).toBeNull();
     expect(row.evidenceReasons?.join(' ')).not.toMatch(/multi-item lot/);
   });
-  it.each(['quantity', 'lotQuantity', 'itemCount', 'numberOfItems'])('blocks genuine original opposing %s without erasing it or dispatching', async alias => {
+  it.each(['quantity', 'lotQuantity', 'itemCount', 'numberOfItems'])('blocks genuine original opposing %s without erasing it after actual image comparison', async alias => {
     const patch = { itemDetails: { ...METADATA, quantity: 1, [alias]: 2 } };
     const { row } = await assertHardExclusion(patch);
     expect(row.rawMetadata.itemDetails[alias]).toBe(2);

@@ -71,6 +71,8 @@ export type SpecialistMarketplaceRecord = {
   matchedTokens: string[];
   exclusionReason: string | null;
   valuationEligible: boolean;
+  /** Independent source/metadata restrictions; image review cannot remove these. */
+  marketUseHoldReasons?: string[];
 };
 
 export type SpecialistMarketplaceLookupResult = {
@@ -1457,8 +1459,10 @@ async function fetchGoldinPublicLotDetail(url: string): Promise<{ title: string;
 async function enrichGoldinSearchRecords(input: SpecialistMarketplaceLookupInput, records: SpecialistMarketplaceRecord[]): Promise<{ records: SpecialistMarketplaceRecord[]; detailCount: number; pcgsCount: number }> {
   let detailCount = 0;
   let pcgsCount = 0;
-  const enriched = await Promise.all(records.map(async (record) => {
-    if (!record.url) return record;
+  const enriched = await Promise.all(records.map(async (record, index) => {
+    // Normalize every captured row, but do not expand the existing external
+    // detail/certification acquisition budget when a provider over-returns.
+    if (!record.url || index >= SOURCE_RULES.goldin!.recordCap) return record;
     const detail = await fetchGoldinPublicLotDetail(record.url);
     if (!detail) return record;
     detailCount += 1;
@@ -1524,7 +1528,7 @@ async function enrichGoldinSearchRecords(input: SpecialistMarketplaceLookupInput
 
 async function parseGoldinPublicSearchResponse(input: SpecialistMarketplaceLookupInput, payload: GoldinPublicSearchResponse): Promise<SpecialistMarketplaceLookupResult> {
   const source = getSandboxSpecialistSource('goldin')!;
-  const lots = Array.isArray(payload.searchalgolia?.lots) ? payload.searchalgolia!.lots.slice(0, SOURCE_RULES.goldin!.recordCap) : [];
+  const lots = Array.isArray(payload.searchalgolia?.lots) ? payload.searchalgolia!.lots : [];
   const base = {
     source: 'goldin' as const,
     label: source.label,
@@ -1600,7 +1604,7 @@ async function parseGoldinPublicSearchResponse(input: SpecialistMarketplaceLooku
     status: 'success',
     sales,
     context: enrichedRecords.filter((record) => !record.completed || !record.identityMatched),
-    messages: [`Goldin ran one anonymous public sold-lot title search capped at ${base.recordCap} candidates and received ${lots.length}. It opened ${enrichment.detailCount} public lot-detail pages for descriptions and certification text${enrichment.pcgsCount ? ` and verified ${enrichment.pcgsCount} PCGS certificate${enrichment.pcgsCount === 1 ? '' : 's'}` : ''}. ${sales.length} passed deterministic completed-sale, dated-price, identity, and admission checks. Goldin’s returned dollar winning bids were combined with the returned buyer-premium percentage for the all-in analyzer price. Non-qualifying records remain context-only.`],
+    messages: [`Goldin ran one anonymous public sold-lot title search requesting at most ${base.recordCap} candidates and retained all ${lots.length} captured lots. It opened ${enrichment.detailCount} public lot-detail pages within the existing ${base.recordCap}-record enrichment budget for descriptions and certification text${enrichment.pcgsCount ? ` and verified ${enrichment.pcgsCount} PCGS certificate${enrichment.pcgsCount === 1 ? '' : 's'}` : ''}. ${sales.length} passed deterministic completed-sale, dated-price, identity, and admission checks. Goldin’s returned dollar winning bids were combined with the returned buyer-premium percentage for the all-in analyzer price. Non-qualifying records remain context-only.`],
   };
 }
 
@@ -1649,7 +1653,8 @@ function parseGoldinPublicLotResponse(input: SpecialistMarketplaceLookupInput, s
     lotId,
     auctionName: text(payload.auction_title) || null,
     url: canonicalUrl(sourceUrl),
-    imageUrl: null,
+    imageUrl: publicGoldinLotImageUrl(lot.lot_id, lot.primary_image_name)
+      ?? publicGoldinImageUrl(lot.image_url ?? lot.imageUrl ?? lot.image ?? lot.images),
     saleStatus: completed ? 'completed' : 'unknown',
     completed,
     price: allInPrice,

@@ -259,7 +259,7 @@ function assertMarket(side: Side, expected: Input = standaloneInputs[side], coun
   const seen = marketCalls(side); expect(seen).toHaveLength(count); expect(seen.at(-1)!.input).toEqual(expected);
   expect(Object.keys(seen.at(-1)!.input).sort()).toEqual(Object.keys(expected).sort());
   expect(seen.at(-1)!.options).toEqual({ enabled: true });
-  expect(seen.at(-1)!.input.visualReviewVersion).toBe('ebay-visual-final-v7-sports-audit-sports-season-v4-bbce-box-v7');
+  expect(seen.at(-1)!.input.visualReviewVersion).toBe('ebay-visual-final-v8-all-images-sports-season-v4-bbce-box-v7');
   expect(String(seen.at(-1)!.input.visualReviewVersion).length).toBeLessThanOrEqual(80);
 }
 function assertWaiting(side: Side) {
@@ -270,7 +270,7 @@ function assertWaiting(side: Side) {
   expect(key.input).toEqual({ certNumber: saved[side].certId }); expect(key.options).toEqual({ enabled: true });
   const disabledMarket = observations.filter(row => row.route === 'getEbayData' && row.input.title === '').at(-1);
   expect(disabledMarket?.options).toEqual({ enabled: false });
-  expect(disabledMarket?.input.visualReviewVersion).toBe('ebay-visual-final-v7-sports-audit-sports-season-v4-bbce-box-v7');
+  expect(disabledMarket?.input.visualReviewVersion).toBe('ebay-visual-final-v8-all-images-sports-season-v4-bbce-box-v7');
 }
 
 describe('actual entire TestAI PCGS-first eBay sequencing', () => {

@@ -37,7 +37,18 @@ export function preserveParentDisplayRanking<T extends Record<string, any>>(pare
   const reviewedKey = originatingRankingOccurrence(reviewed);
   const merged = { ...parent, ...reviewed } as T;
   if (typeof parentKey !== 'string' || reviewedKey !== parentKey) return merged;
-  return retainOriginDisplayRanking(parent, merged);
+  const ranked = retainOriginDisplayRanking(parent, merged);
+  // A newer model result replaces the old visual receipt, not the independent
+  // server source hold. This is a local display join, never signing authority.
+  const independentHold = (parent.preVisionExclusionReasons?.length ?? 0) > 0
+    || parent.visualExecution?.hardExclusion === true && !(parent.visualExecution?.attempts?.length > 0);
+  if (!independentHold) return ranked;
+  return { ...ranked, valuationEligible: false,
+    evidenceDisposition: parent.evidenceDisposition === 'valuation_eligible' ? 'context_only' : parent.evidenceDisposition ?? 'context_only',
+    evidenceReasons: [...new Set([...(reviewed.evidenceReasons ?? []), ...(parent.evidenceReasons ?? []), ...(parent.preVisionExclusionReasons ?? [])])],
+    preVisionExclusionReasons: parent.preVisionExclusionReasons,
+    ...(reviewed.visualExecution ? { visualExecution: { ...reviewed.visualExecution, hardExclusion: true } } : {}),
+  };
 }
 
 /** Full returned source projections feed the existing one master list only. */
@@ -51,16 +62,42 @@ export function collectEbayDisplayCandidates(data: Record<string, any> | null | 
   }));
 }
 
-/** Same bounded explicit DTO as the page, with a display-only occurrence hint. */
+/** Small explicit DTO per occurrence, without truncating the retained population. */
 export function buildEbayVisualReviewListings(data: Record<string, any> | null | undefined): Record<string, any>[] {
-  const reviewListings = Array.isArray(data?.visualReviewListings) ? data.visualReviewListings : [];
-  const listingRows = Array.isArray(data?.listings) ? data.listings : [];
-  const hasImage = (row: Record<string, any>) => typeof row?.imageUrl === 'string'
-    || (Array.isArray(row?.imageUrls) && row.imageUrls.some((url: unknown) => typeof url === 'string' && url.length > 0));
-  const sourceListings = reviewListings.some(hasImage) ? reviewListings : listingRows;
-  return sourceListings.slice(0, 30).map((listing: Record<string, any>) => {
+  const groups = [data?.visualReviewListings, data?.listings, data?.visualFilter?.listings,
+    data?.visualFilter?.contextListings, data?.preVisionFilter?.excludedListings];
+  const sourceListings: Record<string, any>[] = [];
+  const byOccurrence = new Map<string, number>();
+  groups.forEach((group, groupIndex) => {
+    if (!Array.isArray(group)) return;
+    const repetitions = new Map<string, number>();
+    group.forEach((row: Record<string, any>, index: number) => {
+      const occurrence = originatingRankingOccurrence(row);
+      const identity = row.itemUrl ?? row.itemWebUrl ?? row.url ?? row.id ?? row.itemId;
+      const images = [...new Set([row.imageUrl, row.thumbnailUrl, ...(Array.isArray(row.imageUrls) ? row.imageUrls : [])].filter(Boolean))].sort();
+      const base = identity ? JSON.stringify([identity, images]) : `unbound:${groupIndex}:${index}`;
+      const ordinal = repetitions.get(base) ?? 0;
+      repetitions.set(base, ordinal + 1);
+      const key = occurrence ? `occurrence:${occurrence}` : `${base}:${ordinal}`;
+      const previousIndex = byOccurrence.get(key);
+      if (previousIndex !== undefined) {
+        const previous = sourceListings[previousIndex];
+        const combinedImages = [...new Set([previous.imageUrl, previous.thumbnailUrl,
+          ...(Array.isArray(previous.imageUrls) ? previous.imageUrls : []), ...images]
+          .filter((url): url is string => typeof url === 'string' && Boolean(url.trim())))];
+        sourceListings[previousIndex] = { ...row, ...previous,
+          itemUrl: previous.itemUrl ?? row.itemUrl ?? row.itemWebUrl ?? row.url,
+          imageUrl: previous.imageUrl || combinedImages[0] || null, imageUrls: combinedImages };
+        return;
+      }
+      byOccurrence.set(key, sourceListings.length);
+      sourceListings.push({ ...row, itemUrl: row.itemUrl ?? row.itemWebUrl ?? row.url,
+        imageUrl: row.imageUrl ?? row.thumbnailUrl ?? row.imageUrls?.[0] });
+    });
+  });
+  return sourceListings.map((listing: Record<string, any>) => {
     const imageUrls = Array.isArray(listing.imageUrls)
-      ? listing.imageUrls.filter((url: unknown) => typeof url === 'string').slice(0, 3) : [];
+      ? listing.imageUrls.filter((url: unknown) => typeof url === 'string') : [];
     return {
       id: String(listing.id ?? listing.itemId ?? listing.itemUrl ?? ''),
       title: String(listing.title ?? ''), price: Number(listing.price?.value ?? listing.price) || null,

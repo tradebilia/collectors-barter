@@ -9,6 +9,8 @@ import { getVerifiedIdentityApproval, hasVerifiedMercariUndatedSale, transferVer
   MERCARI_REPORTED_SOLD_PRICE_BASIS } from './testAiCanonicalObservation';
 import { randomUUID } from 'node:crypto';
 import { hasStrongVisualContradiction, highScoreVisualAdmission, isNonMaterialComicProtectiveSleeveDifference, isNonMaterialComicSignaturePresentationDifference, isNonMaterialComicUnlabeledClearHolderDifference } from '../shared/testAiHighScoreAdmission';
+import { hasCandidateImageReference } from '../shared/testAiCandidateImages';
+import { isConfirmedCurrentMarketVisualMatch } from '../shared/testAiMarketContext';
 import { FINAL_VALUATION_USE_VERSION, boundedFinalSourceCorrelation, makeFinalAuditRef,
   boundedFinalDisplayCorrelation, boundedDiagnosticVisualExecution, retainServerNormalizationReport, structuredSourceAdmissionBlocker,
   type NormalizationBlockerCode, type ValuationUseSide } from '../shared/testAiValuationUse';
@@ -162,10 +164,19 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
   const autographNoVisual = isAutographTarget(options?.target) && sourceId === 'mercari_sold_comps';
   const originalArtNoVisual = isOriginalArtTarget(options?.target) && sourceId === 'sold_comps'
     && String(trustedInput.visualRequirement ?? '').startsWith('not_required_original_art');
+  const signedItemNoVisual = isAutographTarget(options?.target) && (autographNoVisual
+    || trustedInput.visualRequirement === 'not_required'
+    || String(trustedInput.visualRequirement ?? '').startsWith('not_required_autograph'));
+  // A transported image can impose a hold, never grant signed approval. Preserve
+  // this requirement on the successor even when canonical facts omit the photo.
+  const imageReviewRequired = !originalArtNoVisual && !signedItemNoVisual && hasCandidateImageReference(input);
   const visualRequirement = originalArtNoVisual ? 'not_required_original_art'
-    : autographNoVisual || mercariSourceIdentityMissing ? 'not_required'
+    : signedItemNoVisual ? 'not_required'
+    : imageReviewRequired ? 'required'
+    : mercariSourceIdentityMissing ? 'not_required'
     : sourceId === 'mercari_sold_comps' || trustedInput.visualRequirement === 'required' ? 'required' : 'not_required';
-  const requiresFinalVisual = !originalArtNoVisual && (visualRequirement === 'required' || /^not_required_/.test(String(trustedInput.visualRequirement ?? '')));
+  const requiresFinalVisual = !originalArtNoVisual && !signedItemNoVisual
+    && (visualRequirement === 'required' || /^not_required_/.test(String(trustedInput.visualRequirement ?? '')));
   // Source-route targets can carry the actual reviewed image as imageUrl.
   // An explicit binding always wins; verification still checks its fingerprint.
   const targetImageReference = options?.target?.approvalTargetImageReference ?? options?.target?.imageUrl;
@@ -204,8 +215,13 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
   const highScoreVisualUncertaintyAdmission = Boolean((identityProbe?.basis === 'high_score_visual_uncertainty'
     || transportedIdentityProbe?.basis === 'high_score_visual_uncertainty')
     && highScoreVisualAdmission({ metadataMatchScore: input.metadataMatchScore, visualReviewStatus: nonMaterialComicPresentation ? 'unreadable' : input.visualReviewStatus ?? visualReviewStatus,
+      requiredVisualReview: requiresFinalVisual,
+      completedVisualMatch: finalVisualApproval && isConfirmedCurrentMarketVisualMatch(trustedInput),
       strongVisualContradiction: finalVisualDecision !== undefined ? finalVisualDecision !== 'match'
         : visualMismatch || hasStrongVisualContradiction(input.visualDifferences) }).eligible
+    // Even a completed visual Match cannot replace the private signed approval
+    // at this boundary. Scores never clear a required-approval failure.
+    && !requiresFinalVisual
     && !visualMismatch
     && !['rejected_objective_conflict', 'omitted_by_cap', 'not_visually_reviewed_window'].includes(String(trustedInput.evidenceDisposition)));
   // A signed visual approval proves that the reviewed images matched, but it

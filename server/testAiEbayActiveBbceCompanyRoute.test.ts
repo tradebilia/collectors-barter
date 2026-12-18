@@ -282,7 +282,7 @@ describe('eBay Active BBCE company evidence through real route, JSON transport, 
   it('uses the repaired eBay query key within the existing 80-character contract', () => {
     const actual = actualClientKey('EBAY_VISUAL_REVIEW_VERSION');
     expect(actual).toBe(CURRENT_EBAY_KEY);
-    expect(actual).toBe('ebay-visual-final-v7-sports-audit-sports-season-v4-bbce-box-v7');
+    expect(actual).toBe('ebay-visual-final-v8-all-images-sports-season-v4-bbce-box-v7');
     expect(actual.length).toBeLessThanOrEqual(80);
   });
 

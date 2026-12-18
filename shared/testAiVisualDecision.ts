@@ -1,8 +1,8 @@
 /** One identity decision. Explanatory observations never override this enum. */
 export type VisualFinalDecision = 'match' | 'no_match' | 'inconclusive';
-// Replaces (rather than appends to) the prior bottom/season/BBCE contract.
-// Sports physical-grade subject binding and offered-product semantics travel together.
-export const VISUAL_DECISION_CONTRACT_VERSION = 'visual-final-v7-sports-audit';
+// Replaces prior cached skipped-image/high-score results without growing keys.
+// Image-bearing candidates require an actual deciding visual response.
+export const VISUAL_DECISION_CONTRACT_VERSION = 'visual-final-v8-all-images';
 export const EBAY_VISUAL_REVIEW_VERSION = `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v7`;
 export const SOLD_COMPS_VISUAL_REVIEW_VERSION = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba8`;
 export const MERCARI_VISUAL_REVIEW_VERSION = `mercari-v5-single-coin-mint-${VISUAL_DECISION_CONTRACT_VERSION}`;

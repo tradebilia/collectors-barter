@@ -203,11 +203,34 @@ describe("actual rolling visual execution", () => {
     expect(result.visualExecutionCounts).toMatchObject({ dispatchedCandidateCount: 6, responseReviewedCandidateCount: 6, selectedPendingCandidateCount: 0 });
   });
 
-  it.each(["match", "rough_match"] as const)("waits for the full 20-candidate window before the %s operational stop, without current-sale admission", async verdict => {
+  it("keeps admitting the full queue after elapsed time when the caller supplies no deadline", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(0);
+    const provider = controlledModel();
+    const pending = run();
+    await flush();
+    expect(provider.starts).toEqual([0, 1, 2, 3]);
+    vi.setSystemTime(120_000);
+    for (const index of [1, 4, 5, 6, 7, 3, 2, 0]) {
+      provider.resolve(index); await flush();
+    }
+    const result = await pending;
+    expect(provider.starts).toEqual(Array.from({ length: 8 }, (_, index) => index));
+    expect(provider.maxInFlight).toBe(4);
+    expect(provider.inFlight.size).toBe(0);
+    expect(result.status).toBe("applied");
+    expect(result.deadlineReached).toBe(false);
+    expect(result.timedOutCount).toBe(0);
+    expect(result.visualExecutionCounts).toMatchObject({ selectedCandidateCount: 8, dispatchedCandidateCount: 8,
+      responseReviewedCandidateCount: 8, selectedPendingCandidateCount: 0 });
+    for (const row of rows(result)) expect(row.visualExecution).toMatchObject({ state: "completed", reasonCode: "review_returned",
+      attempts: [{ ordinal: 1, stage: "initial", format: "json_schema", outcome: "usable_review" }] });
+  });
+
+  it.each(["match", "rough_match"] as const)("reviews all candidates after %s results cross the first window, without current-sale admission", async verdict => {
     const provider = controlledModel();
     const pending = run(input(24));
     await flush();
-    // Many completed matches do not stop refill within this same window.
+    // Neither many matches nor the window boundary may stop the full queue.
     for (let index = 1; index < 20; index += 1) {
       expect(provider.calls.has(index)).toBe(true);
       provider.resolve(index, response(verdict)); await flush();
@@ -216,24 +239,33 @@ describe("actual rolling visual execution", () => {
     expect(provider.inFlight.has(0)).toBe(true);
     expect(provider.calls.has(20)).toBe(false);
     provider.resolve(0, response(verdict));
+    await flush();
+    expect(provider.starts).toEqual(Array.from({ length: 24 }, (_, index) => index));
+    for (const index of [23, 22, 21, 20]) provider.resolve(index, response(verdict));
     const result = await pending;
-    expect(model).toHaveBeenCalledTimes(20);
-    expect(result.reviewedCount).toBe(20);
-    expect(result.reviews.map(review => review.candidateIndex)).toEqual(Array.from({ length: 20 }, (_, index) => index));
+    expect(provider.maxInFlight).toBe(4);
+    expect(provider.inFlight.size).toBe(0);
+    expect(model).toHaveBeenCalledTimes(24);
+    expect(result.reviewedCount).toBe(24);
+    expect(result.reviews.map(review => review.candidateIndex)).toEqual(Array.from({ length: 24 }, (_, index) => index));
     expect(rows(result)).toHaveLength(24);
-    expect(result.visualExecutionCounts).toMatchObject({ selectedCandidateCount: 24, dispatchedCandidateCount: 20, selectedPendingCandidateCount: 4 });
-    for (const row of rows(result).slice(20)) expect(row.visualExecution).toMatchObject({ state: "selected_pending", reasonCode: "adaptive_match_target", attempts: [] });
+    expect(result.visualExecutionCounts).toMatchObject({ selectedCandidateCount: 24, dispatchedCandidateCount: 24,
+      responseReviewedCandidateCount: 24, selectedPendingCandidateCount: 0 });
+    for (const row of rows(result)) expect(row.visualExecution).toMatchObject({ state: "completed", reasonCode: "review_returned",
+      attempts: [{ ordinal: 1, stage: "initial", format: "json_schema", outcome: "usable_review" }] });
     expect(rows(result).every(row => !row.identityApproval)).toBe(true);
-    if (verdict === "rough_match") for (const row of rows(result).slice(0, 20)) expect(row.visualExecution?.identity).toMatchObject({ result: "manual_unknown", origin: "visual", reviewVerdict: "rough_match" });
+    if (verdict === "rough_match") for (const row of rows(result)) expect(row.visualExecution?.identity).toMatchObject({ result: "manual_unknown", origin: "visual", reviewVerdict: "rough_match" });
   });
 
-  it("continues to the unchanged thirty-candidate maximum without a match stop", async () => {
+  it("reviews the full queue beyond thirty candidates without a count cap", async () => {
     model.mockResolvedValue(response("mismatch", { rationale: "The artwork differs." }));
     const result = await run(input(32));
-    expect(model).toHaveBeenCalledTimes(30);
-    expect(result.reviews.map(review => review.candidateIndex)).toEqual(Array.from({ length: 30 }, (_, index) => index));
+    expect(model).toHaveBeenCalledTimes(32);
+    expect(result.reviews.map(review => review.candidateIndex)).toEqual(Array.from({ length: 32 }, (_, index) => index));
     expect(rows(result)).toHaveLength(32);
-    expect(rows(result).filter(row => row.visualExecution?.reasonCode === "adaptive_window_limit")).toHaveLength(2);
+    expect(result.visualExecutionCounts).toMatchObject({ selectedCandidateCount: 32, dispatchedCandidateCount: 32,
+      responseReviewedCandidateCount: 32, selectedPendingCandidateCount: 0 });
+    expect(rows(result).filter(row => row.visualExecution?.reasonCode === "adaptive_window_limit")).toHaveLength(0);
   });
 
   it("marks a genuine deadline hold when a subsequent window still needs admission after the first window overruns", async () => {
@@ -328,20 +360,24 @@ describe("actual rolling visual execution", () => {
     expect(provider.starts).toEqual([0, 1, 2, 3]);
   });
 
-  it("keeps the existing owned sold budget distinct from a contextual score band, with no manufactured admitted-sales count", async () => {
+  it("reviews every sold-source and contextual image without a budget or manufactured admitted-sales count", async () => {
     const details = { gameTitle: "Metroid", platform: "NES", completeInBox: "Yes", sealed: "No" };
     const metadata = buildVisualTargetMetadata({ title: "Metroid NES CIB", category: "video_games", itemType: "game", isGraded: false, fullItemDetails: details });
     const listings = input(12).map(row => ({ ...row, title: "Metroid NES CIB", isGraded: false, fullItemDetails: details }));
     model.mockResolvedValue(response("match", { visualEvidence: { slabVisible: false, rawOrLooseVisible: true, identityMatches: true, artworkMatches: true } }));
     const sold = await run(listings, { targetMetadata: metadata, reviewBudgetRole: "sold_source" });
-    // Current sandbox policy is one required sale + two marketplace slots +
-    // two review-buffer slots; do not import older production-floor fixtures.
-    expect(sold.reviewBudget).toMatchObject({ selectedCount: 5, queuedCount: 5, dispatchedCount: 5, admittedCurrentSalesCount: null, verifiedCurrentSalesDeficit: null });
-    expect(model).toHaveBeenCalledTimes(5);
+    expect(sold.reviewBudget).toBeUndefined();
+    expect(model).toHaveBeenCalledTimes(12);
+    expect(sold.visualExecutionCounts).toMatchObject({ selectedCandidateCount: 12, dispatchedCandidateCount: 12,
+      responseReviewedCandidateCount: 12, selectedPendingCandidateCount: 0 });
     expect(rows(sold)).toHaveLength(12);
+    expect(rows(sold).every(row => !row.identityApproval)).toBe(true);
     model.mockClear();
     const context = await run(listings, { targetMetadata: metadata, reviewBudgetRole: "context" });
-    expect(context.reviewBudget).toBeUndefined(); expect(model).toHaveBeenCalledTimes(4);
+    expect(context.reviewBudget).toBeUndefined(); expect(model).toHaveBeenCalledTimes(12);
+    expect(context.visualExecutionCounts).toMatchObject({ selectedCandidateCount: 12, dispatchedCandidateCount: 12,
+      responseReviewedCandidateCount: 12, selectedPendingCandidateCount: 0 });
+    expect(rows(context)).toHaveLength(12);
     expect(rows(context).every(row => !row.identityApproval)).toBe(true);
   });
 

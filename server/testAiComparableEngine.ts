@@ -26,6 +26,8 @@ import type { MetadataRankingBinding } from '../shared/testAiRankingPopulation';
 import { comparePokemonCardNumbers, parsePokemonCardNumber, readPokemonCardNumbersFromTitle,
   type PokemonCardNumberComparison } from '../shared/testAiPokemonCardNumber';
 import { hasStrongVisualContradiction, highScoreVisualAdmission, isNonMaterialComicProtectiveSleeveDifference, isNonMaterialComicSignaturePresentationDifference, isNonMaterialComicUnlabeledClearHolderDifference } from '../shared/testAiHighScoreAdmission';
+import { hasCandidateImageReference } from '../shared/testAiCandidateImages';
+import { isConfirmedCurrentMarketVisualMatch } from '../shared/testAiMarketContext';
 import { classifyDisneyPinForm, disneyPinFormsConflict } from '../shared/testAiDisneyPinForm';
 import { stampDenominationEvidenceFromTitle, normalizeStampDenomination } from '../shared/testAiStampDenomination';
 import { stampCountryFromTitle, stampCountriesEquivalent } from '../shared/testAiStampCountry';
@@ -2038,7 +2040,11 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
       && receipt.sourceAdmission.verifiedSourceDisposition === 'valuation_eligible'
       && receipt.sourceAdmission.normalizationEligible === true;
   })();
-  const requiredApprovalMissing = sale.visualRequirement === 'required' && !identityApproval && !specialistVisualApproval;
+  const nonVisualMarketWorkflow = originalArtTarget && sale.visualRequirement === 'not_required_original_art'
+    || autographTarget && sale.visualRequirement === 'not_required';
+  const requiredVisualReview = !nonVisualMarketWorkflow && (sale.visualRequirement === 'required'
+    || hasCandidateImageReference(sale));
+  const requiredApprovalMissing = requiredVisualReview && !identityApproval && !specialistVisualApproval;
   // Inbound/browser metadata has no positive authority here. Even a signed
   // projection is used only to preserve declared contradictions to title/target.
   const pokemonNumber = categoryKey === 'pokemon' ? pokemonComparableNumberStatus(target, details, title, [
@@ -2274,8 +2280,10 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   const highScoreAdmission = highScoreVisualAdmission({
     metadataMatchScore: sale.metadataMatchScore,
     visualReviewStatus: sale.visualReviewStatus,
+    requiredVisualReview,
+    completedVisualMatch: Boolean(identityApproval || specialistVisualApproval) && isConfirmedCurrentMarketVisualMatch(sale),
     strongVisualContradiction: visualMismatch,
-    existingHardSafeguard: visualInconclusive || finalVisualDecision !== undefined && requiredApprovalMissing || transactionLotConflict || unsignedMetadataConflict || materialVariantConflict || materialNumberConflict
+    existingHardSafeguard: nonVisualMarketWorkflow || requiredApprovalMissing || visualInconclusive || transactionLotConflict || unsignedMetadataConflict || materialVariantConflict || materialNumberConflict
       || categoryHardConflict || universalHardConflict || approvalHardStateConflict || signedFormConflicts.length > 0
       || (restrictiveSourceDisposition && sale.evidenceDisposition !== 'warning_review')
       || categoryNeedsReview || universalNeedsReview || (identity.readiness !== 'ready' && !originalArtIdentityReady) || !priceIsUsable,

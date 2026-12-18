@@ -6,6 +6,10 @@ Preserve the existing React, Express, tRPC, database, marketplace adapters, trad
 
 ## Visual identity and market use
 
+Every available candidate image in an exact-comparable market workflow must receive an independent visual comparison when a target image is supplied. Native metadata scores rank review order only; score thresholds, candidate-count caps and early-match targets must not skip image-bearing candidates. Deterministic identity, grading, lot and economic restrictions remain separate market-use holds even when the image is reviewed. Per-candidate provider timeouts remain active; an explicit caller deadline, failed retrieval, missing target or unavailable model must be reported as unfinished review, never as implicit acceptance. This supersedes older visual score/cap preservation requirements below; provider acquisition limits and intentional Comics Original Art / Autographs Signed Item / collection-lot non-visual workflows are unchanged.
+
+Image-bearing candidates require a completed usable deciding Match before Current Market Context, valuation or Historic Market Context. Missing, failed, skipped, malformed, No Match or Inconclusive reviews cannot be admitted by a high metadata score. Compare the actual offered product, not a card depicted on merchandise: the reported Ken Griffey Jr. T-shirt at USD20 must receive a real model decision and remain excluded when that decision is No Match. Original provider facts and prices remain unchanged.
+
 A newly completed Sports Card comparison must return one final visual identity decision: **Match**, **No Match**, or **Inconclusive**. The visual panel must display that decision independently of the final pricing destination. Explanatory difference wording must not produce a second conflicting visual identity decision.
 
 Same-identity holder style, label layout, extra non-conflicting descriptive label text, framing, cropping, and lighting are presentation differences, not material conflicts. Different card identity, number, actual issue year, grader, grade, designation, signature, printing, edition, set, lot, or graded/raw state remain material blockers. Missing, malformed, contradictory, or failed deciding evidence must remain inconclusive and cannot be admitted through a high metadata score.
@@ -30,7 +34,7 @@ Parse explicit Wax Box wording as Wax Product Type in candidate title evidence, 
 
 Use the same structured decision through Sports Card sources, including eBay Active, eBay Sold-Comps, and Goldin. Preserve it across DTOs, candidate display, signed source facts, verification, market normalization, and valuation. Normalization must preserve verified optional source facts such as listing type and endpoint so a valid approval is not lost during reconstruction. Client-supplied changes cannot create server identity approval or change signed evidence.
 
-A verified matching completed sale within 365 days may enter valuation subject to existing financial and identity safeguards. Matching older completed sales belong to Historic Market Context, not current value. Active listings remain current-market context, never completed-sale valuation. Comics Original Art retains its existing no-visual-comparison policy. Legacy records may keep their compatibility handling; they must not be shown as new final AI decisions without an actual response.
+A verified matching completed sale within 365 days may enter valuation subject to existing financial and identity safeguards. Matching older completed sales belong to Historic Market Context, not current value. Active listings remain current-market context, never completed-sale valuation. Comics Original Art retains its existing no-visual-comparison policy. Legacy records may keep their compatibility handling only when it does not bypass the image-bearing completed-Match requirement; they must not be shown as new final AI decisions without an actual response.
 
 ## Marketplace retrieval and metadata
 

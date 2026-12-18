@@ -22,13 +22,13 @@ const sportsCardMarketSourceIds = TEST_AI_SOURCE_APPLICABILITY
   .map((source) => source.sourceId);
 
 describe('high metadata score visual admission policy', () => {
-  it('admits 90/100 with unresolved visual evidence without calling it a match', () => {
+  it('retains legacy high-score compatibility but never bypasses required visual approval', () => {
     const decision = highScoreVisualAdmission({ metadataMatchScore: 90, visualReviewStatus: 'unreadable' });
     expect(decision).toMatchObject({ eligible: true, score: 90, visualUncertainty: true });
     expect(decision.reason).toContain('Visual confirmation incomplete');
     const comparable = scoreComparable(target, baseSale);
-    expect(comparable.accepted).toBe(true);
-    expect(comparable.identityAdmission?.basis).toBe('high_score_visual_uncertainty');
+    expect(comparable.accepted).toBe(false);
+    expect(comparable.identityAdmission?.blockerCodes).toContain('REQUIRED_APPROVAL_MISSING');
     expect(comparable.identityAdmission?.serverFinalApprovalVerified).toBe(false);
   });
 
@@ -162,8 +162,8 @@ describe('high metadata score visual admission policy', () => {
       sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 90,
       visualReviewStatus: 'unreadable', imageUrl: 'https://example.test/candidate.jpg', visualDifferences,
     };
-    expect(currentMarketContextAdmission(row)).toEqual({ eligible: true, basis: 'high_score_visual_uncertainty' });
-    expect(candidateFinalDecision(row)).toMatchObject({ label: 'CURRENT MARKET CONTEXT — HIGH METADATA SCORE', code: 'ACTIVE_HIGH_SCORE_VISUAL_UNCERTAINTY' });
+    expect(currentMarketContextAdmission(row)).toEqual({ eligible: false, basis: 'held' });
+    expect(candidateFinalDecision(row).code).not.toBe('ACTIVE_HIGH_SCORE_VISUAL_UNCERTAINTY');
   });
 
   it('does not hard-exclude a cosmetic same-blue holder-label width difference without a designation conflict', () => {
@@ -177,7 +177,7 @@ describe('high metadata score visual admission policy', () => {
     expect(currentMarketContextAdmission({
       ...baseSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 90,
       visualReviewStatus: 'unreadable', visualDifferences,
-    } as any)).toEqual({ eligible: true, basis: 'high_score_visual_uncertainty' });
+    } as any)).toEqual({ eligible: false, basis: 'held' });
   });
 
   it('does not hard-exclude a sports card when both PSA cards are graded and only holder/text presentation differs', () => {
@@ -199,7 +199,7 @@ describe('high metadata score visual admission policy', () => {
     expect(currentMarketContextAdmission({
       ...baseSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 96,
       category: 'sports_cards', itemType: 'single_card', visualReviewStatus: 'mismatch', visualDifferences,
-    } as any)).toEqual({ eligible: true, basis: 'high_score_visual_uncertainty' });
+    } as any)).toEqual({ eligible: false, basis: 'held' });
     expect(candidateFinalDecision({
       ...baseSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 96,
       category: 'sports_cards', itemType: 'single_card', visualReviewStatus: 'mismatch', visualDifferences,
@@ -298,7 +298,7 @@ describe('high metadata score visual admission policy', () => {
       ...baseSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 96,
       category: 'sports_cards', itemType: 'single_card', visualReviewStatus: 'mismatch', visualDifferences,
     };
-    expect(currentMarketContextAdmission(row)).toEqual({ eligible: true, basis: 'high_score_visual_uncertainty' });
+    expect(currentMarketContextAdmission(row)).toEqual({ eligible: false, basis: 'held' });
     expect(candidateFinalDecision(row)).not.toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
   });
 
@@ -667,9 +667,8 @@ describe('high metadata score visual admission policy', () => {
       },
     ];
     expect(sportsCardMarketSourceIds).toEqual(expect.arrayContaining([
-      'ebay_active', 'sold_comps', 'mercari_sold_comps', 'the_card_api', 'cardsight_ai', 'comc_parse',
-      'lelands', 'pristine_auction', 'collect_auction', 'sirius_sports_auctions', 'psa', 'bgs', 'sgc',
-      'one_thirty_point', 'pwcc', 'goldin', 'weiss', 'hakes',
+      'ebay_active', 'sold_comps', 'mercari_sold_comps', 'the_card_api', 'cardsight_ai',
+      'sirius_sports_auctions', 'goldin', 'weiss', 'hakes',
     ]));
     for (const sourceId of sportsCardMarketSourceIds) {
       expect(candidateFinalDecision({
@@ -734,14 +733,14 @@ describe('high metadata score visual admission policy', () => {
       ...baseSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 90,
       category: 'comics', itemType: 'single_comic', visualReviewStatus: 'mismatch', visualDifferences,
     };
-    expect(currentMarketContextAdmission(row)).toEqual({ eligible: true, basis: 'high_score_visual_uncertainty' });
+    expect(currentMarketContextAdmission(row)).toEqual({ eligible: false, basis: 'held' });
     expect(candidateFinalDecision(row)).not.toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
     const comicTarget: ComparableTarget = {
       title: 'Amazing Spider-Man #300', category: 'comics', itemType: 'single_comic',
       itemDetails: JSON.stringify({ issueNumber: '300', publisher: 'Marvel' }),
     };
     const comparable = scoreComparable(comicTarget, {
-      ...baseSale, title: comicTarget.title, category: 'comics', itemType: 'single_comic',
+      ...baseSale, title: comicTarget.title,
       visualReviewStatus: 'mismatch', visualDifferences,
     });
     expect(comparable.identityAdmission?.blockerCodes).not.toContain('VISUAL_MISMATCH');
@@ -780,7 +779,7 @@ describe('high metadata score visual admission policy', () => {
       ...baseSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 90,
       category: 'comics', itemType: 'single_comic', visualReviewStatus: 'mismatch', visualDifferences,
     };
-    expect(currentMarketContextAdmission(row)).toEqual({ eligible: true, basis: 'high_score_visual_uncertainty' });
+    expect(currentMarketContextAdmission(row)).toEqual({ eligible: false, basis: 'held' });
     expect(candidateFinalDecision(row)).not.toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
   });
 
@@ -824,7 +823,7 @@ describe('high metadata score visual admission policy', () => {
     expect(currentMarketContextAdmission({
       ...baseSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 80,
       visualReviewStatus: 'unreadable', visualDifferences,
-    } as any)).toEqual({ eligible: true, basis: 'high_score_visual_uncertainty' });
+    } as any)).toEqual({ eligible: false, basis: 'held' });
   });
 
   it('allows label readability differences when no grade or grader conflict is observed', () => {
@@ -848,10 +847,11 @@ describe('high metadata score visual admission policy', () => {
     const comparable = scoreComparable(comicTarget, {
       ...baseSale,
       title: '1988 Marvel Comics Amazing Spider-Man #300 (Signed by Stan Lee & Todd McFarlane First Full Appearance of Venom) — CGC 9.6 White Pages',
-      category: 'comics', itemType: 'single_comic', price: 2580, metadataMatchScore: 92,
+      price: 2580, metadataMatchScore: 92,
       sourceId: 'goldin', sourceLabel: 'Goldin', visualReviewStatus: 'unreadable', visualDifferences,
     });
-    expect(comparable.accepted).toBe(true);
+    expect(comparable.accepted).toBe(false);
+    expect(comparable.identityAdmission?.blockerCodes).toContain('REQUIRED_APPROVAL_MISSING');
     expect(comparable.valuationRelationship).toBe('direct_comparable');
   });
 
@@ -868,7 +868,7 @@ describe('high metadata score visual admission policy', () => {
       itemDetails: JSON.stringify({ issueNumber: '300', publisher: 'Marvel', signed: 'Yes', signatures: ['Todd McFarlane', 'Stan Lee'] }),
     };
     const comicSale: MarketSale = {
-      ...baseSale, title: comicTarget.title, category: 'comics', itemType: 'single_comic',
+      ...baseSale, title: comicTarget.title,
       visualReviewStatus: 'mismatch', visualDifferences, metadataMatchScore: 82,
     };
     expect(hasStrongVisualContradiction(visualDifferences)).toBe(false);
@@ -878,7 +878,7 @@ describe('high metadata score visual admission policy', () => {
       ...comicSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', category: 'comics',
       visualReviewStatus: 'mismatch', visualDifferences,
     };
-    expect(currentMarketContextAdmission(contextRow)).toEqual({ eligible: true, basis: 'high_score_visual_uncertainty' });
+    expect(currentMarketContextAdmission(contextRow)).toEqual({ eligible: false, basis: 'held' });
     expect(candidateFinalDecision(contextRow)).not.toMatchObject({ label: 'NOT USED — HARD EXCLUSION' });
   });
 
@@ -926,7 +926,9 @@ describe('high metadata score visual admission policy', () => {
     const visualDifferences = [{ field, targetObservation: '0005685007', candidateObservation: '4803306004', impact: 'material identity difference' }];
     expect(hasStrongVisualContradiction(visualDifferences)).toBe(false);
     const comparable = scoreComparable(target, { ...baseSale, visualDifferences });
-    expect(comparable.accepted).toBe(true);
+    expect(comparable.accepted).toBe(false);
+    expect(comparable.identityAdmission?.blockerCodes).not.toContain('VISUAL_MISMATCH');
+    expect(comparable.identityAdmission?.blockerCodes).toContain('REQUIRED_APPROVAL_MISSING');
   });
 
   it('keeps an explicit hard metadata conflict blocked at 90/100', () => {
@@ -935,14 +937,14 @@ describe('high metadata score visual admission policy', () => {
     expect(comparable.accepted).toBe(false);
   });
 
-  it('admits an unresolved active listing to context without presenting it as confirmed', () => {
+  it('holds an unresolved image-bearing active listing even at a high score', () => {
     const row: any = {
       ...baseSale, sourceId: 'ebay_active', saleStatus: 'active', priceBasis: 'asking', metadataMatchScore: 90,
       visualReviewStatus: 'unreadable', imageUrl: 'https://example.test/candidate.jpg',
       metadataFieldComparisons: [{ fieldKey: 'grade', targetValue: 'AFA 75', candidateValue: 'unknown', status: 'unknown' }],
     };
     const admission = currentMarketContextAdmission(row);
-    expect(admission).toEqual({ eligible: true, basis: 'high_score_visual_uncertainty' });
+    expect(admission).toEqual({ eligible: false, basis: 'held' });
   });
 
   it('holds an unresolved active listing out of Current Market Context for a different label designation', () => {
@@ -954,7 +956,7 @@ describe('high metadata score visual admission policy', () => {
     expect(currentMarketContextAdmission(row)).toEqual({ eligible: false, basis: 'held' });
   });
 
-  it('admits signed recent and historic sales to their respective final contexts', () => {
+  it('cannot turn a provenance signature into required visual approval for recent or historic sales', () => {
     const seal = (date: string) => {
       const sale: MarketSale = { ...baseSale, date, evidenceDisposition: 'warning_review' };
       const signed = sealCanonicalObservation('sold_comps', sale, { acquiredAt: new Date('2026-09-28T12:00:00.000Z'), signingKey: 'high-score-policy-key' });
@@ -964,9 +966,10 @@ describe('high metadata score visual admission policy', () => {
     };
     const recent = seal('2026-09-20T00:00:00.000Z');
     const historic = seal('2024-01-20T00:00:00.000Z');
-    expect(recent.valuationEligible).toBe(true);
-    expect(recent.sale.evidenceDisposition).toBe('valuation_eligible');
+    expect(recent.valuationEligible).toBe(false);
+    expect(recent.sale.analysisIntake?.sourceAdmission.blockerCodes).toContain('REQUIRED_APPROVAL_MISSING');
     expect(historic.valuationEligible).toBe(false);
-    expect(historic.sale.evidenceDisposition).toBe('context_only');
+    expect(historic.sale.analysisIntake?.sourceAdmission.historicMarketContextEligible).toBe(false);
+    expect(historic.sale.analysisIntake?.sourceAdmission.blockerCodes).toContain('REQUIRED_APPROVAL_MISSING');
   });
 });

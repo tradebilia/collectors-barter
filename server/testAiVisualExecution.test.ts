@@ -99,18 +99,24 @@ describe("Stage 5 actual visual execution receipts", () => {
   it("reports an actual deterministic title conflict without manufacturing AI mismatch", async () => {
     const targetMetadata = buildVisualTargetMetadata({ title: "Conan the Destroyer", category: "movies", itemType: "individual_movie",
       fullItemDetails: { title: "Conan the Destroyer", format: "VHS" } });
+    model.mockResolvedValue(response());
     const result = await run([{ title: "Conan CGC 8.0 A VHS Tape", imageUrl: "https://example.invalid/conan.jpg" }], { targetMetadata });
-    expect(model).not.toHaveBeenCalled();
-    expect(result.reviewedCount).toBe(0);
-    expect(result.reviews).toEqual([]);
-    expect(rows(result)[0].visualExecution).toMatchObject({ version: 1, state: "not_dispatched", hardExclusion: true,
-      reasonCode: "declared_identity_conflict", identity: { result: "mismatch", origin: "deterministic" }, attempts: [] });
-    expect(result.visualExecutionCounts).toMatchObject({ inputOccurrenceCount: 1, dispatchedCandidateCount: 0, responseReviewedCandidateCount: 0 });
+    expect(model).toHaveBeenCalledTimes(1);
+    expect(result.reviewedCount).toBe(1);
+    expect(result.reviews).toMatchObject([{ candidateIndex: 0, verdict: "match" }]);
+    expect(result.listings).toEqual([]);
+    expect(result.contextListings).toHaveLength(1);
+    expect(rows(result)[0].visualExecution).toMatchObject({ version: 1, state: "completed", hardExclusion: true,
+      selectedForReview: true, reasonCode: "review_returned", identity: { result: "match", origin: "visual" },
+      attempts: [{ ordinal: 1, stage: "initial", format: "json_schema", outcome: "usable_review" }] });
+    expect(rows(result)[0]).toMatchObject({ hardException: true, valuationEligible: false });
+    expect(rows(result)[0].identityApproval).toBeFalsy();
+    expect(result.visualExecutionCounts).toMatchObject({ inputOccurrenceCount: 1, selectedCandidateCount: 1,
+      dispatchedCandidateCount: 1, responseReviewedCandidateCount: 1, selectedPendingCandidateCount: 0 });
   });
 
   it("keeps universal duplicate hold separate from title/price-equal distinct sales", async () => {
-    model.mockRejectedValue(new Error("unexpected duplicate-fixture model call"))
-      .mockResolvedValueOnce(response()).mockResolvedValueOnce(response());
+    model.mockResolvedValue(response());
     // providerRecordId belongs to display ranking; universal preparation reads
     // saleId/listingId/itemId/id/URL. Equal title, price and image are not keys.
     const result = await run([
@@ -118,17 +124,22 @@ describe("Stage 5 actual visual execution receipts", () => {
       { ...input()[0], price: 25, saleId: "same" },
       { ...input()[0], price: 25, saleId: "distinct" },
     ]);
-    expect(model).toHaveBeenCalledTimes(2);
+    expect(model).toHaveBeenCalledTimes(3);
     expect(result.listings).toHaveLength(2);
     expect(result.contextListings).toHaveLength(1);
     expect(rows(result)).toHaveLength(3);
-    expect(model.mock.calls.map(([params]) => params.response_format?.type)).toEqual(["json_schema", "json_schema"]);
+    expect(model.mock.calls.map(([params]) => params.response_format?.type)).toEqual(["json_schema", "json_schema", "json_schema"]);
     expect(JSON.stringify(model.mock.calls[0][0].messages)).toContain("CANDIDATE 0: title=Example collectible");
-    expect(JSON.stringify(model.mock.calls[1][0].messages)).toContain("CANDIDATE 2: title=Example collectible");
+    expect(JSON.stringify(model.mock.calls[1][0].messages)).toContain("CANDIDATE 1: title=Example collectible");
+    expect(JSON.stringify(model.mock.calls[2][0].messages)).toContain("CANDIDATE 2: title=Example collectible");
     const duplicate = result.contextListings![0];
     expect(duplicate).toMatchObject({ saleId: "same", metadataRanking: { ordinal: 1 } });
-    expect(duplicate.visualExecution).toMatchObject({ reasonCode: "universal_duplicate_hold", state: "not_dispatched", selectedForReview: false, hardExclusion: true,
-      identity: { result: "not_established", origin: "none" }, attempts: [] });
+    expect(duplicate.visualExecution).toMatchObject({ reasonCode: "review_returned", state: "completed", selectedForReview: true, hardExclusion: true,
+      identity: { result: "match", origin: "visual" },
+      attempts: [{ ordinal: 1, stage: "initial", format: "json_schema", outcome: "usable_review" }] });
+    expect(duplicate.evidenceDisposition).toBe("context_only");
+    expect(duplicate).toMatchObject({ hardException: true, valuationEligible: false });
+    expect(duplicate.identityApproval).toBeFalsy();
     expect(result.listings.map((row) => row.saleId)).toEqual(["same", "distinct"]);
     for (const row of result.listings) {
       expect(row.visualExecution).toMatchObject({ state: "completed", hardExclusion: false, selectedForReview: true });
@@ -136,7 +147,7 @@ describe("Stage 5 actual visual execution receipts", () => {
     }
     expect(new Set(rows(result).map((row) => row.metadataRanking?.occurrenceKey)).size).toBe(3);
     expect(result.visualExecutionCounts).toMatchObject({ inputOccurrenceCount: 3, emittedOccurrenceCount: 3,
-      selectedCandidateCount: 2, dispatchedCandidateCount: 2, responseReviewedCandidateCount: 2,
+      selectedCandidateCount: 3, dispatchedCandidateCount: 3, responseReviewedCandidateCount: 3,
       selectedPendingCandidateCount: 0, dispatchedWithoutResponseReviewCount: 0, timedOutCandidateCount: 0, coverage: "complete" });
   });
 
@@ -169,24 +180,29 @@ describe("Stage 5 actual visual execution receipts", () => {
     for (const row of rows(result)) expect(row.visualExecution).toMatchObject({ state: "selected_pending", reasonCode: "overall_deadline", attempts: [] });
   });
 
-  it("leaves selected rows undispatched after the unchanged first-window match stop", async () => {
+  it("reviews every selected row despite enough matches in the first window", async () => {
     model.mockResolvedValue(response());
     const result = await run(input(24));
-    expect(model).toHaveBeenCalledTimes(20);
-    expect(result.reviewedCount).toBe(20);
+    expect(model).toHaveBeenCalledTimes(24);
+    expect(result.reviewedCount).toBe(24);
     expect(result.visualExecutionCounts).toMatchObject({ requiredCandidateCount: 24, selectedCandidateCount: 24,
-      dispatchedCandidateCount: 20, responseReviewedCandidateCount: 20, selectedPendingCandidateCount: 4 });
+      dispatchedCandidateCount: 24, responseReviewedCandidateCount: 24, selectedPendingCandidateCount: 0 });
     const unreached = rows(result).filter((row) => !row.visualExecution?.attempts.length);
-    expect(unreached).toHaveLength(4);
-    for (const row of unreached) expect(row.visualExecution).toMatchObject({ state: "selected_pending", reasonCode: "adaptive_match_target" });
+    expect(unreached).toHaveLength(0);
+    expect(rows(result)).toHaveLength(24);
+    for (const row of rows(result)) expect(row.visualExecution).toMatchObject({ state: "completed", reasonCode: "review_returned",
+      identity: { result: "match", origin: "visual" },
+      attempts: [{ ordinal: 1, stage: "initial", format: "json_schema", outcome: "usable_review" }] });
   });
 
-  it("reports adaptive queue maximum without changing its thirty-candidate cap", async () => {
+  it("reviews all selected candidates beyond the former thirty-candidate cap", async () => {
     model.mockResolvedValue(response("mismatch", { rationale: "Different artwork." }));
     const result = await run(input(32));
-    expect(model).toHaveBeenCalledTimes(30);
-    expect(result.visualExecutionCounts).toMatchObject({ selectedCandidateCount: 32, dispatchedCandidateCount: 30, selectedPendingCandidateCount: 2 });
-    expect(rows(result).filter((row) => row.visualExecution?.reasonCode === "adaptive_window_limit")).toHaveLength(2);
+    expect(model).toHaveBeenCalledTimes(32);
+    expect(result.visualExecutionCounts).toMatchObject({ selectedCandidateCount: 32, dispatchedCandidateCount: 32,
+      responseReviewedCandidateCount: 32, selectedPendingCandidateCount: 0 });
+    expect(rows(result)).toHaveLength(32);
+    expect(rows(result).filter((row) => row.visualExecution?.reasonCode === "adaptive_window_limit")).toHaveLength(0);
   });
 
   it("retains completed decisions while deadline skips later batches, not candidate timeouts", async () => {
@@ -229,17 +245,23 @@ describe("Stage 5 actual visual execution receipts", () => {
       identity: { result: "manual_unknown", origin: "visual", reviewVerdict: "rough_match" } });
   });
 
-  it("retains both failed initial formats through provider_unavailable and discards raw error text", async () => {
-    model.mockRejectedValueOnce(new Error("secret-like initial provider error"))
+  it("retains failed initial and recovery formats through provider_unavailable and discards raw error text", async () => {
+    model.mockRejectedValue(new Error("secret-like recovery provider error"))
+      .mockRejectedValueOnce(new Error("secret-like initial provider error"))
       .mockRejectedValueOnce(new Error("isolated fallback provider error"));
     const result = await run();
+    expect(model).toHaveBeenCalledTimes(4);
     expect(result.status).toBe("provider_unavailable");
     expect(result.reviews).toEqual([]);
     expect(result.reviewedCount).toBe(0);
     expect(attempts(result.listings[0])).toEqual([
       { ordinal: 1, stage: "initial", format: "json_schema", outcome: "error" },
       { ordinal: 2, stage: "initial", format: "json_object", outcome: "error" },
+      { ordinal: 3, stage: "high_resolution_retry", format: "json_schema", outcome: "error" },
+      { ordinal: 4, stage: "high_resolution_retry", format: "json_object", outcome: "error" },
     ]);
+    for (const attempt of result.listings[0].visualExecution!.attempts) expect(attempt).toMatchObject({
+      errorCode: "provider_error", failureCode: "provider_request_failed" });
     expect(result.visualExecutionCounts).toMatchObject({ dispatchedCandidateCount: 1, responseReviewedCandidateCount: 0, dispatchedWithoutResponseReviewCount: 1 });
     expect(JSON.stringify(result.listings[0].visualExecution)).not.toContain("secret-like");
   });
@@ -274,9 +296,15 @@ describe("Stage 5 actual visual execution receipts", () => {
   it("records empty schema and object responses as no decision through the outer catch", async () => {
     model.mockResolvedValue(textReply(""));
     const result = await run();
-    expect(model).toHaveBeenCalledTimes(2);
+    expect(model).toHaveBeenCalledTimes(4);
     expect(result.status).toBe("provider_unavailable");
-    expect(result.listings[0].visualExecution?.attempts.map((attempt) => attempt.outcome)).toEqual(["no_decision", "no_decision"]);
+    expect(attempts(result.listings[0])).toEqual([
+      { ordinal: 1, stage: "initial", format: "json_schema", outcome: "no_decision" },
+      { ordinal: 2, stage: "initial", format: "json_object", outcome: "no_decision" },
+      { ordinal: 3, stage: "high_resolution_retry", format: "json_schema", outcome: "no_decision" },
+      { ordinal: 4, stage: "high_resolution_retry", format: "json_object", outcome: "no_decision" },
+    ]);
+    for (const attempt of result.listings[0].visualExecution!.attempts) expect(attempt.failureCode).toBe("empty_content");
     expect(result.visualExecutionCounts?.responseReviewedCandidateCount).toBe(0);
   });
 
@@ -300,14 +328,25 @@ describe("Stage 5 actual visual execution receipts", () => {
     vi.useFakeTimers();
     model.mockImplementation(abortingProvider);
     const pending = run();
-    await vi.advanceTimersByTimeAsync(VISUAL_REVIEW_PER_CANDIDATE_TIMEOUT_MS * 2);
+    // Both initial formats and both high-resolution recovery formats retain
+    // their own timeout; there is no implicit invocation-wide deadline.
+    await vi.advanceTimersByTimeAsync(VISUAL_REVIEW_PER_CANDIDATE_TIMEOUT_MS * 4);
     const result = await pending;
+    expect(model).toHaveBeenCalledTimes(4);
     expect(result.status).toBe("completed_with_timeout");
     expect(result.reviewedCount).toBe(1);
     expect(result.timedOutCount).toBe(1);
     expect(result.listings[0].visualReviewStatus).toBe("unreadable");
     expect(result.listings[0].visualExecution).toMatchObject({ state: "timed_out", reasonCode: "candidate_timeout",
       identity: { result: "manual_unknown", origin: "unknown" } });
+    expect(attempts(result.listings[0])).toEqual([
+      { ordinal: 1, stage: "initial", format: "json_schema", outcome: "timed_out" },
+      { ordinal: 2, stage: "initial", format: "json_object", outcome: "timed_out" },
+      { ordinal: 3, stage: "high_resolution_retry", format: "json_schema", outcome: "timed_out" },
+      { ordinal: 4, stage: "high_resolution_retry", format: "json_object", outcome: "timed_out" },
+    ]);
+    for (const attempt of result.listings[0].visualExecution!.attempts) expect(attempt).toMatchObject({
+      errorCode: "candidate_timeout", failureCode: "candidate_timeout" });
     expect(result.visualExecutionCounts).toMatchObject({ dispatchedCandidateCount: 1, responseReviewedCandidateCount: 0, timedOutCandidateCount: 1 });
   });
 
@@ -376,9 +415,13 @@ describe("Stage 5 actual visual execution receipts", () => {
       .mockRejectedValueOnce(new Error("retry unavailable")).mockRejectedValueOnce(new Error("retry fallback unavailable"));
     const result = await run([{ title: gameTitle, imageUrl: "https://example.invalid/game.jpg" }], { targetMetadata: gameMetadata });
     expect(model).toHaveBeenCalledTimes(3);
-    expect(result.listings[0].visualReviewStatus).not.toBe("match");
-    expect(result.listings[0].visualExecution?.identity.result).not.toBe("match");
-    expect(result.listings[0].visualAudit).toMatchObject({ initialVerdict: "mismatch", retryStatus: "failed", finalPass: "initial" });
+    expect(rows(result)).toHaveLength(1);
+    const held = rows(result)[0];
+    expect(held.visualReviewStatus).not.toBe("match");
+    expect(held.visualExecution?.identity.result).not.toBe("match");
+    expect(held.visualAudit).toMatchObject({ initialVerdict: "mismatch", retryStatus: "failed", finalPass: "initial" });
+    expect(held).toMatchObject({ hardException: true, valuationEligible: false });
+    expect(held.visualExecution?.hardExclusion).toBe(true);
   });
 
   it("finalizes an actual initial coin match without redundant mandatory adjudication", async () => {
@@ -482,17 +525,21 @@ describe("Stage 5 actual visual execution receipts", () => {
 
   it("keeps a real Disney character conflict hard-held with the supported inventory type", async () => {
     expectPinQueueFixture();
-    model.mockRejectedValue(new Error("hard-held Disney candidate must not dispatch"));
+    model.mockResolvedValue(response("match", { visualEvidence: pinEvidence }));
     const result = await run([{ ...pinCandidate(), title: "Minnie Mouse Pin",
       itemDetails: JSON.stringify({ pinName: "Minnie Mouse", character: "Minnie Mouse" }) }], { targetMetadata: pinMetadata });
-    expect(model).not.toHaveBeenCalled();
+    expect(model).toHaveBeenCalledTimes(1);
     expect(result.listings).toEqual([]);
     expect(result.contextListings).toHaveLength(1);
-    expect(rows(result)[0].visualExecution).toMatchObject({ state: "not_dispatched", reasonCode: "declared_identity_conflict",
-      selectedForReview: false, hardExclusion: true, identity: { result: "mismatch", origin: "deterministic" }, attempts: [] });
-    expect(result.reviews).toEqual([]);
+    expect(rows(result)[0].visualExecution).toMatchObject({ state: "completed", reasonCode: "review_returned",
+      selectedForReview: true, hardExclusion: true, identity: { result: "match", origin: "visual" },
+      attempts: [{ ordinal: 1, stage: "initial", format: "json_schema", outcome: "usable_review" }] });
+    expect(rows(result)[0]).toMatchObject({ hardException: true, valuationEligible: false });
+    expect(rows(result)[0].identityApproval).toBeFalsy();
+    expect(result.reviews).toMatchObject([{ candidateIndex: 0, verdict: "match" }]);
     expect(result.visualExecutionCounts).toMatchObject({ inputOccurrenceCount: 1, emittedOccurrenceCount: 1,
-      selectedCandidateCount: 0, dispatchedCandidateCount: 0, responseReviewedCandidateCount: 0, timedOutCandidateCount: 0, coverage: "complete" });
+      selectedCandidateCount: 1, dispatchedCandidateCount: 1, responseReviewedCandidateCount: 1,
+      selectedPendingCandidateCount: 0, timedOutCandidateCount: 0, coverage: "complete" });
   });
 
   it("does not dispatch context workflows or manufacture missing-image calls", async () => {
@@ -510,7 +557,7 @@ describe("Stage 5 actual visual execution receipts", () => {
     expect(model).not.toHaveBeenCalled();
   });
 
-  it("keeps score/cap exclusions report-only and preserves the existing rank population", async () => {
+  it("reviews beyond the score-band cap and preserves the existing rank population", async () => {
     model.mockResolvedValue(response("mismatch", { rationale: "The candidate does not show the same coin.", visualEvidence: { identityMatches: false, dateMatches: false, varietyMatches: false, denominationMatches: false } }));
     const targetMetadata = buildVisualTargetMetadata({ title: "1903-S Morgan Silver Dollar PCGS MS63 First Strike", category: "coins", itemType: "single_coin",
       grade: "MS63", certificationCompany: "PCGS", fullItemDetails: { series: "Morgan Dollar", year: "1903", denomination: "1 Dollar", mintMark: "S",
@@ -519,16 +566,17 @@ describe("Stage 5 actual visual execution receipts", () => {
       designation: "First Strike", composition: "Silver", country: "United States" });
     const result = await run(Array.from({ length: 9 }, (_, index) => ({ title: `1903-S Morgan Silver Dollar PCGS MS63 First Strike listing ${index + 1}`,
       itemDetails, imageUrl: `https://example.invalid/coin-${index}.jpg` })), { targetMetadata });
-    expect(model).toHaveBeenCalledTimes(16);
-    expect(result.reviewedCount).toBe(8);
-    expect(result.visualExecutionCounts).toMatchObject({ inputOccurrenceCount: 9, selectedCandidateCount: 8, dispatchedCandidateCount: 8, responseReviewedCandidateCount: 8 });
-    const excluded = rows(result).find((row) => row.metadataMatchRank === 9);
-    expect(excluded).toMatchObject({ metadataMatchScore: 100, visualExecution: { reasonCode: "selection_excluded", hardExclusion: false, attempts: [] } });
+    expect(model).toHaveBeenCalledTimes(18);
+    expect(result.reviewedCount).toBe(9);
+    expect(result.visualExecutionCounts).toMatchObject({ inputOccurrenceCount: 9, selectedCandidateCount: 9,
+      dispatchedCandidateCount: 9, responseReviewedCandidateCount: 9, selectedPendingCandidateCount: 0 });
+    const formerlyExcluded = rows(result).find((row) => row.metadataMatchRank === 9);
+    expect(formerlyExcluded).toMatchObject({ metadataMatchScore: 100, visualExecution: { state: "completed", reasonCode: "review_returned" } });
     expect(rows(result).map((row) => row.metadataRanking?.populationSize)).toEqual(Array(9).fill(9));
     expect(rows(result)).toHaveLength(9);
-    expect(rows(result).filter((row) => row.visualExecution?.reasonCode === "selection_excluded")).toHaveLength(1);
+    expect(rows(result).filter((row) => row.visualExecution?.reasonCode === "selection_excluded")).toHaveLength(0);
     const dispatched = rows(result).filter((row) => row.visualExecution?.attempts.length);
-    expect(dispatched).toHaveLength(8);
+    expect(dispatched).toHaveLength(9);
     for (const row of dispatched) expect(attempts(row)).toEqual([
       { ordinal: 1, stage: "initial", format: "json_schema", outcome: "usable_review" },
       { ordinal: 2, stage: "high_resolution_retry", format: "json_schema", outcome: "usable_review" },

@@ -32,7 +32,11 @@ const target = { ...fixture.target, category: fixture.category, itemType: fixtur
 const metadata = buildVisualTargetMetadata(target);
 const facts = { ...fixture.candidate.itemDetails, grade: fixture.candidate.grade,
   certificationCompany: fixture.candidate.certificationCompany,
-  gradingCompany: fixture.candidate.certificationCompany };
+  gradingCompany: fixture.candidate.certificationCompany,
+  // This suite's positive control offers one card. The shared immutable audit
+  // fixture also contains opposing transaction counts; exercise those below as
+  // independent hard holds rather than letting a visual Match erase them.
+  quantity: 1, lotQuantity: 1, itemCount: 1, numberOfItems: 1 };
 const evidence = {
   slabVisible: true, gradingLabelVisible: true, graderVisible: true, numericGradeVisible: true,
   gradeMatches: true, rawOrLooseVisible: false, identityMatches: true, artworkMatches: true,
@@ -287,10 +291,15 @@ describe('Sports Card authoritative structured visual contract', () => {
       itemSpecifics: { ...facts, gradingCompany: 'SGC', certificationCompany: 'SGC' } } },
     { name: 'signature', patch: { title: '1985 Topps Mark McGwire #401 PSA 10 Signed Autograph',
       itemDetails: { ...facts, autograph: 'Yes' }, itemSpecifics: { ...facts, autograph: 'Yes' } } },
+    { name: 'transaction quantity', patch: {
+      itemDetails: { ...facts, itemCount: 2 }, itemSpecifics: { ...facts, itemCount: 2 } } },
   ])('keeps true material $name metadata conflicts hard-excluded even when the model would match', async ({ patch }) => {
     const { row } = await live(review(), patch);
-    expect(offline.model).not.toHaveBeenCalled();
-    expect(row.visualExecution).toMatchObject({ state: 'not_dispatched', hardExclusion: true });
+    expect(offline.model).toHaveBeenCalled();
+    expect(row.visualExecution).toMatchObject({ state: 'completed', selectedForReview: true, hardExclusion: true });
+    expect(row.visualExecution.attempts.length).toBeGreaterThan(0);
+    expect(row.visualExecution.identity).toMatchObject({ origin: 'visual', finalDecision: 'match' });
+    expect(row.valuationEligible).toBe(false);
     expect(currentMarketContextAdmission(row).eligible).toBe(false);
   });
 });

@@ -1,3 +1,5 @@
+import { dedupeCardsightProviderRows } from '../shared/testAiSourceDisplay';
+
 export type CardsightLookupInput = {
   title: string;
   category: string;
@@ -259,21 +261,33 @@ function cardsightRawListingGrade(record: JsonRecord): { company: string; grade:
   return { company: recognizedCompany, grade };
 }
 
-export function flattenCardsightPricing(payload: JsonRecord | null, input: Pick<CardsightLookupInput, 'grade' | 'certificationCompany'>) {
+/** All already-captured partitions, including held image-review candidates.
+ * This does not broaden provider acquisition or authorize other-grade sales. */
+export function flattenCardsightCapturedPricing(payload: JsonRecord | null, input: Pick<CardsightLookupInput, 'grade' | 'certificationCompany'>) {
   const targetCompany = text(input.certificationCompany);
   const targetGrade = text(input.grade);
   const targetIsGraded = Boolean(targetCompany && targetGrade);
-  const groups = targetIsGraded
-    ? matchingGradeCompanyGroups(asRecords(payload?.graded), targetCompany, targetGrade)
-    : [{ company: '', grade: '', gradeId: null, records: asRecords(asRecord(payload?.raw).records) }];
+  const groups = [
+    ...asRecords(payload?.graded).flatMap((group) => asRecords(group.grades).map((gradeGroup) => ({
+      company: text(group.company_name), grade: text(gradeGroup.grade_value), gradeId: text(gradeGroup.grade_id) || null,
+      records: asRecords(gradeGroup.records),
+    }))),
+    { company: '', grade: '', gradeId: null, records: asRecords(asRecord(payload?.raw).records) },
+  ];
   return groups.flatMap(({ company, grade, gradeId, records }) => records.map((record) => {
+    const partition = company || grade
+      ? (targetIsGraded && normalize(company) === normalize(targetCompany) && normalizeGrade(grade) === normalizeGrade(targetGrade) ? 'exact' as const : 'other_grade' as const)
+      : 'raw' as const;
+    const selectedPartition = targetIsGraded ? partition === 'exact' : partition === 'raw';
+    const contextOnlyReason = selectedPartition ? null
+      : 'Cardsight.ai returned this pricing record outside the selected grading-company/grade partition; retained for image review only, not completed-sale valuation.';
     const listingType = text(record.listing_type).toLowerCase();
     const isCompletedAuction = listingType === 'auction';
     const date = text(record.date) || null;
     const money = cardsightCurrency(record.currency);
     return {
       ...record,
-      saleId: null,
+      saleId: text(record.saleId ?? record.sale_id) || null,
       sourceId: 'cardsight_ai',
       sourceEndpoint: 'pricing' as const,
       provider: 'Cardsight.ai',
@@ -294,6 +308,10 @@ export function flattenCardsightPricing(payload: JsonRecord | null, input: Pick<
       certificationCompany: company || null,
       grade: grade || null,
       gradeId,
+      cardsightGradePartition: partition,
+      contextOnlyReason,
+      marketUseHoldReasons: contextOnlyReason ? [contextOnlyReason] : [],
+      ...(!selectedPartition ? { valuationEligible: false } : {}),
       priceSemantics: isCompletedAuction
         ? 'Completed auction price reported by Cardsight.ai as the amount buyers actually paid; treated as a realized transaction amount and still subject to Tradebilia identity, grade, date, duplicate, currency, financial, and visual gates.'
         : 'Fixed / Buy It Now price (ask side); context only and never a deterministic valuation input.',
@@ -303,18 +321,24 @@ export function flattenCardsightPricing(payload: JsonRecord | null, input: Pick<
   }));
 }
 
+/** Preserve the existing selected partition as the sales channel. */
+export function flattenCardsightPricing(payload: JsonRecord | null, input: Pick<CardsightLookupInput, 'grade' | 'certificationCompany'>) {
+  const partition = text(input.certificationCompany) && text(input.grade) ? 'exact' : 'raw';
+  return flattenCardsightCapturedPricing(payload, input).filter((record) => record.cardsightGradePartition === partition);
+}
+
 export function cardsightGradePartitionMessage(payload: JsonRecord | null, input: Pick<CardsightLookupInput, 'grade' | 'certificationCompany'>): string | null {
   const targetCompany = text(input.certificationCompany);
   const targetGrade = text(input.grade);
   if (!targetCompany || !targetGrade) return null;
   const companyGroup = asRecords(payload?.graded).find((group) => normalize(group.company_name) === normalize(targetCompany));
-  if (!companyGroup) return `Cardsight.ai grade partition: the exact catalog card was found, but no ${targetCompany} graded pricing partition was returned for the selected ${targetGrade} grade. Other companies and raw records were withheld.`;
+  if (!companyGroup) return `Cardsight.ai grade partition: the exact catalog card was found, but no ${targetCompany} graded pricing partition was returned for the selected ${targetGrade} grade. Captured other-company and raw records are retained for image review with independent market-use holds, not selected-grade sales.`;
   const availableGrades = asRecords(companyGroup.grades).map((gradeGroup) => text(gradeGroup.grade_value)).filter(Boolean);
   const targetGradeHasRecords = asRecords(companyGroup.grades).some((gradeGroup) => normalizeGrade(text(gradeGroup.grade_value)) === normalizeGrade(targetGrade) && asRecords(gradeGroup.records).length > 0);
   if (targetGradeHasRecords) return null;
   const rawCount = asRecords(asRecord(payload?.raw).records).length;
   const available = availableGrades.length ? availableGrades.join(', ') : 'none';
-  return `Cardsight.ai grade partition: the exact catalog card was found and ${rawCount} pricing records were returned, but none matched ${targetCompany} ${targetGrade}. Available ${targetCompany} grades in this response: ${available}. Other grades and raw/fixed-price records were withheld.`;
+  return `Cardsight.ai grade partition: the exact catalog card was found and ${rawCount} raw pricing records were returned, but none matched ${targetCompany} ${targetGrade}. Available ${targetCompany} grades in this response: ${available}. Captured other-grade and raw records are retained for image review with independent market-use holds, not selected-grade sales; fixed-price records remain asking context only.`;
 }
 
 export function flattenCardsightMarketplace(payload: JsonRecord | null, input: Pick<CardsightLookupInput, 'grade' | 'certificationCompany'>) {
@@ -331,11 +355,11 @@ export function flattenCardsightMarketplace(payload: JsonRecord | null, input: P
   const exactKeys = new Set(exactGroups.map((group) => `${normalize(group.company)}|${normalizeGrade(group.grade)}`));
   const groups = [
     ...exactGroups.map((group) => ({ ...group, partition: 'exact' as const })),
-    ...(targetIsGraded ? asRecords(payload?.graded).flatMap((companyGroup) =>
+    ...asRecords(payload?.graded).flatMap((companyGroup) =>
       asRecords(companyGroup.grades).map((gradeGroup) => ({
         company: text(companyGroup.company_name), grade: text(gradeGroup.grade_value), gradeId: text(gradeGroup.grade_id) || null,
         records: asRecords(gradeGroup.records), partition: 'other_grade' as const,
-      }))) : []),
+      }))),
     ...(targetIsGraded ? [{ company: '', grade: '', gradeId: null, records: asRecords(asRecord(payload?.raw).records), partition: 'raw' as const }] :
       [{ company: '', grade: '', gradeId: null, records: asRecords(asRecord(payload?.raw).records), partition: 'raw' as const }]),
   ].filter((group) => group.partition === 'exact' || !exactKeys.has(`${normalize(group.company)}|${normalizeGrade(group.grade)}`));
@@ -364,12 +388,12 @@ export function flattenCardsightMarketplace(payload: JsonRecord | null, input: P
     certificationCompany: listingCompany || null,
     grade: listingGrade || null,
     gradeId,
-    cardsightGradePartition: targetIsGraded && listingCompany && listingGrade
-      ? (normalize(listingCompany) === normalize(targetCompany) && normalizeGrade(listingGrade) === normalizeGrade(targetGrade) ? 'exact' : 'other_grade')
+    cardsightGradePartition: listingCompany || listingGrade
+      ? (targetIsGraded && normalize(listingCompany) === normalize(targetCompany) && normalizeGrade(listingGrade) === normalizeGrade(targetGrade) ? 'exact' : 'other_grade')
       : 'raw',
-    contextOnlyReason: targetIsGraded && !(normalize(listingCompany) === normalize(targetCompany) && normalizeGrade(listingGrade) === normalize(targetGrade))
+    contextOnlyReason: targetIsGraded ? !(normalize(listingCompany) === normalize(targetCompany) && normalizeGrade(listingGrade) === normalizeGrade(targetGrade))
       ? 'Cardsight.ai returned this live listing outside the target grading-company/grade partition; retained for market context only.'
-      : null,
+      : null : listingCompany || listingGrade ? 'Cardsight.ai returned this graded live listing for a raw target; retained outside the primary market partition.' : null,
     completed: false,
     saleStatus: 'active' as const,
     priceBasis: 'unknown' as const,
@@ -502,8 +526,14 @@ export async function lookupCardsightAi(input: CardsightLookupInput) {
     apiGet(`/pricing/${encodeURIComponent(cardId)}/timeseries?${timeseriesParams.toString()}`, apiKey),
     apiGet(`/population/card/${encodeURIComponent(cardId)}`, apiKey),
   ]);
-  const sales = flattenCardsightPricing(pricing.payload, input);
-  const activeListings = flattenCardsightMarketplace(marketplace.payload, input);
+  const capturedPricing = flattenCardsightCapturedPricing(pricing.payload, input);
+  const selectedPricingPartition = text(input.certificationCompany) && text(input.grade) ? 'exact' : 'raw';
+  const sales = capturedPricing.filter((record) => record.cardsightGradePartition === selectedPricingPartition);
+  const pricingContext = capturedPricing.filter((record) => record.cardsightGradePartition !== selectedPricingPartition);
+  const activeListings = dedupeCardsightProviderRows([
+    ...flattenCardsightMarketplace(marketplace.payload, input),
+    ...(marketplaceExact === marketplace ? [] : flattenCardsightMarketplace(marketplaceExact.payload, input)),
+  ]);
   const gradePartitionMessage = cardsightGradePartitionMessage(pricing.payload, input);
   const providerMessages = [
     ...extractProviderMessages(pricing.payload),
@@ -532,6 +562,7 @@ export async function lookupCardsightAi(input: CardsightLookupInput) {
     detail: detail.payload,
     parallel,
     sales,
+    pricingContext,
     activeListings,
     population: { status: population.error ? 'unavailable' as const : 'available' as const, data: populationForTarget(population.payload, parallel, input.certificationCompany), message: population.error, totalPopulation: population.payload?.total_population ?? null },
     pricingDetails: pricing.payload,

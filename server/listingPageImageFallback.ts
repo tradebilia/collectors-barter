@@ -147,12 +147,19 @@ async function fetchListingPageImage(url: string): Promise<ImageFallbackResult> 
   }
 }
 
-export async function enrichListingPageImages<T extends ListingImageCandidate>(listings: T[]): Promise<T[]> {
+export async function enrichListingPageImages<T extends ListingImageCandidate>(
+  listings: T[],
+  options: { recoverAllCandidates?: boolean } = {},
+): Promise<T[]> {
   const output = listings.map((listing) => ({ ...listing }));
-  const pending = output
+  const missingImages = output
     .map((listing, index) => ({ listing, index, providerImage: firstProviderImage(listing), url: pageUrl(listing) }))
-    .filter((entry) => !entry.providerImage && entry.url)
-    .slice(0, IMAGE_PAGE_MAX_CANDIDATES);
+    .filter((entry) => !entry.providerImage && entry.url);
+  // Mandatory exact-comparable review must attempt recovery for every captured
+  // occurrence, independent of metadata score or position. This does not acquire
+  // more candidates or alter the per-request timeout, byte bound or concurrency.
+  // Other callers retain their existing bounded recovery behavior.
+  const pending = options.recoverAllCandidates ? missingImages : missingImages.slice(0, IMAGE_PAGE_MAX_CANDIDATES);
   let cursor = 0;
   const worker = async () => {
     while (cursor < pending.length) {

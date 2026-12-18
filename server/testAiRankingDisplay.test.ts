@@ -36,7 +36,7 @@ describe('Stage 4 actual display ranking and parent subset preservation', () => 
     const parent = { id: 'same', title: 'Same title', metadataRanking: { populationId: 'A', occurrenceKey: 'A/same#0' }, metadataMatchRank: 8 };
     const different = { id: 'same', title: 'Same title', metadataRanking: { populationId: 'B', occurrenceKey: 'B/same#0' }, metadataMatchRank: 1 };
     expect(preserveParentDisplayRanking(parent, different).metadataRanking).toEqual(different.metadataRanking);
-    expect(preserveParentDisplayRanking({ id: 'no-parent' }, different).metadataMatchRank).toBe(1);
+    expect(preserveParentDisplayRanking<Record<string, any>>({ id: 'no-parent' }, different).metadataMatchRank).toBe(1);
   });
   it('the unchanged lossless Item A/B Sold-Comps helper retains additive awards/rank diagnostics but creates no approval', () => {
     const left = { title: 'A', price: 100, metadataScoreAwards: [{ field: 'grade', source: 'title', awardedPoints: 5 }],
@@ -63,12 +63,12 @@ describe('Stage 4 actual eBay page DTO and full parent projections', () => {
     metadataMatchScore: 60, metadataMatchRank: index + 1,
     metadataScoreAwards: [{ field: 'gameTitle', source: 'title', awardedPoints: 20 }],
   }));
-  it('the real bounded DTO retains origin keys but neither external payload expansion nor browser scoring authority', () => {
+  it('the real DTO retains complete captured galleries and origin keys without granting browser scoring authority', () => {
     const rows = parentRows();
     const result = buildEbayVisualReviewListings({ listings: rows.slice(0, 20), visualReviewListings: rows.slice(0, 30) });
     expect(result).toHaveLength(30);
     expect(result[29].metadataRanking.occurrenceKey).toBe('full/29');
-    expect(result[29].imageUrls).toHaveLength(3);
+    expect(result[29].imageUrls).toEqual(rows[29].imageUrls);
     expect(result[29]).not.toHaveProperty('metadataMatchScore');
     expect(result[29]).not.toHaveProperty('metadataScoreAwards');
   });
@@ -86,7 +86,7 @@ describe('Stage 4 actual eBay page DTO and full parent projections', () => {
     expect(merged[29].metadataScoreAwards).toEqual(rows[29].metadataScoreAwards);
     expect(merged[29].visualReviewStatus).toBe('match');
   });
-  it('the actual master source helper retains the 31–40 tail without expanding the review input or primary panel', () => {
+  it('the actual master source helper reviews the 31–40 tail without expanding the primary panel', () => {
     const rows = parentRows();
     const data = { listings: rows.slice(0, 20), visualReviewListings: rows.slice(0, 30),
       visualFilter: { listings: [], contextListings: rows } };
@@ -94,6 +94,6 @@ describe('Stage 4 actual eBay page DTO and full parent projections', () => {
     expect(new Set(master.map((row) => row.metadataRanking.occurrenceKey)).size).toBe(40);
     expect(master.find((row) => row.metadataRanking.occurrenceKey === 'full/39')?.metadataMatchRank).toBe(40);
     expect(data.listings).toHaveLength(20);
-    expect(buildEbayVisualReviewListings(data)).toHaveLength(30);
+    expect(buildEbayVisualReviewListings(data)).toHaveLength(40);
   });
 });

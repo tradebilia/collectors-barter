@@ -5,6 +5,9 @@ export type HighScoreVisualAdmissionInput = {
   visualReviewStatus?: unknown;
   strongVisualContradiction?: boolean;
   existingHardSafeguard?: boolean;
+  /** Exact image-bearing workflows cannot substitute metadata for review. */
+  requiredVisualReview?: boolean;
+  completedVisualMatch?: boolean;
 };
 
 export type HighScoreVisualAdmission = {
@@ -299,9 +302,10 @@ export function hasStrongVisualContradiction(differences: unknown): boolean {
 
 /**
  * This is an admission/escalation rule, never a visual-match assertion. It
- * permits unresolved visual evidence only when the score is finite and at
+ * permits legacy/nonvisual compatibility only when the score is finite and at
  * least 80, and no independent hard safeguard or strong affirmative visual
- * contradiction is present.
+ * contradiction is present. Required visual review must already be confirmed;
+ * neither an image reference nor a public match flag is completion evidence.
  */
 export function highScoreVisualAdmission(input: HighScoreVisualAdmissionInput): HighScoreVisualAdmission {
   const score = typeof input.metadataMatchScore === 'number' && Number.isFinite(input.metadataMatchScore)
@@ -310,6 +314,7 @@ export function highScoreVisualAdmission(input: HighScoreVisualAdmissionInput): 
   const hardBlockers: string[] = [];
   if (input.existingHardSafeguard) hardBlockers.push('existing hard safeguard');
   if (input.strongVisualContradiction || input.visualReviewStatus === 'mismatch') hardBlockers.push('strong visual/material contradiction');
+  if (input.requiredVisualReview && !input.completedVisualMatch) hardBlockers.push('required visual review has no completed usable match');
   if (score === null) return { eligible: false, score, reason: 'metadata score is missing or outside 0–100', visualUncertainty: false, hardBlockers };
   if (score < HIGH_SCORE_VISUAL_ADMISSION_THRESHOLD) return {
     eligible: false, score, reason: `metadata score ${score}/100 is below the ${HIGH_SCORE_VISUAL_ADMISSION_THRESHOLD}/100 high-score admission threshold`, visualUncertainty: false, hardBlockers,

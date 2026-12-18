@@ -27,6 +27,7 @@ function normalized(value: unknown): string {
   return text(value).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 }
 function canonicalUrl(value: string): string | null {
+  if (!value.trim()) return null;
   try {
     const url = new URL(value, HAKES_BASE);
     if (url.protocol !== 'https:' || !['hakes.com', 'www.hakes.com'].includes(url.hostname.toLowerCase())) return null;
@@ -149,7 +150,7 @@ async function getHtml(url: string): Promise<{ html: string; finalUrl: string } 
   try {
     const response = await fetch(url, { headers: { Accept: 'text/html,application/xhtml+xml', 'User-Agent': "Tradebilia Sandbox Read-Only Hakes Adapter/1.0" }, redirect: 'follow', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
     if (!response.ok) return { error: `Hake’s returned HTTP ${response.status}; no retry or access workaround was attempted.` };
-    const finalUrl = canonicalUrl(response.url);
+    const finalUrl = canonicalUrl(response.url || url);
     if (!finalUrl) return { error: 'Hake’s redirected outside the allowlisted public domain; the response was not parsed.' };
     return { html: await response.text(), finalUrl };
   } catch (error) {
@@ -168,7 +169,7 @@ async function getHakesAjaxSearch(query: string): Promise<{ html: string; finalU
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     if (!response.ok) return { error: `Hake’s search returned HTTP ${response.status}; catalog fallback will be attempted.` };
-    const finalUrl = canonicalUrl(response.url);
+    const finalUrl = canonicalUrl(response.url || hakesAjaxSearchUrl(query));
     if (!finalUrl) return { error: 'Hake’s search redirected outside the allowlisted public domain; catalog fallback will be attempted.' };
     const body = await response.text();
     try {
@@ -184,6 +185,7 @@ async function getHakesAjaxSearch(query: string): Promise<{ html: string; finalU
   }
 }
 function canonicalImageUrl(value: string, base = HAKES_BASE): string | null {
+  if (!value.trim()) return null;
   try {
     const url = new URL(value, base);
     if (url.protocol !== 'https:' || !['hakes.com', 'www.hakes.com', 's1.img.bidsquare.com'].includes(url.hostname.toLowerCase())) return null;
@@ -195,6 +197,21 @@ function extractImageUrl(document: Document, fallback: string | null): string | 
   const detailImage = document.querySelector('#lot-image[href]')?.getAttribute('href')
     ?? document.querySelector('[data-zoom-id="lot-image"][data-image]')?.getAttribute('data-image');
   return canonicalImageUrl(detailImage ?? '', document.URL) ?? fallback;
+}
+/** Recover image attributes already present in the downloaded card, not more pages. */
+function capturedCardImageUrl(card: Element, base: string): string | null {
+  for (const image of Array.from(card.querySelectorAll('img'))) {
+    for (const attribute of ['data-src', 'data-original', 'data-lazy-src', 'src']) {
+      const url = canonicalImageUrl(image.getAttribute(attribute) ?? '', base);
+      if (url) return url;
+    }
+    const srcset = image.getAttribute('data-srcset') ?? image.getAttribute('srcset') ?? '';
+    for (const entry of srcset.split(',')) {
+      const url = canonicalImageUrl(entry.trim().split(/\s+/)[0] ?? '', base);
+      if (url) return url;
+    }
+  }
+  return null;
 }
 function base(input: SpecialistMarketplaceLookupInput, requestUrl: string | null): SpecialistMarketplaceLookupResult {
   return { source: 'hakes', label: "Hake's Auction Results", status: 'success', searchContract: 'automatic_title_search', query: buildHakesQuery(input), sales: [], context: [], messages: [], requestUrl, recordCap: MAX_RECORDS };
@@ -223,20 +240,25 @@ export async function lookupHakes(input: SpecialistMarketplaceLookupInput): Prom
   }
   const records: SpecialistMarketplaceRecord[] = [];
   let detailPages = 0;
+  let matchedCards = 0;
   for (const catalog of catalogPages) {
-    if (!catalog || records.length >= MAX_RECORDS) continue;
+    if (!catalog) continue;
     const document = new JSDOM(catalog.html, { url: catalog.finalUrl }).window.document;
     const eventText = text(document.body?.textContent);
     const eventDate = extractDate(eventText);
     const cards = Array.from(document.querySelectorAll('.gtm-visible_item, [class*="gtm-visible_item"], [id^="stl-"], [id^="ba_"]'));
     for (const card of cards) {
-      if (records.length >= MAX_RECORDS) break;
       const body = text(card.textContent);
       const lotUrl = canonicalUrl(card.querySelector('a[href*="/online-auctions/"]')?.getAttribute('href') ?? '');
-      const title = extractTitle(card, body);
-      if (!title) continue;
+      const capturedTitle = extractTitle(card, body);
+      let imageUrl = capturedCardImageUrl(card, catalog.finalUrl);
+      if (!capturedTitle && !imageUrl) continue;
+      const title = capturedTitle || 'Untitled captured Hake’s lot';
       const review = identity(input, title);
-      if (!review.matched) continue;
+      // Title/grade restrictions hold market use, not captured image comparison.
+      // Preserve the old no-image unrelated-row behavior without fetching more.
+      if (!review.matched && !imageUrl) continue;
+      const withinLegacyDetailWindow = review.matched && matchedCards++ < MAX_RECORDS;
       const completed = explicitCompleted(body);
       const price = completed ? extractPrice(body) : null;
       let detailBody = body;
@@ -245,9 +267,8 @@ export async function lookupHakes(input: SpecialistMarketplaceLookupInput): Prom
       let detailPremium: number | null = null;
       let detailWinningBid: number | null = price;
       let detailCurrency: 'USD' | null = detailPrice ? 'USD' : null;
-      let imageUrl = canonicalImageUrl(card.querySelector('img[src]')?.getAttribute('src') ?? '', catalog.finalUrl);
       const activeCurrentBid = /\b(?:current bid|starting bid|register to bid|upcoming)\b/i.test(body);
-      if (lotUrl && detailPages < MAX_DETAIL_PAGES && !activeCurrentBid && (!detailCompleted || detailPrice === null || !imageUrl)) {
+      if (withinLegacyDetailWindow && lotUrl && detailPages < MAX_DETAIL_PAGES && !activeCurrentBid && (!detailCompleted || detailPrice === null || !imageUrl)) {
         detailPages += 1;
         const lot = await getHtml(lotUrl);
         if (!('error' in lot)) {
@@ -279,12 +300,12 @@ export async function lookupHakes(input: SpecialistMarketplaceLookupInput): Prom
       const description = detailBody.slice(0, 2_000) || '';
       const descriptionMetadata = extractDescriptionMetadataWithSources({ title, description });
       const itemDetails = descriptionMetadata.metadata;
-      records.push({ sourceId: 'hakes', provider: "Hake's Auction Results", title, description: description || null, ...(Object.keys(itemDetails).length ? { itemDetails } : {}), descriptionMetadataFields: descriptionMetadata.descriptionMetadataFields, lotId: extractLotId(card, lotUrl, detailBody), auctionName: text(document.querySelector('h1')?.textContent || document.title) || null, url: lotUrl ?? catalog.finalUrl, imageUrl, saleStatus: detailCompleted && detailPrice ? 'completed' : 'unknown', completed: Boolean(detailCompleted && detailPrice), price: detailPrice, currency: detailCurrency, date: extractDate(detailBody) ?? extractDate(body) ?? eventDate, grade: null, certificationCompany: review.certificationCompany, priceBasis: detailPrice ? 'closed' : 'unknown', buyerPremiumIncluded: detailPremium !== null ? true : null, winningBid: detailWinningBid, buyerPremiumPercentage: detailPremium, identityMatched: true, matchedTokens: review.tokens, exclusionReason: !detailCompleted || !detailPrice ? (priceHidden ? 'The matching Hake’s lot is closed, but its realized price is hidden behind Login for Price.' : 'The matching Hake’s lot did not expose an explicit completed-sale status and realized price.') : 'Context-only pending source activation and category-specific admission review.', valuationEligible: false });
+      const identityHold = !review.matched ? 'Hake’s title identity or grading compatibility could not be confirmed; retained for independent image review, not market use.' : null;
+      records.push({ sourceId: 'hakes', provider: "Hake's Auction Results", title, description: description || null, ...(Object.keys(itemDetails).length ? { itemDetails } : {}), descriptionMetadataFields: descriptionMetadata.descriptionMetadataFields, lotId: extractLotId(card, lotUrl, detailBody), auctionName: text(document.querySelector('h1')?.textContent || document.title) || null, url: lotUrl ?? catalog.finalUrl, imageUrl, saleStatus: detailCompleted && detailPrice ? 'completed' : 'unknown', completed: Boolean(detailCompleted && detailPrice), price: detailPrice, currency: detailCurrency, date: extractDate(detailBody) ?? extractDate(body) ?? eventDate, grade: null, certificationCompany: review.certificationCompany, priceBasis: detailPrice ? 'closed' : 'unknown', buyerPremiumIncluded: detailPremium !== null ? true : null, winningBid: detailWinningBid, buyerPremiumPercentage: detailPremium, identityMatched: review.matched, matchedTokens: review.tokens, marketUseHoldReasons: identityHold ? [identityHold] : [], exclusionReason: identityHold || (!detailCompleted || !detailPrice ? (priceHidden ? 'The matching Hake’s lot is closed, but its realized price is hidden behind Login for Price.' : 'The matching Hake’s lot did not expose an explicit completed-sale status and realized price.') : 'Context-only pending source activation and category-specific admission review.'), valuationEligible: false });
     }
-    if (records.length >= MAX_RECORDS) break;
   }
   const sales = records.filter((record) => record.completed && record.identityMatched);
-  return { ...empty, status: 'success', sales, context: records.filter((record) => !record.completed || !record.identityMatched), messages: [`Hake’s searched ${catalogUrls.length} public past-auction catalog${catalogUrls.length === 1 ? '' : 's'} using structured fields (“${empty.query}”) and found ${records.length} bounded lot candidates; ${sales.length} passed completed-sale and identity checks. Completed records require the route-level visual gate before valuation; active/current-bid, hidden-price, incomplete, missing-image, and visual-mismatch records remain context-only.`] };
+  return { ...empty, status: 'success', sales, context: records.filter((record) => !record.completed || !record.identityMatched), messages: [`Hake’s searched ${catalogUrls.length} public past-auction catalog${catalogUrls.length === 1 ? '' : 's'} using structured fields (“${empty.query}”) and retained ${records.length} captured lot candidates; ${sales.length} passed completed-sale and identity checks. The ${MAX_DETAIL_PAGES}-detail-page acquisition budget is unchanged; the legacy ${MAX_RECORDS}-record display cap does not discard downloaded images. Completed records require the route-level visual gate before valuation; identity-held, active/current-bid, hidden-price, incomplete, missing-image, and visual-mismatch records remain context-only.`] };
 }
 export const HAKES_TEST_URLS = { pastAuctions: HAKES_PAST_AUCTIONS } as const;
 export const buildHakesSearchQueryForTest = buildHakesQuery;
