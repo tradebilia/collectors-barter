@@ -285,8 +285,8 @@ describe('exact USD 143.95 eBay Active parenthesized BBCE Wax box through route,
   it('uses actual sports-audit eBay bbce-box-v7 and Sold ba8 cache keys within unchanged 80-character contracts', () => {
     const ebay = actualClientKey('EBAY_VISUAL_REVIEW_VERSION');
     const sold = actualClientKey('SOLD_COMPS_VISUAL_REVIEW_VERSION');
-    expect.soft(ebay).toBe('ebay-visual-final-v9-capped-sports-season-v4-bbce-box-v7');
-    expect.soft(sold).toBe('sold-comps-visual-final-v9-capped-sports-season-v4-ba8');
+    expect.soft(ebay).toBe('ebay-visual-final-v10-reader-sports-season-v4-bbce-box-v7');
+    expect.soft(sold).toBe('sold-comps-visual-final-v10-reader-sports-season-v4-ba8');
     expect(ebay.length).toBeLessThanOrEqual(80);
     expect(sold.length).toBeLessThanOrEqual(80);
   });

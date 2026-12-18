@@ -12301,6 +12301,12 @@ export async function filterVisualSourceCandidates<T extends VisualSourceCandida
     })));
   }
   const prepared = overlayMetadataRankingPopulation(args.rankingPopulation ? enrichedListings : population.listings as T[], population);
+  // Selection and error projections may mark an image-less row pre-visual, but
+  // cannot erase an incoming requirement or an already-started review. Retain
+  // only the requirement; invocation-owned receipts and actual decisions stand.
+  const requiredOccurrences = new Set(visualComparableWorkflow ? prepared
+    .filter((listing) => listing.visualRequirement === 'required' || Boolean(listing.visualExecution?.attempts?.length))
+    .flatMap((listing) => listing.metadataRanking ? [listing.metadataRanking.occurrenceKey] : []) : []);
   const result = await filterPreparedVisualSourceCandidates({ ...args, targetMetadata, listings: prepared, rankingPopulation: population });
   const project = (listings: T[]) => overlayMetadataRankingPopulation(listings, population!).map((listing) => {
     const projected = withMetadataFieldComparisons(targetMetadata, listing);
@@ -12313,6 +12319,7 @@ export async function filterVisualSourceCandidates<T extends VisualSourceCandida
       ...(listing.visualReviewStatus ? { visualReviewStatus: listing.visualReviewStatus } : {}),
       ...(listing.visualReviewFinalDecision ? { visualReviewFinalDecision: listing.visualReviewFinalDecision } : {}),
       ...(listing.visualRequirement ? { visualRequirement: listing.visualRequirement } : {}),
+      ...(listing.metadataRanking && requiredOccurrences.has(listing.metadataRanking.occurrenceKey) ? { visualRequirement: 'required' } : {}),
       ...(listing.visualReviewRationale ? { visualReviewRationale: listing.visualReviewRationale } : {}),
       ...(listing.visualDifferences ? { visualDifferences: listing.visualDifferences } : {}),
       ...(listing.visualEvidence ? { visualEvidence: listing.visualEvidence } : {}),

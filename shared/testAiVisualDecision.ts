@@ -1,8 +1,8 @@
 /** One identity decision. Explanatory observations never override this enum. */
 export type VisualFinalDecision = 'match' | 'no_match' | 'inconclusive';
-// Restored bounded review; capped-out images remain unusable without a Match.
-// Replace uncapped responses without growing the source query keys.
-export const VISUAL_DECISION_CONTRACT_VERSION = 'visual-final-v9-capped';
+// Bounded listing-reader recovery; capped-out images still require a real Match.
+// Replace prior missing-image responses without changing visual-review limits.
+export const VISUAL_DECISION_CONTRACT_VERSION = 'visual-final-v10-reader';
 export const EBAY_VISUAL_REVIEW_VERSION = `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v7`;
 export const SOLD_COMPS_VISUAL_REVIEW_VERSION = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba8`;
 export const MERCARI_VISUAL_REVIEW_VERSION = `mercari-v5-single-coin-mint-${VISUAL_DECISION_CONTRACT_VERSION}`;

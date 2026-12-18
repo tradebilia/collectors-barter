@@ -128,7 +128,8 @@ describe('captured-candidate bounded image recovery', () => {
     expect(timeout.mock.calls.every(([duration]) => duration === 5000)).toBe(true);
     for (const [, init] of fetchMock.mock.calls) {
       expect(init?.signal).toBeInstanceOf(AbortSignal);
-      expect(init?.redirect).toBe('follow');
+      expect(init?.redirect).toBe('manual');
+      expect(init?.credentials).toBe('omit');
       expect(init?.headers).toMatchObject({ Accept: 'text/html,application/xhtml+xml' });
     }
   });
@@ -137,9 +138,10 @@ describe('captured-candidate bounded image recovery', () => {
     const oversizedPage = ' '.repeat(listingPageImageFallbackLimits.maxBytes)
       + '<meta property="og:image" content="/beyond-bound.jpg">';
     vi.mocked(fetch).mockImplementation(async () => htmlResponse(oversizedPage));
-    const result = await enrichListingPageImages([{ url: 'https://market.example/item/large' }]);
+    const result = await enrichListingPageImages<Row>([{ url: 'https://market.example/item/large' }]);
     expect(result[0]).not.toHaveProperty('imageUrl');
-    expect(result[0]).toMatchObject({ imageRetrieval: { method: 'unavailable', reason: 'listing page contained no supported image metadata' } });
+    expect(result[0]).toMatchObject({ imageRetrieval: { method: 'unavailable', directReason: 'listing page contained no supported image metadata' } });
+    expect(result[0].imageRetrieval).toMatchObject({ reason: expect.stringContaining('reader did not return supported text') });
   });
 
   it('preserves provider images, rejects unsafe page URLs, and supports the existing listing URL fields', async () => {
@@ -183,12 +185,13 @@ describe('captured-candidate bounded image recovery', () => {
 
     const result = await enrichListingPageImages(capturedRows());
 
-    expect(fetch).toHaveBeenCalledTimes(32);
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => !String(url).startsWith('https://r.jina.ai/'))).toHaveLength(32);
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).startsWith('https://r.jina.ai/'))).toHaveLength(4);
     for (const index of [0, 1, 2, 13]) {
       expect(result[index]).not.toHaveProperty('imageUrl');
       expect(result[index]).toMatchObject({ imageRetrieval: { method: 'unavailable' } });
     }
-    expect(result[13]).toMatchObject({ imageRetrieval: { reason: 'Error' } });
+    expect(result[13]).toMatchObject({ imageRetrieval: { directReason: 'listing page request failed', reason: expect.stringContaining('reader request failed') } });
     expect(result[31].imageUrl).toBe(recoveredUrl(31));
     expect(result[32]).not.toHaveProperty('imageRetrieval');
     expect(result[44]).not.toHaveProperty('imageUrl');

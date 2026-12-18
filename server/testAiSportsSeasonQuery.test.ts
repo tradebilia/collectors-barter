@@ -64,8 +64,8 @@ function countVersionInputs(name: string): number {
 
 describe('sports-audit v7 actual cache input contract', () => {
   it.each([
-    ['EBAY_VISUAL_REVIEW_VERSION', 'leftEbayQuery', 'rightEbayQuery', 'ebay-visual-final-v9-capped-sports-season-v4-bbce-box-v7'],
-    ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'leftSoldCompsQuery', 'rightSoldCompsQuery', 'sold-comps-visual-final-v9-capped-sports-season-v4-ba8'],
+    ['EBAY_VISUAL_REVIEW_VERSION', 'leftEbayQuery', 'rightEbayQuery', 'ebay-visual-final-v10-reader-sports-season-v4-bbce-box-v7'],
+    ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'leftSoldCompsQuery', 'rightSoldCompsQuery', 'sold-comps-visual-final-v10-reader-sports-season-v4-ba8'],
   ])('%s is evaluated from the actual page and wired to both target/empty inputs', (version, left, right, expected) => {
     expect(readVersion(version)).toBe(expected);
     expect(readVersion(version).length).toBeLessThanOrEqual(80);
@@ -174,7 +174,7 @@ describe('Sports season response query cache invalidation', () => {
     ['EBAY_VISUAL_REVIEW_VERSION', 'getEbayData', 'ebay'],
     ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'getSoldCompsData', 'sold-comps'],
   ])('requires a fresh bottom-policy review instead of reusing the v5 response for %s', (name, endpoint, prefix) => {
-    expect(VISUAL_DECISION_CONTRACT_VERSION).toBe('visual-final-v9-capped');
+    expect(VISUAL_DECISION_CONTRACT_VERSION).toBe('visual-final-v10-reader');
     const input = { title: '1987 O-Pee-Chee Hockey Box BBCE', category: 'sports_cards', itemType: 'unopened_product' };
     const key = (version: string) => [['testAI', endpoint], { input: { ...input, visualReviewVersion: version }, type: 'query' }] as const;
     const old = key(`${prefix}-visual-final-decision-v5-sports-certification-seal-sports-season-v4`);
@@ -297,10 +297,36 @@ describe('restored visual-review cap cache separation', () => {
     const oldResult = { reviewMode: 'all_images', candidateCount: 184 };
     try {
       cache.setQueryData(key(previous), oldResult);
-      expect(readVersion(name)).toContain('visual-final-v9-capped');
+      expect(readVersion(name)).toContain('visual-final-v10-reader');
       expect(readVersion(name).length).toBeLessThanOrEqual(80);
       expect(cache.getQueryData(key(readVersion(name)))).toBeUndefined();
       expect(cache.getQueryData(key(previous))).toEqual(oldResult);
+    } finally { cache.clear(); }
+  });
+});
+
+describe('image-preserving reader response cache separation', () => {
+  it.each([
+    ['EBAY_VISUAL_REVIEW_VERSION', 'getEbayData', 'ebay-visual-final-v9-capped-sports-season-v4-bbce-box-v7'],
+    ['SOLD_COMPS_VISUAL_REVIEW_VERSION', 'getSoldCompsData', 'sold-comps-visual-final-v9-capped-sports-season-v4-ba8'],
+    ['MERCARI_VISUAL_REVIEW_VERSION', 'getMercariData', 'mercari-v5-single-coin-mint-visual-final-v9-capped'],
+    ['VISUAL_DECISION_CONTRACT_VERSION', 'getTheCardApiData', 'visual-final-v9-capped'],
+    ['VISUAL_DECISION_CONTRACT_VERSION', 'getCardsightAiData', 'visual-final-v9-capped'],
+    ['VISUAL_DECISION_CONTRACT_VERSION', 'getSpecialistMarketplaceData', 'visual-final-v9-capped'],
+  ])('does not reuse a pre-reader missing-image result for %s/%s', (binding, endpoint, previous) => {
+    const current = readVersion(binding);
+    const key = (version: string) => [['testAI', endpoint], {
+      input: { title: '1989 Upper Deck Ken Griffey Jr PSA 10', visualReviewVersion: version }, type: 'query',
+    }] as const;
+    const cache = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    const stale = { imageUrl: null, visualReviewStatus: 'not_reviewed',
+      imageRetrieval: { method: 'unavailable', reason: 'listing page returned HTTP 403' } };
+    try {
+      cache.setQueryData(key(previous), stale);
+      expect(current).toContain('visual-final-v10-reader');
+      expect(current.length).toBeLessThanOrEqual(80);
+      expect(cache.getQueryData(key(current))).toBeUndefined();
+      expect(cache.getQueryData(key(previous))).toEqual(stale);
     } finally { cache.clear(); }
   });
 });
