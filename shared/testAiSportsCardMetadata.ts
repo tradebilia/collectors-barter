@@ -354,9 +354,11 @@ function titleObservations(field: SportsCardMetadataField, value: unknown, side:
     const before = value.slice(Math.max(0, match.index! - 32), match.index!);
     const after = value.slice(match.index! + match[0].length, match.index! + match[0].length + 24);
     const unsafe = /\b(?:not|no|without|fake|style|replica|possibly|maybe)\b[^.!?;]{0,30}$/i.test(before) || /^\s*(?:[- ]style\b|\?)/i.test(after);
+    const manufacturerReference = field === 'manufacturer' && (/\b(?:like|reference(?:\s+to)?|similar\s+to|compared\s+(?:to|with)|inspired\s+by)\s*$/i.test(before)
+      || /^\s*(?:maybe|possibly|uncertain|unknown)\s*(?:[.!?;]|$)/i.test(after));
     const parsed = interpret(field, match[0], input, field);
     result.push({ inputSide: side, originalField: 'title', raw: match[0], physicalPath: 'title', sourceChannel: 'title', ...parsed,
-      ...(unsafe ? { canonical: null, entities: [], role: 'unknown' as const, recognized: false, unresolved: true } : {}) });
+      ...(unsafe || manufacturerReference ? { canonical: null, entities: [], role: 'unknown' as const, recognized: false, unresolved: true } : {}) });
   }
   return result;
 }
@@ -377,6 +379,12 @@ function sideAssessment(field: SportsCardMetadataField, input: unknown, side: 't
   const value = !conflicted && !unresolved && !truncated && entities.length === 1 ? entities[0] : null;
   return { observations, entities, seasons, conflicted, unresolved, truncated, value };
 }
+
+/** Candidate-only title display; no target equality, scoring award or provider enrichment. */
+export function sportsCardManufacturerTitleValue(title: unknown): string | null {
+  return sideAssessment('manufacturer', { title }, 'candidate').value;
+}
+
 /**
  * Sports Cards-only original comparison. Known independent opposites remain
  * restrictive even beside unknowns. A generic set or mixed athlete grants no points.

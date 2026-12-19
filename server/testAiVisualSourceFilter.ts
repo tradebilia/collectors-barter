@@ -53,7 +53,7 @@ import { coinComparisonComponent, coinComponentReadsField, type CoinComparisonCo
 import { assessSingleCoinIdentity, isWalkingLibertySeries, walkingLibertySeriesFromTitle, isUsCoinEagleVarietyEquivalent, parseCoinCoreIdentities } from '../shared/testAiCoinIdentity';
 import { enrichListingPageImages } from './listingPageImageFallback';
 import { assessSportsCardOfferedProduct } from '../shared/testAiSportsCardOfferedProduct';
-import { canonicalSportsCardGradingCompany, canonicalSportsCardSport, sportsCardSportsAgree, canonicalSportsCardManufacturer, canonicalSportsCardSetName, canonicalSportsCardPlayer, assessSportsCardMetadataField } from '../shared/testAiSportsCardMetadata';
+import { canonicalSportsCardGradingCompany, canonicalSportsCardSport, sportsCardSportsAgree, canonicalSportsCardManufacturer, canonicalSportsCardSetName, canonicalSportsCardPlayer, assessSportsCardMetadataField, sportsCardManufacturerTitleValue } from '../shared/testAiSportsCardMetadata';
 import { assessSportsCardAutograph, assessSportsCardSeal, type SportsCardSubjectAssessment } from '../shared/testAiSportsCardSubjectEvidence';
 import { assessSportsCardNumber, parseSportsCardNumberFromTitle, sportsCardSeasonSpans, assessSportsCardSerialFromTitle } from '../shared/testAiSportsCardTitleEvidence';
 import { isSportsCardAutographVisualScope, normalizeSportsCardAutographVisualAssessment, sportsCardAutographVisualStatus, SPORTS_CARD_AUTOGRAPH_VISUAL_SCHEMA, SPORTS_CARD_AUTOGRAPH_VISUAL_INSTRUCTION, type SportsCardAutographVisualAssessment } from "../shared/testAiSportsCardAutographVisual";
@@ -100,6 +100,9 @@ function sportsCardNamedScore(metadata: string, listing: VisualSourceCandidate, 
   if(assessment.status==='match'&&assessment.witness)return scoreMatch(true,{field:assessment.witness.originalField,value:String(assessment.witness.rawScalar??''),source:'structured'});
   // The shared bounded assessment owns every title sport and original alias.
   if(field==='sport')return null;
+  // A recognized but unresolved/unsafe manufacturer title cannot regain points
+  // through the legacy target-token fallback after its typed assessment failed.
+  if(field==='manufacturer' && assessment.assessment.candidateObservations.some(observation=>observation.sourceChannel==='title' && observation.unresolved))return null;
   const targetDetails=extractTargetItemDetails(metadata);
   const aliases=field==='manufacturer'?['manufacturer','brand','maker']:field==='setName'?['setName','set','series','cardSet']:field==='player'?['player','athlete','subject','playerName','athleteName','Player/Athlete']:['certificationCompany','gradingCompany','grader'];
   const target=readMetadataValue(targetDetails,aliases)||aliases.map(a=>metadataValue(metadata,a)).find(meaningfulMetadataText)||'';
@@ -3295,6 +3298,10 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
     : firstTitle, category);
     const title = category === 'stamps' ? withoutMarketplaceLotIdentifiers(evidenceTitle) : evidenceTitle;
     if(category==='sports_cards') {
+      if (/^(?:manufacturer|brand|maker|manufacturerOrSet)$/i.test(key)) {
+        const manufacturer = sportsCardManufacturerTitleValue(title);
+        return manufacturer ? `${manufacturer} (detected in title)` : 'Unknown';
+      }
       if (/^(?:rookieCard|rookieStatus)$/i.test(key)) {
         const state = assessSportsCardRookieFromTitle(title).state;
         return state === 'yes' ? 'Yes (inferred from title)' : state === 'no' ? 'No (inferred from title)' : 'Unknown';
@@ -4653,7 +4660,20 @@ function alignSportsCardAdmissionRow(row: MetadataFieldComparison, metadata: str
     if(candidateValue==='Unknown'&&assessment.candidateObservations.length)candidateValue=String(assessment.candidateObservations[0].rawScalar??'Unknown');
     titleDerivedStatus=compareSportsCardNamedValues(field,row.targetValue,titleDerivedValue.replace(/\s*\((?:inferred from|detected in) title\)\s*$/i,''));
     explanation='Sports Card typed original evidence: '+[...assessment.targetObservations,...assessment.candidateObservations].map(o=>`${o.inputSide}:${o.physicalPath}=${o.rawScalar}`).join('; ');
+    if(field==='manufacturer') {
+      const titleManufacturer=sportsCardManufacturerTitleValue(canonicalCandidateTitle(listing));
+      if(!meaningfulMetadataText(candidateValue) && titleManufacturer && assessment.assessment.candidateValue)candidateValue=titleManufacturer;
+      explanation+='; candidate title manufacturer='+ (titleManufacturer??'Unknown') + ' (comparison only; original provider values unchanged)';
+    }
     // Missing/placeholder originals never become structured matching facts.
+  } else if(key==='manufacturerorset') {
+    const manufacturer=assessSportsCardOriginalNamedField(metadata,listing,'manufacturer');
+    const release=assessSportsCardOriginalNamedField(metadata,listing,'setName');
+    const titleManufacturer=sportsCardManufacturerTitleValue(canonicalCandidateTitle(listing));
+    if(!meaningfulMetadataText(candidateValue) && titleManufacturer && manufacturer.assessment.candidateValue)candidateValue=titleManufacturer;
+    // A no-award composite still exposes contrary identity without inventing a
+    // set name or hiding a genuine maker/release conflict behind title points.
+    if(manufacturer.status==='different'||release.status==='different')status='different';
   } else if (['rookiecard', 'rookiestatus'].includes(key)) {
     const pair = sportsCardRookiePair(metadata, listing);
     const title = assessSportsCardRookieFromTitle(canonicalCandidateTitle(listing));

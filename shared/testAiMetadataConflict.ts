@@ -753,10 +753,16 @@ export function findMaterialMetadataConflicts(
       if (field === 'gradingCompany' && certificationSeal.scoped) continue;
       if (field === 'player' && !sportsCardPlayerComparisonScoped(targetMetadata, candidate)) continue;
       const assessment=assessSportsCardOriginalNamedField(targetMetadata,candidate,field);
-      if (assessment.status==='different') conflicts.push({field,targetValue:String(assessment.targetObservations[0]?.rawScalar??''),
+      const manufacturerTitleFacts = field === 'manufacturer' ? assessment.assessment.candidateObservations
+        .filter(observation => observation.sourceChannel === 'title' && observation.canonical)
+        .map(observation => `title=${observation.raw}`).join('; ') : '';
+      if (assessment.status==='different') conflicts.push({field,targetValue:String(assessment.targetObservations[0]?.rawScalar
+        ?? (field === 'manufacturer' ? assessment.assessment.targetValue ?? 'Unknown' : '')),
         candidateValue:field==='player'&&!target.itemType&&assessment.candidateObservations.length===1
           ? String(assessment.candidateObservations[0].rawScalar??'')
-          : assessment.candidateObservations.map(o=>`${o.physicalPath}=${o.rawScalar}`).join('; '),reason:`${field} differs in independent original Sports Card evidence`});
+          : assessment.candidateObservations.map(o=>`${o.physicalPath}=${o.rawScalar}`).join('; ')
+            || (field === 'manufacturer' ? assessment.assessment.candidateValue || manufacturerTitleFacts || 'Unknown' : ''),
+        reason:`${field} differs in independent original Sports Card evidence`});
     }
     const targetInput={...target,fullItemDetails:targetDetails(targetMetadata),title:String(target.title??''),category,itemType:target.itemType};
     const sourceInput={title:candidateTitle,description:candidate.description??candidate.shortDescription,raw:candidate,category};
