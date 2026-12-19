@@ -88,6 +88,7 @@ const KNOWN_FIELDS = `autograph autographed isAutographed autographStatus autogr
 const CANONICAL_FIELDS = new Map(KNOWN_FIELDS.map(name => [fieldKey(name), name]));
 const PROVIDER_FIELD_ALIASES = new Map<string, string>([
   ['comicbookpublicationyear', 'publicationYear'],
+  ['yearmanufactured', 'manufactureYear'],
   ['signedby', 'signatures'],
   ['signers', 'signatures'],
   ['signaturenames', 'signatures'],

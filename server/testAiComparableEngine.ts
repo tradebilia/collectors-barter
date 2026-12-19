@@ -1,6 +1,8 @@
 import { assessSportsCardOfferedProduct } from '../shared/testAiSportsCardOfferedProduct';
+import { assessPokemonOfferedProduct } from '../shared/testAiPokemonOfferedProduct';
 import { parseSportsCardNumberFromTitle } from '../shared/testAiSportsCardTitleEvidence';
 import { canonicalSportsCardGradingCompany } from '../shared/testAiSportsCardMetadata';
+import { canonicalPokemonGradingCompany } from '../shared/testAiPokemonSemanticIdentity';
 import { assessSportsCardGrade, compareComparableGrades } from '../shared/testAiGradeComparison';
 import { candidateVisualFinalDecision, type VisualFinalDecision } from '../shared/testAiVisualDecision';
 import { buildTestAiP0Identity } from '../shared/testAiP0Evidence';
@@ -2188,11 +2190,13 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   // equivalent (for example CGC versus CGC Comics). Prefer structured source
   // evidence when present; a genuinely different company still reaches the
   // existing certification-adjacent conflict path.
-  const saleCompany = categoryKey === 'sports_cards' ? canonicalSportsCardGradingCompany(structuredSaleCompany ?? sportsSaleGrade?.observations.find(observation => observation.subject === 'card')?.grader)?.toLowerCase() ?? null : normalizeCompany(structuredSaleCompany ?? saleCompanyMatch);
+  const saleCompany = categoryKey === 'sports_cards' ? canonicalSportsCardGradingCompany(structuredSaleCompany ?? sportsSaleGrade?.observations.find(observation => observation.subject === 'card')?.grader)?.toLowerCase() ?? null
+    : categoryKey === 'pokemon' ? canonicalPokemonGradingCompany(structuredSaleCompany ?? saleCompanyMatch) || null : normalizeCompany(structuredSaleCompany ?? saleCompanyMatch);
   // This legacy grader check also receives Autographs authentication companies.
   // Use the same aliases as source scoring and display instead of reopening
   // a PSA/DNA-versus-PSA conflict after the Autographs gate has accepted it.
   const companiesEquivalent = videoGameGradersEquivalent(categoryKey, targetCompany, saleCompany)
+    || (categoryKey === 'pokemon' && canonicalPokemonGradingCompany(resolvedTargetCompany) === canonicalPokemonGradingCompany(saleCompany))
     || (categoryKey === 'autographs' && autographAuthenticationCompaniesEquivalent(targetCompany, saleCompany));
   const isPcgsCoin = target.category === 'coins' && targetCompany === 'pcgs';
   const targetPcgsGrade = isPcgsCoin ? normalizePcgsCoinGrade(target.grade) : null;
@@ -2269,7 +2273,11 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   const approvalHardStateConflict = universalIdentityConflicts.some((reason) => /grade differs|grading company differs/.test(reason));
   const signedFormConflicts = identityApproval ? signedComparableFormConflicts(target, sale.saleForm) : [];
   const sportsSaleOffer = categoryKey === 'sports_cards' ? assessSportsCardOfferedProduct({ title, details: { saleForm: sale.saleForm, lotQuantity: sale.lotQuantity, ...sale.normalizedStructuredMetadata }, category: target.category }) : null;
-  const transactionLotConflict = signedTransactionLotConflict(target, sale) || Boolean(sportsSaleOffer?.multiItem || sportsSaleOffer?.conflicted);
+  const pokemonSaleOffer = categoryKey === 'pokemon' ? assessPokemonOfferedProduct({ title,
+    raw: { normalizedStructuredMetadata: sale.normalizedStructuredMetadata, saleForm: sale.saleForm, lotQuantity: sale.lotQuantity },
+    category: target.category, itemType: target.itemType }) : null;
+  const transactionLotConflict = signedTransactionLotConflict(target, sale) || Boolean(sportsSaleOffer?.multiItem || sportsSaleOffer?.conflicted)
+    || Boolean(pokemonSaleOffer?.multiItem || pokemonSaleOffer?.conflicted || pokemonSaleOffer?.restrictedProduct);
   const unsignedMetadataConflict = !identityApproval && (materialNumberConflict || categoryHardConflict || universalHardConflict || originalArtArtistConflict);
   // A signed target/image-bound visual approval is the final identity decision.
   // Do not reopen it with title metadata after visual review. Keep only the

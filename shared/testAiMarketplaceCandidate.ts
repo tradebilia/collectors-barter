@@ -5,6 +5,7 @@ import { attachedStampPairAssessment } from './testAiStampPair';
 import { hasMultipleSportsCardBoxes, hasSeparateSportsCardBoxItems, isSportsCardBoxContentsTarget, sportsCardBoxContentsTitle } from './testAiSportsCardBoxPolicy';
 import { collectOriginalMetadataObservations } from './testAiMetadataValues';
 import { assessSportsCardOfferedProduct } from './testAiSportsCardOfferedProduct';
+import { assessPokemonOfferedProduct } from './testAiPokemonOfferedProduct';
 
 /**
  * Extract an explicit multi-item quantity from marketplace title text.
@@ -14,6 +15,10 @@ export function extractMarketplaceLotQuantity(title: unknown, targetMetadata = '
   const original = withoutMarketplaceLotIdentifiers(title).trim();
   if (parseTargetMetadata(targetMetadata).category === 'sports_cards') {
     const offered = assessSportsCardOfferedProduct({ title: original, category: 'sports_cards' });
+    return offered.transactionQuantity !== null && offered.transactionQuantity > 1 ? offered.transactionQuantity : null;
+  }
+  if (parseTargetMetadata(targetMetadata).category === 'pokemon') {
+    const offered = assessPokemonOfferedProduct({ title: original, category: 'pokemon' });
     return offered.transactionQuantity !== null && offered.transactionQuantity > 1 ? offered.transactionQuantity : null;
   }
   // Only a proved box-product context distinguishes enclosed contents. The
@@ -111,6 +116,16 @@ export function isExplicitMultiItemListing(listing: unknown, targetMetadata = ""
     if(/unopened|sealed_product|box_set/.test(context.itemType)&&offered.form==='card_set')return true;
     if(/\b(?:box|set)\s*(?:and|&)\s*\d+\s*(?:sealed\s+)?(?:packs?|cards?)\b/i.test(title))return true;
     return false;
+  }
+  if (context.category === 'pokemon') {
+    const offered = assessPokemonOfferedProduct({ title, raw: record, category: context.category });
+    // Keep the existing conservative non-comparable boundary for restricted
+    // product forms; these flags do not manufacture a transaction count.
+    if (offered.multiItem || offered.conflicted || offered.restrictedProduct) return true;
+    const setTarget = /^(?:set|card_set|complete_set|master_set)$/.test(context.itemType);
+    if (offered.form === 'card_set') return !setTarget || offered.completeness === 'partial';
+    const boxTarget = /(?:unopened|sealed_product|booster_box|box)/.test(context.itemType);
+    return boxTarget && offered.referenceOnly;
   }
   const disneyIndividualPin = context.category === "disney_pins"
     && /(?:individual_pin|single_pin)/.test(context.itemType);

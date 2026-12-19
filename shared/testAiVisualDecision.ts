@@ -1,8 +1,8 @@
 /** One identity decision. Explanatory observations never override this enum. */
 export type VisualFinalDecision = 'match' | 'no_match' | 'inconclusive';
-// Refresh Sports Cards resolved comparison values and provenance without
-// changing original facts, deciding visual responses or admission authority.
-export const VISUAL_DECISION_CONTRACT_VERSION = 'visual-final-v19-resolved';
+// Refresh Pokémon semantic/offer evidence without changing original facts,
+// deciding visual responses, source suffixes, caps or admission authority.
+export const VISUAL_DECISION_CONTRACT_VERSION = 'visual-final-v20-pokemon';
 export const EBAY_VISUAL_REVIEW_VERSION = `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v7`;
 export const SOLD_COMPS_VISUAL_REVIEW_VERSION = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba8`;
 export const MERCARI_VISUAL_REVIEW_VERSION = `mercari-v5-single-coin-mint-${VISUAL_DECISION_CONTRACT_VERSION}`;

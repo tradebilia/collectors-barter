@@ -1,6 +1,8 @@
 import { assessSportsCardOfferedProduct } from '../shared/testAiSportsCardOfferedProduct';
 import { assessSportsCardAutograph } from '../shared/testAiSportsCardSubjectEvidence';
 import { canonicalSportsCardGradingCompany } from '../shared/testAiSportsCardMetadata';
+import { canonicalPokemonGradingCompany, readPokemonSemanticObservations } from '../shared/testAiPokemonSemanticIdentity';
+import { assessPokemonOfferedProduct } from '../shared/testAiPokemonOfferedProduct';
 import { assessSportsCardGrade, compareComparableGrades } from '../shared/testAiGradeComparison';
 import { determineExplicitGradingState } from '../shared/testAiExplicitGradingState';
 import { readMetadataValue } from '../shared/testAiMetadataValues';
@@ -161,14 +163,21 @@ export function extractIdentityState(input: { actualCategory?: string | null; it
     if (parsed && typeof parsed === 'object') details = parsed;
   } catch { /* malformed details remain unknown */ }
   const sports = normalized(input.actualCategory ?? input.category).replace(/ /g, '_') === 'sports_cards';
+  const pokemon = normalized(input.actualCategory ?? input.category) === 'pokemon';
   const original = { ...input, itemDetails: details };
   const sportsGrade = sports ? assessSportsCardGrade(original) : null;
-  const offer = sports ? assessSportsCardOfferedProduct({ title: input.title, description: input.description, raw: original, category: 'sports_cards', itemType: input.itemType }) : null;
+  const pokemonOffer = pokemon ? assessPokemonOfferedProduct({ title: input.title, description: input.description, raw: original, category: 'pokemon', itemType: input.itemType }) : null;
+  const offer = sports ? assessSportsCardOfferedProduct({ title: input.title, description: input.description, raw: original, category: 'sports_cards', itemType: input.itemType }) : pokemonOffer;
   const sportsGrading = sports ? determineExplicitGradingState(original, { category: 'sports_cards', title: input.title, itemType: (input.itemType ?? readMetadataValue(details, ['itemType'])) || (offer?.form === 'unopened_product' ? 'unopened_product' : undefined), productFormat: readMetadataValue(details, ['productFormat', 'format']) }) : null;
   const sportsAutograph = sports ? assessSportsCardAutograph({ title: input.title, description: input.description, raw: original, category: 'sports_cards', itemType: input.itemType }) : null;
   const text = normalized([input.title, input.grade, input.certificationCompany, input.condition, ...Object.values(details)].join(' '));
-  const grader = sports ? canonicalSportsCardGradingCompany(readMetadataValue(details, ['certificationCompany', 'gradingCompany', 'grader']) || input.certificationCompany || sportsGrade?.observations.find(observation => observation.subject === 'card')?.grader)?.toLowerCase() ?? null : findGrader(text);
-  const grade = sports ? sportsGrade?.comparable ? `${sportsGrade.comparable.numeric}${sportsGrade.comparable.plus ? '+' : ''}${sportsGrade.comparable.qualifiers.length ? ` ${sportsGrade.comparable.qualifiers.join(' ')}` : ''}` : null : input.grade?.trim() || findGrade(text, grader);
+  const pokemonGraders = pokemon ? [...new Set(readPokemonSemanticObservations(original).observations.filter(o => o.field === 'gradingCompany').map(o => canonicalPokemonGradingCompany(o.value)).filter(Boolean))] : [];
+  const pokemonGraderText = pokemon ? text.replace(/\bprofessional sports authenticator\b/g, 'psa') : text;
+  const dnaTitle = pokemon ? String(input.title ?? '').match(/\bpsa[\s/]+dna\b/i) : null;
+  if (dnaTitle && !/\b(?:not|no|without|non)\b[^.!?;]{0,48}$/i.test(String(input.title).slice(Math.max(0, dnaTitle.index! - 48), dnaTitle.index)) && !pokemonGraders.includes('psa dna')) pokemonGraders.push('psa dna');
+  const grader = sports ? canonicalSportsCardGradingCompany(readMetadataValue(details, ['certificationCompany', 'gradingCompany', 'grader']) || input.certificationCompany || sportsGrade?.observations.find(observation => observation.subject === 'card')?.grader)?.toLowerCase() ?? null
+    : pokemon ? pokemonGraders[0] || (/\bpsa[\s/]+dna\b/.test(pokemonGraderText) ? 'psa dna' : findGrader(pokemonGraderText)) : findGrader(text);
+  const grade = sports ? sportsGrade?.comparable ? `${sportsGrade.comparable.numeric}${sportsGrade.comparable.plus ? '+' : ''}${sportsGrade.comparable.qualifiers.length ? ` ${sportsGrade.comparable.qualifiers.join(' ')}` : ''}` : null : input.grade?.trim() || findGrade(pokemonGraderText, grader);
   const gradedSignal = Boolean(grader || input.grade || /\b(?:graded|slab|certified|encapsulated)\b/i.test(text));
   const rawSignal = /\b(?:raw|ungraded|ungraded copy|no grade|未评级)\b/i.test(text);
   // The inventory category is already the user's declaration of an autograph.
@@ -192,8 +201,8 @@ export function extractIdentityState(input: { actualCategory?: string | null; it
   const lotDetails = Object.entries(details).map(([key, value]) => titleAliases.has(key.toLowerCase().replace(/[^a-z0-9]/g, ''))
     ? withoutMarketplaceLotIdentifiers(value) : value);
   const lotText = normalized([withoutMarketplaceLotIdentifiers(input.title), input.grade, input.certificationCompany, input.condition, ...lotDetails].join(' '));
-  const lot = offer ? offer.multiItem || offer.conflicted : /\b(?:lot|bundle|collection)\b|\b(?:near\s+)?complete\s+(?:set|collection)\b|\b\d+\s*(?:cards|comics|pins|games|records)\b/i.test(lotText);
-  const negativeSignals = NEGATIVE_PATTERNS.filter(([pattern, label]) => label === 'lot/bundle' && offer ? offer.multiItem || offer.conflicted : pattern.test(label === 'lot/bundle' ? lotText : text)).map(([, label]) => label);
+  const lot = offer ? offer.multiItem || offer.conflicted || Boolean(pokemonOffer?.restrictedProduct) : /\b(?:lot|bundle|collection)\b|\b(?:near\s+)?complete\s+(?:set|collection)\b|\b\d+\s*(?:cards|comics|pins|games|records)\b/i.test(lotText);
+  const negativeSignals = NEGATIVE_PATTERNS.filter(([pattern, label]) => label === 'lot/bundle' && offer ? lot : pattern.test(label === 'lot/bundle' ? lotText : text)).map(([, label]) => label);
   return {
     state: sportsGrading ? sportsGrading.state === 'graded' || sportsGrading.state === 'raw' ? sportsGrading.state : 'unknown' : gradedSignal && !rawSignal ? 'graded' : rawSignal && !gradedSignal ? 'raw' : 'unknown',
     grade: grade ? grade.replace(/\s+/g, '').toUpperCase() : null,
@@ -202,7 +211,7 @@ export function extractIdentityState(input: { actualCategory?: string | null; it
     autograph,
     signatureNames,
     lot,
-    negativeSignals: [...negativeSignals, ...(sportsGrade?.state === 'conflicted' ? ['conflicting physical card grades'] : []), ...(sportsGrading?.state === 'conflicted' ? ['conflicting raw/graded declarations'] : []), ...(sportsAutograph?.state === 'conflicted' ? ['conflicting autograph declarations'] : [])],
+    negativeSignals: [...negativeSignals, ...(pokemonGraders.length > 1 ? ['conflicting Pokémon grading companies'] : []), ...(sportsGrade?.state === 'conflicted' ? ['conflicting physical card grades'] : []), ...(sportsGrading?.state === 'conflicted' ? ['conflicting raw/graded declarations'] : []), ...(sportsAutograph?.state === 'conflicted' ? ['conflicting autograph declarations'] : [])],
     ...(offer ? { offeredForm: offer.form, transactionQuantity: offer.transactionQuantity } : {}),
   };
 }
@@ -211,7 +220,8 @@ export function identityStateConflicts(target: IdentityStateSnapshot, sale: Iden
   const conflicts: string[] = [];
   if (target.state !== 'unknown' && sale.state !== 'unknown' && target.state !== sale.state) conflicts.push(`raw/graded state differs (${sale.state} vs ${target.state})`);
   const sports = normalized(category).replace(/ /g, '_') === 'sports_cards';
-  const companiesAgree = sports ? canonicalSportsCardGradingCompany(target.grader) === canonicalSportsCardGradingCompany(sale.grader) : videoGameGradersEquivalent(category, target.grader, sale.grader);
+  const companiesAgree = sports ? canonicalSportsCardGradingCompany(target.grader) === canonicalSportsCardGradingCompany(sale.grader)
+    : normalized(category) === 'pokemon' ? canonicalPokemonGradingCompany(target.grader) === canonicalPokemonGradingCompany(sale.grader) : videoGameGradersEquivalent(category, target.grader, sale.grader);
   if (target.grader && sale.grader && !companiesAgree) conflicts.push(`grading company differs (${sale.grader.toUpperCase()} vs ${target.grader.toUpperCase()})`);
   const targetNumericGrade = normalizeNumericGrade(target.grade);
   const saleNumericGrade = normalizeNumericGrade(sale.grade);

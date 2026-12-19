@@ -1,0 +1,130 @@
+import { describe, expect, it, vi } from 'vitest';
+vi.mock('./_core/llm', () => ({ invokeLLM: () => { throw new Error('Offline Pokémon scoring forbids model calls'); } }));
+import { buildVisualTargetMetadata, pokemonVisualScore, buildMetadataFieldComparisons, withMetadataFieldComparisons, buildDeclaredIdentityReviews, isMultiItemLot, multiItemLotReason } from './testAiVisualSourceFilter';
+import { findMaterialMetadataConflicts } from '../shared/testAiMetadataConflict';
+import { extractCandidateStructuredMetadata } from '../shared/testAiMetadataValues';
+import { extractIdentityState, identityStateConflicts } from './testAiIdentityState';
+import { candidateFinalDecision } from '../client/src/components/test-ai/candidateFinalDecision';
+
+const single = (details: Record<string, unknown> = {}) => buildVisualTargetMetadata({ title: '2022 Charizard', category: 'pokemon', itemType: 'single_card', grade: '10.00', certificationCompany: 'PSA', fullItemDetails: { cardName: 'Charizard', cardNumber: '154', setName: 'Brilliant Stars', mechanic: 'V', finishVariant: 'Full Art', language: 'English', year: '2022', isGraded: 'yes', ...details } });
+const box = () => buildVisualTargetMetadata({ title: 'Pokémon TCG Base Set 1st Edition Booster Box 36 Packs English 1999 WOTC', category: 'pokemon', itemType: 'unopened_product', fullItemDetails: { productName: 'Pokemon', productType: 'Booster Box', setName: 'Base Set', releaseYear: '1999', year: '1999', factorySealed: 'yes', quantity: '1' } });
+const points = (candidate: Record<string, unknown>, target: string, field: string) => pokemonVisualScore(candidate, target).awards.filter(a => a.field === field).reduce((sum, a) => sum + a.awardedPoints, 0);
+
+describe('approved Pokémon audit native scoring and diagnostics', () => {
+  it('maps Year Manufactured with immutable original aspect evidence', () => {
+    const candidate = { title: 'Pokémon Booster Box', localizedAspects: [{ name: 'Year Manufactured', value: '1999' }] };
+    const before = JSON.stringify(candidate);
+    expect(extractCandidateStructuredMetadata(candidate).manufactureYear).toBe('1999');
+    expect(points(candidate, box(), 'year')).toBe(10);
+    expect(JSON.stringify(candidate)).toBe(before);
+  });
+  it('uses Unicode franchise, supported year and target-title language without lowering the 60 floor', () => {
+    const candidate = { title: 'Wizards of the Coast Pokémon TCG Base Set 1st Edition English Booster Box', localizedAspects: [{ name: 'Year Manufactured', value: '1999' }, { name: 'Language', value: 'English' }, { name: 'Number of Boxes', value: '1' }], condition: 'New/Factory Sealed' };
+    const score = pokemonVisualScore(candidate, box());
+    expect(points(candidate, box(), 'productName')).toBe(15);
+    expect(points(candidate, box(), 'year')).toBe(10);
+    expect(points(candidate, box(), 'language')).toBeGreaterThan(0);
+    expect(score.score).toBeGreaterThanOrEqual(60);
+    expect(isMultiItemLot(candidate, box())).toBe(false);
+  });
+  it('does not erase an opposing original manufacture-year alias', () => {
+    const candidate = { title: '1999 Pokémon Booster Box', year: '1999', localizedAspects: [{ name: 'Year Manufactured', value: '2000' }] };
+    expect(points(candidate, box(), 'year')).toBe(0);
+    expect(findMaterialMetadataConflicts(box(), candidate).some(c => /year/i.test(c.field))).toBe(true);
+  });
+  it('keeps target-title language opposed by an independent original target language', () => {
+    const target = buildVisualTargetMetadata({ title: 'English Pokémon Booster Box', category: 'pokemon', itemType: 'unopened_product', fullItemDetails: { language: 'Japanese' } });
+    expect(points({ title: 'English Pokémon Booster Box', language: 'English' }, target, 'language')).toBe(0);
+  });
+  it('does not turn Base Set membership or a PSA grade into multi-item quantity', () => {
+    const candidate = { title: 'PSA 10 2022 Charizard V Brilliant Stars #154 Pokemon Base Set reference' };
+    expect(isMultiItemLot(candidate, single())).toBe(false);
+    expect(multiItemLotReason(candidate, single())).toBeNull();
+  });
+  it('keeps actual two-card and two-box offers restricted', () => {
+    expect(isMultiItemLot({ title: 'Lot of 2 Charizard V #154 PSA 10 cards' }, single())).toBe(true);
+    expect(isMultiItemLot({ title: 'Pokemon Base Set Booster Box 36 packs', itemCount: 2 }, box())).toBe(true);
+  });
+  it('does not compare the name suffix V or artwork Full Art to a competing species or foil finish', () => {
+    const candidate = { title: '2022 Pokemon Brilliant Stars Charizard V #154/172 PSA 10 English', cardName: 'FULL ART/CHARIZARD V', finish: 'Holo' };
+    expect(findMaterialMetadataConflicts(single(), candidate).filter(c => /cardName|finish/.test(c.field))).toEqual([]);
+    expect(points(candidate, single(), 'cardName')).toBeGreaterThan(0);
+    const row = buildMetadataFieldComparisons(single(), candidate).find(r => r.fieldKey === 'cardName');
+    expect(row?.status).not.toBe('different');
+  });
+  it('preserves VMAX, opposing species, reverse holo, grade and grader controls', () => {
+    for (const candidate of [
+      { title: '2022 Charizard VMAX #154 PSA 10', cardName: 'Charizard VMAX' },
+      { title: '2022 Blastoise V #154 PSA 10', cardName: 'Blastoise V' },
+      { title: '2022 Charizard V #154 PSA 9', grade: '9' },
+      { title: '2022 Charizard V #154 BGS 10', gradingCompany: 'BGS' },
+    ]) expect(findMaterialMetadataConflicts(single(), candidate).length).toBeGreaterThan(0);
+    expect(findMaterialMetadataConflicts(single({ finishVariant: 'Holo' }), { title: 'Charizard', finish: 'Reverse Holo' }).some(c => /finish/i.test(c.field))).toBe(true);
+  });
+  it('uses the Character aspect value, not its carrier label, as native name evidence', () => {
+    const candidate = { title: '2022 Pokemon Charizard V #154 Brilliant Stars PSA 10 English', localizedAspects: [{ name: 'Character', value: 'FULL ART/CHARIZARD V' }] };
+    const before = JSON.stringify(candidate);
+    expect(points(candidate, single(), 'cardName')).toBe(20);
+    expect(findMaterialMetadataConflicts(single(), candidate).filter(c => /cardName/.test(c.field))).toEqual([]);
+    const row = buildMetadataFieldComparisons(single(), candidate).find(r => r.fieldKey === 'cardName');
+    expect(row?.status).not.toBe('different');
+    expect(JSON.stringify(candidate)).toBe(before);
+    expect(points({ ...candidate, cardName: 'Blastoise V' }, single(), 'cardName')).toBe(0);
+    expect(findMaterialMetadataConflicts(single(), { ...candidate, cardName: 'Blastoise V' }).length).toBeGreaterThan(0);
+  });
+  it('awards the existing grader points once for the expanded PSA name and retains PSA/DNA opposition', () => {
+    const candidate = { title: '2022 Charizard V #154 English PSA 10', gradingCompany: 'Professional Sports Authenticator', certificationCompany: 'PSA', grade: '10' };
+    expect(points(candidate, single(), 'gradingCompany')).toBe(5);
+    expect(findMaterialMetadataConflicts(single(), candidate).filter(c => /Company|grader/.test(c.field))).toEqual([]);
+    expect(findMaterialMetadataConflicts(single(), { ...candidate, gradingCompany: 'PSA/DNA' }).length).toBeGreaterThan(0);
+  });
+  it('retains canonical PSA and distinct PSA/DNA in final identity extraction', () => {
+    const target = extractIdentityState({ category: 'pokemon', title: 'Charizard', certificationCompany: 'PSA', grade: '10' });
+    const candidate = extractIdentityState({ actualCategory: 'pokemon', title: 'Charizard Professional Sports Authenticator 10', itemDetails: JSON.stringify({ gradingCompany: 'Professional Sports Authenticator' }) });
+    expect(candidate.grader).toBe('psa');
+    expect(candidate.grade).toBe('10');
+    expect(identityStateConflicts(target, candidate, false, 'pokemon')).toEqual([]);
+    const dna = extractIdentityState({ actualCategory: 'pokemon', title: 'Charizard PSA/DNA 10', certificationCompany: 'PSA/DNA' });
+    expect(dna.grader).not.toBe('psa');
+    expect(identityStateConflicts(target, dna, false, 'pokemon').join(' ')).toMatch(/grading company differs/);
+    expect(extractIdentityState({ actualCategory: 'pokemon', title: 'Charizard PSA 10', itemDetails: JSON.stringify({ gradingCompany: 'BGS', grader: 'PSA' }) }).negativeSignals).toContain('conflicting Pokémon grading companies');
+  });
+  it.each(['PSA/DNA', 'PSA DNA'])('does not collapse title-only %s into physical PSA at native or final gates', company => {
+    const candidate = { title: `2022 Pokemon Brilliant Stars Charizard V #154/172 ${company} 10 English`, cardName: 'Charizard V', cardNumber: '154', setName: 'Brilliant Stars', mechanic: 'V', finish: 'Full Art', language: 'English', grade: '10', isGraded: 'yes' };
+    expect(findMaterialMetadataConflicts(single(), candidate).some(c => c.field === 'gradingCompany')).toBe(true);
+    expect(buildDeclaredIdentityReviews([candidate], single()).length).toBeGreaterThan(0);
+    expect(points(candidate, single(), 'gradingCompany')).toBe(0);
+    const target = extractIdentityState({ category: 'pokemon', title: 'Charizard PSA 10', certificationCompany: 'PSA', grade: '10' });
+    const state = extractIdentityState({ actualCategory: 'pokemon', title: candidate.title });
+    expect(state.grader).toBe('psa dna');
+    expect(identityStateConflicts(target, state, false, 'pokemon').join(' ')).toMatch(/grading company differs/);
+  });
+  it.each(['pulled from booster box', 'from my collection'])('does not infer an offered product from %s provenance', provenance => {
+    const candidate = { title: `2022 Pokemon Brilliant Stars Charizard V #154 PSA 10 English ${provenance}`, cardName: 'Charizard V', cardNumber: '154', setName: 'Brilliant Stars', mechanic: 'V', finish: 'Full Art', language: 'English', grade: '10', gradingCompany: 'PSA' };
+    expect(isMultiItemLot(candidate, single())).toBe(false);
+    expect(buildDeclaredIdentityReviews([candidate], single())).toEqual([]);
+    expect(buildDeclaredIdentityReviews([{ ...candidate, title: candidate.title + ' plus one booster box', lotQuantity: 2 }], single()).length).toBeGreaterThan(0);
+  });
+  it('does not award mechanic points for independently supplied Pokémon class', () => {
+    const candidate = { title: '2022 Pokemon Charizard V #154 PSA 10', cardName: 'FA/CHARIZARD V', cardType: 'Pokémon' };
+    expect(findMaterialMetadataConflicts(single(), candidate)).toEqual([]);
+    expect(buildDeclaredIdentityReviews([candidate], single())).toEqual([]);
+    expect(points(candidate, single(), 'cardName')).toBe(20);
+    expect(points(candidate, single(), 'cardType')).toBe(0);
+  });
+  it('does not let an extra original Certification Company row recreate a false rendered grader hold', () => {
+    const row = withMetadataFieldComparisons(single(), { title: '2022 Charizard V #154 PSA 10 English', sourceId: 'ebay_active', grade: '10', gradingCompany: 'Professional Sports Authenticator', visualReviewStatus: 'not_reviewed', visualRequirement: 'required', valuationEligible: false });
+    expect(row.metadataFieldComparisons?.filter(f => /gradingCompany|certificationCompany/.test(f.fieldKey ?? '')).every(f => f.status === 'match')).toBe(true);
+    expect(candidateFinalDecision(row).code).not.toBe('ACTIVE_GRADING_CONFLICT');
+    expect(candidateFinalDecision(row).label).not.toMatch(/^MATCH CONFIRMED/);
+    const different = withMetadataFieldComparisons(single(), { ...row, gradingCompany: 'PSA/DNA' });
+    expect(different.metadataFieldComparisons?.some(f => /gradingCompany|certificationCompany/.test(f.fieldKey ?? '') && f.status === 'different')).toBe(true);
+  });
+  it('does not reintroduce enclosed box contents as a final transaction lot', () => {
+    const state = extractIdentityState({ actualCategory: 'pokemon', itemType: 'unopened_product', title: '1999 Pokemon Base Set Booster Box 36 packs 360 cards', itemDetails: JSON.stringify({ numberOfBoxes: 1, numberOfPacks: 36 }) });
+    expect(state.lot).toBe(false);
+    expect(state.transactionQuantity).toBe(1);
+    expect(state.negativeSignals).not.toContain('lot/bundle');
+    expect(extractIdentityState({ actualCategory: 'pokemon', itemType: 'unopened_product', title: '1999 Pokemon Base Set Booster Box 36 packs', itemDetails: JSON.stringify({ numberOfBoxes: 2 }) }).lot).toBe(true);
+  });
+});

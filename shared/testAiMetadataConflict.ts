@@ -20,6 +20,8 @@ import { canonicalSportsCardGradingCompany, canonicalSportsCardSport, sportsCard
 import { assessSportsCardAutograph, assessSportsCardSeal } from './testAiSportsCardSubjectEvidence';
 import { assessSportsCardNumber, sportsCardSeasonSpans } from './testAiSportsCardTitleEvidence';
 import { assessSportsCardOfferedProduct } from './testAiSportsCardOfferedProduct';
+import { pokemonSemanticFieldSupported, pokemonSemanticMetadataConflicts } from './testAiPokemonSemanticIdentity';
+import { pokemonOriginalNumberGradeConflicts } from './testAiPokemonOriginalEvidence';
 export type MetadataConflict = {
   field: string;
   targetValue: string;
@@ -824,6 +826,26 @@ export function findMaterialMetadataConflicts(
     ])];
     conflicts.push(...pokemonNumberConflicts(targetNumbers, candidateNumbers,
       targetTitleNumbers.ambiguous || candidateTitleNumbers.ambiguous));
+    // Compare each original observation before projection priority or array
+    // joining can hide aliases or turn equivalent duplicates into a conflict.
+    // The helper checks independent dimensions as well as same-field values;
+    // independent is not identity agreement, scoring or visual authority.
+    const directFields = Object.fromEntries([...new Set([
+      ...Object.values(FIELD_ALIASES).flat(), ...CATEGORY_FIELDS.pokemon,
+      'pokemonName', 'character', 'cardSet', 'manufactureYear', 'Year Manufactured', 'condition',
+    ])].flatMap(field => {
+      const value = meaningfulMetadataText(metadataValue(targetMetadata, field));
+      return value ? [[field, value]] : [];
+    }));
+    conflicts.push(...pokemonOriginalNumberGradeConflicts({
+      ...directFields, fullItemDetails: targetDetails(targetMetadata),
+    }, candidate, String(target.title ?? ''), originalCandidateTitle).conflicts);
+    conflicts.push(...pokemonSemanticMetadataConflicts({
+      ...directFields, fullItemDetails: targetDetails(targetMetadata),
+      title: String(target.title ?? ''), category, itemType: target.itemType,
+    }, candidate, originalCandidateTitle).filter(conflict => conflict.field !== 'condition'
+      || !(options.ignoreSubjectiveConditionDifferences || targetIsGraded)
+      || /\b(?:damaged|damage|opened|unsealed|resealed|broken seal|damaged seal)\b/i.test(`${conflict.targetValue} ${conflict.candidateValue}`)));
   }
   if (category === 'vintage_toys') {
     conflicts.push(...toyNumericConflicts(targetMetadata, target, candidate, candidateRecord, candidateTitle));
@@ -857,6 +879,12 @@ export function findMaterialMetadataConflicts(
     // Pokémon collector identities are compared above, not punctuation-stripped
     // exact fields or a first-digit title regex. Other categories keep that path.
     if (category === 'pokemon' && isPokemonNumberField(field)) continue;
+    // Grade aliases were compared as physical scalar originals above, not a
+    // first-channel projection (which can hide opposing named siblings).
+    if (category === 'pokemon' && STRUCTURED_GRADE_ALIASES.some(alias => compact(alias) === compact(field))) continue;
+    // Every supported original was assessed above, including opposing siblings
+    // and title dimensions. Do not reintroduce joined/first-value string vetoes.
+    if (category === 'pokemon' && pokemonSemanticFieldSupported(field)) continue;
     if (category === 'vintage_toys' && isToyNumericField(field)) continue;
     const targetValue = firstValue(target, field);
     if (!targetValue || /^(unknown|n ?a|none|raw|ungraded)$/i.test(targetValue)) continue;

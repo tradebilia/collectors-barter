@@ -362,6 +362,9 @@ function hardExclusionReason(row: CandidateDisplayRow): string {
   ].find((reason: unknown) => typeof reason === 'string' && reason.trim()
     && !/^(?:outer_metadata_hold|outer identity filter|excluded before visual review)/i.test(reason.trim()));
   if (typeof raw !== 'string') return evidenceReasons(row) || row.visualReviewRationale || '';
+  // This is an inventory-data review hold, not proof of an opposing candidate
+  // rarity. Keep the original owner's value and the explicit review diagnosis.
+  if (/target[- ]data review required/i.test(raw)) return raw.trim();
   const conflict = raw.match(/Metadata conflict:\s*([^()]+?)\s*\((?:target\s+)?([^=]+)=([^;]+);\s*candidate=([^)]*)\)/i);
   if (conflict) {
     const fieldKey = conflict[2].trim();
