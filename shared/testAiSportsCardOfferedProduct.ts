@@ -56,6 +56,9 @@ const CARD_RANGE = /#?\s*\d{1,4}(?:\s*-?\s*[a-z])?\s*[-–—]\s*\d{1,4}(?:\s*-?
 const CARD_MARKER = /#\s*\d{1,5}[a-z]?(?:[-.]\d+[a-z]?)?\b/gi;
 const WORD_NUMBERS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 const UNIT = '(?:cards?|packs?|boxes|box|cases?|sets?|items?)';
+// Prefer complete comma groups, and never recover a suffix from a malformed
+// number. Structured quantities deliberately retain the stricter integer parser.
+const PROSE_NUMBER = '(?:\\d{1,3}(?:,\\d{3})+|\\d+)';
 
 function physicalForm(value: unknown): Exclude<SportsCardOfferedForm, 'unknown'> | null {
   const text = meaningfulMetadataText(value).toLowerCase().replace(/[_/-]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -73,12 +76,40 @@ function integer(value: unknown): number | null {
   return Number.isSafeInteger(number) && number > 0 && number <= 1000000 ? number : null;
 }
 
+function proseQuantity(text: string, start: number, token: string, labelled = false, matchedEnd = start + token.length): number | null {
+  const before = text.slice(Math.max(0, start - 24), start);
+  // The caller already matched the permitted modifiers and unit. Validate the
+  // edge of that full span, not a partial suffix such as "signed cards".
+  const after = text.slice(matchedEnd, matchedEnd + 24);
+  const hyphen = /-\s*$/.exec(before);
+  const hyphenPrefix = hyphen ? before.slice(0, hyphen.index) : '';
+  const proseSeparator = hyphen && (/[a-z]$/i.test(hyphenPrefix)
+    || /\s$/.test(before) && (/[a-z]\s+$/i.test(hyphenPrefix)
+      || /\b(?:PSA|BGS|BVG|SGC|CGC|CSG)\s+(?:(?:NM|MT|MINT|GEM|EX|VG)[ -]+){0,3}\d+(?:\.\d+)?\s+$/i.test(hyphenPrefix)))
+    && !/\b(?:qty\.?|quantity|of)\s*[:=]?\s*$/i.test(hyphenPrefix);
+  // A decimal, fraction, range, negative or broken comma group is not a
+  // positive integer witness. Check both edges, including explicit Qty forms.
+  if ((!labelled && /\w$/.test(before)) || /\/$/.test(before)
+    || (/\.$/.test(before) && !/[a-z]\.$/i.test(before))
+    || (/,$/.test(before) && !/[a-z],$/i.test(before))
+    || /\u2212\s*$/.test(before) || hyphen && !proseSeparator
+    || /\d\s*[/\u2013\u2014]\s*$/.test(before)
+    || /^(?:\w|[.,]\d|\s*[/\u2013\u2014-]\s*\d)/.test(after)) return null;
+  return WORD_NUMBERS[token.toLowerCase()] ?? integer(token.replace(/,/g, ''));
+}
+
 function clausePrefix(text: string, start: number): string {
   return text.slice(Math.max(0, start - 120), start).split(/[.;!?\n]|\bbut\b/i).at(-1) ?? '';
 }
-function referenced(text: string, start: number, end: number): boolean {
-  const prefix = clausePrefix(text, start);
-  const suffix = text.slice(end, end + 100);
+function referenced(text: string, start: number, end: number, countedUnit = false): boolean {
+  let prefix = clausePrefix(text, start);
+  let suffix = text.slice(end, end + 100);
+  if (countedUnit) {
+    // Remove only the affirmative lot's intervening auction location. Keep
+    // earlier negative/reference words and every suffix restriction intact.
+    prefix = prefix.replace(/(\b(?:this|the|our)\s+(?:lot|bundle|listing)\s+)(?:in|at|from)\s+(?:our|the|this)\s+(?:[\w'-]+\s+){0,10}auction\s+(?:includes?|contains?|offers?|comprises?|consists\s+of)\s*$/i, '$1');
+    suffix = suffix.replace(/^\s+(?:in|for)\s+(?:this|the|our)\s+(?:lot|bundle|listing)\b/i, '');
+  }
   return /\b(?:from|inside|in|out of|extracted from|pictured|reference|example|no|not|without|empty)\s+(?:[\w#/-]+\s+){0,7}$/i.test(prefix)
     || /^[\s,;:()\u2010-\u2015-]*(?:(?:packaging|wrapper|container)\s+)?only\b|^[\s,;:()\u2010-\u2015-]*(?:(?:is|are)\s+)?(?:not\s+(?:included|offered|for sale)|for\s+(?:reference|display|illustration))/i.test(suffix);
 }
@@ -100,6 +131,32 @@ function inventoryProvenance(text: string, start: number): boolean {
   const prefix = sentencePrefix(text, start);
   return /\b(?:i|we)\s+(?:have|stock|carry)\s+(?:a\s+)?(?:few|several|many|more)\s+of\s+these\b[^;!?\n]*$/i.test(prefix)
     && !/\b(?:offered|offering|includes?|listing|lot|bundle|together)\b/i.test(prefix);
+}
+function lotOwnsCount(text: string, start: number, end: number): boolean {
+  const prefix = sentencePrefix(text, start).slice(-240);
+  const suffix = text.slice(end, end + 80);
+  // An auction location between the offered lot and its verb does not change
+  // that verb's subject. Deliberately require the local affirmative ownership.
+  return /\b(?:this|the|our)\s+(?:lot|bundle|listing)\s+(?:(?:in|at|from)\s+(?:our|the|this)\s+(?:[\w'-]+\s+){0,10}auction\s+)?(?:includes?|contains?|offers?|comprises?|consists\s+of)\s*$/i.test(prefix)
+    || /^\s+(?:in|for)\s+(?:this|the|our)\s+(?:lot|bundle|listing)\b/i.test(suffix);
+}
+function auctionInventoryProvenance(text: string, start: number, end: number): boolean {
+  const prefix = sentencePrefix(text, start).slice(-240);
+  const suffix = text.slice(end, end + 200);
+  if (lotOwnsCount(text, start, end)) return false;
+  // Bind just this count to the auction's inventory subject. A different count
+  // offered by "this lot" in the very same sentence remains independent. Bare
+  // "auction includes/offers" can mean a single marketplace listing, so require
+  // an explicit event, anniversary event or source-membership anchor instead.
+  if (/\bauction[- ]wide\s+(?:inventory|items|offerings)\s*[:=-]?\s*(?:(?:more|less)\s+than\s+|over\s+|about\s+)?$/i.test(prefix)) return true;
+  const eventSubject = /\b(?:our|the|this)\s+((?:[\w'-]+\s+){0,10}auction(?:\s+event)?)\s+(?:features?|contains?|includes?|offers?|presents?|has|comprises?|consists\s+of|of|with)\s+(?:(?:more|less)\s+than\s+|over\s+|about\s+)?$/i.exec(prefix);
+  if (eventSubject && /\bauction\s+event\b|\banniversary\s+auction\b/i.test(eventSubject[1])) return true;
+  if (/\b(?:from|in|at)\s+(?:our|the|this)\s+(?:[\w'-]+\s+){0,10}auction\s+(?:of|with)\s+(?:(?:more|less)\s+than\s+|over\s+|about\s+)?$/i.test(prefix)) return true;
+  if (!/\bone\s+of\s+(?:the\s+)?(?:(?:more|less)\s+than\s+|over\s+|about\s+)?$/i.test(prefix)) return false;
+  const destination = /^\s+(?:(?:featured|offered|included)\s+)?(?:in|at|from)\s+([^;.!?\n]{0,160}?)\bauction\b/i.exec(suffix);
+  // "One of N items in this lot at our auction" still describes N offered
+  // units, not the auction's stock. Do not borrow its later auction reference.
+  return !!destination && !/\b(?:lot|bundle|listing|set|box|case|pack)\b/i.test(destination[1]);
 }
 function setContentsRelation(text: string, start: number, end: number): boolean {
   const prefix = sentencePrefix(text, start), suffix = text.slice(end, end + 120);
@@ -136,6 +193,7 @@ export function assessSportsCardOfferedProduct(input: SportsCardOfferedProductIn
   let complete = false, partial = false, explicitMulti = false;
   let quantityTitle = typeof input.title === 'string' ? input.title : '';
   const add = (witness: SportsCardOfferWitness) => {
+    if (witness.role === 'transaction_quantity' && integer(witness.quantity) == null) return;
     if (witnesses.length >= 1024) { truncated = true; return; }
     witnesses.push(witness);
     if (witness.form) forms.add(witness.form);
@@ -354,23 +412,32 @@ export function assessSportsCardOfferedProduct(input: SportsCardOfferedProductIn
       }
     }
     const masked = (start: number, end: number) => masks.some(([left, right]) => left < end && right > start);
-    const counts = new RegExp(`(?:\\b|\\()(\\d{1,5}|one|two|three|four|five|six|seven|eight|nine|ten)\\)?[\\s-]*(?:x\\s*)?(?:(?:sealed|unopened|wax|hobby|retail|complete|factory|signed|autographed|loose|sports|trading|baseball|basketball|hockey|football)\\s+)*(${UNIT})\\b`, 'gi');
+    const counts = new RegExp(`(?:\\b|\\()(${PROSE_NUMBER}|one|two|three|four|five|six|seven|eight|nine|ten)\\)?[\\s-]*(?:x\\s*)?(?:(?:sealed|unopened|wax|hobby|retail|complete|factory|signed|autographed|loose|sports|trading|baseball|basketball|hockey|football)\\s+)*(${UNIT})\\b`, 'gi');
     for (const match of text.matchAll(counts)) {
       const start = match.index ?? 0, end = start + match[0].length;
-      if (selecting || masked(start, end) || referenced(text, start, end) || channel === 'description' && incidentalDescription(text, start)) continue;
-      const quantity = WORD_NUMBERS[match[1].toLowerCase()] ?? Number(match[1]);
-      if (quantity >= 1700 && quantity <= 2099 && match[1].length === 4) continue;
+      const quantity = proseQuantity(text, start + match[0].indexOf(match[1]), match[1], false, end);
+      if (quantity == null) continue;
       const unit = match[2].toLowerCase();
+      if (channel === 'description' && auctionInventoryProvenance(text, start, end)) {
+        mark(match, 'provenance', { quantity, unit }); continue;
+      }
+      if (selecting || masked(start, end) || referenced(text, start, end, true)
+        || (channel === 'description' && incidentalDescription(text, start))) continue;
+      if (quantity >= 1700 && quantity <= 2099 && match[1].length === 4) continue;
       const before = clausePrefix(text, start);
       const additive = /(?:\bplus\b|\+|\b(?:bonus|additional|extra|loose)\b)\s*$/i.test(before) || /\bloose\b/i.test(match[0]);
       const contents = !additive && ((offeredSet || originalSet) && /^cards?$/.test(unit) || (offeredUnopened || originalUnopened) && /^(?:cards?|packs?)$/.test(unit));
       mark(match, contents ? 'contents' : 'transaction_quantity', { quantity, unit });
     }
-    for (const match of text.matchAll(/\b(?:qty\.?|quantity|lot\s+of|bundle\s+of|collection\s+of|x)\s*[:=]?\s*(\d+)\b|\b(\d+)\s*x\s*(?:box|pack|case|set|card)\b/gi)) {
+    const explicitCounts = new RegExp(`\\b(?:qty\\.?|quantity|lot\\s+of|bundle\\s+of|collection\\s+of|x)\\s*[:=]?\\s*(${PROSE_NUMBER})\\b|\\b(${PROSE_NUMBER})\\s*x\\s*(?:box|pack|case|set|card)\\b`, 'gi');
+    for (const match of text.matchAll(explicitCounts)) {
       const start = match.index ?? 0, end = start + match[0].length;
+      const token = match[1] ?? match[2];
+      const quantity = proseQuantity(text, start + match[0].indexOf(token), token, match[1] != null, end);
+      if (quantity == null) continue;
       if (!selecting && !masked(start, end) && !referenced(text, start, end) && !(channel === 'description' && incidentalDescription(text, start))) {
         const contents = offeredSet && /^collection\s+of/i.test(match[0]) && setContentsRelation(text, start, end) && /^\s*(?:(?:standard-sized|trading)\s+)*cards?\b/i.test(text.slice(end));
-        mark(match, contents ? 'contents' : 'transaction_quantity', { quantity: Number(match[1] ?? match[2]), unit: contents ? 'card' : 'offered_unit' });
+        mark(match, contents ? 'contents' : 'transaction_quantity', { quantity, unit: contents ? 'card' : 'offered_unit' });
       }
     }
     if (channel === 'title' && path === 'title') {

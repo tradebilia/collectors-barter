@@ -5530,6 +5530,10 @@ export const testAIRouter = router({
         saleStatus: z.string().max(80).nullish(), priceBasis: z.string().max(80).nullish(),
         evidenceDisposition: z.string().max(80).nullish(), visualReviewStatus: z.string().max(80).nullish(),
         recency: z.string().max(80).nullish(), visualRequirement: z.string().max(80).nullish(),
+        // Retained held rows can contain invalid source quantities (for example
+        // zero). Carry bounded scalar diagnostics losslessly, not as lot facts;
+        // the unchanged signed verifier/normalizer owns usable quantities.
+        lotQuantity: z.union([z.number(), z.string().max(80)]).nullish(),
       })).max(120),
       evidenceSummary: testAiEvidenceSummarySchema.optional(),
     }).strict())
