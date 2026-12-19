@@ -280,13 +280,16 @@ describe('403 reader gallery through real visual filter and immutable ranking po
     expect(checked.html).not.toContain('CURRENT MARKET CONTEXT'); expect(checked.html).not.toContain('USED IN VALUATION');
   });
 
-  it('an untouched missing-image row with omitted required flag keeps its existing context behavior', async () => {
+  it('an untouched Sports Card missing-image row stays held even when its required flag is omitted', async () => {
     readerUnavailable = true;
     const checked = await route(ACTIVE);
     expect(checked.row.visualRequirement).toBe('not_required_pre_visual');
-    expect(currentMarketContextAdmission(checked.row)).toEqual({ eligible: true, basis: 'high_score_visual_uncertainty' });
+    expect(currentMarketContextAdmission(checked.row)).toEqual({ eligible: false, basis: 'held' });
     expect(offline.model).not.toHaveBeenCalled(); expect(checked.profile.primaryValue).toBeNull();
-    expect(checked.html).toContain('CURRENT MARKET CONTEXT');
+    expect(checked.row.visualExecution).toMatchObject({ state: 'not_dispatched', hardExclusion: false, attempts: [] });
+    expect(checked.html).toContain('NOT USED');
+    expect(checked.html).not.toContain('data-final-decision-code="ACTIVE_MARKET_CONTEXT');
+    expect(checked.html).not.toContain('CURRENT MARKET CONTEXT — HIGH METADATA SCORE');
   });
 
   it.each([
@@ -295,7 +298,7 @@ describe('403 reader gallery through real visual filter and immutable ranking po
     ['title=Example signed item; category=autographs; itemType=signed_item', 'not_required_autograph_market_context'],
   ])('intentional nonvisual workflow stays nonvisual with omitted or explicit required: %s', async (targetMetadata, requirement) => {
     for (const patch of [{}, { visualRequirement: 'required' }]) {
-      const filtered = await filterVisualSourceCandidates({ sourceRole: 'marketplace', sourceLabel: 'Offline context only',
+      const filtered = await filterVisualSourceCandidates<Row>({ sourceRole: 'marketplace', sourceLabel: 'Offline context only',
         targetImageUrl: TARGET_IMAGE, targetMetadata, listings: [{ title: 'Example context listing', url: ACTIVE.url, ...patch }] });
       const rows = [...filtered.listings, ...(filtered.contextListings ?? [])];
       expect(rows).toHaveLength(1); expect(rows[0].visualRequirement).toBe(requirement);

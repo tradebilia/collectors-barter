@@ -5326,9 +5326,9 @@ export function withMetadataFieldComparisons<T extends Record<string, any>>(targ
   const singleCoinRawTarget = metadataRawPoolTarget(targetMetadata, projectionListing as VisualSourceCandidate);
   const normalizedPotentialRows = normalizeModelPotentialPoints(deduplicated, category, itemType, singleCoinRawTarget);
   // Target comparison context, never a fabricated provider category. The final
-  // context grading boundary must not guess Sports Cards from a BBCE/Box title.
-  const sportsProductContext = category === 'sports_cards' && /unopened|box_set|sealed_box|bundle|product/.test(itemType);
-  return { ...projectionListing, ...(sportsProductContext ? {
+  // admission boundary must retain Sports Cards scope even for image-less
+  // single cards and sets; it must not guess from a title or required marker.
+  return { ...projectionListing, ...(category === 'sports_cards' ? {
     comparisonTargetCategory: category, comparisonTargetTitle: metadataValue(targetMetadata, 'title'),
   } : {}),
     metadataFieldComparisons: boundedMetadataComparisonRows(enforceSportsCardProductNameChannel(normalizedPotentialRows, category)) } as T & { metadataFieldComparisons: MetadataFieldComparison[] };

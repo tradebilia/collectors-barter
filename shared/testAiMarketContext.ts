@@ -237,7 +237,18 @@ export type CurrentMarketContextAdmission = {
   eligible: boolean;
   basis: 'visual_match' | 'high_score_visual_uncertainty' | 'original_art_context' | 'candidate_image_unavailable' | 'held';
 };
+/** Workflow scope, not provider metadata or visual evidence. Older Cardsight
+ * projections may omit target category; that source is Sports Cards only.
+ */
+function isSportsCardContextRow(row: CandidateDisplayRow): boolean {
+  const comparisons = Array.isArray(row.metadataFieldComparisons) ? row.metadataFieldComparisons : [];
+  const categories = [row.comparisonTargetCategory, row.identityApproval?.targetFields?.category, row.category,
+    ...comparisons.filter(comparison => comparison && typeof comparison === 'object'
+      && fieldKey(comparison.fieldKey ?? comparison.targetField) === 'category').map(comparison => comparison.targetValue)];
+  return row.sourceId === 'cardsight_ai' || categories.some(category => fieldKey(category) === 'sportscards');
+}
 function isOriginalArtContextRow(row: CandidateDisplayRow): boolean {
+  if (isSportsCardContextRow(row)) return false;
   const category = fieldKey(row.category ?? row.identityApproval?.targetFields?.category);
   return isComicsOriginalArt(row.itemType)
     || category === 'originalart'
@@ -247,6 +258,7 @@ function isOriginalArtContextRow(row: CandidateDisplayRow): boolean {
 
 /** The explicit signed-item source policy is broad market relevance, not exact pixels. */
 function isSignedItemNonVisualContextRow(row: CandidateDisplayRow): boolean {
+  if (isSportsCardContextRow(row)) return false;
   return /^not_required_autograph(?:$|_)/i.test(String(row.visualRequirement ?? ''))
     || row.metadataRanking?.scorerRole === 'signed_item_relevance'
     || fieldKey(row.category ?? row.identityApproval?.targetFields?.category) === 'autographs'
@@ -267,6 +279,10 @@ export function isPositiveOriginalArtSoldContextPrice(row: CandidateDisplayRow):
     && /Original Art market-range context only/i.test(reasons);
 }
 function requiresCompletedExactVisualMatch(row: CandidateDisplayRow): boolean {
+  // Missing pixels mean review is unavailable, never that Sports Cards review
+  // is optional. This closes both high-score and missing-image compatibility
+  // paths, including legacy rows with no required flag or dispatch receipt.
+  if (isSportsCardContextRow(row)) return true;
   if (isOriginalArtContextRow(row) || isSignedItemNonVisualContextRow(row)) return false;
   const receipt = candidateExecutionReceipt(row);
   return row.visualRequirement === 'required' || hasCandidateImageReference(row)
@@ -297,9 +313,10 @@ function highScoreContextAdmission(row: CandidateDisplayRow) {
         || hasStrongVisualContradiction(row.visualDifferences))), existingHardSafeguard: hard });
 }
 
-/** One cohort for cards, Run Summary and asking-price metrics. No image means
- * absent candidate references, not a failed fetch, missing target, pending review,
- * score/cap exclusion or an unconfirmed response.
+/** One cohort for cards, Run Summary and asking-price metrics. Sports Cards
+ * require completed deciding Match even when no image reference exists. Other
+ * legacy missing-image context is not a failed fetch, missing target, pending
+ * review, score/cap exclusion or an unconfirmed response.
  */
 export function currentMarketContextAdmission(row: CandidateDisplayRow): CurrentMarketContextAdmission {
   const held: CurrentMarketContextAdmission = { eligible: false, basis: 'held' };

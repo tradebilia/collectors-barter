@@ -603,7 +603,7 @@ export function candidateFinalDecision(row: CandidateDisplayRow): CandidateFinal
     const failure = candidateExecutionAttemptFacts(row).at(-1)?.failure?.label;
     const detail = failure ?? (hasActualVisualResponse(row) ? identity.label : execution.reason ?? execution.label);
     return { label: 'NOT USED — VISUAL CONFIRMATION REQUIRED',
-      reason: `Visual identity confirmation is missing or unresolved (${detail}). This listing is retained for review but is not included in Current Market Context or its asking-price summary. Only a confirmed image match, or a genuinely unavailable candidate image without other holds, qualifies.`,
+      reason: `Visual identity confirmation is missing or unresolved (${detail}). This listing is retained for review but is not included in Current Market Context or its asking-price summary. A missing image or high metadata score does not confirm a match.`,
       code: 'ACTIVE_VISUAL_CONFIRMATION_REQUIRED', className: amber };
   }
   if (row.valuationUse?.use?.code) {
