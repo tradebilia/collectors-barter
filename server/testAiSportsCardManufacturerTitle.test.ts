@@ -50,7 +50,7 @@ describe('independent Sports Card manufacturer title completion', () => {
     expect(row.metadataScoreAwards.filter((award: Row) => award.field === 'manufacturerOrSet'))
       .toHaveLength(manufacturer === 'Topps' ? 1 : 0);
     const rendered = cells(row);
-    expect(rendered).toHaveLength(8); expect(rendered[3]).toBe('Topps');
+    expect(rendered).toHaveLength(8); expect(rendered[3]).toBe('ToppsSource: title');
     expect(rendered[4]).toContain('Topps (detected in title)');
     expect(rendered[7]).toBe(manufacturer === 'Topps' ? 'match' : 'different');
   });

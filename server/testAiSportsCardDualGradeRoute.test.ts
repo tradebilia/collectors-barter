@@ -217,10 +217,15 @@ async function route(source: Source, targetImage: string | null = TARGET_IMAGE, 
 }
 type Result = Awaited<ReturnType<typeof route>>;
 function titleGradeEvidenceAndTable(result: Result) {
-  expect(field(result.row, 'grade')).toMatchObject({ candidateValue: 'Unknown', titleDerivedValue: '7',
+  expect(field(result.row, 'grade')).toMatchObject({ candidateValue: '7', titleDerivedValue: '7',
+    candidateResolution: { state: 'resolved', source: 'title', originalValue: 'Unknown', value: '7' },
     titleDerivedStatus: 'match', status: 'match', scoreComponent: 'grade',
     rankingContribution: { awardedPoints: 10, potentialPoints: 10, structured: false, titleDerived: true } });
-  expect(field(result.row, 'isGraded')).toMatchObject({ candidateValue: 'Unknown', titleDerivedValue: 'Yes (inferred from title)', titleDerivedStatus: 'match' });
+  // The provider independently supplies PSA company metadata (fixture lines115/122).
+  // The existing state resolver therefore has a structured graded witness even
+  // though physical Grade itself can only come from the separate title claim.
+  expect(field(result.row, 'isGraded')).toMatchObject({ candidateValue: 'Yes', titleDerivedValue: 'Yes (inferred from title)', titleDerivedStatus: 'match',
+    candidateResolution: { state: 'resolved', source: 'metadata', originalValue: 'Unknown', value: 'Yes' } });
   expect(result.row.metadataScoreAwards.filter((award: Row) => award.field === 'grade')).toEqual([
     { field: 'grade', source: 'title', awardedPoints: 10, evidence: [{ field: 'title', source: 'title', value: 'PSA 7' }] },
   ]);
@@ -229,9 +234,9 @@ function titleGradeEvidenceAndTable(result: Result) {
   const body = table.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1] ?? '';
   const cells = [...body.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/g)].map(match => match[1].replace(/<[^>]+>/g, ''));
   expect(cells).toHaveLength(16);
-  expect(cells[3]).toBe('Unknown'); expect(cells[4]).toMatch(/^7(?:Title evidence|$)/);
+  expect(cells[3]).toBe('7Source: title'); expect(cells[4]).toMatch(/^7(?:Title evidence|$)/);
   expect(cells[6]).toBe('10'); expect(cells[7]).toBe('match');
-  expect(cells[11]).toBe('Unknown'); expect(cells[12]).toContain('Yes (inferred from title)');
+  expect(cells[11]).toBe('YesSource: metadata'); expect(cells[12]).toContain('Yes (inferred from title)');
 }
 function titleGradeAward(result: Result) {
   titleGradeEvidenceAndTable(result);
@@ -244,7 +249,7 @@ function titleGradeAward(result: Result) {
   expect(result.row.metadataMatchScore).toBe(96);
 }
 function reversedTitleGradeAward(result: Result, title: string, source: Source = 'completed') {
-  // Reuse the original ten-point, Unknown-cell and real React table checks.
+  // Reuse the ten-point, resolved-display provenance and real React table checks.
   titleGradeEvidenceAndTable(result);
   expect(result.row.title).toBe(title);
   const withoutPhysicalGrade = title.replace(/PSA 7(?:\(\d{6,12}\))?$/, 'PSA');
@@ -302,7 +307,7 @@ function held(result: Result) {
 
 // These are controlled model responses, not claims of live pixel/model verification.
 describe.each(SOURCES)('Sports Card physical/autograph dual grade through real %s route (offline)', source => {
-  it('awards only the title physical PSA 7, preserves missing structured cells, and admits an actual compatible signed Match', async () => {
+  it('awards only the title physical PSA 7, preserves missing provider evidence with resolved display provenance, and admits an actual compatible signed Match', async () => {
     const result = await route(source); titleGradeAward(result);
     expect(offline.model).toHaveBeenCalledTimes(1);
     expect(candidateVisualFinalDecision(result.row)).toBe('match');
@@ -388,7 +393,7 @@ describe.each(SOURCES)('Sports Card reversed dual grade and opaque terminal iden
   });
 
   it.each([
-    { name: 'known qualifier still differs from unqualified target', grade: 'PSA 7(OC)(115013135)' },
+    { name: 'known qualifier still differs from unqualified target', grade: 'PSA 7(OC)(115013135)', candidateGrade: '7 OC' },
     { name: 'unknown qualifier', grade: 'PSA 7(UNKNOWN)' },
     { name: 'unrecognized qualifier', grade: 'PSA 7(XYZ)' },
     { name: 'short numeric parenthetical', grade: 'PSA 7(11501)' },
@@ -399,14 +404,16 @@ describe.each(SOURCES)('Sports Card reversed dual grade and opaque terminal iden
     { name: 'following unknown qualifier', grade: 'PSA 7(115013135)(UNKNOWN)' },
     { name: 'independent unknown physical grade', grade: 'PSA 7(115013135) PSA unknown' },
     { name: 'independent differing physical grade', grade: 'PSA 7(115013135) PSA 8' },
-    { name: 'actual physical grade eight', grade: 'PSA 8(115013135)' },
-    { name: 'physical grade plus remains meaningful', grade: 'PSA 7+(115013135)' },
-  ])('keeps independent uncertainty or conflict held: $name', async ({ grade }) => {
+    { name: 'actual physical grade eight', grade: 'PSA 8(115013135)', candidateGrade: '8' },
+    { name: 'physical grade plus remains meaningful', grade: 'PSA 7+(115013135)', candidateGrade: '7+' },
+  ])('keeps independent uncertainty or conflict held: $name', async ({ grade, candidateGrade }) => {
     provider.title = sale.title = REVERSED_TITLE.replace('PSA 7(115013135)', grade);
     // Supply no synthetic Match to mask qualifier uncertainty or grade conflict.
     responses = [review('inconclusive')];
     const result = await route(source);
-    expect(field(result.row, 'grade').candidateValue).toBe('Unknown');
+    expect(field(result.row, 'grade').candidateValue).toBe(candidateGrade ?? 'Unknown');
+    expect(field(result.row, 'grade').candidateResolution).toMatchObject({ originalValue: 'Unknown',
+      ...(candidateGrade ? { state: 'resolved', source: 'title', value: candidateGrade } : {}) });
     expect(field(result.row, 'grade').rankingContribution.awardedPoints).toBe(0);
     expect(field(result.row, 'grade').titleDerivedValue).not.toBe('10');
     expect(result.row.metadataScoreAwards.filter((award: Row) => award.field === 'grade')).toEqual([]);
@@ -610,7 +617,10 @@ describe.each(SOURCES)('Sports Card separate autograph authentication through re
     authenticationFixture(AUTHENTIC_TITLE.replace('PSA 7 Auto Authentic', grade)); target.grade = targetGrade;
     responses = [authenticationReview('inconclusive')];
     const result = await route(source);
-    expect(field(result.row, 'grade').candidateValue).toBe('Unknown');
+    const candidateGrade = grade === 'PSA 8 Auto Authentic' ? '8' : 'Unknown';
+    expect(field(result.row, 'grade').candidateValue).toBe(candidateGrade);
+    expect(field(result.row, 'grade').candidateResolution).toMatchObject({ originalValue: 'Unknown',
+      ...(candidateGrade !== 'Unknown' ? { state: 'resolved', source: 'title', value: candidateGrade } : {}) });
     expect(field(result.row, 'grade').rankingContribution.awardedPoints).toBe(0);
     expect(result.row.metadataScoreAwards.filter((award: Row) => award.field === 'grade')).toEqual([]);
     expect(candidateVisualFinalDecision(result.row)).not.toBe('match'); held(result);

@@ -134,6 +134,11 @@ async function route(source: Source, image: string | null = TARGET_IMAGE) {
       submitted: wire(intake.submitted), analysisRunId: audit.analysisRunId, finalRows: audit.snapshot.profile?.comparables } } : {}), children:
     createElement(TestAiCandidateMasterList, { listings: rows, sourceLabel: source === 'active' ? 'eBay Active' : 'The Card API', targetImageUrl: image ?? undefined }) }));
   expect(html.match(/data-candidate-card="true"/g)).toHaveLength(1);
+  expect(field(row, 'manufacturer').candidateResolution).toMatchObject({ state:'resolved',source:'title',originalValue:'Unknown',value:'Topps' });
+  expect(field(row, 'grade').candidateResolution).toMatchObject({ state:'resolved',source:'metadata',originalValue:'9',value:'9' });
+  expect(field(row, 'year').candidateResolution).toMatchObject({ state:'resolved',source:'title',originalValue:'Unknown',value:'1979' });
+  expect(wire(row.metadataFieldComparisons)).toEqual(row.metadataFieldComparisons);
+  expect(html).toContain('data-candidate-value-source="title"');
   expect(wire({ target, provider, sale })).toEqual(originals);
   return { row, packet, intake, normalized, auditTarget, audit, html };
 }

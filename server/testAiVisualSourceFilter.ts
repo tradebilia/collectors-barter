@@ -60,6 +60,7 @@ import { isSportsCardAutographVisualScope, normalizeSportsCardAutographVisualAss
 import { assessSportsCardRookie, assessSportsCardRookieFromTitle } from '../shared/testAiSportsCardRookieEvidence';
 import { assessSportsCardOriginalNamedField, compareSportsCardNamedValues, sportsCardPlayerComparisonScoped, type SportsCardNamedField } from '../shared/testAiMetadataConflict';
 import { assessSportsCardGrade, hasExcludedSourceTitleGradeClaim } from '../shared/testAiGradeComparison';
+import { createSportsCardComparisonResolver, type SportsCardComparisonResolution } from '../shared/testAiSportsCardResolvedMetadata';
 
 /** Candidate-owned observations only. category is comparison scope, never a candidate identity fact. */
 function sportsCardSourceInput(listing: VisualSourceCandidate) {
@@ -167,17 +168,19 @@ export type VisualSourceCandidate = {
 };
 export type MetadataFieldComparison = {
   fieldKey?: string;
-	/** Scoped comparison component; never grants identity or valuation authority. */
+  /** Scoped comparison component; never grants identity or valuation authority. */
   scoreComponent?: string;
-	/** Explains independent metadata agreement without manufacturing an award. */
+  /** Explains independent metadata agreement without manufacturing an award. */
   scoreExplanation?: string;
-		targetField: string;
-		targetValue: string;
-		candidateField: string;
-	candidateValue: string;
+  targetField: string;
+  targetValue: string;
+  candidateField: string;
+  candidateValue: string;
+  /** Comparison-only evidence; never provider metadata or signed approval. */
+  candidateResolution?: SportsCardComparisonResolution;
   status: "match" | "different" | "soft_difference" | "unknown";
-	titleDerivedField: string;
-	titleDerivedValue: string;
+  titleDerivedField: string;
+  titleDerivedValue: string;
   titleDerivedStatus: "match" | "different" | "soft_difference" | "unknown";
   rankingContribution?: {
     matched: boolean;
@@ -3937,12 +3940,27 @@ function boundedMetadataComparisonRows(rows: MetadataFieldComparison[]): Metadat
   }
   return rows.filter((row) => selected.has(row)).slice(0, 40);
 }
-function enforceSportsCardProductNameChannel(rows: MetadataFieldComparison[], category: string): MetadataFieldComparison[] {
+function resolveSportsCardComparisonRows(rows: MetadataFieldComparison[], category: string, listing: VisualSourceCandidate, targetMetadata: string): MetadataFieldComparison[] {
   if (category !== 'sports_cards') return rows;
+  const resolve = createSportsCardComparisonResolver(listing, canonicalCandidateTitle(listing));
+  const seal = assessSportsCardCertificationSeal(targetMetadata, listing);
   return rows.map(row => {
-    const productName = row.fieldKey === 'productName' ? { ...row, candidateValue: 'Unknown' } : row;
-    return productName.status === 'unknown' && (productName.rankingContribution?.awardedPoints ?? 0) > 0
-      ? { ...productName, status: 'match' as const } : productName;
+    const field = row.fieldKey ?? row.candidateField;
+    let resolution = resolve(field === 'manufacturerOrSet' ? 'manufacturer' : field, row.candidateValue);
+    if (field === 'manufacturerOrSet') {
+      const set = resolve('setName');
+      if (resolution.state === 'missing' || resolution.originalValue === 'Unknown' && set.originalValue !== 'Unknown') resolution = set;
+    }
+    if (seal.scoped && /^(?:certificationCompany|gradingCompany|grader)$/i.test(field)) resolution = resolve('authenticationCompany');
+    if (/^(?:factorySealed|sealed|sealedStatus|sealStatus)$/i.test(field) && seal.derived) {
+      resolution = { ...resolution, state: 'resolved', source: 'policy', value: 'Yes',
+        reason: 'Existing paired-certification factory-seal comparison policy; not a provider or visual fact',
+        observations: [...resolution.observations, {source:'policy', value:'Yes', raw:'Both target and candidate certified', path:'pairedCertificationSeal'}] };
+    }
+    // Preserve the prior conclusion/award policy exactly. Resolution does not
+    // turn a field match into a visual decision, award, or private approval.
+    return { ...row, candidateValue: resolution.value, candidateResolution: resolution,
+      ...(resolution.state === 'resolved' && row.status === 'unknown' && (row.rankingContribution?.awardedPoints ?? 0) > 0 ? {status:'match' as const} : {}) };
   });
 }
 function normalizeModelPotentialPoints(rows: MetadataFieldComparison[], category: string, itemType: string, singleCoinRawTarget = false): MetadataFieldComparison[] {
@@ -5258,7 +5276,7 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
       }
       return [row];
     });
-    return boundedMetadataComparisonRows(enforceSportsCardProductNameChannel(normalizeModelPotentialPoints(stampRows, comparisonCategory, targetType, singleCoinRawTarget), comparisonCategory));
+    return boundedMetadataComparisonRows(resolveSportsCardComparisonRows(normalizeModelPotentialPoints(stampRows, comparisonCategory, targetType, singleCoinRawTarget), comparisonCategory, listing, targetMetadata));
 }
 
 /**
@@ -5351,7 +5369,7 @@ export function withMetadataFieldComparisons<T extends Record<string, any>>(targ
   return { ...projectionListing, ...(category === 'sports_cards' ? {
     comparisonTargetCategory: category, comparisonTargetTitle: metadataValue(targetMetadata, 'title'),
   } : {}),
-    metadataFieldComparisons: boundedMetadataComparisonRows(enforceSportsCardProductNameChannel(normalizedPotentialRows, category)) } as T & { metadataFieldComparisons: MetadataFieldComparison[] };
+    metadataFieldComparisons: boundedMetadataComparisonRows(normalizedPotentialRows) } as T & { metadataFieldComparisons: MetadataFieldComparison[] };
 }
 
 type ExplicitState = "yes" | "no" | "unknown";

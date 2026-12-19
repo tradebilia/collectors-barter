@@ -75,7 +75,7 @@ describe('actual single-card scorer, DTO and rendered Rookie Card row agree', ()
     const rowHtml = renderToStaticMarkup(createElement(MetadataComparisonTable, { listing: { ...output, metadataFieldComparisons: [row] } }));
     const body = rowHtml.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1] ?? '';
     const cells = [...body.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/g)].map(match => match[1]);
-    expect(cells).toHaveLength(8); expect(cells[3].replace(/<[^>]+>/g, '')).toBe('Yes'); expect(cells[4]).toContain('Yes (inferred from title)'); expect(cells[7]).toBe('match');
+    expect(cells).toHaveLength(8); expect(cells[3].replace(/<[^>]+>/g, '')).toBe('YesSource: title'); expect(cells[4]).toContain('Yes (inferred from title)'); expect(cells[7]).toBe('match');
     expect(rowHtml).not.toContain('Original rookie witnesses'); expect(JSON.stringify(original)).toBe(before);
     expect(output).toMatchObject({ price: null, visualReviewFinalDecision: 'inconclusive', visualRequirement: 'required', sourceEvidence: { sentinel: 'original' } });
     expect(output).not.toHaveProperty('rookieCard'); expect(output.itemDetails).not.toHaveProperty('rookieCard');

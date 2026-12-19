@@ -25,6 +25,41 @@ type RankingContribution = {
   awards?: Array<{ field: string; source: string; awardedPoints: number; evidence?: ScoringEvidence['evidence'] }>;
 };
 
+type CandidateResolution = {
+  state: 'resolved' | 'missing' | 'ambiguous' | 'conflicted';
+  source: 'metadata' | 'description' | 'title' | 'policy' | null;
+  originalValue: string;
+  value: string;
+  observations: Array<{ source: string; value: string; raw: unknown; path: string }>;
+  reason: string;
+};
+
+function boundedResolutionText(value: unknown, limit: number): string {
+  const text = typeof value === 'string' ? value
+    : value == null ? '' : typeof value === 'object' ? '[non-text value]' : String(value);
+  return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
+}
+
+/** Resolution provenance is independent of score awards; keep detailed evidence on hover only. */
+function candidateResolutionTooltip(resolution: CandidateResolution): string {
+  const observations = Array.isArray(resolution.observations) ? resolution.observations : [];
+  return [
+    `Original supplied/display value: ${boundedResolutionText(resolution.originalValue, 240) || '(empty)'}`,
+    `Resolution: ${resolution.state}${resolution.source ? ` (${resolution.source})` : ''}`,
+    `Reason: ${boundedResolutionText(resolution.reason, 320) || 'Not recorded'}`,
+    ...observations.slice(0, 6).map(observation =>
+      `${boundedResolutionText(observation.source, 24)} · ${boundedResolutionText(observation.path, 80) || 'path not recorded'}: ${boundedResolutionText(observation.value, 120)}; original: ${boundedResolutionText(observation.raw, 160)}`),
+    ...(observations.length > 6 ? [`${observations.length - 6} additional observations not shown.`] : []),
+  ].join('\n');
+}
+
+function candidateResolutionLabel(resolution: CandidateResolution): string {
+  if (resolution.state === 'resolved') return resolution.source ? `Source: ${resolution.source}` : 'Source: not recorded';
+  if (resolution.state === 'conflicted') return 'Conflicting evidence';
+  if (resolution.state === 'ambiguous') return 'Ambiguous evidence';
+  return 'Missing evidence';
+}
+
 /** Presentation only: an award explains points, never identity or price authority. */
 export function metadataContributionTooltip(contribution?: RankingContribution): string | undefined {
   if (!contribution?.matched) return undefined;
@@ -109,15 +144,24 @@ export function MetadataComparisonTable({ listing }: { listing: any }) {
       <tbody>{comparisons.map((comparison: any, comparisonIndex: number) => {
         const contribution = comparison.rankingContribution as RankingContribution | undefined;
         const label = metadataContributionTooltip(contribution);
+        const resolution = comparison.candidateResolution as CandidateResolution | undefined;
+        const candidateValue = resolution?.value ?? comparison.candidateValue;
         // Canonical Single Coin rows already resolve structured/title conflicts
         // on the server. A scored title cannot erase a different provider fact.
-        const titleMatch = comparison.status !== 'different' && !comparison.scoreComponent
+        // Unresolved comparison evidence cannot borrow a scored title's conclusion.
+        const titleMatch = (!resolution || resolution.state === 'resolved')
+          && comparison.status !== 'different' && !comparison.scoreComponent
           && comparison.titleDerivedStatus === 'match' && contribution?.titleDerived === true;
+        const resultStatus = resolution && resolution.state !== 'resolved' && comparison.status !== 'different'
+          ? 'unknown' : titleMatch ? 'match' : comparison.status;
         return <tr key={`${comparison.targetField}-${comparisonIndex}`} className="border-b border-gray-800/60 align-top">
           <td className="p-1 font-semibold"><span className={termClass(contribution)} title={label}>{comparison.targetField || 'Unknown field'}</span>{label && <div className="mt-1 font-normal text-sky-200" data-ranking-contribution>{label}</div>}</td>
           <td className="max-w-[150px] break-words p-1 text-gray-200">{comparison.targetValue || 'Unknown'}</td>
           <td className="p-1 font-semibold"><span className={`${structuredClass(contribution)} ${contribution?.descriptionDerived ? 'rounded bg-amber-900/60 px-1 text-amber-100 ring-1 ring-amber-400/60' : ''}`} title={contribution?.descriptionDerived ? 'Item-description evidence' : contribution?.structured ? label : undefined}>{comparison.candidateField || 'Unknown field'}</span></td>
-          <td className="max-w-[150px] break-words p-1 text-gray-200"><span className={contribution?.matched && contribution.descriptionDerived ? 'rounded bg-amber-900/40 px-1 text-amber-100 ring-1 ring-amber-400/40' : ''}>{comparison.candidateValue || 'Unknown'}</span></td>
+          <td className="max-w-[150px] break-words p-1 text-gray-200" title={resolution ? candidateResolutionTooltip(resolution) : undefined}>
+            <span className={contribution?.matched && contribution.descriptionDerived ? 'rounded bg-amber-900/40 px-1 text-amber-100 ring-1 ring-amber-400/40' : ''}>{candidateValue || 'Unknown'}</span>
+            {resolution && <div className="mt-0.5 text-[10px] text-slate-400" data-candidate-resolution-state={resolution.state} data-candidate-value-source={resolution.state === 'resolved' ? resolution.source ?? undefined : undefined}>{candidateResolutionLabel(resolution)}</div>}
+          </td>
           <td className="max-w-[250px] break-words p-1 text-gray-200">
             <span className={titleClass(contribution)} title={contribution?.titleDerived ? label : undefined}>{comparison.titleDerivedValue || 'Unknown'}</span>
             {metadataSelectedScoringEvidence(contribution).filter(selected => !selected.evidence.length || selected.evidence.some(evidence => String(evidence.value ?? '').trim().toLowerCase() !== String(comparison.titleDerivedValue ?? '').replace(/\s*\((?:detected|inferred)\s+(?:in|from)\s+title\)\s*$/i,'').trim().toLowerCase())).map((selected,index) => <div key={index} className="mt-1 text-[10px] text-slate-400" data-ranking-selected-evidence>
@@ -129,8 +173,8 @@ export function MetadataComparisonTable({ listing }: { listing: any }) {
           </td>
           <td className="p-1 text-center font-semibold text-slate-300" data-ranking-potential-points title="Maximum points available for this field under the active ranking model">{contribution?.potentialPoints ?? contribution?.awardedPoints ?? contribution?.points ?? 0}</td>
           <td className="p-1 text-center font-semibold text-amber-200" data-ranking-score>{rowScores.scores[comparisonIndex] ?? 0}</td>
-          <td className={`p-1 font-semibold uppercase ${statusClass[titleMatch ? 'match' : comparison.status] ?? statusClass.unknown}`}>
-            {titleMatch ? 'match' : statusLabel[comparison.status] ?? 'unknown'}
+          <td className={`p-1 font-semibold uppercase ${statusClass[resultStatus] ?? statusClass.unknown}`}>
+            {statusLabel[resultStatus] ?? 'unknown'}
           </td>
         </tr>;
       })}</tbody>

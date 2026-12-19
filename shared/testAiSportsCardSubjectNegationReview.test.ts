@@ -210,13 +210,15 @@ describe('actual metadata, material-conflict and native-scoring negative integra
     const candidate = freeze({ title: kind === 'seal' ? '1989 Topps Baseball Complete Set' : '1989 Topps Baseball Card', description });
     const before = JSON.stringify(candidate);
     const no = compare(kind, target(kind, 'No'), candidate), yes = compare(kind, target(kind, 'Yes'), candidate);
-    // A description assessment changes comparison status, not missing provider
-    // structured metadata. Its original text is retained in the explanation.
-    expect(no.row).toMatchObject({ candidateValue: 'Unknown', status: 'match' });
+    // Candidate-owned description resolves display only; missing provider data
+    // and the exact original description remain independently recorded.
+    expect(no.row).toMatchObject({ candidateValue: 'No', status: 'match',
+      candidateResolution: { state: 'resolved', source: 'description', originalValue: 'Unknown', value: 'No' } });
     expect(no.row.scoreExplanation).toContain(description);
     expect(no.conflicts.filter(conflict => conflict.field === no.field)).toEqual([]);
     expect(no.award).toMatchObject({ awardedPoints: kind === 'seal' ? 10 : 3 });
-    expect(yes.row).toMatchObject({ candidateValue: 'Unknown', status: 'different' });
+    expect(yes.row).toMatchObject({ candidateValue: 'No', status: 'different',
+      candidateResolution: { state: 'resolved', source: 'description', originalValue: 'Unknown', value: 'No' } });
     expect(yes.conflicts).toEqual(expect.arrayContaining([expect.objectContaining({ field: yes.field, targetValue: 'yes', candidateValue: 'no' })]));
     expect(yes.award).toBeUndefined();
     expect(yes.row.rankingContribution?.awardedPoints ?? 0).toBe(0);

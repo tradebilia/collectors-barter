@@ -35,7 +35,8 @@ describe('Sports Card title-only adjacent-season evidence contract', () => {
     expect(awards[0]).toMatchObject({ source: 'title', awardedPoints: points });
     const projected = withMetadataFieldComparisons(metadata, { ...raw, metadataScoreAwards: score.awards });
     const year = projected.metadataFieldComparisons.find(row => row.fieldKey === 'year')!;
-    expect(year).toMatchObject({ candidateValue: 'Unknown', status: 'soft_difference',
+    expect(year).toMatchObject({ candidateValue: '1986-87', status: 'soft_difference',
+      candidateResolution: { state: 'resolved', source: 'title', originalValue: 'Unknown', value: '1986-87' },
       titleDerivedStatus: 'soft_difference', titleDerivedValue: '1986-87 (detected in title)',
       rankingContribution: { awardedPoints: points, sources: ['title'], titleDerived: true } });
     expect(withMetadataFieldComparisons(metadata, projected).metadataFieldComparisons).toEqual(projected.metadataFieldComparisons);

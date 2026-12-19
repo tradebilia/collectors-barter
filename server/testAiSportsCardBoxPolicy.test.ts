@@ -35,12 +35,13 @@ describe('Sports Card box policy and original evidence', () => {
     expect(buildMetadataFieldComparisons(metadata, listing).find(row => row.fieldKey === 'productFormat')?.status).toBe('soft_difference');
     expect(sportsCardUnopenedVisualScore(listing, metadata).awards.some(award => award.field === 'productFormat')).toBe(false);
   });
-  it('preserves missing provider format as Unknown and the actual title witness separately', () => {
+  it('resolves missing provider format from the independently offered box title and retains original Unknown', () => {
     const listing = { title: '1987 O-Pee-Chee Hockey Wax Box' };
     const score = sportsCardUnopenedVisualScore(listing, metadata);
     expect(score.awards.filter(award => award.field === 'productFormat')).toMatchObject([{ source: 'title', awardedPoints: 20 }]);
     const row = withMetadataFieldComparisons(metadata, { ...listing, metadataScoreAwards: score.awards }).metadataFieldComparisons.find(row => row.fieldKey === 'productFormat');
-    expect(row).toMatchObject({ candidateValue: 'Unknown', status: 'match', titleDerivedStatus: 'match' });
+    expect(row).toMatchObject({ candidateValue: 'Box', status: 'match', titleDerivedStatus: 'match',
+      candidateResolution: { state: 'resolved', source: 'title', originalValue: 'Unknown', value: 'Box' } });
     expect(row?.titleDerivedValue?.toLowerCase()).toContain('box');
     expect(listing).not.toHaveProperty('productFormat');
   });
