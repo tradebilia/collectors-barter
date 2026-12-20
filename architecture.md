@@ -4,6 +4,10 @@
 
 The application uses React 19 and Vite in `client`, Express and tRPC in `server`, TypeScript domain helpers in `shared`, Vitest regression tests, and the existing Drizzle database integration. Preserve framework, dependencies, design, serving, and storage behavior. The isolated development project serves the current working tree; publication uses a saved canonical-main checkpoint and is a separate user action.
 
+## Manual source coverage tracker
+
+`client/src/pages/TestAI.tsx` keeps historical `SOURCE_TEST_RESULTS` separate from owner-approved `SOURCE_COVERAGE_CONFIRMED_MATCHES`; only confirmed category/source keys move the checklist and selector badge. Sports Cards uses normalized category `sports cards`: eBay Active Listings maps to `ebay_active`, Sold-Comps (eBay Sold) to `sold_comps`, Sold-Comps (Mercari Sold) to `mercari_sold_comps`, and Goldin Auction Results to `goldin`. These four owner-approved pairs are matching; other source/category confirmations remain unchanged. Display confirmation does not alter adapters, source applicability, candidate visual decisions, scoring or valuation admission.
+
 ## Final visual identity contract
 
 The user explicitly restored the pre-existing source/category-specific visual-review limits after the uncapped population caused slow Sold-Comps requests. Native score-based shortlist selection, source review budgets, the 30-candidate queue ceiling, three-match early stop and ordinary 120-second review deadline apply again, including their existing source-specific exceptions. All retrieved occurrences remain available for display; capped-out, low-score, independently held or unfinished rows are not implicit Matches. One-to-one initial/retry binding, four-worker concurrency and per-invocation timeouts remain. Intentional broad non-visual context workflows remain exceptions. This supersedes the preceding every-captured-image dispatch policy without weakening admission.

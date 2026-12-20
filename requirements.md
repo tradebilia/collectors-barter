@@ -4,6 +4,10 @@
 
 Preserve the existing React, Express, tRPC, database, marketplace adapters, trade flow, categories, design, and repository history. This document records the requirements affected by the current repair; it is not a replacement specification for unrelated features.
 
+## Manual source coverage status
+
+For Sports Cards, show eBay Active Listings, Sold-Comps (eBay Sold), Sold-Comps (Mercari Sold) and Goldin Auction Results under Current matching sources, not Pending sources to check, as explicitly confirmed by the owner. Leave other Sports Cards sources and every other category's status unchanged. This checklist/selector confirmation does not make individual candidates Match or bypass visual, source, price or valuation safeguards.
+
 ## Visual identity and market use
 
 Restore the existing source/category-specific visual-review score thresholds, candidate caps, sold-source budgets, early-match stops and ordinary overall deadline. The user explicitly requested putting the cap limits back after the uncapped review caused longer Sold-Comps runs. Preserve all retrieved candidates for display, but only the bounded selected shortlist receives visual comparison. A candidate skipped because of a score threshold, cap, early stop, deadline or genuine independent hold is unreviewed, not implicitly matched. Per-candidate provider timeouts, four-worker concurrency, provider acquisition limits and intentional Comics Original Art / Autographs Signed Item / collection-lot non-visual workflows remain unchanged. This supersedes the prior every-captured-image dispatch requirement, not the completed-Match requirement for market use.

@@ -4,8 +4,11 @@ import path from 'node:path';
 import ts from 'typescript';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { TEST_AI_SOURCE_APPLICABILITY } from '../shared/testAiSourceApplicability';
+import { SANDBOX_SPECIALIST_SOURCES } from '../shared/sandboxSpecialistSources';
+import { isSandboxSiteBlockedSource } from '../shared/sandboxBlockedSources';
 
-function extractCoverageRuntime(source: string) {
+function extractCoverageRuntime(source: string, useRegisteredSources = false) {
   const file = ts.createSourceFile('TestAI.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const wanted = new Set(['SOURCE_TEST_RESULTS', 'SOURCE_COVERAGE_CONFIRMED_MATCHES', 'SOURCE_COVERAGE_CATEGORY_ORDER', 'SOURCE_COVERAGE_EXCLUDED_PENDING_SOURCE_IDS', 'normalizeCoverageCategory', 'formatCoverageCategory', 'SourceCoverageTracker']);
   const statements = file.statements.filter((statement) => {
@@ -38,7 +41,10 @@ function extractCoverageRuntime(source: string) {
     'PERMISSION_PENDING_SOURCE_REGISTRY', 'isSandboxSiteBlockedSource',
     `${javascript}\nreturn { SOURCE_TEST_RESULTS, SOURCE_COVERAGE_CONFIRMED_MATCHES, SourceCoverageTracker };`,
   );
-  return moduleFactory(React, applicability, specialistSources, dataSources, {}, () => false) as {
+  return moduleFactory(React,
+    useRegisteredSources ? TEST_AI_SOURCE_APPLICABILITY : applicability,
+    useRegisteredSources ? SANDBOX_SPECIALIST_SOURCES : specialistSources,
+    dataSources, {}, useRegisteredSources ? isSandboxSiteBlockedSource : () => false) as {
     SOURCE_TEST_RESULTS: Record<string, string>;
     SOURCE_COVERAGE_CONFIRMED_MATCHES: Set<string>;
     SourceCoverageTracker: () => React.ReactElement;
@@ -161,6 +167,7 @@ describe('manual Test AI selector boundary', () => {
     expect(Object.keys(runtime.SOURCE_TEST_RESULTS).length).toBeGreaterThan(0);
     expect(runtime.SOURCE_COVERAGE_CONFIRMED_MATCHES).toEqual(new Set([
       'comics:ebay_active', 'comics:sold_comps', 'comics:goldin',
+      'sports cards:ebay_active', 'sports cards:sold_comps', 'sports cards:mercari_sold_comps', 'sports cards:goldin',
       'coins:ebay_active', 'coins:sold_comps', 'coins:numista', 'coins:pcgs',
       'vintage toys:ebay_active', 'vintage toys:sold_comps',
       'stamps:ebay_active', 'stamps:sold_comps',
@@ -210,13 +217,13 @@ describe('manual Test AI selector boundary', () => {
   it('executes the current source coverage tracker with isolated fixtures and only Rich confirmations promote matches', () => {
     const runtime = extractCoverageRuntime(source);
     const initialMarkup = renderToStaticMarkup(React.createElement(runtime.SourceCoverageTracker));
-    expect(initialMarkup).toContain('26 matched');
+    expect(initialMarkup).toContain('29 matched');
     expect(initialMarkup).toContain('Movies');
     expect(initialMarkup).toContain('Music');
     expect(initialMarkup).toContain('Autographs');
     expect(initialMarkup).toContain('Disney Pins');
-    expect(initialMarkup).toContain('10 pending');
-    expect((initialMarkup.match(/>Pending<\/span>/g) ?? []).length).toBe(10);
+    expect(initialMarkup).toContain('7 pending');
+    expect((initialMarkup.match(/>Pending<\/span>/g) ?? []).length).toBe(7);
     expect(initialMarkup).toContain('Numista Coin Catalog');
     expect(initialMarkup).toContain('PCGS CoinFacts');
     expect((initialMarkup.match(/eBay Active/g) ?? []).length).toBe(11);
@@ -227,16 +234,41 @@ describe('manual Test AI selector boundary', () => {
 
     runtime.SOURCE_COVERAGE_CONFIRMED_MATCHES.add('music:ebay_active');
     const confirmedMarkup = renderToStaticMarkup(React.createElement(runtime.SourceCoverageTracker));
-    expect(confirmedMarkup).toContain('26 matched');
+    expect(confirmedMarkup).toContain('29 matched');
     expect(confirmedMarkup).toContain('eBay Active');
     expect(confirmedMarkup).toContain('Matched');
-    expect(confirmedMarkup).toContain('10 pending');
-    expect((confirmedMarkup.match(/>Pending<\/span>/g) ?? []).length).toBe(10);
+    expect(confirmedMarkup).toContain('7 pending');
+    expect((confirmedMarkup.match(/>Pending<\/span>/g) ?? []).length).toBe(7);
     expect((confirmedMarkup.match(/eBay Active/g) ?? []).length).toBe(11);
     expect((confirmedMarkup.match(/eBay Sold/g) ?? []).length).toBe(11);
     expect((confirmedMarkup.match(/Mercari Sold/g) ?? []).length).toBe(11);
     expect(confirmedMarkup).toContain('Goldin');
     expect(runtime.SOURCE_TEST_RESULTS['music:ebay_active']).toBe('match');
+  });
+
+  it('moves exactly the four owner-confirmed Sports Cards sources into matching with real registries', () => {
+    const runtime = extractCoverageRuntime(source, true);
+    const requested = ['ebay_active', 'sold_comps', 'mercari_sold_comps', 'goldin'];
+    const remaining = ['the_card_api', 'cardsight_ai', 'sirius_sports_auctions', 'weiss', 'hakes'];
+    for (const id of requested) {
+      expect(runtime.SOURCE_COVERAGE_CONFIRMED_MATCHES.has(`sports cards:${id}`)).toBe(true);
+      expect(runtime.SOURCE_TEST_RESULTS[`sports cards:${id}`]).toBe('match');
+    }
+    for (const id of remaining) expect(runtime.SOURCE_COVERAGE_CONFIRMED_MATCHES.has(`sports cards:${id}`)).toBe(false);
+    const markup = renderToStaticMarkup(React.createElement(runtime.SourceCoverageTracker));
+    const [matching, pending] = markup.split('Pending sources to check');
+    const sports = (html: string) => html.match(/<h4[^>]*>Sports Cards<\/h4>([\s\S]*?)(?=<h4\b|$)/)?.[1] ?? '';
+    const sportsMatching = sports(matching);
+    const sportsPending = sports(pending);
+    for (const label of ['eBay Active', 'eBay Sold', 'Mercari Sold', 'Goldin Auction Results']) {
+      expect(sportsMatching).toContain(label);
+      expect(sportsPending).not.toContain(label);
+    }
+    expect(sportsMatching.match(/>Matched<\/span>/g)).toHaveLength(4);
+    expect(sportsPending.match(/>Pending<\/span>/g)).toHaveLength(5);
+    expect(sportsMatching).not.toContain('No confirmed matching source yet.');
+    expect(markup).toContain('31 matched');
+    expect(markup).toContain('56 pending');
   });
 
   it('gates selector coverage results on the current-run confirmation set so historical matches cannot leak green state', () => {
