@@ -5,6 +5,7 @@ import { findMaterialMetadataConflicts } from '../shared/testAiMetadataConflict'
 import { extractCandidateStructuredMetadata } from '../shared/testAiMetadataValues';
 import { extractIdentityState, identityStateConflicts } from './testAiIdentityState';
 import { candidateFinalDecision } from '../client/src/components/test-ai/candidateFinalDecision';
+import { canonicalPokemonGradingCompany, comparePokemonMetadataField } from '../shared/testAiPokemonSemanticIdentity';
 
 const single = (details: Record<string, unknown> = {}) => buildVisualTargetMetadata({ title: '2022 Charizard', category: 'pokemon', itemType: 'single_card', grade: '10.00', certificationCompany: 'PSA', fullItemDetails: { cardName: 'Charizard', cardNumber: '154', setName: 'Brilliant Stars', mechanic: 'V', finishVariant: 'Full Art', language: 'English', year: '2022', isGraded: 'yes', ...details } });
 const box = () => buildVisualTargetMetadata({ title: 'Pokémon TCG Base Set 1st Edition Booster Box 36 Packs English 1999 WOTC', category: 'pokemon', itemType: 'unopened_product', fullItemDetails: { productName: 'Pokemon', productType: 'Booster Box', setName: 'Base Set', releaseYear: '1999', year: '1999', factorySealed: 'yes', quantity: '1' } });
@@ -126,5 +127,55 @@ describe('approved Pokémon audit native scoring and diagnostics', () => {
     expect(state.transactionQuantity).toBe(1);
     expect(state.negativeSignals).not.toContain('lot/bundle');
     expect(extractIdentityState({ actualCategory: 'pokemon', itemType: 'unopened_product', title: '1999 Pokemon Base Set Booster Box 36 packs', itemDetails: JSON.stringify({ numberOfBoxes: 2 }) }).lot).toBe(true);
+  });
+  it('keeps one sealed Pokémon tin or box eligible while preserving explicit displays and quantities', () => {
+    const tinTarget = buildVisualTargetMetadata({ title: 'Pokémon GO Eevee Mini Tin', category: 'pokemon', itemType: 'unopened_product', fullItemDetails: { productType: 'Tin', quantity: '1' } });
+    const boxTarget = buildVisualTargetMetadata({ title: 'Scarlet & Violet Stellar Crown Booster Box', category: 'pokemon', itemType: 'unopened_product', fullItemDetails: { productType: 'Booster Box', quantity: '1' } });
+    expect(isMultiItemLot({ title: 'Pokémon GO Eevee Mini Tin Booster Pack Sealed', itemType: 'unopened_product' }, tinTarget)).toBe(false);
+    expect(isMultiItemLot({ title: 'Scarlet & Violet Base Set Build & Battle Box New Factory Sealed', itemType: 'unopened_product' }, boxTarget)).toBe(false);
+    expect(isMultiItemLot({ title: 'Sealed Stellar Crown Booster Box 36 Packs', itemType: 'unopened_product' }, boxTarget)).toBe(false);
+    expect(isMultiItemLot({ title: 'Pokémon GO Mini-Tin Display Box (10 Mini Tins)' }, tinTarget)).toBe(true);
+    expect(isMultiItemLot({ title: 'Scarlet & Violet Booster Box', quantity: 2 }, boxTarget)).toBe(true);
+    expect(isMultiItemLot({ title: 'Scarlet & Violet Booster Box Case Sealed' }, boxTarget)).toBe(true);
+  });
+  it('treats provider card counts as enclosed contents for one configured box', () => {
+    const target = buildVisualTargetMetadata({ title: 'Pokémon GO Eevee Mini Tin', category: 'pokemon', itemType: 'unopened_product', fullItemDetails: { productType: 'Tin', quantity: '1' } });
+    const candidate = {
+      title: 'Pokemon Trading Card Game Pokémon GO EEVEE Mini Tin Booster Pack Sealed',
+      localizedAspects: [
+        { name: 'Configuration', value: 'Box' },
+        { name: 'Number of Cards', value: '20' },
+        { name: 'Language', value: 'English' },
+      ],
+    };
+    expect(isMultiItemLot(candidate, target)).toBe(false);
+  });
+  it('does not turn malformed one-box provider details into a lot without restrictive wording', () => {
+    const target = buildVisualTargetMetadata({ title: 'Scarlet & Violet Stellar Crown Booster Box', category: 'pokemon', itemType: 'unopened_product', fullItemDetails: { productType: 'Booster Box', quantity: '1' } });
+    const candidate = {
+      title: 'Pokémon TCG Scarlet & Violet Stellar Crown Booster Box Sealed',
+      localizedAspects: [{ name: 'Configuration', value: 'Box' }, { name: 'Number of Boxes', value: '1' }],
+      itemDetails: '{malformed',
+    };
+    expect(isMultiItemLot(candidate, target)).toBe(false);
+    expect(isMultiItemLot({ ...candidate, title: 'Empty Booster Box Only' }, target)).toBe(true);
+  });
+  it('matches only constrained Pokémon release aliases and preserves unrelated set conflicts', () => {
+    expect(comparePokemonMetadataField('setName', 'Scarlet & Violet', 'Scarlet & Violet Base Set')).toBe('match');
+    expect(comparePokemonMetadataField('setName', 'Scarlet & Violet—Stellar Crown', 'Stellar Crown')).toBe('match');
+    expect(comparePokemonMetadataField('setName', 'Shining Fates Shiny Vault', 'Sword & Shield Shining Fates')).toBe('match');
+    expect(comparePokemonMetadataField('setName', 'Base Set', 'Base')).toBe('match');
+    expect(comparePokemonMetadataField('setName', 'Stellar Crown', 'Temporal Forces')).toBe('conflict');
+  });
+  it('treats bilingual English and CGC labels as equivalent without merging true conflicts', () => {
+    expect(comparePokemonMetadataField('language', 'English', 'English(英语)')).toBe('match');
+    expect(comparePokemonMetadataField('language', 'English', 'German')).toBe('conflict');
+    expect(canonicalPokemonGradingCompany('CGC Cards')).toBe('cgc');
+    expect(comparePokemonMetadataField('gradingCompany', 'CGC', 'CGC Cards')).toBe('match');
+    expect(comparePokemonMetadataField('gradingCompany', 'CGC', 'BGS')).toBe('conflict');
+  });
+  it('does not turn generic Pokémon category labels into card-type conflicts', () => {
+    expect(comparePokemonMetadataField('cardType', 'Regular', 'Pokémon')).toBe('independent');
+    expect(comparePokemonMetadataField('cardType', 'VMAX', 'GX')).toBe('conflict');
   });
 });

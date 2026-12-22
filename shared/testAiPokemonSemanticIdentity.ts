@@ -24,7 +24,24 @@ export function canonicalPokemonText(value: unknown): string {
 /** Only the physical-card PSA expanded name is aliased. PSA/DNA stays distinct. */
 export function canonicalPokemonGradingCompany(value: unknown): string {
   const text = canonicalPokemonText(value);
-  return /^(?:psa|professional sports authenticator(?: psa)?)$/.test(text) ? 'psa' : text;
+  if (/^(?:psa|professional sports authenticator(?: psa)?)$/.test(text)) return 'psa';
+  if (/^(?:cgc|cgc cards?)$/.test(text)) return 'cgc';
+  return text;
+}
+
+function canonicalPokemonLanguage(value: unknown): string {
+  const raw = String(value ?? '').trim().toLowerCase();
+  if (/^english\s*\([^)]*\)$/.test(raw) || canonicalPokemonText(value) === 'english') return 'english';
+  return canonicalPokemonText(value);
+}
+
+function canonicalPokemonExpansion(value: unknown): string {
+  const text = canonicalPokemonText(value).replace(/\s+/g, ' ').trim();
+  if (/^scarlet and violet(?: base set)?$/.test(text)) return 'scarlet and violet base set';
+  if (/^(?:scarlet and violet )?stellar crown$/.test(text)) return 'scarlet and violet stellar crown';
+  if (/^(?:sword and shield )?shining fates(?: shiny vault)?$/.test(text)) return 'shining fates shiny vault';
+  if (/^base(?: set)?$/.test(text)) return 'base set';
+  return text;
 }
 
 const label = (value: string): string => canonicalPokemonText(value).replace(/ /g, '').replace(/^custom/, '');
@@ -284,6 +301,7 @@ export function comparePokemonMetadataField(field: string, left: unknown, right:
     const marketplace = /^(?:brand new|new(?: other)?|used|pre owned|preowned|graded|new factory sealed|factory sealed)$/;
     return physical.test(a) && marketplace.test(b) || marketplace.test(a) && physical.test(b) ? 'independent' : 'conflict';
   }
+  if (resolved === 'language') return canonicalPokemonLanguage(left) === canonicalPokemonLanguage(right) ? 'match' : 'conflict';
   if (resolved === 'cardName' && context.candidateTitle && b === canonicalPokemonText(context.candidateTitle)) {
     const subject = titleCardName(context.candidateTitle);
     return subject ? comparePokemonMetadataField(field, left, subject, { ...context, candidateTitle: undefined }) : 'unknown';
@@ -294,11 +312,16 @@ export function comparePokemonMetadataField(field: string, left: unknown, right:
     return subject ? comparePokemonMetadataField(field, left, subject, { ...context, candidateTitle: undefined }) : 'unknown';
   }
   if (resolved === 'gradingCompany') return canonicalPokemonGradingCompany(left) === canonicalPokemonGradingCompany(right) ? 'match' : 'conflict';
+  if (resolved === 'setName' || resolved === 'series') {
+    const leftExpansion = canonicalPokemonExpansion(left), rightExpansion = canonicalPokemonExpansion(right);
+    if (leftExpansion && leftExpansion === rightExpansion) return 'match';
+  }
   if (resolved === 'cardName' && [a, b].some(value => /^(?:the )?holy grail$/.test(value))) {
     const other = /^(?:the )?holy grail$/.test(a) ? right : left;
     return promotionalCharizardEstablished(other, context) ? 'independent' : 'unknown';
   }
   if (a === b) return 'match';
+  if (resolved === 'cardType' && [a, b].some(value => /^(?:pokemon|pokemon tcg|pokemon card)$/.test(value))) return 'independent';
   const leftFacts = dimensions(field, left), rightFacts = dimensions(field, right);
   const comparisons: PokemonMetadataComparison[] = [];
   for (const x of leftFacts) for (const y of rightFacts) if (x.dimension === y.dimension) {

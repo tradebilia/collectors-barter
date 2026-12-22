@@ -282,7 +282,8 @@ export function assessPokemonOfferedProduct(input: PokemonOfferedProductInput): 
       if (/\b(?:partial|incomplete|near[- ]complete)\b/i.test(text)) completeness = 'partial';
       else if (/\b(?:complete|full|master)\b/i.test(text)) completeness = 'complete';
     }
-    if (multiWord && (channel === 'title' || descriptionOffer)
+    const collectionOffer = /\b(?:this|the)\s+(?:lot|listing)\s+(?:includes?|contains?|offers?)\b|\boffered\s+is\s+(?:a|an)?\s*collection\b/i.test(releaseView);
+    if (multiWord && (channel === 'title' || descriptionOffer && (multiWord[0].toLowerCase() !== 'collection' || collectionOffer))
       && !reference(releaseView, multiWord.index, multiWord.index + multiWord[0].length)
       && !(channel === 'description' && /\b(?:your|any|a|the|my|his|her|their|high[- ]end|premium)\s+(?:(?:pokemon|pokémon)\s+)?(?:card\s+)?collection\b|\blot\s+is\s+posted\b/i.test(releaseView))) multiItem = true;
     const additive = /(?:\bplus\b|\+|\band\b|&)\s*(?:(?:a|one|\d+)\s*)?(?:(?:bonus|extra|additional|loose|sealed|booster)\s*)*(?:cards?|packs?|boxes|sets?|cases?)\b|\bwith\s+(?:\d+\s*)?(?:bonus|extra|additional|loose)\s+(?:cards?|packs?|boxes)\b/i.test(text);
@@ -308,7 +309,8 @@ export function assessPokemonOfferedProduct(input: PokemonOfferedProductInput): 
       const before = prefix(text, start);
       const independent = /(?:\bplus\b|\+|\band\b|&|\b(?:bonus|extra|additional|loose)\b)\s*$/i.test(before) || /\bloose\b/i.test(match[0]);
       const localBoxContents = describedBoxContents && /\b(?:original\s+(?:pack\s+)?configuration|box\s+(?:contains?|includes?)|enclosed\s+(?:contents|packs))\s*[:=-]?\s*$/i.test(before);
-      const internal = !independent && ((box || localBoxContents) && /^(?:packs?|cards?)$/.test(unit) || actualSet && /^cards?$/.test(unit));
+      const boxEvidence = box || forms.has('booster_box');
+      const internal = !independent && ((boxEvidence || localBoxContents) && /^(?:packs?|cards?)$/.test(unit) || actualSet && /^cards?$/.test(unit));
       const role = internal ? 'contents' : 'transaction_quantity';
       add({ channel, path, raw: original.slice(start, end), role, quantity, unit, start, end });
       if (internal) masks.push([start, end]);
@@ -327,6 +329,10 @@ export function assessPokemonOfferedProduct(input: PokemonOfferedProductInput): 
     }
     if (path === 'title') quantityTitle = original.split('').map((character, index) => masks.some(([left, right]) => index >= left && index < right) ? ' ' : character).join('');
   }
+  // A provider's Configuration=Box/Booster Box is affirmative box evidence,
+  // even when the title says “tin” or the title parser cannot find the word
+  // box. This lets Number of Cards/Packs fields remain enclosed contents.
+  affirmativeBox ||= forms.has('booster_box');
   for (const { path, raw, key } of contentsFields) {
     const quantity = integer(raw);
     if (quantity == null) { malformed = true; continue; }

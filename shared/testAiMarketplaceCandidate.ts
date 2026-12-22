@@ -119,9 +119,22 @@ export function isExplicitMultiItemListing(listing: unknown, targetMetadata = ""
   }
   if (context.category === 'pokemon') {
     const offered = assessPokemonOfferedProduct({ title, raw: record, category: context.category });
-    // Keep the existing conservative non-comparable boundary for restricted
-    // product forms; these flags do not manufacture a transaction count.
-    if (offered.multiItem || offered.conflicted || offered.restrictedProduct) return true;
+    // Packs/cards enclosed in one sealed box or tin are contents, not a
+    // transaction lot. Block only explicit offered multiplicity or an
+    // independently restrictive product fact.
+    const transactionTitle = title
+      .replace(/\bfrom\s+(?:my|a|the)?\s*collection\b/gi, ' ')
+      .replace(/\b(?:acrylic|display|protective)\s+case\b/gi, ' ');
+    const explicitTitleMulti = /\b(?:lot|bundle|collection|assortment|group\s+of|multipack|multi[-\s]?pack|display|case)\b/i.test(transactionTitle)
+      || /\b(?:set|box|tin|pack)s?\s+of\s+(?:[2-9]|[1-9]\d+|two|three|four|five|six|seven|eight|nine|ten)\b/i.test(transactionTitle)
+      || /\b(?:choose|pick|select)\b[^.;!?\n]{0,80}\b(?:card|pack|box|tin|variant)\b/i.test(transactionTitle);
+    const singleCardTarget = /^(?:single_card|single|individual_card)$/.test(context.itemType);
+    const restrictionRequiresHold = offered.packagingOnly || offered.opened || offered.selector
+      || offered.referenceOnly && !singleCardTarget
+      || (offered.restrictedProduct && !offered.malformed && !offered.truncated && !singleCardTarget);
+    if (offered.transactionQuantity !== null && offered.transactionQuantity > 1
+      || offered.form === 'multi_item' || offered.form === 'case'
+      || offered.conflicted || restrictionRequiresHold || explicitTitleMulti) return true;
     const setTarget = /^(?:set|card_set|complete_set|master_set)$/.test(context.itemType);
     if (offered.form === 'card_set') return !setTarget || offered.completeness === 'partial';
     const boxTarget = /(?:unopened|sealed_product|booster_box|box)/.test(context.itemType);
