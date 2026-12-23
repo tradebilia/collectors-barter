@@ -8,6 +8,8 @@ import {
 } from './testAiP0Evidence';
 import { extractCandidateStructuredMetadata, meaningfulMetadataText, readMetadataValue } from './testAiMetadataValues';
 import { compareComparableGrades } from './testAiGradeComparison';
+import { comparePokemonMetadataField } from './testAiPokemonSemanticIdentity';
+import { pokemonPriceTrackerNameMatches, pokemonPriceTrackerSetMatches } from './testAiPokemonPriceTracker';
 import { hasMercariUndatedSoldAdmission } from './testAiMercariTransport';
 import { normalizeStampDenomination } from './testAiStampDenomination';
 import { containsRetiredTestAiSourceReference, isRetiredTestAiObservation, isRetiredTestAiSource } from './testAiRetiredSources';
@@ -870,7 +872,11 @@ export function normalizeTestAiEvidence(input: EvidenceListingInput, sources: Ev
       if (key === 'platform') {
         if (platformIncludes(sourceValue, listingValue)) alignedFields.push(FIELD_LABELS[key]);
         else reviewFlags.push({ kind: 'material', sourceId: source.id, sourceLabel: source.label, field: FIELD_LABELS[key], message: `${source.label} does not list the selected ${FIELD_LABELS[key].toLowerCase()} “${listingValue}”. Review platform and edition before comparing market data.` });
-      } else if (fieldEquivalent(category, key, listingValue, sourceValue)) {
+      } else if (fieldEquivalent(category, key, listingValue, sourceValue)
+        || category === 'pokemon' && source.id === 'pokemon_price_tracker'
+          && (key === 'cardName' && pokemonPriceTrackerNameMatches(listingValue, sourceValue, input.title)
+            || key === 'set' && pokemonPriceTrackerSetMatches(listingValue, sourceValue)
+            || key === 'finish' && comparePokemonMetadataField('finish', listingValue, sourceValue) === 'match')) {
         alignedFields.push(FIELD_LABELS[key] ?? key);
       } else {
         reviewFlags.push({ kind: 'material', sourceId: source.id, sourceLabel: source.label, field: FIELD_LABELS[key] ?? key, message: `${source.label} reports ${FIELD_LABELS[key] ?? key} “${sourceValue}” while the listing records “${listingValue}”. Review before treating records as comparable.` });

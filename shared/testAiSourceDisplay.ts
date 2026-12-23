@@ -1,3 +1,5 @@
+import { POKEMON_PRICE_TRACKER_QUERY_VERSION } from './testAiPokemonPriceTracker';
+
 /** Reporting only: does not calculate or change legacy metrics, confidence or admission. */
 export function sourceCurrentWindowLabel(kind: string): string {
   return kind === 'market_current' ? 'asking-price context' : 'current-window source candidates';
@@ -255,6 +257,7 @@ export function sourceRetainedDisplayGroups(data: any): any[][] {
 export function sourceEvidenceStatus(data: any): 'success' | 'partial' | 'not_found' | 'error' | 'idle' {
   if (!data) return 'idle';
   if (sourceRetrievalCoverage(data).partialRetrieval || data.status === 'partial') {
+    if (data.request?.lookupVersion === POKEMON_PRICE_TRACKER_QUERY_VERSION && data.selected?.card) return 'partial';
     const knownRows = [...sourceRetainedDisplayGroups(data), data?.sales ?? [], data?.data?.items ?? [], data?.data?.auctions ?? []];
     return knownRows.some((group) => Array.isArray(group) && group.length > 0) || data.data ? 'partial' : 'error';
   }

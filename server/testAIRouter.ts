@@ -3475,6 +3475,7 @@ export const testAIRouter = router({
     .input(z.object({
       title: z.string(),
       category: z.string(),
+      lookupVersion: z.string().max(80).optional(),
       grade: z.string().nullish(),
       condition: z.string().nullish(),
       certificationCompany: z.string().nullish(),

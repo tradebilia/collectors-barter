@@ -16,6 +16,8 @@ import { TestAiCandidateMasterList as CandidateMasterList } from '@/components/T
 import { TestAiEvidenceReview } from '@/components/test-ai/TestAiEvidenceReview';
 import { TestAiWorkStatus } from '@/components/test-ai/TestAiWorkStatus';
 import { TestAiItemAudit } from '@/components/test-ai/TestAiItemAudit';
+import { TestAiPokemonPriceTrackerGradeReference } from '@/components/test-ai/TestAiPokemonPriceTrackerGradeReference';
+import { POKEMON_PRICE_TRACKER_QUERY_VERSION, pokemonPriceTrackerReferenceFields } from '@shared/testAiPokemonPriceTracker';
 import { TestAiNgcCertification, useTestAiNgcCertification } from '@/components/test-ai/TestAiNgcCertification';
 import { TestAiSourceStatusBadges, TestAiSourceRelevanceSummary, TestAiCandidateDisplayProvider, TestAiCandidateStatus, TestAiVisualReviewRow, TestAiExecutionSummary, TestAiFinalUseSummary, TestAiSourcePopulationSummary, TestAiFinalLedgerRow, TestAiProcessCompleteNotice as ProcessCompleteNotice, TestAiSourceMetricSummary, TestAiSourceCurrentWindowCount, selectTestAiVisualDisplayRows } from '@/components/TestAiCandidateStatus';
 import { TestAiSafeImage } from '@/components/TestAiSafeImage';
@@ -1649,7 +1651,8 @@ function PokemonPriceTrackerSection({ item, side, data, isLoading }: { item: Sel
       <div><p className="mb-1 text-[9px] font-semibold uppercase text-emerald-200">Price history — provider context only</p><PokemonProviderFieldGrid fields={[
         ['Conditions tracked', priceHistory?.conditions_tracked], ['Variants tracked', priceHistory?.variants_tracked], ['Data points', priceHistory?.totalDataPoints], ['Earliest date', priceHistory?.earliestDate], ['Latest date', priceHistory?.latestDate], ['History updated', priceHistory?.lastUpdated], ['Condition history', priceHistory?.conditions], ['Variant history', priceHistory?.variants],
       ]} /></div>
-      <div><p className="mb-1 text-[9px] font-semibold uppercase text-emerald-200">eBay graded-sale context — provider-sourced and non-authoritative</p><PokemonProviderFieldGrid fields={[
+      <TestAiPokemonPriceTrackerGradeReference reference={data?.gradeReference} />
+      <div><p className="mb-1 text-[9px] font-semibold uppercase text-emerald-200">Graded-sale context (eBay and Fanatics Collect) — provider-sourced and non-authoritative</p><PokemonProviderFieldGrid fields={[
         ['eBay updated', ebay?.updatedAt], ['Last scraped', ebay?.lastScrapedDate], ['Last eBay check', ebay?.lastEbayCheck], ['Sales by grade', ebay?.salesByGrade], ['Outlier flags', ebay?.smartPriceOutlierByGrade], ['Sales velocity', ebay?.salesVelocity], ['Total sales', ebay?.totalSales], ['Total value', ebay?.totalValue], ['Grades tracked', ebay?.gradesTracked], ['Date range', [ebay?.dateRangeStart, ebay?.dateRangeEnd].filter(Boolean).join(' to ')], ['Individual sold listings', ebay?.soldListings], ['eBay price history', ebay?.priceHistory],
       ]} /></div>
       <div><p className="mb-1 text-[9px] font-semibold uppercase text-emerald-200">Cardmarket EUR context — provider-sourced and non-authoritative</p><PokemonProviderFieldGrid fields={[
@@ -1661,8 +1664,8 @@ function PokemonPriceTrackerSection({ item, side, data, isLoading }: { item: Sel
       <div><p className="mb-1 text-[9px] font-semibold uppercase text-gray-400">Provider freshness, plan, and credit audit</p><PokemonProviderFieldGrid fields={[
         ['Needs detailed scrape', detail.needsDetailedScrape], ['Data completeness', detail.dataCompleteness || selected.card?.dataCompleteness], ['Last scraped', detail.lastScrapedAt || selected.card?.lastScrapedAt], ['Created', detail.createdAt || selected.card?.createdAt], ['Updated', detail.updatedAt || selected.card?.updatedAt], ['Response language', metadata?.language], ['Provider count / total', metadata?.count != null ? `${metadata.count}/${metadata.total ?? '?'}` : null], ['History window', metadata?.historyWindow], ['Includes', metadata?.includes], ['Plan restrictions', metadata?.planRestrictions], ['API calls', metadata?.apiCallsConsumed], ['Search credits', data?.audit?.search], ['Detail credits', data?.audit?.detail], ['Population credits', data?.audit?.population],
       ]} /></div>
-      <details className="rounded border border-gray-700/30 bg-gray-950/40 p-2"><summary className="cursor-pointer text-[10px] font-semibold text-gray-300">Full provider payload — all returned fields</summary><pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words text-[9px] text-gray-400">{JSON.stringify(data?.raw, null, 2)}</pre></details>
     </div>}
+    <details className="rounded border border-gray-700/30 bg-gray-950/40 p-2"><summary className="cursor-pointer text-[10px] font-semibold text-gray-300">Full provider payload — all returned fields</summary><pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words text-[9px] text-gray-400">{JSON.stringify(data?.raw, null, 2)}</pre></details>
   </div>;
 }
 
@@ -2346,7 +2349,7 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
       add({ id: 'ebay_active', label: 'eBay Active Listings', kind: 'market_current', status: evidenceStatus(ebayData), market: { returnedRecordCount: ebayData?.listings?.length ?? 0, currentListingCount: ebayData?.listings?.length ?? 0, currentValueSaleCount: analyzerRecords.length, currentValuePrices: analyzerRecords.flatMap((record: AnalyzerRecordDetail) => record.price != null ? [record.price] : []), analyzerRecords }, visualAnalysisRequired: !autographMarketContext, message: ebayData?.error ?? null });
     }
     if (enabledSources.has('hipstamp')) add({ id: 'hipstamp', label: 'HIPStamp Active Listings', kind: 'market_current', status: evidenceStatus(hipstampData), market: { returnedRecordCount: hipstampData?.listings?.length ?? 0, currentListingCount: hipstampData?.listings?.length ?? 0 }, message: hipstampData?.error ?? null });
-    if (enabledSources.has('pokemon_price_tracker')) add({ id: 'pokemon_price_tracker', label: 'Pokémon Price Tracker', kind: 'reference', status: evidenceStatus(pokemonPriceTrackerData), fields: { cardName: pokemonPriceTrackerData?.detail?.name ?? pokemonPriceTrackerData?.selected?.card?.name, set: pokemonPriceTrackerData?.detail?.setName ?? pokemonPriceTrackerData?.selected?.card?.setName, cardNumber: pokemonPriceTrackerData?.detail?.cardNumber ?? pokemonPriceTrackerData?.selected?.card?.cardNumber, variant: pokemonPriceTrackerData?.detail?.prices?.primaryPrinting ?? pokemonPriceTrackerData?.selected?.card?.prices?.primaryPrinting }, message: pokemonPriceTrackerData?.messages?.join(' ') ?? null });
+    if (enabledSources.has('pokemon_price_tracker')) add({ id: 'pokemon_price_tracker', label: 'Pokémon Price Tracker', kind: 'reference', status: evidenceStatus(pokemonPriceTrackerData), fields: pokemonPriceTrackerReferenceFields(pokemonPriceTrackerData), message: pokemonPriceTrackerData?.messages?.join(' ') ?? null });
     if (enabledSources.has('the_card_api')) {
       const sales = theCardApiData?.sales ?? [];
       const confirmedRecent = sales.filter((sale: any) => sale.confirmed && sale.recency === 'recent').length;
@@ -4012,11 +4015,11 @@ export default function TestAI() {
   );
 
   const leftPokemonPriceTrackerQuery = trpc.testAI.getPokemonPriceTrackerData.useQuery(
-    leftItem ? { title: leftItem.title, category: leftItem.category, grade: leftItem.grade ?? undefined, condition: leftItem.condition ?? undefined, certificationCompany: leftItem.certificationCompany ?? undefined, itemDetails: leftItem.itemDetails ?? undefined, itemType: leftItem.itemType ?? undefined } : { title: '', category: 'unknown' },
+    leftItem ? { title: leftItem.title, category: leftItem.category, lookupVersion: POKEMON_PRICE_TRACKER_QUERY_VERSION, grade: leftItem.grade ?? undefined, condition: leftItem.condition ?? undefined, certificationCompany: leftItem.certificationCompany ?? undefined, itemDetails: leftItem.itemDetails ?? undefined, itemType: leftItem.itemType ?? undefined } : { title: '', category: 'unknown', lookupVersion: POKEMON_PRICE_TRACKER_QUERY_VERSION },
     { enabled: !leftIsCollectionLot && !!leftItem && leftSourcesEnabled.has('pokemon_price_tracker') }
   );
   const rightPokemonPriceTrackerQuery = trpc.testAI.getPokemonPriceTrackerData.useQuery(
-    rightItem ? { title: rightItem.title, category: rightItem.category, grade: rightItem.grade ?? undefined, condition: rightItem.condition ?? undefined, certificationCompany: rightItem.certificationCompany ?? undefined, itemDetails: rightItem.itemDetails ?? undefined, itemType: rightItem.itemType ?? undefined } : { title: '', category: 'unknown' },
+    rightItem ? { title: rightItem.title, category: rightItem.category, lookupVersion: POKEMON_PRICE_TRACKER_QUERY_VERSION, grade: rightItem.grade ?? undefined, condition: rightItem.condition ?? undefined, certificationCompany: rightItem.certificationCompany ?? undefined, itemDetails: rightItem.itemDetails ?? undefined, itemType: rightItem.itemType ?? undefined } : { title: '', category: 'unknown', lookupVersion: POKEMON_PRICE_TRACKER_QUERY_VERSION },
     { enabled: !rightIsCollectionLot && !!rightItem && rightSourcesEnabled.has('pokemon_price_tracker') }
   );
   const leftTheCardApiQuery = trpc.testAI.getTheCardApiData.useQuery(
