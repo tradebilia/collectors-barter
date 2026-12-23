@@ -6,7 +6,7 @@ import type { MarketSale } from './testAiComparableEngine';
 import { hasVerifiedHistoricSaleEconomics } from './testAiHistoricMarketContext';
 import { canonicalizeIdentityApprovalTarget, canonicalizeIdentityApprovalCandidateFields, identityApprovalCandidateFieldsCompatible, canonicalIdentityApprovalGrade, identityApprovalTargetsEquivalent, IDENTITY_APPROVAL_TARGET_VERSION, type IdentityApprovalTargetInput } from '../shared/testAiIdentityApprovalTarget';
 import { videoGameGradersEquivalent } from '../shared/videoGameGraderEquivalence';
-import { hasMeaningfulTransactionIdentity } from './testAiEconomicIntegrity';
+import { hasMeaningfulTransactionIdentity, transactionIdentity } from './testAiEconomicIntegrity';
 import {
   decidingVisualEvidence, gradedVisualEvidenceIsConfirmed, conservativeGradedVisualReviews,
   hasCompletedCoinAdjudication, disneyPinsEvidenceIsExact,
@@ -40,12 +40,13 @@ export const OBSERVATION_TOKEN_MAX_AGE_MS = 20 * 60 * 1_000;
 
 export const MERCARI_UNDATED_SALE_POLICY = 'mercari_undated_sold_v1' as const;
 export const MERCARI_REPORTED_SOLD_PRICE_BASIS = 'Sold-Comps Mercari sold=true reported sold price' as const;
-type FinalIdentityAdapterId = 'sold_comps' | 'goldin' | 'mercari_sold_comps' | 'the_card_api' | 'cardsight_ai';
+type FinalIdentityAdapterId = 'sold_comps' | 'goldin' | 'mercari_sold_comps' | 'the_card_api' | 'cardsight_ai' | 'pokemon_price_tracker';
 type AdapterId =
   | 'sold_comps'
   | 'mercari_sold_comps'
   | 'the_card_api'
   | 'cardsight_ai'
+  | 'pokemon_price_tracker'
   | 'lelands'
   | 'pristine_auction'
   | 'collect_auction'
@@ -114,6 +115,11 @@ export const CANONICAL_ADAPTER_REGISTRY: Record<AdapterId, CanonicalAdapterDefin
     defaultOriginMarketplace: 'unknown_marketplace',
     defaultPriceBasis: 'sold',
     completedStatusBasis: 'Cardsight.ai completed auction record',
+  },
+  pokemon_price_tracker: {
+    id: 'pokemon_price_tracker', label: 'Pokémon Price Tracker', version: '1.0.0',
+    defaultOriginMarketplace: 'unknown_marketplace', defaultPriceBasis: 'unknown',
+    completedStatusBasis: 'Pokémon Price Tracker individual soldListings record',
   },
   lelands: {
     id: 'lelands',
@@ -184,7 +190,7 @@ export type CanonicalObservationFacts = {
   originMarketplace: string;
   saleStatus: NonNullable<MarketSale['saleStatus']>;
   completedStatusBasis: string | null;
-  sourceEndpoint?: 'pricing' | 'marketplace';
+  sourceEndpoint?: 'pricing' | 'marketplace' | 'soldListings';
   listingType?: string | null;
   priceBasis: NonNullable<MarketSale['priceBasis']>;
   visualRequirement: VisualRequirement;
@@ -462,6 +468,36 @@ function normalizedFacts(
   }
   if (!facts.date && !facts.saleDatePolicy) facts.validationErrors.push('provider record is missing a valid sale date');
   if (!facts.sourceRecordId && !facts.canonicalUrl) facts.validationErrors.push('provider record is missing both a provider record ID and canonical URL');
+  if (adapter.id === 'pokemon_price_tracker') {
+    if (typeof sale.price !== 'number' || !Number.isFinite(sale.price) || sale.price <= 0) {
+      facts.price = null;
+      facts.validationErrors.push('Pokémon Price Tracker requires a literal positive finite provider price');
+    }
+    if (!pokemonPriceTrackerRecordIsUsable(facts) || !transactionIdentity(sale).providerRecordId) {
+      facts.validationErrors.push('Pokémon Price Tracker requires an actual listingId, not a generated row identity');
+    }
+    if (sale.sourceId !== adapter.id || sale.sourceAdapter !== adapter.id
+      || facts.sourceEndpoint !== 'soldListings') facts.validationErrors.push('Pokémon Price Tracker source and soldListings endpoint must be explicit');
+    if (sale.visualReviewFinalDecision !== undefined && sale.visualReviewFinalDecision !== 'match') {
+      facts.validationErrors.push('Pokémon Price Tracker explicit final visual decision is not Match');
+    }
+    const rawDate = typeof sale.date === 'string' ? sale.date.trim() : '';
+    const calendar = rawDate.slice(0, 10);
+    const calendarMs = Date.parse(`${calendar}T00:00:00.000Z`);
+    if (!/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2}))?$/.test(rawDate)
+      || !Number.isFinite(calendarMs) || new Date(calendarMs).toISOString().slice(0, 10) !== calendar) {
+      facts.validationErrors.push('Pokémon Price Tracker requires a valid unambiguous calendar sale date');
+    }
+    const upstream = sale as MarketSale & { valuationEligible?: boolean; exclusionReason?: unknown; bestOfferAccepted?: boolean; confirmed?: boolean; completed?: boolean };
+    if (upstream.valuationEligible === false || clip(upstream.exclusionReason, 600)
+      || upstream.confirmed === false || upstream.completed === false
+      || facts.finalVisualExecution?.hardExclusion === true
+      || facts.originMarketplace === 'ebay' && upstream.bestOfferAccepted === true) {
+      facts.evidenceDisposition = 'context_only';
+      facts.evidenceReasons = [...facts.evidenceReasons, 'Pokémon Price Tracker upstream restriction remains authoritative'];
+      if (facts.originMarketplace === 'ebay' && upstream.bestOfferAccepted === true) facts.priceBasis = 'unknown';
+    }
+  }
   return facts;
 }
 
@@ -527,6 +563,13 @@ function usableCardsightTransaction(facts: CanonicalObservationFacts): boolean {
   return usableTransaction(facts)
     || Boolean(facts.canonicalUrl && /^showme\.cards\/[a-z0-9_-]+(?:\?.*)?$/i.test(facts.canonicalUrl));
 }
+function pokemonPriceTrackerRecordIsUsable(facts: CanonicalObservationFacts): boolean {
+  const id = transactionIdentity({ title: facts.title, price: facts.price, saleId: facts.sourceRecordId }).providerRecordId;
+  if (!id || /^server-row:/i.test(id)) return false;
+  if (facts.originMarketplace === 'fanatics') return /^fanatics:.+/i.test(id)
+    && hasMeaningfulTransactionIdentity({ saleId: id.slice('fanatics:'.length) });
+  return facts.originMarketplace === 'ebay' && !/^fanatics:/i.test(id);
+}
 function approvalTransactionFormConflict(target: Pick<IdentityApprovalTargetInput, 'category' | 'itemType'>, quantity: number | null, form: string | null): boolean {
   if (/\b(?:components?|accessory[- ]only|manual[- ]only|box[- ]only)\b/i.test(form ?? '')) return true;
   return !isCoinSetTarget(target.category, target.itemType)
@@ -535,27 +578,37 @@ function approvalTransactionFormConflict(target: Pick<IdentityApprovalTargetInpu
 function approvalFactsAreEligible(facts: CanonicalObservationFacts, acquiredAt: string, adapterId: FinalIdentityAdapterId, target: Pick<IdentityApprovalTargetInput, 'category' | 'itemType'>): boolean {
   const date = facts.date ? Date.parse(facts.date) : NaN, acquisition = Date.parse(acquiredAt);
   const mercari = adapterId === 'mercari_sold_comps';
+  const pokemonPriceTracker = adapterId === 'pokemon_price_tracker';
   const expectedOrigin = mercari ? 'mercari' : adapterId === 'goldin' ? 'goldin'
-    : adapterId === 'the_card_api' || adapterId === 'cardsight_ai' ? facts.originMarketplace : 'ebay';
+    : adapterId === 'the_card_api' || adapterId === 'cardsight_ai' || pokemonPriceTracker ? facts.originMarketplace : 'ebay';
   const transactionUsable = mercari ? hasMeaningfulTransactionIdentity({ title: facts.title, price: facts.price, saleId: facts.sourceRecordId })
     || Boolean(facts.canonicalUrl && /^mercari\.com\/us\/item\/m\d+(?:\?|$)/i.test(facts.canonicalUrl))
-    : adapterId === 'cardsight_ai' ? usableCardsightTransaction(facts) : usableTransaction(facts);
+    : pokemonPriceTracker ? pokemonPriceTrackerRecordIsUsable(facts)
+      : adapterId === 'cardsight_ai' ? usableCardsightTransaction(facts) : usableTransaction(facts);
   const dateEligible = mercari ? facts.date === null && facts.saleDatePolicy === MERCARI_UNDATED_SALE_POLICY
     && facts.completedStatusBasis === MERCARI_REPORTED_SOLD_PRICE_BASIS
     : facts.saleDatePolicy === undefined && Number.isFinite(date) && date <= acquisition;
   const priceBasisEligible = adapterId === 'goldin' ? facts.priceBasis === 'closed' || facts.priceBasis === 'realized'
     : adapterId === 'the_card_api' ? (facts.originMarketplace === 'goldin' ? facts.priceBasis === 'realized' && facts.buyerPremium === 'included' : facts.priceBasis === 'sold')
     : adapterId === 'cardsight_ai' ? facts.priceBasis === 'realized' && facts.buyerPremium === 'included' && facts.originMarketplace !== 'unknown_marketplace'
+    : pokemonPriceTracker ? facts.buyerPremium === 'included'
+      && (facts.originMarketplace === 'ebay' && facts.priceBasis === 'sold'
+        || facts.originMarketplace === 'fanatics' && facts.priceBasis === 'realized')
     : facts.priceBasis === 'sold';
   const cardsightEndpointEligible = adapterId !== 'cardsight_ai'
     || facts.sourceEndpoint === 'pricing' && String(facts.listingType ?? '').toLowerCase() === 'auction';
   const evidenceReasonsEligible = adapterId === 'goldin'
     ? facts.evidenceReasons.every((reason) => /^Verified Goldin completed USD sale with /.test(reason))
     : facts.evidenceReasons.length === 0;
+  const pokemonScopeEligible = !pokemonPriceTracker || (target.category === 'pokemon' && target.itemType === 'single card'
+    && facts.sourceEndpoint === 'soldListings' && facts.visualReviewFinalDecision === 'match'
+    && facts.finalVisualExecution?.state === 'completed' && facts.finalVisualExecution.hardExclusion === false
+    && facts.finalVisualExecution.identity.origin === 'visual' && facts.finalVisualExecution.identity.result === 'match'
+    && facts.finalVisualExecution.attempts.at(-1)?.outcome === 'usable_review');
   return facts.validationErrors.length === 0 && facts.originMarketplace === expectedOrigin
     && transactionUsable && facts.currency === 'USD' && facts.price !== null && facts.price > 0
     && dateEligible && Number.isFinite(acquisition)
-    && facts.saleStatus === 'completed' && priceBasisEligible && cardsightEndpointEligible
+    && facts.saleStatus === 'completed' && priceBasisEligible && cardsightEndpointEligible && pokemonScopeEligible
     && facts.visualRequirement === 'required' && facts.visualReviewStatus === 'match'
     && (facts.visualReviewFinalDecision === undefined || facts.visualReviewFinalDecision === 'match')
     && facts.evidenceDisposition === 'valuation_eligible'
@@ -654,7 +707,7 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
   const { sale, target, reviewedTarget, review, targetMetadata } = options;
   const visualIsFinal = options.visualAcceptanceIsFinal === true;
   const reject = (reason: string): null => { options.onRejected?.(reason); return null; };
-  if (sale.sourceId !== 'sold_comps' && sale.sourceId !== 'goldin' && sale.sourceId !== 'mercari_sold_comps' && sale.sourceId !== 'the_card_api' && sale.sourceId !== 'cardsight_ai') return reject('APPROVAL_SOURCE_UNSUPPORTED: source adapter cannot issue this visual approval.');
+  if (sale.sourceId !== 'sold_comps' && sale.sourceId !== 'goldin' && sale.sourceId !== 'mercari_sold_comps' && sale.sourceId !== 'the_card_api' && sale.sourceId !== 'cardsight_ai' && sale.sourceId !== 'pokemon_price_tracker') return reject('APPROVAL_SOURCE_UNSUPPORTED: source adapter cannot issue this visual approval.');
   const adapterId = sale.sourceId;
   if (sale.sourceAdapter && sale.sourceAdapter !== adapterId) return reject('APPROVAL_ADAPTER_CONFLICT: source ID and adapter disagree.');
   if (adapterId === 'the_card_api' && ((!['ebay', 'goldin'].includes(sale.originMarketplace ?? '') || sale.saleStatus !== 'completed'
@@ -665,6 +718,13 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
     || sale.saleStatus !== 'completed' || sale.priceBasis !== 'realized' || sale.buyerPremium !== 'included')) return reject('CARDSIGHT_POLICY_BINDING_INVALID: only resolved pricing-endpoint completed auctions reported as buyer-paid realized amounts can issue this approval.');
   if (adapterId === 'mercari_sold_comps' && (sale.originMarketplace !== 'mercari' || sale.recency !== 'undated'
     || sale.completedStatusBasis !== MERCARI_REPORTED_SOLD_PRICE_BASIS)) return reject('MERCARI_POLICY_BINDING_INVALID: marketplace, undated classification or sold=true basis does not match the approved exception.');
+  if (adapterId === 'pokemon_price_tracker') {
+    const provider = sale as MarketSale & { confirmed?: boolean; completed?: boolean; bestOfferAccepted?: boolean };
+    if (provider.confirmed !== true || provider.completed !== true
+      || sale.originMarketplace === 'ebay' && provider.bestOfferAccepted !== false) {
+      return reject('POKEMON_PRICE_TRACKER_POLICY_BINDING_INVALID: individual completion or actual final-price economics are unresolved.');
+    }
+  }
   const explicitFinalDecision = review.finalDecision !== undefined;
   const canonical = canonicalApprovalTarget(target, explicitFinalDecision);
   if (canonical.conflicts.length || canonical.serialized.length > 3_000 || !identityApprovalTargetsEquivalent(reviewedTarget, target)
@@ -765,7 +825,7 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
   }));
   if (!visualIsFinal && differences.some((difference) => hardDecidingDifference(difference, canonical.fields.category, canonical.fields, facts.title ?? '', candidateMintYear))) return reject(`APPROVAL_MATERIAL_VISUAL_DIFFERENCE: ${differences.filter(difference => hardDecidingDifference(difference, canonical.fields.category, canonical.fields, facts.title ?? '', candidateMintYear)).map(difference => difference.field).join(', ')} conflicts with the target.`);
   const rationale = clip(decidingRationale, 600) ?? '';
-  const approvalOriginMarketplace: IdentityApprovalV1['originMarketplace'] = adapterId === 'cardsight_ai'
+  const approvalOriginMarketplace: IdentityApprovalV1['originMarketplace'] = adapterId === 'cardsight_ai' || adapterId === 'pokemon_price_tracker'
     ? facts.originMarketplace
     : facts.originMarketplace === 'goldin' ? 'goldin'
       : facts.originMarketplace === 'mercari' ? 'mercari' : 'ebay';
@@ -816,8 +876,8 @@ function validApproval(approval: IdentityApprovalV1, facts: CanonicalObservation
     || !['high', 'medium'].includes(approval.confidence) || !['initial', 'high_resolution_retry'].includes(approval.decidingPass)
     || typeof approval.requiredAdjudication !== 'boolean' || approval.adjudicationCompleted !== true
     || approval.targetVersion !== IDENTITY_APPROVAL_TARGET_VERSION) return false;
-  if (!['sold_comps', 'goldin', 'mercari_sold_comps', 'the_card_api', 'cardsight_ai'].includes(provenance.adapterId) || approval.adapterId !== provenance.adapterId
-    || approval.adapterVersion !== provenance.adapterVersion || (provenance.adapterId !== 'the_card_api' && provenance.adapterId !== 'cardsight_ai' && approval.originMarketplace !== (provenance.adapterId === 'mercari_sold_comps' ? 'mercari' : provenance.adapterId === 'goldin' ? 'goldin' : 'ebay'))
+  if (!['sold_comps', 'goldin', 'mercari_sold_comps', 'the_card_api', 'cardsight_ai', 'pokemon_price_tracker'].includes(provenance.adapterId) || approval.adapterId !== provenance.adapterId
+    || approval.adapterVersion !== provenance.adapterVersion || (provenance.adapterId !== 'the_card_api' && provenance.adapterId !== 'cardsight_ai' && provenance.adapterId !== 'pokemon_price_tracker' && approval.originMarketplace !== (provenance.adapterId === 'mercari_sold_comps' ? 'mercari' : provenance.adapterId === 'goldin' ? 'goldin' : 'ebay'))
     || provenance.originMarketplace !== facts.originMarketplace || approval.originMarketplace !== facts.originMarketplace
     || approval.sourceRecordId !== facts.sourceRecordId || approval.acquiredAt !== provenance.acquiredAt
     || approval.canonicalTransactionId !== transactionId(provenance.adapterId, facts)

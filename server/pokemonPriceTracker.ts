@@ -1,5 +1,6 @@
 import { parseComparableGrade, readSourceGradeClaimsFromTitle } from '../shared/testAiGradeComparison';
 import { POKEMON_PRICE_TRACKER_QUERY_VERSION, pokemonPriceTrackerNameMatches, pokemonPriceTrackerSetMatches } from '../shared/testAiPokemonPriceTracker';
+import { projectPokemonPriceTrackerSales } from './pokemonPriceTrackerSales';
 
 export type PokemonPriceTrackerLookupInput = {
   title: string;
@@ -252,10 +253,10 @@ function gradeReference(input: PokemonPriceTrackerLookupInput, detail: JsonRecor
 
 /**
  * Sandbox-only adapter. It requests a bounded candidate list, then one exact-card
- * detail record with all documented optional field groups. Prices, histories,
- * eBay aggregates/listings, Cardmarket, and population never feed valuation.
+ * detail record. Lifetime aggregates, histories, catalog and population remain
+ * references; actual individual sales are projected separately below.
  */
-export async function lookupPokemonPriceTracker(input: PokemonPriceTrackerLookupInput) {
+async function lookupPokemonPriceTrackerCatalog(input: PokemonPriceTrackerLookupInput) {
   const category = normalize(input.category).replace(/ /g, '_');
   const request = buildPokemonPriceTrackerQuery(input);
   if (category !== 'pokemon') {
@@ -372,6 +373,7 @@ export async function lookupPokemonPriceTracker(input: PokemonPriceTrackerLookup
     includeHistory: 'true',
     includeEbay: 'true',
     includeCardmarket: 'true',
+    days: '365',
   });
   const detail = selectedId
     ? await apiGet(`/cards/${encodeURIComponent(selectedId)}?${detailParams.toString()}`, apiKey, 'detail')
@@ -386,7 +388,7 @@ export async function lookupPokemonPriceTracker(input: PokemonPriceTrackerLookup
     : { status: 0, payload: null, error: 'No catalog ID was available for population lookup.', audit: { apiCallsConsumed: null, apiCallsBreakdown: null, dailyCreditsRemaining: null, minuteCallsRemaining: null, totalCreditsRemaining: null } };
 
   const messages = [
-    'Provider catalog, guide prices, price history, eBay data, Cardmarket data, and population are shown as source-attributed context only. They do not alter Tradebilia valuation, confidence, or verdicts.',
+    'Provider catalog, guide prices, lifetime grade summaries, price history, smart estimates, Cardmarket data and population remain reference context only. Only separately returned individual dated sales may pass the existing visual and valuation safeguards.',
     usedBroadFallback ? 'No exact identity was established by the name-and-number search, so a bounded name-and-set fallback was used.' : null,
     detail.error ? `Detail-field request: ${detail.error}` : null,
     population.status === 403 ? 'Population data is unavailable on the current provider plan.' : population.error ? `Population request: ${population.error}` : null,
@@ -408,4 +410,10 @@ export async function lookupPokemonPriceTracker(input: PokemonPriceTrackerLookup
     messages,
     raw: { search: rawSearch, detail: detail.payload, population: population.payload },
   };
+}
+
+/** Acquisition/projection only; the protected route owns visual review and sealing. */
+export async function lookupPokemonPriceTracker(input: PokemonPriceTrackerLookupInput) {
+  const catalog = await lookupPokemonPriceTrackerCatalog(input);
+  return { ...catalog, ...projectPokemonPriceTrackerSales(catalog) };
 }

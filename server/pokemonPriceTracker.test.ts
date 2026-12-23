@@ -98,7 +98,9 @@ describe('Pokémon Price Tracker sandbox adapter', () => {
     expect(result.selected?.card.tcgPlayerId).toBe('88629');
     expect((result as any).gradeReference).toMatchObject({ key: 'bgs7', label: 'BGS 7', status: 'available', summary: bgs7, soldListings: [], individualListingsStatus: 'not_returned' });
     expect(result.population.status).toBe('unavailable_for_plan');
-    expect(result).not.toHaveProperty('sales');
+    expect(result.sales).toEqual([]);
+    expect(result.context).toEqual([]);
+    expect(result.valuationWindow.status).toBe('individual_listings_not_returned');
     expect(result).not.toHaveProperty('listings');
     const urls = fetcher.mock.calls.map(([url]) => new URL(String(url)));
     expect(urls[0].searchParams.get('search')).toBe('Rayquaza SL10');

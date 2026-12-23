@@ -2473,7 +2473,7 @@ function sealCardApiFinalVisualListings<T extends MarketSale>(sales: T[], contex
   targetMetadata: string;
   targetImageReference: string;
   query: string;
-  adapterId?: 'the_card_api' | 'cardsight_ai';
+  adapterId?: 'the_card_api' | 'cardsight_ai' | 'pokemon_price_tracker';
 }) {
   const acquiredAt = new Date();
   const adapterId = context.adapterId ?? 'the_card_api';
@@ -2500,6 +2500,9 @@ function sealCardApiFinalVisualListings<T extends MarketSale>(sales: T[], contex
     const finalVisualAcceptanceCandidate = sale.sourceId === adapterId
       && (adapterId === 'cardsight_ai'
         ? sale.sourceEndpoint === 'pricing' && String(sale.listingType ?? '').toLowerCase() === 'auction'
+        : adapterId === 'pokemon_price_tracker'
+          ? sale.sourceEndpoint === 'soldListings' && (sale.originMarketplace === 'ebay' || sale.originMarketplace === 'fanatics')
+            && sale.evidenceDisposition !== 'context_only' && sale.evidenceDisposition !== 'warning_review'
         : (sale.originMarketplace === 'ebay' || sale.originMarketplace === 'goldin'))
       && sale.saleStatus === 'completed' && (sale.priceBasis === 'sold' || sale.priceBasis === 'realized')
       && sale.visualRequirement === 'required'
@@ -3469,8 +3472,8 @@ export const testAIRouter = router({
       return { ...result, listings, metrics: computeHipstampMetrics(listings), visualFilter };
     }),
 
-  // Pokémon Price Tracker catalog and provider context — sandbox-only, manually enabled, and read-only.
-  // Its guide prices, history, eBay data, Cardmarket data, and population never enter Tradebilia valuation.
+  // Catalog/aggregates remain references. Only individually dated completed sales
+  // enter the existing visual, signed-observation and final-valuation pipeline.
   getPokemonPriceTrackerData: protectedProcedure
     .input(z.object({
       title: z.string(),
@@ -3481,12 +3484,36 @@ export const testAIRouter = router({
       certificationCompany: z.string().nullish(),
       itemDetails: z.string().nullish(),
       itemType: z.string().nullish(),
+      imageUrl: z.string().url().optional(),
+      visualProvider: z.enum(['manus_forge', 'openai']).optional(),
     }))
     .query(async ({ ctx, input }) => {
       if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
       const collectionLotBlock = collectionLotGuard(input);
       if (collectionLotBlock) return collectionLotBlock;
-      return lookupPokemonPriceTracker(input);
+      const result = await lookupPokemonPriceTracker(input);
+      if (!result.sales.length && !result.context.length) return result;
+      const targetMetadata = buildVisualTargetMetadata(input);
+      const rankingPopulation = sourceMetadataRankingPopulation([...result.sales, ...result.context], 'pokemon_price_tracker', targetMetadata);
+      const heldRows = rankingPopulation.listings.slice(result.sales.length);
+      const visualFilter = await filterVisualSourceCandidates({
+        visualProvider: input.visualProvider, rankingPopulation, sourceRole: 'marketplace',
+        sourceLabel: 'Pokémon Price Tracker completed sales', targetImageUrl: input.imageUrl,
+        targetMetadata, listings: rankingPopulation.listings,
+      });
+      // Date, Best Offer and malformed-source restrictions cannot be cleared by a Match.
+      applyOuterMarketHoldsAfterReview(visualFilter, heldRows);
+      const mapped = mapNamedSourcePartitions('pokemon_price_tracker', visualFilter);
+      const sales = sealCardApiFinalVisualListings(mapped.sales, {
+        adapterId: 'pokemon_price_tracker',
+        target: { title: input.title, category: input.category, itemType: input.itemType ?? undefined,
+          grade: input.grade ?? undefined, condition: input.condition ?? undefined,
+          certificationCompany: input.certificationCompany ?? undefined, itemDetails: input.itemDetails ?? undefined },
+        targetMetadata, targetImageReference: input.imageUrl ?? '', query: result.request.query,
+      });
+      return { ...result, sales,
+        context: attachCanonicalProvenance('pokemon_price_tracker', mapped.context, { query: result.request.query }),
+        visualFilter };
     }),
 
   // The Card API completed sales and plan-gated catalog identity — sandbox-only and read-only.

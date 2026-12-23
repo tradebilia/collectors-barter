@@ -54,7 +54,8 @@ function response(body: unknown, status = 200): Response {
 // The provider source may retain original summaries/history but must not gain
 // comparable rows, visual decisions, or signed approval authority in transport.
 function sourceContextOnly(packet: Row) {
-  for (const key of ['sales', 'listings', 'activeListings', 'broaderActiveListings', 'context',
+  expect(packet.sales).toEqual([]); expect(packet.context).toEqual([]);
+  for (const key of ['listings', 'activeListings', 'broaderActiveListings',
     'marketContext', 'currentMarketContext']) expect(packet).not.toHaveProperty(key);
   function visit(value: unknown) {
     if (!value || typeof value !== 'object') return;
@@ -97,7 +98,7 @@ beforeEach(() => {
         return response({ data: [mode === 'no_match' ? ORDINARY : CARD], metadata: { hasMore: false } });
       }
       if (mode === 'success' && url.pathname === '/api/v2/cards/88629') {
-        expect(params).toEqual({ language: 'english', includeEbay: 'true', includeHistory: 'true', includeCardmarket: 'true' });
+        expect(params).toEqual({ language: 'english', includeEbay: 'true', includeHistory: 'true', includeCardmarket: 'true', days: '365' });
         return response({ data: DETAIL, metadata: METADATA });
       }
       if (mode === 'success' && url.pathname === '/api/v2/population') {

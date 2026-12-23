@@ -1,5 +1,5 @@
-/** Catalog/provider context only; this version does not grant market-use approval. */
-export const POKEMON_PRICE_TRACKER_QUERY_VERSION = 'ppt-name-number-v2';
+/** Separate dated-sale contract; query versions never grant market-use approval. */
+export const POKEMON_PRICE_TRACKER_QUERY_VERSION = 'ppt-dated-sales-v3';
 
 function catalogText(value: string): string {
   return value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();

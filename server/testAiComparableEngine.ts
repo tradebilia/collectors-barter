@@ -82,7 +82,7 @@ export interface MarketSale {
   /** Server-known adapter ID; browser input may not establish this fact. */
   sourceAdapter?: string | null;
   /** Server-owned provider endpoint; pricing and marketplace have different economics. */
-  sourceEndpoint?: 'pricing' | 'marketplace' | null;
+  sourceEndpoint?: 'pricing' | 'marketplace' | 'soldListings' | null;
   /** Provider listing type, retained for endpoint-aware admission. */
   listingType?: string | null;
   saleId?: string | null;
@@ -586,6 +586,16 @@ function sameTransaction(left: TransactionIdentity, right: TransactionIdentity):
   // reusable listing URL, title, date and price happen to agree.
   if (left.adapter === right.adapter && left.providerRecordId && right.providerRecordId
     && left.providerRecordId !== right.providerRecordId) return false;
+  // PPT listingId and Sold-Comps eBay item IDs share the marketplace namespace.
+  // Other providers' internal record IDs do not. Keep relisting-day separation
+  // and never deduplicate by a matching title or price.
+  if ([left.adapter, right.adapter].includes('pokemon_price_tracker')
+    && [left.adapter, right.adapter].every(adapter => adapter === 'pokemon_price_tracker' || adapter === 'sold_comps')
+    && left.origin === 'ebay') {
+    const ebayId = (identity: TransactionIdentity) => identity.providerRecordId?.match(/^(?:v1\|)?(\d{12})(?:\|0)?$/)?.[1];
+    const a = ebayId(left), b = ebayId(right);
+    if (a && b && a === b) return true;
+  }
   return Boolean(left.recordKey && left.recordKey === right.recordKey
     || left.urlKey && left.urlKey === right.urlKey);
 }
@@ -681,7 +691,7 @@ function marketplaceKey(sale: MarketSale): string {
 }
 
 const KNOWN_SERVER_ADAPTERS = new Set([
-  '130point', 'sold_comps', 'mercari_sold_comps', 'the_card_api', 'cardsight_ai', 'lelands', 'pristine_auction', 'collect_auction', 'sirius_sports_auctions', 'sirius_sports_auctions',
+  '130point', 'sold_comps', 'mercari_sold_comps', 'the_card_api', 'cardsight_ai', 'pokemon_price_tracker', 'lelands', 'pristine_auction', 'collect_auction', 'sirius_sports_auctions', 'sirius_sports_auctions',
   'pcgs_auction_results', 'comicconnect', 'goldin', 'weiss', 'nate_sanders',
   'ngc', 'hakes', 'theriaults', 'rumsey',
   'cherrystone', 'raritan', 'poster_auctions', 'hipstamp', 'pricecharting', 'lcg',
@@ -2878,7 +2888,8 @@ export function buildMarketProfile(
         'VISUAL_MISMATCH', 'VARIANT_REVIEW_REQUIRED', 'TARGET_IDENTITY_INCOMPLETE'].includes(code));
     const historicMarketContext = !duplicate && !outlierExcluded && !omittedByCap && !hardExcluded && !reviewRequired
       && hasVerifiedHistoricSaleEconomics(original) && identityAdmission.accepted
-      && historicAgeDays !== null && historicAgeDays > 365;
+      && historicAgeDays !== null && (sourceAdmission.verifiedSourceId === 'pokemon_price_tracker'
+        ? nowMs - Date.parse(sale.date!) > 365 * 86_400_000 : historicAgeDays > 365);
     const code: FinalValuationUse['use']['code'] = duplicate
       ? sale.duplicateStatus === 'exact_duplicate' ? 'EXACT_DUPLICATE' : 'PROBABLE_DUPLICATE'
       : outlierExcluded ? 'OUTLIER_EXCLUDED'

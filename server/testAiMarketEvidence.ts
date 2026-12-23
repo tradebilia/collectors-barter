@@ -26,6 +26,7 @@ export const COMPLETED_SALE_SOURCE_DEFAULTS: Record<string, { priceBasis: NonNul
   '130point': { priceBasis: 'sold', statusBasis: '130point completed-sale endpoint' },
   the_card_api: { priceBasis: 'sold', statusBasis: 'The Card API completed-sale endpoint' },
   cardsight_ai: { priceBasis: 'sold', statusBasis: 'Cardsight.ai completed-sale endpoint' },
+  pokemon_price_tracker: { priceBasis: 'unknown', statusBasis: 'Pokémon Price Tracker individual soldListings record' },
   lelands: { priceBasis: 'realized', statusBasis: 'Lelands realized-auction endpoint' },
   pristine_auction: { priceBasis: 'realized', statusBasis: 'Pristine Auction realized-auction endpoint' },
   collect_auction: { priceBasis: 'realized', statusBasis: 'Collect Auctions completed-sale endpoint via Parse.bot' },
@@ -71,12 +72,14 @@ const ILLIQUID_MARKET_EXTENSION_CATEGORIES = new Set([
   'comics',
 ]);
 
-function normalizedDate(value: unknown, nowMs: number, options?: { category?: string | null; allowIlliquidExtension?: boolean }): { date: string | null; recency: NonNullable<MarketSale['recency']> } {
+function normalizedDate(value: unknown, nowMs: number, options?: { category?: string | null; allowIlliquidExtension?: boolean; strict365Days?: boolean }): { date: string | null; recency: NonNullable<MarketSale['recency']> } {
   const text = safeText(value, 120);
   if (!text) return { date: null, recency: 'undated' };
   const parsed = Date.parse(text);
   if (!Number.isFinite(parsed) || parsed > nowMs) return { date: null, recency: 'undated' };
   const ageDays = Math.floor((nowMs - parsed) / 86_400_000);
+  if (options?.strict365Days) return { date: new Date(parsed).toISOString(),
+    recency: nowMs - parsed <= 365 * 86_400_000 ? 'recent' : 'historical' };
   if (ageDays <= 365) return { date: new Date(parsed).toISOString(), recency: 'recent' };
   const category = sourceKey(options?.category);
   const canExtend = Boolean(options?.allowIlliquidExtension && ILLIQUID_MARKET_EXTENSION_CATEGORIES.has(category) && ageDays <= 730);
@@ -140,9 +143,11 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
   // year are useful for movement/trend context, but never become a current
   // value merely because no newer sale is available.
   const isPcgsAuctionResult = sourceId === 'pcgs_auction_results';
+  const isPokemonPriceTracker = sourceId === 'pokemon_price_tracker';
   const dateInfo = normalizedDate(trustedInput.date, nowMs, {
     ...options,
-    allowIlliquidExtension: Boolean(options?.allowIlliquidExtension && !isPcgsAuctionResult),
+    strict365Days: isPokemonPriceTracker,
+    allowIlliquidExtension: Boolean(options?.allowIlliquidExtension && !isPcgsAuctionResult && !isPokemonPriceTracker),
   });
   const price = nullableTestAiPrice(trustedInput.price);
   const currency = knownCurrency(trustedInput.currency);
@@ -164,7 +169,7 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
   const autographNoVisual = isAutographTarget(options?.target) && sourceId === 'mercari_sold_comps';
   const originalArtNoVisual = isOriginalArtTarget(options?.target) && sourceId === 'sold_comps'
     && String(trustedInput.visualRequirement ?? '').startsWith('not_required_original_art');
-  const signedItemNoVisual = isAutographTarget(options?.target) && (autographNoVisual
+  const signedItemNoVisual = !isPokemonPriceTracker && isAutographTarget(options?.target) && (autographNoVisual
     || trustedInput.visualRequirement === 'not_required'
     || String(trustedInput.visualRequirement ?? '').startsWith('not_required_autograph'));
   // A transported image can impose a hold, never grant signed approval. Preserve
@@ -172,6 +177,7 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
   const imageReviewRequired = !originalArtNoVisual && !signedItemNoVisual && hasCandidateImageReference(input);
   const visualRequirement = originalArtNoVisual ? 'not_required_original_art'
     : signedItemNoVisual ? 'not_required'
+    : isPokemonPriceTracker ? 'required'
     : imageReviewRequired ? 'required'
     : mercariSourceIdentityMissing ? 'not_required'
     : sourceId === 'mercari_sold_comps' || trustedInput.visualRequirement === 'required' ? 'required' : 'not_required';

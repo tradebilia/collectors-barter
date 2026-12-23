@@ -168,6 +168,13 @@ export function evaluateAdapterEconomicPolicy(sale: Pick<MarketSale, 'sourceAdap
         ? 'Cardsight live marketplace listing is asking-price context only; it is not completed-sale valuation evidence.'
         : 'Cardsight fixed or unresolved pricing record is asking-price context only; it is not completed-sale valuation evidence.');
   }
+  if (adapter === 'pokemon_price_tracker') {
+    return sale.sourceEndpoint === 'soldListings' && sale.saleStatus === 'completed'
+      && sale.buyerPremium === 'included'
+      && (origin === 'ebay' && sale.priceBasis === 'sold'
+        || origin === 'fanatics' && sale.priceBasis === 'realized') ? allow()
+      : hold('AUCTION_AMOUNT_UNRESOLVED', 'Pokémon Price Tracker requires an individual soldListings record with known eBay or Fanatics origin and resolved reported final-price economics; summaries and accepted-offer asking amounts remain context only.');
+  }
   if (adapter === 'weiss' || adapter === 'collect_auction') {
     return hold('AUCTION_AMOUNT_UNRESOLVED', 'selected adapter/origin reports hammer or unresolved auction amount; no buyer premium is invented and the amount remains context only');
   }

@@ -17,6 +17,7 @@ import { TestAiEvidenceReview } from '@/components/test-ai/TestAiEvidenceReview'
 import { TestAiWorkStatus } from '@/components/test-ai/TestAiWorkStatus';
 import { TestAiItemAudit } from '@/components/test-ai/TestAiItemAudit';
 import { TestAiPokemonPriceTrackerGradeReference } from '@/components/test-ai/TestAiPokemonPriceTrackerGradeReference';
+import { TestAiPokemonPriceTrackerSales, POKEMON_PRICE_TRACKER_SALES_OBSERVATION_ID, pokemonPriceTrackerAnalysisSales, pokemonPriceTrackerAuditPacket, pokemonPriceTrackerSalesObservation } from '@/components/test-ai/TestAiPokemonPriceTrackerSales';
 import { POKEMON_PRICE_TRACKER_QUERY_VERSION, pokemonPriceTrackerReferenceFields } from '@shared/testAiPokemonPriceTracker';
 import { TestAiNgcCertification, useTestAiNgcCertification } from '@/components/test-ai/TestAiNgcCertification';
 import { TestAiSourceStatusBadges, TestAiSourceRelevanceSummary, TestAiCandidateDisplayProvider, TestAiCandidateStatus, TestAiVisualReviewRow, TestAiExecutionSummary, TestAiFinalUseSummary, TestAiSourcePopulationSummary, TestAiFinalLedgerRow, TestAiProcessCompleteNotice as ProcessCompleteNotice, TestAiSourceMetricSummary, TestAiSourceCurrentWindowCount, selectTestAiVisualDisplayRows } from '@/components/TestAiCandidateStatus';
@@ -172,7 +173,7 @@ const DATA_SOURCES: Record<string, DataSourceDefinition> = {
     icon: '🃏',
     provides: ['item_details', 'current_prices', 'historic_prices', 'population_report'],
     status: 'live' as const,
-    description: 'Read-only Pokémon catalog, guide-price, history, eBay, Cardmarket, and plan-gated population context — sandbox-only; never changes Tradebilia valuation or verdicts',
+    description: 'Read-only Pokémon catalog and provider reference with plan-gated individual sold listings. Only actual dated sales passing all Tradebilia gates may support rolling 365-day valuation; older sales remain historical context. Aggregates, guides and population never become sale rows.',
   },
   the_card_api: {
     id: 'the_card_api',
@@ -1631,7 +1632,7 @@ function PokemonPriceTrackerSection({ item, side, data, isLoading }: { item: Sel
   return <div className="bg-gray-800/30 rounded-lg p-3 border border-gray-700/20 space-y-3">
     <div className="flex items-center justify-between gap-2"><p className={`text-[11px] font-bold uppercase ${accentColor}`}>🃏 Pokémon Price Tracker</p>{isLoading && <Spinner className="w-3 h-3" />}</div>
     <MarketplaceQueryBanner item={item} query={data?.request?.query || data?.query} isLoading={isLoading} />
-    <p className="text-gray-500 text-[10px]">Read-only Pokémon card market prices by grade and provider context. Catalog details, guide prices, history, eBay, Cardmarket, and population do not alter Tradebilia valuation, confidence, or trade verdicts.</p>
+    <p className="text-gray-500 text-[10px]">Read-only Pokémon catalog and provider reference, with a separate individual dated-sale path. Only actual completed sales passing all source, identity, grading, language, printing, quantity, date, currency, duplicate, visual and signing checks may support rolling 365-day valuation. Catalog details, guide prices, aggregate grade summaries, price history, Cardmarket and population remain reference only.</p>
     {data?.messages?.map((message: string) => <p key={message} className="rounded border border-sky-700/30 bg-sky-950/25 p-2 text-[10px] text-sky-100">{message}</p>)}
     {data?.status === 'error' && !data?.messages?.length && <p className="rounded border border-red-700/30 bg-red-900/20 p-2 text-[10px] text-red-400">The provider lookup could not be completed.</p>}
     {data?.status === 'not_found' && <p className="rounded border border-amber-700/30 bg-amber-900/20 p-2 text-[10px] text-amber-200">No catalog candidate was returned for the selected identity.</p>}
@@ -1665,6 +1666,7 @@ function PokemonPriceTrackerSection({ item, side, data, isLoading }: { item: Sel
         ['Needs detailed scrape', detail.needsDetailedScrape], ['Data completeness', detail.dataCompleteness || selected.card?.dataCompleteness], ['Last scraped', detail.lastScrapedAt || selected.card?.lastScrapedAt], ['Created', detail.createdAt || selected.card?.createdAt], ['Updated', detail.updatedAt || selected.card?.updatedAt], ['Response language', metadata?.language], ['Provider count / total', metadata?.count != null ? `${metadata.count}/${metadata.total ?? '?'}` : null], ['History window', metadata?.historyWindow], ['Includes', metadata?.includes], ['Plan restrictions', metadata?.planRestrictions], ['API calls', metadata?.apiCallsConsumed], ['Search credits', data?.audit?.search], ['Detail credits', data?.audit?.detail], ['Population credits', data?.audit?.population],
       ]} /></div>
     </div>}
+    {!isLoading && <TestAiPokemonPriceTrackerSales packet={data} targetImageUrl={item.primaryPhotoUrl} />}
     <details className="rounded border border-gray-700/30 bg-gray-950/40 p-2"><summary className="cursor-pointer text-[10px] font-semibold text-gray-300">Full provider payload — all returned fields</summary><pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words text-[9px] text-gray-400">{JSON.stringify(data?.raw, null, 2)}</pre></details>
   </div>;
 }
@@ -2324,6 +2326,7 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
     const sourcePackets: Record<string, any> = {
       ebay_active: ebayData, hipstamp: hipstampData,
       pokemon_price_tracker: pokemonPriceTrackerData, the_card_api: theCardApiData, cardsight_ai: cardsightAiData,
+      [POKEMON_PRICE_TRACKER_SALES_OBSERVATION_ID]: pokemonPriceTrackerData,
 
       sirius_sports_auctions: siriusSportsAuctionData, sold_comps: soldCompsData, mercari_sold_comps: mercariSoldCompsData,
       comic_book_realm: comicBookRealmEvidenceData,
@@ -2350,6 +2353,7 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
     }
     if (enabledSources.has('hipstamp')) add({ id: 'hipstamp', label: 'HIPStamp Active Listings', kind: 'market_current', status: evidenceStatus(hipstampData), market: { returnedRecordCount: hipstampData?.listings?.length ?? 0, currentListingCount: hipstampData?.listings?.length ?? 0 }, message: hipstampData?.error ?? null });
     if (enabledSources.has('pokemon_price_tracker')) add({ id: 'pokemon_price_tracker', label: 'Pokémon Price Tracker', kind: 'reference', status: evidenceStatus(pokemonPriceTrackerData), fields: pokemonPriceTrackerReferenceFields(pokemonPriceTrackerData), message: pokemonPriceTrackerData?.messages?.join(' ') ?? null });
+    if (enabledSources.has('pokemon_price_tracker')) add(pokemonPriceTrackerSalesObservation(pokemonPriceTrackerData));
     if (enabledSources.has('the_card_api')) {
       const sales = theCardApiData?.sales ?? [];
       const confirmedRecent = sales.filter((sale: any) => sale.confirmed && sale.recency === 'recent').length;
@@ -2594,7 +2598,11 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
 
   const reviewPackets: Record<string, any> = {
     ebay_active: ebayData, sold_comps: soldCompsData, mercari_sold_comps: mercariSoldCompsData,
-    hipstamp: hipstampData, pokemon_price_tracker: pokemonPriceTrackerData,
+    hipstamp: hipstampData,
+    // Catalog is reference-only. Sale rows have one display/intake owner below;
+    // never collect raw/visual copies a second time under the catalog observation.
+    pokemon_price_tracker: undefined,
+    [POKEMON_PRICE_TRACKER_SALES_OBSERVATION_ID]: pokemonPriceTrackerAuditPacket(pokemonPriceTrackerData),
     the_card_api: theCardApiData, cardsight_ai: cardsightAiData,
 
     sirius_sports_auctions: siriusSportsAuctionData, comicconnect: comicConnectData,
@@ -2609,6 +2617,7 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
   // UI-only loading: the evidence summary keeps its existing server-valid statuses.
   // Never use a page-wide query counter or hide the entire audit behind Item B.
   const pendingSources: Record<string, boolean> = { ...sourcePending,
+    [POKEMON_PRICE_TRACKER_SALES_OBSERVATION_ID]: sourcePending.pokemon_price_tracker,
     tcgdex: tcgdexQuery.isFetching, rawg: rawgQuery.isFetching, igdb: igdbQuery.isFetching,
     wikidata: wikidataQueryResult.isFetching, smithsonian: smithsonianQuery.isFetching, numista: numistaQuery.isFetching,
     pcgs: pcgsQuery.isFetching,
@@ -3101,7 +3110,7 @@ function QueryTrace({ item, sources }: { item: SelectedItem; sources: QueryTrace
   </section>;
 }
 // ─── AI Analysis Section ─────────────────────────────────────────────────────
-function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysisItem, leftEbayData, rightEbayData, leftSources, rightSources, leftSoldCompsData, rightSoldCompsData, leftMercariSoldCompsData, rightMercariSoldCompsData, leftHipstampData, rightHipstampData, leftTheCardApiData, rightTheCardApiData, leftCardsightAiData, rightCardsightAiData, leftSiriusSportsAuctionData, rightSiriusSportsAuctionData, leftPcgsAuctionData, rightPcgsAuctionData, leftComicConnectData, rightComicConnectData, leftGoldinSales, rightGoldinSales, leftHakesSales, rightHakesSales, leftEvidenceSummary, rightEvidenceSummary, onFinalDisplayOutcome }: {
+function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysisItem, leftEbayData, rightEbayData, leftSources, rightSources, leftSoldCompsData, rightSoldCompsData, leftMercariSoldCompsData, rightMercariSoldCompsData, leftHipstampData, rightHipstampData, leftPokemonPriceTrackerData, rightPokemonPriceTrackerData, leftTheCardApiData, rightTheCardApiData, leftCardsightAiData, rightCardsightAiData, leftSiriusSportsAuctionData, rightSiriusSportsAuctionData, leftPcgsAuctionData, rightPcgsAuctionData, leftComicConnectData, rightComicConnectData, leftGoldinSales, rightGoldinSales, leftHakesSales, rightHakesSales, leftEvidenceSummary, rightEvidenceSummary, onFinalDisplayOutcome }: {
   leftItem: SelectedItem;
   rightItem: SelectedItem;
   leftAnalysisItem?: SelectedItem | null;
@@ -3116,6 +3125,8 @@ function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysi
   rightMercariSoldCompsData?: any;
   leftHipstampData?: any;
   rightHipstampData?: any;
+  leftPokemonPriceTrackerData?: any;
+  rightPokemonPriceTrackerData?: any;
   leftTheCardApiData?: any;
   rightTheCardApiData?: any;
   leftCardsightAiData?: any;
@@ -3160,8 +3171,8 @@ function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysi
     leftTarget: { selected: leftItem, effective: effectiveLeftItem },
     rightTarget: { selected: rightItem, effective: effectiveRightItem },
     leftSources, rightSources,
-    leftSourceInputs: { ebay_active: leftEbayData, hipstamp: leftHipstampData, sold_comps: leftSoldCompsData, mercari_sold_comps: leftMercariSoldCompsData, the_card_api: leftTheCardApiData, cardsight_ai: leftCardsightAiData, sirius_sports_auctions: leftSiriusSportsAuctionData, pcgs: leftPcgsAuctionData, comicconnect: leftComicConnectData, goldin: leftGoldinSales, hakes: leftHakesSales },
-    rightSourceInputs: { ebay_active: rightEbayData, hipstamp: rightHipstampData, sold_comps: rightSoldCompsData, mercari_sold_comps: rightMercariSoldCompsData, the_card_api: rightTheCardApiData, cardsight_ai: rightCardsightAiData, sirius_sports_auctions: rightSiriusSportsAuctionData, pcgs: rightPcgsAuctionData, comicconnect: rightComicConnectData, goldin: rightGoldinSales, hakes: rightHakesSales },
+    leftSourceInputs: { ebay_active: leftEbayData, hipstamp: leftHipstampData, sold_comps: leftSoldCompsData, mercari_sold_comps: leftMercariSoldCompsData, pokemon_price_tracker: leftPokemonPriceTrackerData, the_card_api: leftTheCardApiData, cardsight_ai: leftCardsightAiData, sirius_sports_auctions: leftSiriusSportsAuctionData, pcgs: leftPcgsAuctionData, comicconnect: leftComicConnectData, goldin: leftGoldinSales, hakes: leftHakesSales },
+    rightSourceInputs: { ebay_active: rightEbayData, hipstamp: rightHipstampData, sold_comps: rightSoldCompsData, mercari_sold_comps: rightMercariSoldCompsData, pokemon_price_tracker: rightPokemonPriceTrackerData, the_card_api: rightTheCardApiData, cardsight_ai: rightCardsightAiData, sirius_sports_auctions: rightSiriusSportsAuctionData, pcgs: rightPcgsAuctionData, comicconnect: rightComicConnectData, goldin: rightGoldinSales, hakes: rightHakesSales },
     leftEvidenceSummary, rightEvidenceSummary, useImageAnalyzer, useVisualFieldCompletion, cashAmount, cashPaidBy,
     marketNews: marketNewsQuery.data ? { itemA: marketNewsQuery.data.itemA, itemB: marketNewsQuery.data.itemB, categorySummaries: marketNewsQuery.data.categorySummaries } : null,
   });
@@ -3260,6 +3271,7 @@ function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysi
 
   const handleAnalyze = () => {
     const leftSales = balanceSaleGroups([
+      pokemonPriceTrackerAnalysisSales(leftPokemonPriceTrackerData, leftSources.has('pokemon_price_tracker')),
       leftHasTheCardApi ? (leftTheCardApiData?.sales ?? []).map((sale: any) => normalizeComparableSale(sale, { sourceId: 'the_card_api', sourceLabel: 'The Card API Sales', marketplace: 'The Card API', priceBasis: 'sold' })) : [],
       leftHasCardsightAi ? (leftCardsightAiData?.sales ?? []).map((sale: any) => normalizeComparableSale(sale, { sourceId: 'cardsight_ai', sourceLabel: 'Cardsight.ai Market Data', marketplace: 'Cardsight.ai', priceBasis: 'sold' })) : [],
       leftHasSiriusSportsAuctions ? (leftSiriusSportsAuctionData?.sales ?? []).map((sale: any) => normalizeComparableSale(sale, { sourceId: 'sirius_sports_auctions', sourceLabel: 'Sirius Sports Auctions', marketplace: 'Sirius Sports Auctions', priceBasis: 'realized' })) : [],
@@ -3271,6 +3283,7 @@ function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysi
       buildMercariAnalysisSales(leftMercariSoldCompsData, leftHasMercari),
     ]);
     const rightSales = balanceSaleGroups([
+      pokemonPriceTrackerAnalysisSales(rightPokemonPriceTrackerData, rightSources.has('pokemon_price_tracker')),
       rightHasTheCardApi ? (rightTheCardApiData?.sales ?? []).map((sale: any) => normalizeComparableSale(sale, { sourceId: 'the_card_api', sourceLabel: 'The Card API Sales', marketplace: 'The Card API', priceBasis: 'sold' })) : [],
       rightHasCardsightAi ? (rightCardsightAiData?.sales ?? []).map((sale: any) => normalizeComparableSale(sale, { sourceId: 'cardsight_ai', sourceLabel: 'Cardsight.ai Market Data', marketplace: 'Cardsight.ai', priceBasis: 'sold' })) : [],
       rightHasSiriusSportsAuctions ? (rightSiriusSportsAuctionData?.sales ?? []).map((sale: any) => normalizeComparableSale(sale, { sourceId: 'sirius_sports_auctions', sourceLabel: 'Sirius Sports Auctions', marketplace: 'Sirius Sports Auctions', priceBasis: 'realized' })) : [],
@@ -4015,11 +4028,11 @@ export default function TestAI() {
   );
 
   const leftPokemonPriceTrackerQuery = trpc.testAI.getPokemonPriceTrackerData.useQuery(
-    leftItem ? { title: leftItem.title, category: leftItem.category, lookupVersion: POKEMON_PRICE_TRACKER_QUERY_VERSION, grade: leftItem.grade ?? undefined, condition: leftItem.condition ?? undefined, certificationCompany: leftItem.certificationCompany ?? undefined, itemDetails: leftItem.itemDetails ?? undefined, itemType: leftItem.itemType ?? undefined } : { title: '', category: 'unknown', lookupVersion: POKEMON_PRICE_TRACKER_QUERY_VERSION },
+    leftItem ? { title: leftItem.title, category: leftItem.category, lookupVersion: POKEMON_PRICE_TRACKER_QUERY_VERSION, grade: leftItem.grade ?? undefined, condition: leftItem.condition ?? undefined, certificationCompany: leftItem.certificationCompany ?? undefined, itemDetails: leftItem.itemDetails ?? undefined, itemType: leftItem.itemType ?? undefined, imageUrl: leftItem.primaryPhotoUrl, visualProvider } : { title: '', category: 'unknown', lookupVersion: POKEMON_PRICE_TRACKER_QUERY_VERSION },
     { enabled: !leftIsCollectionLot && !!leftItem && leftSourcesEnabled.has('pokemon_price_tracker') }
   );
   const rightPokemonPriceTrackerQuery = trpc.testAI.getPokemonPriceTrackerData.useQuery(
-    rightItem ? { title: rightItem.title, category: rightItem.category, lookupVersion: POKEMON_PRICE_TRACKER_QUERY_VERSION, grade: rightItem.grade ?? undefined, condition: rightItem.condition ?? undefined, certificationCompany: rightItem.certificationCompany ?? undefined, itemDetails: rightItem.itemDetails ?? undefined, itemType: rightItem.itemType ?? undefined } : { title: '', category: 'unknown', lookupVersion: POKEMON_PRICE_TRACKER_QUERY_VERSION },
+    rightItem ? { title: rightItem.title, category: rightItem.category, lookupVersion: POKEMON_PRICE_TRACKER_QUERY_VERSION, grade: rightItem.grade ?? undefined, condition: rightItem.condition ?? undefined, certificationCompany: rightItem.certificationCompany ?? undefined, itemDetails: rightItem.itemDetails ?? undefined, itemType: rightItem.itemType ?? undefined, imageUrl: rightItem.primaryPhotoUrl, visualProvider } : { title: '', category: 'unknown', lookupVersion: POKEMON_PRICE_TRACKER_QUERY_VERSION },
     { enabled: !rightIsCollectionLot && !!rightItem && rightSourcesEnabled.has('pokemon_price_tracker') }
   );
   const leftTheCardApiQuery = trpc.testAI.getTheCardApiData.useQuery(
@@ -4193,6 +4206,8 @@ export default function TestAI() {
              rightMercariSoldCompsData={rightMercariSoldCompsDisplay.data}
              leftHipstampData={leftHipstampDisplay.data}
              rightHipstampData={rightHipstampDisplay.data}
+             leftPokemonPriceTrackerData={leftPokemonPriceTrackerDisplay.data}
+             rightPokemonPriceTrackerData={rightPokemonPriceTrackerDisplay.data}
              leftTheCardApiData={leftTheCardApiDisplay.data}
              rightTheCardApiData={rightTheCardApiDisplay.data}
              leftCardsightAiData={leftCardsightAiDisplay.data}
@@ -4229,7 +4244,7 @@ export default function TestAI() {
                   </span>
                 ))}
               </div>
-              <p className="mt-3 text-[11px] text-slate-500">HIPStamp Active Listings is live for Stamps items and supplies current asking-price context only, not completed-sale evidence. Pokémon Price Tracker is live for Pokémon/TCG items and is manually enabled; its catalog, guide-price, history, eBay, Cardmarket, and plan-gated population fields remain source-attributed context and never change the Tradebilia trade verdict. The Card API Sales is live for Sports Cards and Pokémon/TCG: only confirmed, dated records that pass Tradebilia’s identity, grading, recency, duplicate, and currency checks can support sandbox valuation.</p>
+              <p className="mt-3 text-[11px] text-slate-500">HIPStamp Active Listings is live for Stamps items and supplies current asking-price context only, not completed-sale evidence. Pokémon Price Tracker is live for Pokémon/TCG items and is manually enabled; catalog, guide prices, grade aggregates, history, Cardmarket and population remain reference only. Its separate actual individual dated sales may support rolling 365-day valuation only after every Tradebilia admission safeguard; older sales remain historical context. The Card API Sales is live for Sports Cards and Pokémon/TCG: only confirmed, dated records that pass Tradebilia’s identity, grading, recency, duplicate, and currency checks can support sandbox valuation.</p>
             </div>
           </div>
         )}

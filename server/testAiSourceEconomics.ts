@@ -1,8 +1,9 @@
 import type { MarketSale } from './testAiComparableEngine';
+import { transactionIdentity } from './testAiEconomicIntegrity';
 
 /** Mapping policy only. This version is diagnostic, not a new signing domain. */
 export const NAMED_SOURCE_MAPPING_POLICY = 'stage6-named-source-mapping-v1' as const;
-export type NamedSourceAdapter = 'sold_comps' | 'the_card_api' | 'cardsight_ai' | 'lelands'
+export type NamedSourceAdapter = 'sold_comps' | 'the_card_api' | 'cardsight_ai' | 'pokemon_price_tracker' | 'lelands'
   | 'pristine_auction' | 'comicconnect' | 'weiss' | 'goldin' | 'hakes' | 'theriaults';
 export type NamedSourceRole = 'signed_item_relevance' | 'original_art_relevance' | 'source_observation';
 export type NamedSourceMappingOptions = {
@@ -53,7 +54,7 @@ function inclusion(value: unknown): NonNullable<MarketSale['buyerPremium']> {
   return value === true ? 'included' : value === false ? 'excluded' : 'unknown';
 }
 /** Explicit reported exclusions only; hammer_plus_premium is not hammer-only. */
-function reportedHammerOrExcluded(row: SourceRow): boolean {
+export function reportedHammerOrExcluded(row: SourceRow): boolean {
   const basis = text(row.priceBasis)?.toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
   return text(row.buyerPremium)?.toLowerCase() === 'excluded' || Boolean(basis && (
     /^(?:hammer(?: price| bid)?|winning bid|bid side)(?: only| excluded)?$/.test(basis)
@@ -179,6 +180,39 @@ export function mapNamedSourceEconomics<T extends SourceRow>(
         caveats.push(row.sourceEndpoint === 'marketplace'
           ? 'Cardsight.ai marketplace endpoint is live asking-price context only.'
           : 'Cardsight.ai fixed / Buy-It-Now pricing is seller asking-price context only.');
+      }
+      break;
+    }
+    case 'pokemon_price_tracker': {
+      // Projection owns soldDate, listingId, documented USD and venue facts.
+      // Never replace a missing individual fact with catalog or generic aliases.
+      mapped.saleId = row.saleId ?? null;
+      mapped.date = row.date ?? null;
+      mapped.url = row.url ?? null;
+      const origin = text(row.originMarketplace);
+      const providerId = transactionIdentity(mapped).providerRecordId;
+      const actualId = Boolean(providerId && !/^server-row:/i.test(providerId)
+        && (origin === 'ebay' && !/^fanatics:/i.test(providerId)
+          || origin === 'fanatics' && /^fanatics:.+/i.test(providerId)
+            && transactionIdentity({ saleId: providerId.slice('fanatics:'.length) }).providerRecordId));
+      const date = text(mapped.date);
+      const validFacts = row.sourceId === adapterId && row.sourceAdapter === adapterId
+        && row.sourceEndpoint === 'soldListings' && (origin === 'ebay' || origin === 'fanatics')
+        && typeof row.price === 'number' && Number.isFinite(row.price) && row.price > 0
+        && row.currency === 'USD' && date !== null && Number.isFinite(Date.parse(date)) && actualId
+        && row.confirmed === true && row.completed === true;
+      const acceptedOfferUnknown = origin === 'ebay' && row.bestOfferAccepted !== false;
+      const resolved = validFacts && !acceptedOfferUnknown && row.buyerPremium === 'included'
+        && row.priceBasis === (origin === 'fanatics' ? 'realized' : 'sold');
+      mapped.visualRequirement = 'required';
+      mapped.saleStatus = validFacts ? 'completed' : 'unknown';
+      mapped.priceBasis = resolved ? row.priceBasis : 'unknown';
+      convention = resolved ? origin === 'fanatics' ? 'reported_included_total' : 'reported_retail_sale' : 'premium_unresolved';
+      if (!resolved) {
+        hold = true;
+        caveats.push(acceptedOfferUnknown
+          ? 'Pokémon Price Tracker eBay Best Offer final amount is unknown; reported asking amount remains context only.'
+          : 'Pokémon Price Tracker individual soldListings identity, completion, date, currency or final-price economics are unresolved.');
       }
       break;
     }
@@ -357,11 +391,16 @@ export function mapNamedSourceEconomics<T extends SourceRow>(
     && mapped.buyerPremium === 'included'
     && row.visualReviewStatus === 'match'
     && row.visualExecution?.state === 'completed';
-  if (row.visualRequirement === 'required' && !hakesVisualApproval && !goldinVisualApproval && !cardApiFinalVisualApproval && !cardsightFinalVisualApproval) {
+  const pokemonFinalVisualApproval = adapterId === 'pokemon_price_tracker'
+    && row.sourceEndpoint === 'soldListings' && mapped.saleStatus === 'completed'
+    && mapped.priceBasis !== 'unknown' && row.visualReviewStatus === 'match'
+    && row.visualReviewFinalDecision === 'match' && row.visualExecution?.state === 'completed'
+    && row.visualExecution?.hardExclusion === false;
+  if (mapped.visualRequirement === 'required' && !hakesVisualApproval && !goldinVisualApproval && !cardApiFinalVisualApproval && !cardsightFinalVisualApproval && !pokemonFinalVisualApproval) {
     hold = true;
     caveats.push('Required final image approval is not issued by this source mapping.');
   }
-  if (!hold && (goldinAutographGateApproved || adapterId === 'hakes' || goldinVisualApproval || cardApiFinalVisualApproval || cardsightFinalVisualApproval)) {
+  if (!hold && (goldinAutographGateApproved || adapterId === 'hakes' || goldinVisualApproval || cardApiFinalVisualApproval || cardsightFinalVisualApproval || pokemonFinalVisualApproval)) {
     mapped.valuationEligible = true;
     mapped.exclusionReason = null;
   }
