@@ -1,0 +1,283 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+
+// Exercise real Cardsight HTTP adapter, protected route, reviewer, signer,
+// JSON transport, Cardsight intake, normalizer, final audit and candidate UI.
+// Only external HTTP/model responses, signing configuration and forbidden DB
+// access are replaced. No provider adapter or internal decision is mocked.
+const offline = vi.hoisted(() => ({ fetch: vi.fn(), model: vi.fn(), denied: [] as string[],
+  db: vi.fn(() => { throw new Error('Cardsight Pokémon valuation fixtures forbid database access'); }) }));
+vi.mock('./_core/env', () => ({ ENV: { jwtSecret: 'cardsight-pokemon-offline-signing-key', appId: 'cardsight-pokemon-tests' } }));
+vi.mock('./_core/llm', () => ({ invokeLLM: offline.model }));
+vi.mock('./db', () => ({ getDb: offline.db, requireDb: offline.db }));
+
+import { testAIRouter } from './testAIRouter';
+import { normalizeAnalysisMarketSales } from './testAiMarketEvidence';
+import { verifyCanonicalObservation, getVerifiedIdentityApproval } from './testAiCanonicalObservation';
+import { buildItemAuditSubmission } from '../client/src/components/test-ai/TestAiItemAudit';
+import { TestAiCandidateDisplayProvider } from '../client/src/components/TestAiCandidateStatus';
+import { TestAiCandidateMasterList } from '../client/src/components/TestAiCandidateMasterList';
+import { candidateVisualFinalDecision } from '../shared/testAiVisualDecision';
+import { currentMarketContextAdmission } from '../shared/testAiMarketContext';
+import { buildApprovalTargetInput } from '../shared/testAiSoldCompsTransport';
+
+type Row = Record<string, any>;
+const NOW = new Date('2026-12-23T03:00:00Z');
+const KEY = 'cardsight-pokemon-offline-signing-key';
+const CARD_ID = '9e5763df-b747-4f93-9d2b-111111111110';
+const GRADE_ID = '2b69914e-cc6b-48b7-b784-777777777777';
+const TARGET_IMAGE = 'https://example.test/cardsight-pokemon/target.jpg';
+const IMAGE = 'https://example.test/cardsight-pokemon/sale.jpg';
+const TITLE = '2011 Pokemon Call of Legends Rayquaza Holo #SL10 BGS 7 English';
+const DETAILS = { cardName: 'Rayquaza', cardNumber: 'SL10', cardType: 'Regular', setName: 'Call of Legends',
+  editionEra: 'Other', customEditionEra: 'Call of Legends', finish: 'Holo', language: 'English', year: '2011', isGraded: 'Yes' };
+const TARGET = { title: TITLE, category: 'pokemon', itemType: 'single_card', grade: '7.00',
+  certificationCompany: 'BGS', itemDetails: JSON.stringify(DETAILS) };
+const CARD = { id: CARD_ID, name: 'Rayquaza', number: 'SL10', setName: 'Call of Legends',
+  releaseName: 'Call of Legends', releaseYear: '2011' };
+const wire = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
+const caller = () => testAIRouter.createCaller({ user: { id: 1, role: 'admin' } as any,
+  req: { headers: {} } as any, res: {} as any });
+let pricing: Row, marketplace: Row, catalog: Row[], detail: Row;
+let decision: 'match' | 'no_match' | 'inconclusive';
+let rawTarget: boolean;
+let requests: URL[];
+const sale = (patch: Row = {}): Row => ({ id: 'cardsight-rayquaza-sale', saleId: '176000000154', title: TITLE,
+  price: 1500, currency: 'USD', date: '2026-11-16', source: 'ebay', listing_type: 'auction',
+  url: 'https://www.ebay.com/itm/176000000154', image_url: IMAGE,
+  cardName: 'Rayquaza', cardNumber: 'SL10', setName: 'Call of Legends', year: '2011',
+  language: 'English', finish: 'Holo', ...patch });
+const group = (records: Row[], company = 'BGS', grade = '7', gradeId = GRADE_ID): Row => ({ company_name: company,
+  grades: [{ grade_value: grade, grade_id: gradeId, records }] });
+const member = () => pricing.graded[0].grades[0].records[0] as Row;
+
+beforeEach(() => {
+  vi.clearAllMocks(); offline.denied.length = 0; requests = []; decision = 'match'; rawTarget = false;
+  vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW);
+  vi.stubEnv('CARDSIGHT_API_KEY', 'cardsight-pokemon-offline-key'); vi.stubEnv('DATABASE_URL', '');
+  catalog = [wire(CARD)];
+  // A base Holo Rare catalog card is not its separately declared Reverse Holo parallel.
+  detail = { ...wire(CARD), attributes: ['pokemon-holo-rare'],
+    parallels: [{ id: '7f1b4dce-cc6e-4707-a7c3-222222222222', name: 'Reverse Holo' }] };
+  pricing = { graded: [group([sale()])], raw: { records: [] } };
+  // The real adapter must discover this UUID from marketplace, not invent it.
+  marketplace = { graded: [group([])], raw: { records: [] } };
+  for (const method of ['log', 'warn', 'error', 'info'] as const) vi.spyOn(console, method).mockImplementation(() => {});
+  offline.fetch.mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(typeof input === 'object' && 'url' in input ? input.url : String(input));
+    if (url.origin === 'https://api.cardsight.ai' && (!init?.method || init.method === 'GET')
+      && new Headers(init?.headers).get('X-API-Key') === 'cardsight-pokemon-offline-key') {
+      requests.push(url);
+      if (url.pathname === '/v1/catalog/cards') return Response.json({ cards: wire(catalog) });
+      if (url.pathname === `/v1/catalog/cards/${CARD_ID}`) return Response.json(wire(detail));
+      if (url.pathname === `/v1/marketplace/${CARD_ID}`) return Response.json(wire(marketplace));
+      if (url.pathname === `/v1/pricing/${CARD_ID}`) return Response.json(wire(pricing));
+      if (url.pathname === `/v1/pricing/${CARD_ID}/timeseries`) return Response.json({ series: [] });
+      if (url.pathname === `/v1/population/card/${CARD_ID}`) return Response.json({ total_population: 4 });
+    }
+    // Exercise failed real bounded listing recovery without any actual network.
+    if ((!init?.method || init.method === 'GET') && (url.href === 'https://www.ebay.com/itm/176000000154'
+      || (url.origin === 'https://r.jina.ai' && url.pathname.includes('176000000154')))) {
+      return new Response('Fixture has no specimen photo', { status: 404 });
+    }
+    offline.denied.push(`Unexpected HTTP ${url.origin}${url.pathname}`);
+    throw new Error('Unconfigured external HTTP is forbidden');
+  });
+  vi.stubGlobal('fetch', offline.fetch);
+  offline.model.mockImplementation(async (request: Row) => {
+    const parts = request.messages.flatMap((message: Row) => Array.isArray(message.content) ? message.content : []);
+    const images = parts.filter((part: Row) => part.type === 'image_url');
+    const text = parts.filter((part: Row) => part.type === 'text').map((part: Row) => part.text).join('\n');
+    const index = text.match(/CANDIDATE (\d+)/)?.[1];
+    if (index === undefined || images.length !== 2 || images[0].image_url.url !== TARGET_IMAGE || images[1].image_url.url !== IMAGE) {
+      offline.denied.push('Unexpected model image binding'); throw new Error('Unconfigured external model request');
+    }
+    const match = decision === 'match';
+    return { choices: [{ message: { content: JSON.stringify({ reviews: [{ candidateIndex: Number(index), finalDecision: decision,
+      verdict: match ? 'match' : decision === 'no_match' ? 'mismatch' : 'unreadable', confidence: 'high',
+      rationale: 'Synthetic offline response, not live photo proof: ' + (match ? 'same card, printing and required grading' : 'identity not confirmed'),
+      visualDifferences: [], visualEvidence: { identityMatches: match, artworkMatches: match, dateMatches: match, varietyMatches: match,
+        slabVisible: !rawTarget, gradingLabelVisible: !rawTarget, graderVisible: !rawTarget, numericGradeVisible: !rawTarget,
+        gradeMatches: match, rawOrLooseVisible: rawTarget } }] }) } }] };
+  });
+});
+afterEach(() => {
+  try { expect(offline.denied).toEqual([]); expect(offline.db).not.toHaveBeenCalled(); }
+  finally { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); }
+});
+
+async function route(options: { target?: Row; targetImage?: boolean } = {}) {
+  const target = options.target ?? TARGET, hasImage = options.targetImage !== false;
+  const originals = wire({ target, pricing, marketplace, catalog, detail });
+  const packet: Row = wire(await caller().getCardsightAiData({ ...target, ...(hasImage ? { imageUrl: TARGET_IMAGE } : {}) } as any));
+  const intake = buildItemAuditSubmission([{ id: 'cardsight_ai', label: 'Cardsight.ai', kind: 'market_completed', packet }], 'cardsight-pokemon-run');
+  const auditTarget = { ...buildApprovalTargetInput(target as any), ...(hasImage ? { approvalTargetImageReference: TARGET_IMAGE } : {}) };
+  const boundaryCalls = [offline.fetch.mock.calls.length, offline.model.mock.calls.length];
+  const audit = await caller().auditItemValuation(wire({ item: auditTarget, sales: intake.submitted }) as any);
+  const normalized = normalizeAnalysisMarketSales(wire(intake.submitted), NOW, { target: auditTarget as any, signingKey: KEY });
+  expect([offline.fetch.mock.calls.length, offline.model.mock.calls.length]).toEqual(boundaryCalls);
+  const profile = audit.snapshot.profile;
+  const html = renderToStaticMarkup(createElement(TestAiCandidateDisplayProvider, { side: 'item_a', outcome: {
+    side: 'item_a', requestRunId: 'cardsight-pokemon-run', submitted: wire(intake.submitted), analysisRunId: audit.analysisRunId,
+    finalRows: profile.comparables }, children: createElement(TestAiCandidateMasterList, { listings: intake.sources[0].rows,
+    sourceLabel: 'Cardsight.ai', targetImageUrl: hasImage ? TARGET_IMAGE : undefined }) }));
+  const sourceHtml = renderToStaticMarkup(createElement(TestAiCandidateDisplayProvider, { side: 'item_a',
+    children: createElement(TestAiCandidateMasterList, { listings: intake.sources[0].rows,
+      sourceLabel: 'Cardsight.ai', targetImageUrl: hasImage ? TARGET_IMAGE : undefined }) }));
+  expect({ target, pricing, marketplace, catalog, detail }).toEqual(originals);
+  if (packet.raw.pricing !== null) expect(packet.raw.pricing).toEqual(originals.pricing);
+  if (packet.raw.marketplace !== null) expect(packet.raw.marketplace).toEqual(originals.marketplace);
+  if (packet.raw.detail !== null) expect(packet.raw.detail).toEqual(originals.detail);
+  return { packet, intake, profile, normalized, html, sourceHtml, auditTarget };
+}
+type Result = Awaited<ReturnType<typeof route>>;
+function destination(result: Result, code: string, label: string) {
+  expect(result.profile.comparables).toHaveLength(1);
+  expect(result.profile.comparables[0].valuationUse?.use.code).toBe(code);
+  expect(result.html).toContain(label);
+}
+function held(result: Result, code = 'FINAL_HARD_EXCLUDED') {
+  expect(result.profile.primaryValue).toBeNull(); expect(result.profile.authoritativeSaleCount).toBe(0);
+  expect(result.html).not.toContain('USED IN VALUATION');
+  destination(result, code, code === 'REVIEW_REQUIRED' ? 'held for verification / review' : 'Final hard exclusion');
+  for (const row of result.normalized) expect(getVerifiedIdentityApproval(row, result.auditTarget as any)).toBeNull();
+}
+
+describe('Cardsight Pokémon actual adapter → protected route → signed JSON → Cardsight intake → final audit → React', () => {
+  it('discovers with ONLY take/year/name/number, uses selected UUID and BGS 7 UUID, and values a recent actual Match', async () => {
+    const result = await route();
+    expect(Object.fromEntries(requests[0].searchParams)).toEqual({ take: '5', year: '2011', name: 'Rayquaza', number: 'SL10' });
+    expect(result.packet.status).toBe('success'); expect(result.packet.selected.card.id).toBe(CARD_ID);
+    expect(result.packet.parallel).toMatchObject({ id: null, status: 'base' });
+    const pricingRequest = requests.find(url => url.pathname === `/v1/pricing/${CARD_ID}`)!;
+    expect(Object.fromEntries(pricingRequest.searchParams)).toEqual({ period: '90d', listing_type: 'both', limit: '500', parallel_id: 'null', grade_id: GRADE_ID });
+    expect(requests.some(url => url.pathname === `/v1/marketplace/${CARD_ID}` && url.searchParams.get('grade_id') === GRADE_ID)).toBe(true);
+    expect(result.packet.sales).toHaveLength(1); expect(offline.model).toHaveBeenCalledTimes(1);
+    expect(result.packet.sales[0]).toMatchObject({ price: 1500, date: '2026-11-16', currency: 'USD', grade: '7', certificationCompany: 'BGS' });
+    expect(candidateVisualFinalDecision(result.packet.sales[0])).toBe('match');
+    expect(result.packet.sales[0].identityApproval).toMatchObject({ status: 'approved' });
+    expect(verifyCanonicalObservation(result.packet.sales[0], { now: NOW, signingKey: KEY }).verified).toBe(true);
+    expect(getVerifiedIdentityApproval(result.normalized[0], result.auditTarget as any)).not.toBeNull();
+    expect(result.profile.primaryValue).toBe(1500); expect(result.profile.authoritativeSaleCount).toBe(1);
+    destination(result, 'CURRENT_SALES_PRIMARY', 'USED IN VALUATION');
+  });
+  it('keeps an older actual Match in Historic Market Context without using its price as current value', async () => {
+    member().date = '2025-11-16'; const result = await route();
+    expect(candidateVisualFinalDecision(result.packet.sales[0])).toBe('match');
+    expect(result.profile.primaryValue).toBeNull(); expect(result.profile.authoritativeSaleCount).toBe(0);
+    expect(result.normalized[0].recency).toBe('historical');
+    destination(result, 'HISTORIC_MARKET_CONTEXT', 'HISTORIC MARKET CONTEXT');
+  });
+  it('keeps matched fixed pricing as live asking context, never a completed sale valuation', async () => {
+    member().listing_type = 'fixed'; const result = await route();
+    expect(result.profile.primaryValue).toBeNull(); expect(result.profile.authoritativeSaleCount).toBe(0);
+    expect(result.intake.sources[0].rows[0]).toMatchObject({ completed: false, saleStatus: 'active' });
+    expect(result.normalized[0]).toMatchObject({ saleStatus: 'active', sourceEndpoint: 'pricing', listingType: 'fixed' });
+    expect(currentMarketContextAdmission(result.intake.sources[0].rows[0]).eligible).toBe(true);
+    expect(candidateVisualFinalDecision(result.intake.sources[0].rows[0])).toBe('match');
+    expect(result.sourceHtml).toContain('CURRENT MARKET CONTEXT');
+    // Live asks receive no completed-sale identity approval. The sale-only
+    // final audit records that absence as a review hold, not sale authority.
+    destination(result, 'REVIEW_REQUIRED', 'held for verification / review');
+    expect(result.html).not.toContain('USED IN VALUATION');
+  });
+  it('keeps a matched marketplace auction live even when it has a price and an old date', async () => {
+    pricing.graded = [group([])]; marketplace.graded = [group([sale({ listing_type: 'auction', end_date: '2026-12-30' })])];
+    const result = await route();
+    expect(result.profile.primaryValue).toBeNull(); expect(result.profile.authoritativeSaleCount).toBe(0);
+    expect(result.intake.sources[0].rows[0]).toMatchObject({ completed: false, saleStatus: 'active' });
+    expect(result.normalized[0]).toMatchObject({ saleStatus: 'active', sourceEndpoint: 'marketplace' });
+    expect(currentMarketContextAdmission(result.intake.sources[0].rows[0]).eligible).toBe(true);
+    expect(candidateVisualFinalDecision(result.intake.sources[0].rows[0])).toBe('match');
+    expect(result.sourceHtml).toContain('CURRENT MARKET CONTEXT');
+    destination(result, 'REVIEW_REQUIRED', 'held for verification / review');
+    expect(result.html).not.toContain('USED IN VALUATION');
+  });
+  it('uses raw pricing for an explicitly ungraded target with null grade/company, not a graded substitute', async () => {
+    rawTarget = true;
+    const raw = { ...TARGET, title: TITLE.replace(' BGS 7', ''), grade: null, certificationCompany: null,
+      itemDetails: JSON.stringify({ ...DETAILS, isGraded: 'No' }) };
+    pricing.graded = [group([sale({ id: 'captured-graded-for-raw', saleId: '176000000155',
+      url: 'https://www.ebay.com/itm/176000000155', price: 99999 })])];
+    pricing.raw.records = [sale({ title: raw.title })];
+    const result = await route({ target: raw });
+    expect(requests.filter(url => /\/(?:pricing|marketplace)\//.test(url.pathname)).every(url => !url.searchParams.has('grade_id'))).toBe(true);
+    expect(result.packet.sales).toHaveLength(1); expect(result.packet.pricingContext).toHaveLength(1);
+    expect(result.packet.sales[0]).toMatchObject({ cardsightGradePartition: 'raw', grade: null, certificationCompany: null });
+    expect(candidateVisualFinalDecision(result.packet.sales[0])).toBe('match');
+    expect(result.profile.primaryValue).toBe(1500); expect(result.profile.authoritativeSaleCount).toBe(1);
+    expect(result.profile.comparables).toHaveLength(2);
+    expect(result.profile.comparables.map(row => row.valuationUse?.use.code)).toEqual(['CURRENT_SALES_PRIMARY', 'REVIEW_REQUIRED']);
+    expect(result.packet.pricingContext[0]).toMatchObject({ price: 99999, grade: '7', certificationCompany: 'BGS', valuationEligible: false });
+    expect(result.html).toContain('USED IN VALUATION'); expect(result.html).toContain('held for verification / review');
+  });
+  it.each(['no_match', 'inconclusive'] as const)('retains deciding %s and its actual final hold, never inventing a Match', async value => {
+    decision = value; const result = await route();
+    expect(candidateVisualFinalDecision(result.intake.sources[0].rows[0])).toBe(value);
+    held(result, value === 'no_match' ? 'FINAL_HARD_EXCLUDED' : 'REVIEW_REQUIRED');
+  });
+  it('holds a missing listing photo despite an available catalog image, after real failed bounded recovery', async () => {
+    delete member().image_url; detail.imageUrl = IMAGE;
+    const result = await route(); expect(offline.model).not.toHaveBeenCalled();
+    expect(result.packet.context).toHaveLength(1);
+    expect(result.packet.context[0].visualExecution).toMatchObject({ state: 'not_dispatched', reasonCode: 'selection_excluded' });
+    held(result, 'REVIEW_REQUIRED');
+  });
+  it('holds a missing target image without calling the model or admitting a high-metadata row', async () => {
+    const result = await route({ targetImage: false }); expect(offline.model).not.toHaveBeenCalled();
+    expect(result.packet.context[0].visualExecution.reasonCode).toBe('target_image_unavailable'); held(result, 'REVIEW_REQUIRED');
+  });
+  it('retains other grade/company and raw captured auctions without substituting them for BGS 7', async () => {
+    const other = (id: string, title: string) => sale({ id, saleId: id, url: `https://www.ebay.com/itm/${id}`, title, price: 99999 });
+    pricing.graded = [group([other('176000000155', TITLE.replace('BGS 7', 'BGS 6'))], 'BGS', '6', 'bgs6'),
+      group([other('176000000156', TITLE.replace('BGS 7', 'PSA 7'))], 'PSA', '7', 'psa7')];
+    pricing.raw.records = [other('176000000157', TITLE.replace(' BGS 7', ''))];
+    const result = await route(); expect(result.packet.sales).toEqual([]); expect(result.packet.pricingContext).toHaveLength(3);
+    expect(result.intake.submitted).toHaveLength(3); expect(result.profile.comparables).toHaveLength(3);
+    expect(result.profile.primaryValue).toBeNull(); expect(result.profile.authoritativeSaleCount).toBe(0);
+    expect(result.profile.comparables.map(row => row.valuationUse?.use.code)).toEqual(['REVIEW_REQUIRED', 'REVIEW_REQUIRED', 'REVIEW_REQUIRED']);
+    expect(result.html).toContain('held for verification / review'); expect(result.html).not.toContain('USED IN VALUATION');
+    for (const row of result.normalized) expect(getVerifiedIdentityApproval(row, result.auditTarget as any)).toBeNull();
+    expect(result.packet.pricingContext.map((row: Row) => row.price)).toEqual([99999, 99999, 99999]);
+  });
+  it.each([
+    ['language', { language: 'German', title: TITLE.replace('English', 'German') }, 'REVIEW_REQUIRED'],
+    ['grade', { title: TITLE.replace('BGS 7', 'BGS 6'), metadata: { grade: '6' } }, 'REVIEW_REQUIRED'],
+    ['printing', { finish: 'Non-Holo', title: TITLE.replace(' Holo ', ' Non-Holo ') }, 'REVIEW_REQUIRED'],
+    ['number', { cardNumber: 'SL11', title: TITLE.replace('#SL10', '#SL11') }, 'FINAL_HARD_EXCLUDED'],
+    ['quantity', { lotQuantity: 2, title: TITLE + ' Lot of 2 Cards' }, 'FINAL_HARD_EXCLUDED'],
+  ] as const)('holds genuine original %s conflicts through native source filtering and final classification', async (_field, patch, code) => {
+    Object.assign(member(), patch); const result = await route(); held(result, code);
+    expect(result.packet.context).toHaveLength(1);
+    expect(result.intake.sources[0].rows[0].visualExecution.hardExclusion).toBe(true);
+  });
+  it('holds ambiguous exact catalog UUIDs rather than arbitrarily requesting price data', async () => {
+    catalog.push({ ...wire(CARD), id: '9e5763df-b747-4f93-9d2b-111111111111' });
+    const result = await route(); expect(result.packet.status).toBe('review_required'); expect(result.packet.selected).toBeNull();
+    expect(requests).toHaveLength(1); expect(result.intake.submitted).toEqual([]);
+    expect(result.profile.primaryValue).toBeNull(); expect(result.profile.authoritativeSaleCount).toBe(0);
+    expect(offline.model).not.toHaveBeenCalled();
+  });
+  it('uses signed original source amount after a browser edit and rejects unsigned Match authority', async () => {
+    const result = await route(); const changed = wire(result.intake.submitted[0]); changed.price = 1;
+    const signed = await caller().auditItemValuation(wire({ item: result.auditTarget, sales: [changed] }) as any);
+    expect(signed.snapshot.profile.primaryValue).toBe(1500);
+    expect(signed.snapshot.profile.comparables[0].valuationUse?.use.code).toBe('CURRENT_SALES_PRIMARY');
+    delete changed.provenanceToken;
+    const unsigned = await caller().auditItemValuation(wire({ item: result.auditTarget, sales: [changed] }) as any);
+    expect(unsigned.snapshot.profile.primaryValue).toBeNull(); expect(unsigned.snapshot.profile.authoritativeSaleCount).toBe(0);
+    expect(unsigned.snapshot.profile.comparables[0].valuationUse?.use.code).toBe('REVIEW_REQUIRED');
+  });
+  it('preserves approved Cardsight sales in both sides of the real trade analyzer without new provider calls', async () => {
+    const result = await route(); const fetchCalls = offline.fetch.mock.calls.length;
+    // Narrative is external-only and deliberately unavailable; no fabricated model result is needed.
+    offline.model.mockRejectedValue(new Error('Controlled narrative unavailable; deterministic valuation remains authoritative'));
+    const trade = await caller().analyzeTrade(wire({ leftItem: result.auditTarget, rightItem: result.auditTarget,
+      leftHistoricalTrendSales: result.packet.sales, rightHistoricalTrendSales: result.packet.sales,
+      useImageAnalyzer: false, useVisualFieldCompletion: false }) as any);
+    expect(trade).toMatchObject({ leftMarketProfile: { primaryValue: 1500, authoritativeSaleCount: 1 },
+      rightMarketProfile: { primaryValue: 1500, authoritativeSaleCount: 1 } });
+    expect(offline.fetch.mock.calls.length).toBe(fetchCalls);
+  });
+});

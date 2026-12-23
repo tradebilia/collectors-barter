@@ -105,7 +105,8 @@ describe('Cardsight.ai Test AI adapter', () => {
       itemDetails: JSON.stringify({ cardName: 'Charizard', setName: 'Shadowless', cardNumber: '4/102', editionEra: 'Shadowless', year: '1999' }),
     };
     const query = buildCardsightCatalogQuery(input);
-    expect(query.path).toContain('releaseName=Base');
+    expect(query.path).not.toContain('releaseName=');
+    expect(query.identity.setName).toBe('Base');
     expect(query.identity.variant).toBe('Shadowless');
     const ranked = rankCardsightCatalogCandidates(input, [{ id: 'base-charizard', name: 'Charizard', releaseName: 'Base', number: '4', releaseYear: '1999' }]);
     expect(ranked[0]?.exactIdentity).toBe(true);

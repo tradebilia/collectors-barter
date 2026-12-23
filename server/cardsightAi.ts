@@ -1,4 +1,5 @@
 import { dedupeCardsightProviderRows } from '../shared/testAiSourceDisplay';
+import { determineExplicitGradingState } from '../shared/testAiExplicitGradingState';
 
 export type CardsightLookupInput = {
   title: string;
@@ -114,20 +115,29 @@ function cardsightSportsReleaseName(setName: string): string {
   return setName.replace(/^\s*\d{4}\s+/, '').trim();
 }
 
+function pokemonParallelDeclarations(details: JsonRecord): string[] {
+  // Card Type/mechanic is a different identity dimension, not a provider parallel.
+  // Keep every declared printing/edition/finish so an earlier generic field cannot
+  // mask either a real variant or a conflicting later observation.
+  return ['variant', 'parallel', 'parallelVariation', 'printing', 'edition', 'editionEra', 'finish', 'finishVariant']
+    .map(key => text(details[key])).filter(value => value && !/^(other|regular|unknown|n a|not applicable|none|not specified)$/.test(normalize(value)));
+}
+
 function identityFromInput(input: CardsightLookupInput): CardsightIdentity {
   const details = parseDetails(input.itemDetails);
   const isPokemon = normalize(input.category).replace(/ /g, '_') === 'pokemon';
   const subject = firstText(details, isPokemon
-    ? ['cardName', 'pokemonName', 'name', 'subject']
+    ? ['cardName', 'pokemonName', 'character', 'characterName', 'name', 'subject']
     : ['player', 'athlete', 'subject', 'cardName', 'name']);
   const rawSetName = firstText(details, ['setName', 'cardSet', 'set', 'series', 'productName', 'releaseName']);
   return {
     subject,
     setName: isPokemon ? cardsightPokemonReleaseName(rawSetName) : cardsightSportsReleaseName(rawSetName),
     cardNumber: firstText(details, ['cardNumber', 'cardNo', 'number']),
-    year: firstYear(details),
+    year: isPokemon ? firstYear({ year: firstText(details, ['year', 'releaseYear', 'cardYear', 'yearManufactured', 'yearOfManufacture']) }) : firstYear(details),
     manufacturer: firstText(details, ['manufacturer', 'brand']),
-    variant: firstText(details, ['cardType', 'mechanic', 'variant', 'parallel', 'parallelVariation', 'printing', 'edition', 'editionEra', 'finish', 'finishVariant']),
+    variant: isPokemon ? pokemonParallelDeclarations(details)[0] ?? ''
+      : firstText(details, ['cardType', 'mechanic', 'variant', 'parallel', 'parallelVariation', 'printing', 'edition', 'editionEra', 'finish', 'finishVariant']),
   };
 }
 
@@ -144,9 +154,10 @@ export function buildCardsightCatalogQuery(input: CardsightLookupInput, options:
   // Cardsight.ai uses both release and set names. A listing’s “set” commonly maps
   // to a provider release (for example Pokémon Base Set → release Base), so do not
   // over-constrain the request to only one hierarchy level before candidate review.
-  if (identity.setName) params.set('releaseName', identity.setName);
+  const isPokemon = normalize(input.category).replace(/ /g, '_') === 'pokemon';
+  if (!isPokemon && identity.setName) params.set('releaseName', identity.setName);
   if (options.includeYear !== false && identity.year) params.set('year', identity.year);
-  if (identity.manufacturer) params.set('manufacturer', identity.manufacturer);
+  if (!isPokemon && identity.manufacturer) params.set('manufacturer', identity.manufacturer);
   return { identity, categorySupported: isCardCategory(input.category), path: `/catalog/cards?${params.toString()}`, catalogLimit: CATALOG_LIMIT };
 }
 
@@ -186,6 +197,32 @@ export function selectCardsightParallel(detail: JsonRecord, variant: string): { 
   });
   const id = text(candidate?.id);
   return id ? { id, name: text(candidate?.name) || null, status: 'exact' } : { id: null, name: null, status: 'review_required' };
+}
+
+function selectCardsightPokemonParallel(detail: JsonRecord, input: CardsightLookupInput): ReturnType<typeof selectCardsightParallel> {
+  const declarations = pokemonParallelDeclarations(parseDetails(input.itemDetails));
+  const base: ReturnType<typeof selectCardsightParallel> = { id: null, name: null, status: 'base' };
+  const held: ReturnType<typeof selectCardsightParallel> = { id: null, name: null, status: 'review_required' };
+  const parallelName = (value: unknown) => normalize(value).replace(/\bholofoil\b/g, 'holo');
+  // The catalog's base finish is independent of its parallel list. In particular,
+  // ordinary Holo must never substring-match Reverse Holo. Missing base evidence
+  // stays unresolved; neither target wording nor catalog images supplies it.
+  const baseIsHolo = Array.isArray(detail.attributes) && detail.attributes.some(attribute => normalize(attribute) === 'pokemon holo rare')
+    || asRecords(detail.fields).some(field => normalize(field.key) === 'rarity'
+      && /\bholo\b/.test(parallelName(field.value)) && !/\b(reverse|non)\b/.test(parallelName(field.value)));
+  const names = declarations.map(parallelName);
+  if (names.includes('holo') && names.some(name => /\b(?:reverse|non) holo\b/.test(name))) return held;
+  let selected = base;
+  for (const declaration of declarations) {
+    if (parallelName(declaration) === 'holo' && baseIsHolo) continue;
+    const candidates = asRecords(detail.parallels).filter(parallel => parallelName(parallel.name) === parallelName(declaration) && text(parallel.id));
+    const ids = new Set(candidates.map(candidate => text(candidate.id)));
+    if (ids.size !== 1) return held;
+    const candidate = candidates[0];
+    if (selected.id && selected.id !== text(candidate.id)) return held;
+    selected = { id: text(candidate.id), name: text(candidate.name), status: 'exact' };
+  }
+  return selected;
 }
 
 function extractProviderMessages(payload: JsonRecord | null): string[] {
@@ -478,9 +515,12 @@ export async function lookupCardsightAi(input: CardsightLookupInput) {
   }
 
   const candidates = rankCardsightCatalogCandidates(input, asRecords(catalog.payload?.cards));
-  const selected = candidates.find((candidate) => candidate.exactIdentity) ?? null;
+  const exactCandidates = candidates.filter(candidate => candidate.exactIdentity);
+  const ambiguousPokemonIdentity = normalize(input.category).replace(/ /g, '_') === 'pokemon'
+    && new Set(exactCandidates.map(candidate => text(candidate.card.id))).size > 1;
+  const selected = ambiguousPokemonIdentity ? null : exactCandidates[0] ?? null;
   if (!selected) {
-    return { status: candidates.length ? 'review_required' as LookupStatus : 'not_found' as LookupStatus, request: catalogRequest, candidates, selected: null, detail: null, parallel: null, sales: [], activeListings: [], population: null, messages: [...catalogMessages, candidates.length ? 'Catalog candidates were returned, but none passed the strict subject, set, card-number, and release-year identity gate. No pricing or population lookup was requested.' : 'No Cardsight.ai catalog candidate was returned for this listing identity.'], raw: { catalog: catalog.payload, detail: null, pricing: null, marketplace: null, population: null } };
+    return { status: candidates.length ? 'review_required' as LookupStatus : 'not_found' as LookupStatus, request: catalogRequest, candidates, selected: null, detail: null, parallel: null, sales: [], activeListings: [], population: null, messages: [...catalogMessages, ambiguousPokemonIdentity ? 'Multiple exact Pokémon catalog IDs were returned. No pricing or population lookup was requested until the card identity is resolved.' : candidates.length ? 'Catalog candidates were returned, but none passed the strict subject, set, card-number, and release-year identity gate. No pricing or population lookup was requested.' : 'No Cardsight.ai catalog candidate was returned for this listing identity.'], raw: { catalog: catalog.payload, detail: null, pricing: null, marketplace: null, population: null } };
   }
 
   const cardId = text(selected.card.id);
@@ -489,9 +529,21 @@ export async function lookupCardsightAi(input: CardsightLookupInput) {
     return { status: 'partial' as LookupStatus, request: catalogRequest, candidates, selected, detail: null, parallel: null, sales: [], activeListings: [], population: null, messages: [...catalogMessages, `Card-detail request: ${detail.error ?? 'No detail payload returned.'}`], raw: { catalog: catalog.payload, detail: detail.payload, pricing: null, marketplace: null, population: null } };
   }
 
-  const parallel = selectCardsightParallel(detail.payload, request.identity.variant);
+  const parallel = normalize(input.category).replace(/ /g, '_') === 'pokemon'
+    ? selectCardsightPokemonParallel(detail.payload, input) : selectCardsightParallel(detail.payload, request.identity.variant);
   if (parallel.status === 'review_required') {
     return { status: 'review_required' as LookupStatus, request: catalogRequest, candidates, selected, detail: detail.payload, parallel, sales: [], activeListings: [], population: null, messages: [...catalogMessages, `The listing specifies variant / parallel “${catalogRequest.identity.variant}”, but it did not resolve to a Cardsight.ai parallel. No price, active-market, or population data was requested.`], raw: { catalog: catalog.payload, detail: detail.payload, pricing: null, marketplace: null, population: null } };
+  }
+
+  if (normalize(input.category).replace(/ /g, '_') === 'pokemon') {
+    const grading = determineExplicitGradingState(input, { category: 'pokemon' });
+    const completeGrade = Boolean(text(input.grade) && text(input.certificationCompany));
+    if (grading.state === 'conflicted' || grading.truncated || (!completeGrade && grading.state !== 'raw')) {
+      return { status: 'review_required' as LookupStatus, request: catalogRequest, candidates, selected, detail: detail.payload,
+        parallel, sales: [], activeListings: [], population: null,
+        messages: [...catalogMessages, 'Target grading is incomplete, unknown or conflicting. Supply the exact grader and grade, or explicit ungraded evidence. No raw or substitute-grade pricing was requested.'],
+        raw: { catalog: catalog.payload, detail: detail.payload, pricing: null, marketplace: null, population: null } };
+    }
   }
 
   const parallelParams = buildCardsightPricingParams(null);
@@ -543,7 +595,10 @@ export async function lookupCardsightAi(input: CardsightLookupInput) {
   ];
   const messages = [
     'Cardsight.ai pricing endpoint auction records are completed transactions reported as what buyers actually paid; after Tradebilia identity, grade/company, recency, duplicate, currency, financial, and visual safeguards they may support sandbox valuation. Pricing fixed / Buy-It-Now records and marketplace endpoint listings are asking-price context only.',
-    parallel.status === 'base' ? 'The listing has no declared variant / parallel, so this lookup is limited to the provider base-card partition.' : `The lookup is limited to the exact provider parallel: ${parallel.name}.`,
+    parallel.status === 'base' ? normalize(input.category).replace(/ /g, '_') === 'pokemon'
+      ? 'The Pokémon printing/finish resolved to the provider base-card partition; other parallels are not substituted.'
+      : 'The listing has no declared variant / parallel, so this lookup is limited to the provider base-card partition.'
+      : `The lookup is limited to the exact provider parallel: ${parallel.name}.`,
     providerGradeId ? `Pricing and time-series are filtered to the exact Cardsight.ai ${text(input.certificationCompany)} ${text(input.grade)} provider grade partition.` : null,
     pricing.error ? `Pricing request: ${pricing.error}` : null,
     gradePartitionMessage,
