@@ -1,4 +1,4 @@
-type GradeReference = {
+export type GradeReference = {
   label: string;
   status: 'available' | 'not_returned' | 'target_grade_unavailable';
   summary: Record<string, unknown> | null;

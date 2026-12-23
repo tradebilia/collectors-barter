@@ -2654,9 +2654,13 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
   const runSummaryNumistaGuideData = enabledSources.has('numista') && numistaSupported && !!item.title
     && !numistaQuery.isFetching && !numistaQuery.error && numistaEvidenceData?.status === 'success'
     ? numistaEvidenceData : undefined;
-  return side === 'left' ? <TestAiItemAudit item={marketItem} displayItem={item} summary={summary} sources={auditSources} pcgsGuideData={runSummaryPcgsGuideData} numistaGuideData={runSummaryNumistaGuideData}>
+  const runSummaryPokemonGuideData = enabledSources.has('pokemon_price_tracker') && item.category === 'pokemon'
+    && !sourcePending.pokemon_price_tracker && pokemonPriceTrackerData?.status === 'success'
+    && !pokemonPriceTrackerData.error && !pokemonPriceTrackerData.partial
+    ? pokemonPriceTrackerData : undefined;
+  return side === 'left' ? <TestAiItemAudit item={marketItem} displayItem={item} summary={summary} sources={auditSources} pcgsGuideData={runSummaryPcgsGuideData} numistaGuideData={runSummaryNumistaGuideData} pokemonPriceTrackerGuideData={runSummaryPokemonGuideData}>
     {sourceDetails}
-  </TestAiItemAudit> : <><TestAiEvidenceReview item={item} side={side} summary={summary} sources={auditSources} pcgsGuideData={runSummaryPcgsGuideData} numistaGuideData={runSummaryNumistaGuideData} />{sourceDetails}</>;
+  </TestAiItemAudit> : <><TestAiEvidenceReview item={item} side={side} summary={summary} sources={auditSources} pcgsGuideData={runSummaryPcgsGuideData} numistaGuideData={runSummaryNumistaGuideData} pokemonPriceTrackerGuideData={runSummaryPokemonGuideData} />{sourceDetails}</>;
 }
 
 function PlaceholderSection({ sourceId, side }: { sourceId: SourceId; side: 'left' | 'right' }) {
