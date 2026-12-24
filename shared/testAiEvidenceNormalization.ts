@@ -8,8 +8,9 @@ import {
 } from './testAiP0Evidence';
 import { extractCandidateStructuredMetadata, meaningfulMetadataText, readMetadataValue } from './testAiMetadataValues';
 import { compareComparableGrades } from './testAiGradeComparison';
-import { comparePokemonMetadataField } from './testAiPokemonSemanticIdentity';
-import { pokemonPriceTrackerNameMatches, pokemonPriceTrackerSetMatches } from './testAiPokemonPriceTracker';
+import { comparePokemonMetadataField, pokemonSetSeriesCoverage } from './testAiPokemonSemanticIdentity';
+import { comparePokemonCardNumberComponents } from './testAiPokemonCardNumber';
+import { pokemonPriceTrackerReferenceNameMatches, pokemonPriceTrackerSetMatches } from './testAiPokemonPriceTracker';
 import { hasMercariUndatedSoldAdmission } from './testAiMercariTransport';
 import { normalizeStampDenomination } from './testAiStampDenomination';
 import { containsRetiredTestAiSourceReference, isRetiredTestAiObservation, isRetiredTestAiSource } from './testAiRetiredSources';
@@ -869,12 +870,22 @@ export function normalizeTestAiEvidence(input: EvidenceListingInput, sources: Ev
       const listingValue = listingValues[key];
       const sourceValue = readMetadataValue(source.fields, [key]);
       if (!listingValue || !sourceValue) continue;
+      const pokemonReference = category === 'pokemon' && source.id === 'pokemon_price_tracker' && source.kind === 'reference';
+      if (pokemonReference && (key === 'set' && pokemonSetSeriesCoverage(listingValue, sourceValue)
+        || key === 'finish' && comparePokemonMetadataField('finish', listingValue, sourceValue) === 'independent')) {
+        // Coverage and different dimensions are context, never exact identity or sale authority.
+        reviewFlags.push({ kind: 'context', sourceId: source.id, sourceLabel: source.label, field: FIELD_LABELS[key] ?? key,
+          message: key === 'set' ? `${source.label} reports the expansion “${sourceValue}” within the listing's series “${listingValue}”; series coverage is not exact expansion equality.`
+            : `${source.label} reports “${sourceValue}” while the listing records “${listingValue}”; these describe independent artwork/printing dimensions.` });
+        continue;
+      }
       if (key === 'platform') {
         if (platformIncludes(sourceValue, listingValue)) alignedFields.push(FIELD_LABELS[key]);
         else reviewFlags.push({ kind: 'material', sourceId: source.id, sourceLabel: source.label, field: FIELD_LABELS[key], message: `${source.label} does not list the selected ${FIELD_LABELS[key].toLowerCase()} “${listingValue}”. Review platform and edition before comparing market data.` });
       } else if (fieldEquivalent(category, key, listingValue, sourceValue)
-        || category === 'pokemon' && source.id === 'pokemon_price_tracker'
-          && (key === 'cardName' && pokemonPriceTrackerNameMatches(listingValue, sourceValue, input.title)
+        || pokemonReference
+          && (key === 'cardName' && pokemonPriceTrackerReferenceNameMatches(listingValue, sourceValue, input.title, listingValues.cardType, listingValues.finish)
+            || key === 'cardNumber' && comparePokemonCardNumberComponents(listingValue, sourceValue) === 'match'
             || key === 'set' && pokemonPriceTrackerSetMatches(listingValue, sourceValue)
             || key === 'finish' && comparePokemonMetadataField('finish', listingValue, sourceValue) === 'match')) {
         alignedFields.push(FIELD_LABELS[key] ?? key);

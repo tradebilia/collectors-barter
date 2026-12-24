@@ -16,8 +16,9 @@ const rayquaza = {
   category: 'pokemon', grade: '7.00', certificationCompany: 'BGS',
   itemDetails: JSON.stringify({ cardName: 'Rayquaza', cardNumber: 'SL10', setName: 'Call of Legends', editionEra: 'Other', finish: 'Holo', language: 'English' }),
 };
-const shiny = { tcgPlayerId: '88629', name: 'Rayquaza (Shiny)', setName: 'Call of Legends', cardNumber: 'SL10', totalSetNumber: null };
-const ordinary = { tcgPlayerId: '88628', name: 'Rayquaza', setName: 'Call of Legends', cardNumber: '20/95', totalSetNumber: null };
+// Independently declared provider language, never copied from the requested target.
+const shiny = { tcgPlayerId: '88629', name: 'Rayquaza (Shiny)', setName: 'Call of Legends', cardNumber: 'SL10', totalSetNumber: null, language: 'English' };
+const ordinary = { tcgPlayerId: '88628', name: 'Rayquaza', setName: 'Call of Legends', cardNumber: '20/95', totalSetNumber: null, language: 'English' };
 const bgs7 = { count: 4, averagePrice: 1744.3, medianPrice: 1652.5, minPrice: 1211, maxPrice: 2461.2 };
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 function mockProvider(primary: unknown[], fallback: unknown[] = []) {
@@ -47,13 +48,13 @@ describe('Pokémon Price Tracker sandbox adapter', () => {
 
   it('admits a provider candidate only after exact name, set, and card-number alignment', () => {
     const ranked = rankPokemonPriceTrackerCandidates(pokemonListing, [
-      { tcgPlayerId: 'correct', name: 'Charizard', setName: 'Base Set', cardNumber: '004/102', totalSetNumber: null, prices: { primaryPrinting: 'Holofoil' }, printingsAvailable: ['Holofoil'] },
-      { tcgPlayerId: 'wrong-set', name: 'Charizard', setName: 'Base Set 2', cardNumber: '4', totalSetNumber: '130' },
-      { tcgPlayerId: 'wrong-number', name: 'Charizard', setName: 'Base Set', cardNumber: '3', totalSetNumber: '102' },
+      { tcgPlayerId: '100001', name: 'Charizard', setName: 'Base Set', cardNumber: '004/102', totalSetNumber: null, language: 'English', prices: { primaryPrinting: 'Holofoil' }, printingsAvailable: ['Holofoil'] },
+      { tcgPlayerId: '100002', name: 'Charizard', setName: 'Base Set 2', cardNumber: '4', totalSetNumber: '130', language: 'English' },
+      { tcgPlayerId: '100003', name: 'Charizard', setName: 'Base Set', cardNumber: '3', totalSetNumber: '102', language: 'English' },
     ]);
-    expect(ranked[0]).toEqual(expect.objectContaining({ card: expect.objectContaining({ tcgPlayerId: 'correct' }), exactIdentity: true }));
-    expect(ranked.find(candidate => candidate.card.tcgPlayerId === 'wrong-set')?.exactIdentity).toBe(false);
-    expect(ranked.find(candidate => candidate.card.tcgPlayerId === 'wrong-number')?.exactIdentity).toBe(false);
+    expect(ranked[0]).toEqual(expect.objectContaining({ card: expect.objectContaining({ tcgPlayerId: '100001' }), exactIdentity: true }));
+    expect(ranked.find(candidate => candidate.card.tcgPlayerId === '100002')?.exactIdentity).toBe(false);
+    expect(ranked.find(candidate => candidate.card.tcgPlayerId === '100003')?.exactIdentity).toBe(false);
   });
 
   it('does not treat name-only results as exact identity matches', () => {
@@ -121,7 +122,7 @@ describe('Pokémon Price Tracker sandbox adapter', () => {
   });
 
   it('does not arbitrarily select between distinct exact catalog IDs', async () => {
-    const fetcher = mockProvider([shiny, { ...shiny, tcgPlayerId: 'duplicate-other-id' }]);
+    const fetcher = mockProvider([shiny, { ...shiny, tcgPlayerId: '100004' }]);
     const result = await lookupPokemonPriceTracker(rayquaza);
     expect(result.status).toBe('review_required');
     expect(result.selected).toBeNull();
@@ -214,7 +215,7 @@ describe('Pokémon Price Tracker sandbox adapter', () => {
     ['Base', 'Base Set'], ['Scarlet & Violet', 'Scarlet and Violet Base Set'],
     ['Stellar Crown', 'Scarlet & Violet Stellar Crown'], ['Shining Fates', 'Shining Fates Shiny Vault'],
   ])('preserves the bounded documented expansion alias %s / %s', (targetSet, catalogSet) => {
-    const input = { ...rayquaza, itemDetails: JSON.stringify({ cardName: 'Rayquaza', cardNumber: 'SL10', setName: targetSet }) };
+    const input = { ...rayquaza, itemDetails: JSON.stringify({ cardName: 'Rayquaza', cardNumber: 'SL10', setName: targetSet, language: 'English' }) };
     expect(rankPokemonPriceTrackerCandidates(input, [{ ...shiny, setName: catalogSet }])[0].exactIdentity).toBe(true);
   });
 });

@@ -1,6 +1,8 @@
 import { parseComparableGrade, readSourceGradeClaimsFromTitle } from '../shared/testAiGradeComparison';
-import { POKEMON_PRICE_TRACKER_QUERY_VERSION, pokemonPriceTrackerNameMatches, pokemonPriceTrackerSetMatches } from '../shared/testAiPokemonPriceTracker';
+import { POKEMON_PRICE_TRACKER_QUERY_VERSION, pokemonPriceTrackerSetMatches } from '../shared/testAiPokemonPriceTracker';
 import { projectPokemonPriceTrackerSales } from './pokemonPriceTrackerSales';
+import { assessPokemonPriceTrackerIdentity, assessPokemonPriceTrackerDetail, pokemonPriceTrackerCatalogRowsAgree } from './pokemonPriceTrackerIdentity';
+import { lookupPokemonPriceTrackerPublicSearch } from './pokemonPriceTrackerPublicSearch';
 
 export type PokemonPriceTrackerLookupInput = {
   title: string;
@@ -30,6 +32,7 @@ type RankedCandidate = {
   score: number;
   exactIdentity: boolean;
   matched: string[];
+  failingDimensions: string[];
 };
 
 const API_BASE = 'https://www.pokemonpricetracker.com/api/v2';
@@ -136,7 +139,7 @@ export function buildPokemonPriceTrackerQuery(input: PokemonPriceTrackerLookupIn
   };
 }
 
-export function rankPokemonPriceTrackerCandidates(input: PokemonPriceTrackerLookupInput, candidates: JsonRecord[]): RankedCandidate[] {
+export function rankPokemonPriceTrackerCandidates(input: PokemonPriceTrackerLookupInput, candidates: JsonRecord[], setMetadata: JsonRecord[] = []): RankedCandidate[] {
   const identity = listingIdentity(input);
   const expectedName = normalize(identity.cardName);
   const expectedSet = normalize(identity.setName);
@@ -149,17 +152,17 @@ export function rankPokemonPriceTrackerCandidates(input: PokemonPriceTrackerLook
       const candidateName = normalize(card.name);
       const candidateSet = normalize(card.setName);
       const numberMatch = identity.cardNumber ? cardNumberMatches(identity.cardNumber, card) : false;
-      const setMatch = Boolean(expectedSet && candidateSet && pokemonPriceTrackerSetMatches(identity.setName, text(card.setName)));
+      const assessment = assessPokemonPriceTrackerIdentity(input, card, setMetadata);
+      const setMatch = Boolean(expectedSet && candidateSet && (pokemonPriceTrackerSetMatches(identity.setName, text(card.setName)) || assessment.matched.includes('set')));
       const nameMatch = Boolean(expectedName && candidateName && (candidateName === expectedName || candidateName.includes(expectedName) || expectedName.includes(candidateName)));
-      const exactNameMatch = pokemonPriceTrackerNameMatches(identity.cardName, text(card.name), input.title);
       const variantMatch = Boolean(expectedVariant && cardPrintings(card).some((printing) => printing === expectedVariant || printing.includes(expectedVariant) || expectedVariant.includes(printing)));
 
       if (nameMatch) { score += 6; matched.push('card name'); }
       if (numberMatch) { score += 7; matched.push('card number'); }
       if (setMatch) { score += 6; matched.push('set'); }
       if (variantMatch) { score += 3; matched.push('printing / variant'); }
-      const exactIdentity = Boolean(exactNameMatch && numberMatch && setMatch);
-      return { card, score, exactIdentity, matched };
+      const exactIdentity = assessment.exactIdentity;
+      return { card, score, exactIdentity, matched, failingDimensions: assessment.failingDimensions };
     })
     .sort((left, right) => right.score - left.score);
 }
@@ -209,6 +212,14 @@ async function apiGet(path: string, apiKey: string, shape: 'catalog' | 'detail' 
 
 function responseMetadata(payload: JsonRecord | null): JsonRecord {
   return asRecord(payload?.metadata);
+}
+
+function catalogIncomplete(response: ApiResponse): boolean {
+  const metadata = responseMetadata(response.payload);
+  const count = asRecords(response.payload?.data).length;
+  if (count > CANDIDATE_LIMIT) return true;
+  if (metadata.hasMore === true || typeof metadata.total === 'number' && metadata.total > count) return true;
+  return metadata.hasMore !== false && !(typeof metadata.total === 'number' && metadata.total === count) && count >= CANDIDATE_LIMIT;
 }
 
 function populationStatus(response: ApiResponse) {
@@ -319,10 +330,14 @@ async function lookupPokemonPriceTrackerCatalog(input: PokemonPriceTrackerLookup
 
   let candidateSearch = search;
   let candidateCards = asRecords(search.payload?.data);
+  let selectionPopulation = candidateCards;
   let searchAudit: unknown = search.audit;
   let rawSearch: unknown = search.payload;
   let usedBroadFallback = false;
   let fallbackError: string | null = null;
+  let completeCatalog = !catalogIncomplete(search);
+  let explicitlyIncomplete = responseMetadata(search.payload).hasMore === true
+    || typeof responseMetadata(search.payload).total === 'number' && Number(responseMetadata(search.payload).total) > candidateCards.length;
   if (!rankPokemonPriceTrackerCandidates(input, candidateCards).some(candidate => candidate.exactIdentity) && request.identity.cardName) {
     const fallbackParams = new URLSearchParams({
       search: request.identity.cardName,
@@ -334,33 +349,84 @@ async function lookupPokemonPriceTrackerCatalog(input: PokemonPriceTrackerLookup
     if (!fallback.error) {
       candidateSearch = fallback;
       usedBroadFallback = true;
-      const previousIds = new Set(candidateCards.map(card => text(card.tcgPlayerId || card.id)).filter(Boolean));
-      candidateCards = [...candidateCards, ...asRecords(fallback.payload?.data).filter(card => {
-        const id = text(card.tcgPlayerId || card.id);
-        return !id || !previousIds.has(id);
-      })];
+      const fallbackCards = asRecords(fallback.payload?.data);
+      // Every same-ID representation is retained until independent claims agree.
+      candidateCards = [...candidateCards, ...fallbackCards];
+      selectionPopulation = fallbackCards;
+      completeCatalog = !catalogIncomplete(fallback);
+      explicitlyIncomplete ||= responseMetadata(fallback.payload).hasMore === true
+        || typeof responseMetadata(fallback.payload).total === 'number' && Number(responseMetadata(fallback.payload).total) > fallbackCards.length;
     }
     fallbackError = fallback.error;
     searchAudit = { primary: search.audit, fallback: fallback.audit };
     rawSearch = { primary: search.payload, fallback: fallback.payload };
   }
 
-  const candidates = rankPokemonPriceTrackerCandidates(input, candidateCards);
-  const exact = candidates.filter(candidate => candidate.exactIdentity);
-  const selected = exact.length === 1 ? exact[0] : null;
+  let publicSearch: Awaited<ReturnType<typeof lookupPokemonPriceTrackerPublicSearch>> | null = null;
+  const setResolution: Array<{ response: ApiResponse; setId: string; setName: string }> = [];
+  const setMetadata: JsonRecord[] = [];
+  const hasExact = rankPokemonPriceTrackerCandidates(input, candidateCards).some(candidate => candidate.exactIdentity);
+  if (!fallbackError && explicitlyIncomplete && (!completeCatalog || !hasExact)) {
+    publicSearch = await lookupPokemonPriceTrackerPublicSearch(request.query, request.language, CANDIDATE_LIMIT);
+    if (publicSearch.complete) {
+      candidateCards = [...candidateCards, ...publicSearch.cards];
+      selectionPopulation = publicSearch.cards;
+      // Public search provides discovery only. A generic target series is
+      // resolved using separately authenticated, set-ID-bound provider facts.
+      const checkedSets = new Set<string>();
+      for (const card of publicSearch.cards) {
+        if (!cardNumberMatches(request.identity.cardNumber, card)) continue;
+        const setId = text(card.setId), setName = text(card.setName);
+        if (checkedSets.has(setId)) continue;
+        checkedSets.add(setId);
+        const response = await apiGet(`/sets?${new URLSearchParams({ search: setName, language: request.language, limit: String(CANDIDATE_LIMIT) })}`, apiKey);
+        setResolution.push({ response, setId, setName });
+        if (!response.error && !catalogIncomplete(response)) setMetadata.push(...asRecords(response.payload?.data));
+      }
+      completeCatalog = true;
+    } else completeCatalog = false;
+  }
+
+  const candidates = rankPokemonPriceTrackerCandidates(input, candidateCards, setMetadata);
+  const groups = new Map<string, RankedCandidate[]>();
+  for (const candidate of candidates) {
+    const id = text(candidate.card.tcgPlayerId || candidate.card.id);
+    if (!id) continue;
+    groups.set(id, [...(groups.get(id) ?? []), candidate]);
+  }
+  const conflictingIds = new Set([...groups].filter(([, rows]) => !pokemonPriceTrackerCatalogRowsAgree(rows.map(row => row.card))).map(([id]) => id));
+  const populationCandidates = rankPokemonPriceTrackerCandidates(input, selectionPopulation, setMetadata);
+  const populationIds = new Set(populationCandidates.map(row => text(row.card.tcgPlayerId || row.card.id)));
+  const conflictingExactClaim = [...groups].some(([id, rows]) => conflictingIds.has(id) && rows.some(row => row.exactIdentity));
+  const unconfirmedExactClaim = [...groups].some(([id, rows]) => !populationIds.has(id) && rows.some(row => row.exactIdentity));
+  const exact = populationCandidates.filter((row, index) => row.exactIdentity
+    && !conflictingIds.has(text(row.card.tcgPlayerId || row.card.id))
+    && populationCandidates.findIndex(other => other.exactIdentity && text(other.card.tcgPlayerId || other.card.id) === text(row.card.tcgPlayerId || row.card.id)) === index);
+  const selected = completeCatalog && !conflictingExactClaim && !unconfirmedExactClaim && exact.length === 1 ? exact[0] : null;
+  const discovery = { complete: completeCatalog, apiPopulationIncomplete: explicitlyIncomplete,
+    publicSearch: publicSearch ? { complete: publicSearch.complete, error: publicSearch.error, raw: publicSearch.raw } : null,
+    setResolution: setResolution.map(({ response, setId, setName }) => ({ setId, setName, status: response.status,
+      error: response.error, metadata: responseMetadata(response.payload), raw: response.payload, audit: response.audit })) };
   if (!selected) {
     return {
-      status: fallbackError ? 'error' as const : candidates.length ? 'review_required' as const : 'not_found' as const,
+      status: fallbackError ? 'error' as const : candidates.length || !completeCatalog ? 'review_required' as const : 'not_found' as const,
       request,
       candidates,
       selected: null,
       detail: null,
+      discovery,
       population: { status: 'not_checked' as const, message: 'Population was not requested because no exact set, card number, and card-name candidate was established.', data: null, audit: null },
       metadata: responseMetadata(candidateSearch.payload),
       audit: { search: searchAudit, detail: null, population: null },
       messages: [fallbackError ? `Catalog fallback failed: ${fallbackError}` : null,
         usedBroadFallback ? 'No exact identity was established by the name-and-number search, so a bounded name-and-set fallback was used.' : null,
+        publicSearch ? publicSearch.error ?? 'The bounded public name-and-number search was checked and retained for independent catalog verification.' : null,
+        !completeCatalog ? 'The catalog population is incomplete; this is not a completed empty lookup or proof of a unique identity.' : null,
+        conflictingIds.size ? 'Conflicting independent catalog claims share an ID; no conflicting identity was selected.' : null,
+        unconfirmedExactClaim ? 'An API identity-compatible claim is absent from the complete selection population; catalog membership remains unresolved.' : null,
+        ...setResolution.filter(({ response }) => response.error || catalogIncomplete(response)).map(({ response }) => `Independent set identity lookup is incomplete: ${response.error ?? 'truncated set population'}`),
         exact.length > 1 ? 'Multiple exact catalog identities were returned; no arbitrary candidate was selected.'
+          : exact.length && !completeCatalog ? 'An identity-compatible result was returned, but incomplete catalog coverage prevents unique selection.'
           : candidates.length ? 'Catalog candidates were returned, but none matched the listing on card name, card number, and set. Review manually before using provider context.'
           : fallbackError ? 'Catalog coverage is incomplete; this is not a completed empty lookup.' : 'No catalog candidates were returned.'].filter((message): message is string => Boolean(message)),
       raw: { search: rawSearch, detail: null, population: null },
@@ -379,9 +445,9 @@ async function lookupPokemonPriceTrackerCatalog(input: PokemonPriceTrackerLookup
     ? await apiGet(`/cards/${encodeURIComponent(selectedId)}?${detailParams.toString()}`, apiKey, 'detail')
     : { status: 0, payload: null, error: 'The exact catalog candidate did not include a retrievable ID.', audit: { apiCallsConsumed: null, apiCallsBreakdown: null, dailyCreditsRemaining: null, minuteCallsRemaining: null, totalCreditsRemaining: null } };
   const detailCard = asRecord(detail.payload?.data);
-  if (!detail.error && (text(detailCard.tcgPlayerId || detailCard.id) !== selectedId
-    || !rankPokemonPriceTrackerCandidates(input, [detailCard])[0]?.exactIdentity)) {
-    detail.error = 'The returned detail identity did not agree with the selected exact catalog card.';
+  const detailFailures = assessPokemonPriceTrackerDetail(input, selected.card, detailCard, setMetadata, responseMetadata(detail.payload).language);
+  if (!detail.error && detailFailures.length) {
+    detail.error = `The returned detail identity did not agree with the selected exact catalog card: ${detailFailures.join(', ')}.`;
   }
   const population = selectedId
     ? await apiGet(`/population?${new URLSearchParams({ tcgPlayerId: selectedId, language: request.language, limit: '1' }).toString()}`, apiKey, 'population')
@@ -390,6 +456,8 @@ async function lookupPokemonPriceTrackerCatalog(input: PokemonPriceTrackerLookup
   const messages = [
     'Provider catalog, guide prices, lifetime grade summaries, price history, smart estimates, Cardmarket data and population remain reference context only. Only separately returned individual dated sales may pass the existing visual and valuation safeguards.',
     usedBroadFallback ? 'No exact identity was established by the name-and-number search, so a bounded name-and-set fallback was used.' : null,
+    publicSearch ? detail.error ? 'The complete bounded public name-and-number search supplied a catalog candidate, but independent API card detail verification remains incomplete.'
+      : 'The API catalog was truncated. A complete bounded public name-and-number search and independent API set/card identity verification resolved the selected catalog card.' : null,
     detail.error ? `Detail-field request: ${detail.error}` : null,
     population.status === 403 ? 'Population data is unavailable on the current provider plan.' : population.error ? `Population request: ${population.error}` : null,
   ].filter((message): message is string => Boolean(message));
@@ -400,6 +468,7 @@ async function lookupPokemonPriceTrackerCatalog(input: PokemonPriceTrackerLookup
     candidates,
     selected,
     detail: detail.error ? null : detailCard,
+    discovery,
     gradeReference: {
       ...gradeReference(input, detail.error ? {} : detailCard),
       ...(detail.error ? { message: 'Exact-card detail retrieval failed or was incomplete; grade-summary availability was not established.' } : {}),

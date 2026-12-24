@@ -24,7 +24,9 @@ const TITLE = '2011 Pokemon Call of Legends Shiny Rayquaza Holo #SL10 BGS 7 Engl
 const TARGET = { title: TITLE, category: 'pokemon', itemType: 'single_card', grade: '7.00', certificationCompany: 'BGS',
   itemDetails: JSON.stringify({ cardName: 'Rayquaza', cardNumber: 'SL10', cardType: 'Regular', setName: 'Call of Legends',
     editionEra: 'Other', customEditionEra: 'Call of Legends', finish: 'Holo', isGraded: 'yes', language: 'English', year: '2011' }) };
-const CARD = { tcgPlayerId: '88629', name: 'Rayquaza (Shiny)', cardNumber: 'SL10', setName: 'Call of Legends', totalSetNumber: null };
+// Explicit provider facts for this coherent positive catalog fixture, not target-derived enrichment.
+const CARD = { tcgPlayerId: '88629', name: 'Rayquaza (Shiny)', cardNumber: 'SL10', setName: 'Call of Legends',
+  totalSetNumber: null, cardType: 'Regular', language: 'English', year: '2011' };
 const wire = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 const caller = () => testAIRouter.createCaller({ user: { id: 1, role: 'admin' } as any, req: { headers: {} } as any, res: {} as any });
 let members: Row[], decision: 'match' | 'no_match' | 'inconclusive' | 'missing', detailPatch: Row, recoverImage: boolean;
@@ -45,9 +47,12 @@ beforeEach(() => {
       if (url.pathname === '/api/v2/cards') return Response.json({ data: [CARD] });
       if (url.pathname === '/api/v2/cards/88629') {
         expect(url.searchParams.get('days')).toBe('365');
-        return Response.json({ data: { ...CARD, prices: { primaryPrinting: 'Holofoil' }, ebay: {
+        // This response independently supplies language in metadata, not raw card data.
+        const { language: _catalogLanguage, ...detailCard } = CARD;
+        return Response.json({ data: { ...detailCard, prices: { primaryPrinting: 'Holofoil' }, ebay: {
           salesByGrade: { bgs7: { count: 4, averagePrice: 1744.3, minPrice: 1211, maxPrice: 2461.2 } },
-          soldListings: { bgs7: wire(members), psa10: [{ ...members[0], price: 99999 }] } }, ...detailPatch } });
+          soldListings: { bgs7: wire(members), psa10: [{ ...members[0], price: 99999 }] } }, ...detailPatch },
+          metadata: { language: 'english' } });
       }
       if (url.pathname === '/api/v2/population') return Response.json({ message: 'Business required' }, { status: 403 });
     }

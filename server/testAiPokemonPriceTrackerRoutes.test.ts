@@ -23,10 +23,11 @@ const TARGET = {
   itemDetails: JSON.stringify({ cardName: 'Rayquaza', setName: 'Call of Legends', cardNumber: 'SL10',
     editionEra: 'Other', finish: 'Holo', language: 'English' }),
 };
+// These are provider-owned catalog facts, independent of TARGET.
 const CARD = { tcgPlayerId: 88629, name: 'Rayquaza (Shiny)', cardNumber: 'SL10',
-  setName: 'Call of Legends', totalSetNumber: null };
+  setName: 'Call of Legends', totalSetNumber: null, language: 'English' };
 const ORDINARY = { tcgPlayerId: 88628, name: 'Rayquaza', cardNumber: '20/95',
-  setName: 'Call of Legends', totalSetNumber: null };
+  setName: 'Call of Legends', totalSetNumber: null, language: 'English' };
 const BGS7 = { count: 4, averagePrice: 1744.3, medianPrice: 1652.5, minPrice: 1211, maxPrice: 2461.2 };
 const DETAIL = {
   ...CARD,
