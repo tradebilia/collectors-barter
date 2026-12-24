@@ -450,6 +450,9 @@ export function pokemonSemanticMetadataConflicts(target: RecordValue, candidate:
   };
   const check = (x: PokemonSemanticObservation, y: PokemonSemanticObservation, sameSide: boolean) => {
     if (x.field !== y.field) return;
+    // Rarity stays descriptive/scored, including opposing original aliases.
+    // The owner explicitly excludes rarity-only differences from hard holds.
+    if (x.field === 'rarity') return;
     if (comparePokemonMetadataField(x.field, x.value, y.value, context) === 'conflict') add(x.field,
       { raw: x.value, path: x.path }, { raw: y.value, path: y.path }, sameSide
         ? `${x.field} has contradictory independent original Pokémon observations (${x.path}; ${y.path})`
@@ -482,17 +485,6 @@ export function pokemonSemanticMetadataConflicts(target: RecordValue, candidate:
   };
   for (const facts of [targetFacts, candidateFacts]) facts.forEach((x, i) => facts.slice(i + 1).forEach(y => checkDimensions(x, y, true)));
   targetFacts.forEach(x => candidateFacts.forEach(y => checkDimensions(x, y, false)));
-  // The audited target is internally inconsistent. Preserve Common verbatim;
-  // this is a target-data review hold, never a candidate rarity rewrite.
-  const targetNumbers = collectOriginalMetadataObservations(target, 'target').observations
-    .filter(o => /^(?:cardnumber|cardno|number)$/.test(o.normalizedLookupLabel)).map(o => o.rawScalar);
-  if (targetFacts.some(f => f.dimension === 'name' && f.value === 'magikarp and wailord')
-    && targetFacts.some(f => f.dimension === 'mechanic' && f.value === 'gx')
-    && targetNumbers.some(n => ['match', 'partial'].includes(comparePokemonCardNumbers('161/181', n)))
-    && a.observations.some(o => o.field === 'rarity' && canonicalPokemonText(o.value) === 'common')) {
-    conflicts.push({ field: 'rarity', targetValue: 'Common', candidateValue: readMetadataValue(candidate, ['rarity']) || 'Unknown',
-      reason: 'Target-data review required: original target rarity Common contradicts the audited Magikarp & Wailord-GX Team Up #161 Ultra Rare identity; preserve originals and require manual target-data review' });
-  }
   if (a.truncated || b.truncated) conflicts.push({ field: 'pokemonMetadataReview', targetValue: a.truncated ? 'Bounded-out originals' : 'Originals retained',
     candidateValue: b.truncated ? 'Bounded-out originals' : 'Originals retained', reason: 'Pokémon original metadata read was bounded out; independent observations require manual review' });
   return conflicts;

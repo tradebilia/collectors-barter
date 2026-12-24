@@ -171,7 +171,14 @@ export function extractIdentityState(input: { actualCategory?: string | null; it
   const sportsGrading = sports ? determineExplicitGradingState(original, { category: 'sports_cards', title: input.title, itemType: (input.itemType ?? readMetadataValue(details, ['itemType'])) || (offer?.form === 'unopened_product' ? 'unopened_product' : undefined), productFormat: readMetadataValue(details, ['productFormat', 'format']) }) : null;
   const sportsAutograph = sports ? assessSportsCardAutograph({ title: input.title, description: input.description, raw: original, category: 'sports_cards', itemType: input.itemType }) : null;
   const text = normalized([input.title, input.grade, input.certificationCompany, input.condition, ...Object.values(details)].join(' '));
-  const pokemonGraders = pokemon ? [...new Set(readPokemonSemanticObservations(original).observations.filter(o => o.field === 'gradingCompany').map(o => canonicalPokemonGradingCompany(o.value)).filter(Boolean))] : [];
+  const pokemonObservations = pokemon ? readPokemonSemanticObservations(original).observations : [];
+  // Rarity labels such as Holo Rare and Hyper Rare (Gold) are descriptive,
+  // not independent finish/parallel declarations. Keep their original values
+  // out of this final identity projection without weakening other safeguards.
+  const parallelText = pokemon ? normalized([input.title, ...pokemonObservations
+    .filter(o => ['finish', 'printing', 'features', 'edition', 'cardType', 'mechanic'].includes(o.field))
+    .map(o => o.value)].join(' ')) : text;
+  const pokemonGraders = pokemon ? [...new Set(pokemonObservations.filter(o => o.field === 'gradingCompany').map(o => canonicalPokemonGradingCompany(o.value)).filter(Boolean))] : [];
   const pokemonGraderText = pokemon ? text.replace(/\bprofessional sports authenticator\b/g, 'psa') : text;
   const dnaTitle = pokemon ? String(input.title ?? '').match(/\bpsa[\s/]+dna\b/i) : null;
   if (dnaTitle && !/\b(?:not|no|without|non)\b[^.!?;]{0,48}$/i.test(String(input.title).slice(Math.max(0, dnaTitle.index! - 48), dnaTitle.index)) && !pokemonGraders.includes('psa dna')) pokemonGraders.push('psa dna');
@@ -207,7 +214,7 @@ export function extractIdentityState(input: { actualCategory?: string | null; it
     state: sportsGrading ? sportsGrading.state === 'graded' || sportsGrading.state === 'raw' ? sportsGrading.state : 'unknown' : gradedSignal && !rawSignal ? 'graded' : rawSignal && !gradedSignal ? 'raw' : 'unknown',
     grade: grade ? grade.replace(/\s+/g, '').toUpperCase() : null,
     grader,
-    parallel: findParallel(text),
+    parallel: findParallel(parallelText),
     autograph,
     signatureNames,
     lot,

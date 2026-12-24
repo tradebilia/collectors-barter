@@ -270,16 +270,43 @@ describe('Pokémon shared material conflict boundary and original channels', () 
     expect(conflicts({ gradingCompany: 'PSA' }, { grader: 'PSA', rawMetadata: { gradingCompany: 'CGC' } }).some(c => c.field === 'gradingCompany')).toBe(true);
     expect(conflicts({ gradingCompany: 'PSA' }, { gradingCompany: 'PSA/DNA' }).some(c => c.field === 'gradingCompany')).toBe(true);
   });
-  it('preserves explicit manual target-data review for the audited Common rarity inconsistency', () => {
+  it('keeps original Common rarity without a card-specific assumed Ultra Rare hold', () => {
     const target = { ...duo, rarity: 'Common' };
     const original = JSON.stringify(target);
     for (const candidate of [exactDuo, { ...exactDuo, rarity: 'Ultra Rare' }, { ...exactDuo, rarity: 'Common' }]) {
       const found = conflicts(target, candidate);
-      expect(found.some(c => c.field === 'rarity' && c.reason.includes('Target-data review required'))).toBe(true);
-      expect(metadataConflictReviewReason(found)).toContain('manual target-data review');
-      expect(found.some(c => c.targetValue === 'Common')).toBe(true);
+      expect(found).toEqual([]);
+      expect(metadataConflictReviewReason(found)).toBe('');
     }
     expect(JSON.stringify(target)).toBe(original);
+  });
+  it.each(['Common', 'Uncommon', 'Rare', 'Holo Rare', 'Ultra Rare', 'Secret Rare', 'Special Illustration Rare'])('keeps different %s rarity descriptive rather than material', rarity => {
+    const target = { cardName: 'Charizard', rarity: 'Illustration Rare' };
+    const candidate = { cardName: 'Charizard', rarity };
+    const before = JSON.stringify({ target, candidate });
+    expect(comparePokemonMetadataField('rarity', 'Illustration Rare', rarity)).toBe('conflict');
+    expect(pokemonSemanticMetadataConflicts(target, candidate)).toEqual([]);
+    expect(conflicts(target, candidate)).toEqual([]);
+    expect(JSON.stringify({ target, candidate })).toBe(before);
+  });
+  it('retains opposing original rarity aliases and physical paths without material exclusions', () => {
+    const target = { ...duo, rarity: 'Common', fullItemDetails: { rarity: 'Rare' } };
+    const candidate = { ...exactDuo, rarity: 'Ultra Rare', itemSpecifics: [{ name: 'Rarity', value: 'Common', values: ['Secret Rare'], propertyValue: 'Hyper Rare' }] };
+    const before = JSON.stringify({ target, candidate });
+    const observed = readPokemonSemanticObservations(candidate).observations;
+    expect(observed).toContainEqual({ field: 'rarity', value: 'Secret Rare', path: 'itemSpecifics[0].values[0]' });
+    expect(observed).toContainEqual({ field: 'rarity', value: 'Hyper Rare', path: 'itemSpecifics[0].propertyValue' });
+    expect(pokemonSemanticMetadataConflicts(target, candidate)).toEqual([]);
+    expect(conflicts(target, candidate)).toEqual([]);
+    expect(JSON.stringify({ target, candidate })).toBe(before);
+  });
+  it('preserves independently declared foil and mechanic conflicts alongside rarity differences', () => {
+    const target = { rarity: 'Common', finish: 'Holo', cardType: 'GX' };
+    const candidate = { rarity: 'Ultra Rare', finish: 'Reverse Holo', cardType: 'VMAX' };
+    const found = conflicts(target, candidate);
+    expect(found.some(c => c.field === 'rarity')).toBe(false);
+    expect(found.some(c => c.field === 'finish')).toBe(true);
+    expect(found.some(c => /cardType|mechanic/.test(c.field))).toBe(true);
   });
   it('keeps prefix, denominator and original contradictory number checks under the number parser', () => {
     for (const number of ['161/182', '162/181']) {

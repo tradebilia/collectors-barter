@@ -7554,7 +7554,6 @@ function pokemonIdentityConflict(targetMetadata: string, listing: VisualSourceCa
         ['language', target.language, ['language'], [/(English|Japanese|French|German|Italian|Spanish|Korean|Chinese)/i], false],
         ['finish', target.finish ?? target.finishVariant, ['finish', 'finishVariant'], [/(Normal|Holo|Reverse\s+Holo|Full\s+Art|Rainbow|Gold)/i], false],
         ['card type / mechanic', target.cardType ?? target.mechanic ?? target.variant, ['cardType', 'mechanic', 'variant'], [/(VMAX|VSTAR|\bV\b|\bGX\b|\bex\b|BREAK|Tag\s+Team|Radiant|Amazing\s+Rare|ACE\s+SPEC)/i], false],
-        ['rarity', target.rarity, ['rarity'], [/\b(Special\s+Illustration\s+Rare|Illustration\s+Rare|Ultra\s+Rare|Secret\s+Rare|Hyper\s+Rare|Holo\s+Rare|Uncommon|Common|Rare)\b/i], false],
         ['edition / era', target.editionEra ?? target.edition ?? target.era, ['editionEra', 'edition', 'era'], [], false],
       ]
     : targetType === 'set'
@@ -7570,14 +7569,9 @@ function pokemonIdentityConflict(targetMetadata: string, listing: VisualSourceCa
           ['product type', target.productType, ['productType', 'productConfiguration', 'format'], [/\b(booster\s+box|booster\s+pack|elite\s+trainer\s+box|collection\s+box|blaster\s+box|tin|premium\s+collection|build\s*&?\s*battle\s+box)\b/i], false],
           ['language', target.language, ['language'], [/(English|Japanese|French|German|Italian|Spanish|Korean|Chinese)/i], false],
           ['release year', target.releaseYear ?? target.year, ['releaseYear', 'year', 'manufactureYear', 'yearManufactured'], [/(?:^|[^0-9])((?:19|20)\d{2})(?:[^0-9]|$)/], false],
-        ];
+      ];
   for (const [label, targetValue, aliases, titlePatterns, allowSubset] of checks) {
     if (!targetValue || /^(?:unknown|n ?a|none)$/i.test(String(targetValue))) continue;
-    if (label === 'rarity') {
-      const targetReview = findMaterialMetadataConflicts(targetMetadata, listing)
-        .find(conflict => /^Target-data review required:/i.test(conflict.reason));
-      if (targetReview) return targetReview.reason;
-    }
     const semanticField = ({ 'card name': 'cardName', set: 'setName', finish: 'finish', 'card type / mechanic': 'cardType', 'edition / era': 'editionEra', 'release year': 'year', 'product name': 'productName', 'product type': 'productType' } as Record<string, string>)[label] ?? label;
     const typed = semanticField === 'finish' || semanticField === 'cardType'
       ? pokemonOriginalTypedAssessment(listing, targetMetadata, semanticField) : null;
@@ -11214,6 +11208,11 @@ function pokemonScoreValue(targetValue: unknown, listing: VisualSourceCandidate,
   const observations = typed?.candidateObservations ?? originalComponentObservations(listing, aliases, 'candidate').observations;
   const context = { target: extractTargetItemDetails(targetMetadata), candidate: listing as Record<string, unknown>, candidateTitle: canonicalCandidateTitle(listing) };
   const comparison = (left: unknown, right: unknown) => comparePokemonMetadataField(field, left, right, context);
+  if (field === 'rarity') {
+    const originals = readPokemonSemanticObservations({ fullItemDetails: context.target }, 'target');
+    if (originals.truncated || originals.observations.filter(o => o.field === 'rarity')
+      .some(o => comparison(targetValue, o.value) === 'conflict')) return scoreMatch(false);
+  }
   if (aliases.some(alias => ['year', 'releaseYear'].includes(alias)) && !observations.length
     && /\b(?:auction|ended|closing|closed|certification|certificate|cert\.?|serial|sku|upc|ean)\b[\s\S]{0,32}?\b(?:19|20)\d{2}\b|\b(?:19|20)\d{2}[/-]\d{1,2}[/-]\d{1,2}\b/i.test(canonicalCandidateTitle(listing))) return null;
   if (observations.some((observation, index) => observations.slice(index + 1).some(other => {
@@ -11302,7 +11301,7 @@ export function pokemonVisualScore(listing: VisualSourceCandidate, targetMetadat
       case 'language': add(field, points, pokemonOriginalLanguageAssessment(listing,targetMetadata).predicate); break;
       case 'finish': add(field, points, pokemonScoreValue(firstMeaningfulValue(target.finish, target.finishVariant), listing, ['finish', 'finishVariant'], [/(Normal|Holo|Reverse\s+Holo|Full\s+Art|Rainbow|Gold)/i], false, targetMetadata)); break;
       case 'cardType': add(field, points, pokemonScoreValue(firstMeaningfulValue(target.cardType, target.mechanic, target.variant), listing, ['cardType', 'mechanic', 'variant'], [/(VMAX|VSTAR|\bV\b|\bGX\b|\bex\b|BREAK|Tag\s+Team|Radiant|Amazing\s+Rare|ACE\s+SPEC)/i], false, targetMetadata)); break;
-      case 'rarity': add(field, points, pokemonScoreValue(target.rarity, listing, ['rarity'], [], true)); break;
+      case 'rarity': add(field, points, pokemonScoreValue(target.rarity, listing, ['rarity'], [], true, targetMetadata)); break;
       case 'editionEra': add(field, points, pokemonScoreValue(firstMeaningfulValue(target.editionEra, target.edition, target.era), listing, ['editionEra', 'edition', 'era'], [], true)); break;
       case 'setType': {
         const setTarget=firstMeaningfulValue(target.setType, target.complete, target.setStatus);
@@ -12965,6 +12964,10 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
         { type: "image_url", image_url: { url: target, detail: "high" } },
       ];
       content.push({ type: "text", text: FINAL_VISUAL_DECISION_INSTRUCTION });
+      const pokemonRarityInstruction = normalizedChoice(metadataValue(targetMetadata, "category")) === "pokemon"
+        ? "POKÉMON RARITY POLICY: Rarity labels are descriptive metadata. Differences or unknown rarity alone are not material identity conflicts and must not cause No Match or Inconclusive. Do not infer or invent rarity from the card name, number, price or an assumed catalog identity. Independently established card identity, artwork, foil/finish, printing, edition, mechanic, grade, grader, language and offered-product differences remain material. Compare the actual images and return the actual deciding Match, No Match or Inconclusive for those required facts."
+        : "";
+      if (pokemonRarityInstruction) content.push({ type: "text", text: pokemonRarityInstruction });
       const autographInstruction = sportsCardAutographTarget(targetMetadata) ? SPORTS_CARD_AUTOGRAPH_VISUAL_INSTRUCTION : "";
       if (autographInstruction) content.push({ type: "text", text: autographInstruction });
       const sportsAdmissionInstruction=sportsCardAdmissionInstruction(targetMetadata,candidate.item);
@@ -13140,6 +13143,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
             ...candidate.imageUrls.slice(1).map((url) => ({ type: "image_url" as const, image_url: { url: promoteEbayImageUrl(url) ?? url, detail: "high" as const }, })),
           ];
       galleryContent.push({ type: "text", text: FINAL_VISUAL_DECISION_INSTRUCTION });
+      if (pokemonRarityInstruction) galleryContent.push({ type: "text", text: pokemonRarityInstruction });
       if (autographInstruction) {
         galleryContent.push({ type: "text", text: `INDEPENDENT SPORTS CARD AUTOGRAPH ADJUDICATION: Ignore any preliminary verdict. Independently inspect the target and candidate actual card surfaces and labels. ${autographInstruction}` });
         galleryContent.push({ type: "text", text: candidateTitleInstruction });

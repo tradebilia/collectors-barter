@@ -61,7 +61,8 @@ function changeTitle(title: string) { provider.title = sale.title = title; }
 function targetDetails(patch: Row) { target.itemDetails = JSON.stringify({ ...JSON.parse(target.itemDetails), ...patch }); }
 function useMagikarpWailord(rarity = 'Common', finish = 'Normal') {
   // Screenshot-shaped synthetic metadata, not captured listing photos or live
-  // provider verification. Ultra Rare is only an explicitly corrected test target.
+  // provider verification. Rarity is original descriptive evidence, not an
+  // inventory correction or an assumed catalog identity.
   target = { title: 'Magikarp & Wailord', category: 'pokemon', itemType: 'single_card',
     grade: '10', certificationCompany: 'PSA', itemDetails: JSON.stringify({
       cardName: 'Magikarp & Wailord', cardNumber: '161', setName: 'Sun & Moon',
@@ -240,6 +241,38 @@ function matched(result: Result, source: Source, historic = false, expectedPrima
   }
 }
 
+function commonRarityEvidence(result: Result, candidateRarity: 'Ultra Rare' | 'Unknown' = 'Ultra Rare') {
+  expect(JSON.parse(target.itemDetails).rarity).toBe('Common');
+  expect(provider.itemDetails.rarity).toBe(candidateRarity);
+  expect(provider.itemSpecifics.rarity).toBe(candidateRarity);
+  expect(sale.rarity).toBe(candidateRarity);
+  // Check every actual dispatch, including the bounded retry when needed.
+  // The policy guides the model; it must never replace its deciding response.
+  for (const [request] of offline.model.mock.calls) {
+    const text = parts(request).filter(part => part.type === 'text').map(part => part.text).join('\n');
+    expect(text).toContain('POKÉMON RARITY POLICY');
+  }
+  const score = nativeScore(result);
+  expect(score.awards.find(award => award.field === 'setName')?.awardedPoints).toBe(15);
+  expect(score.awards.find(award => award.field === 'cardType')?.awardedPoints).toBe(10);
+  expect(score.awards.filter(award => award.field === 'rarity').reduce((sum, award) => sum + award.awardedPoints, 0)).toBe(0);
+  const rarity = result.row.metadataFieldComparisons.find((field: Row) => field.fieldKey === 'rarity');
+  expect(rarity).toMatchObject({ targetValue: expect.stringContaining('Common'),
+    status: candidateRarity === 'Unknown' ? 'unknown' : 'different',
+    rankingContribution: { potentialPoints: 5, awardedPoints: 0 } });
+  if (candidateRarity === 'Unknown') expect(rarity.candidateValue).toBe('Unknown');
+  else expect(rarity.candidateValue).toContain('Ultra Rare');
+  const table = renderToStaticMarkup(createElement(MetadataComparisonTable, { listing: result.row }));
+  const rarityHtml = table.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/g)?.find(html => html.includes('Rarity'));
+  expect(rarityHtml).toContain('Common'); expect(rarityHtml).toContain(candidateRarity);
+  expect(rarityHtml).toContain(candidateRarity === 'Unknown' ? 'unknown' : 'different');
+  expect(rarityHtml).toMatch(/data-ranking-potential-points[^>]*>5<\/td>/);
+  expect(rarityHtml).toMatch(/data-ranking-score[^>]*>0<\/td>/);
+  if (candidateRarity === 'Unknown') expect(rarityHtml).not.toContain('Ultra Rare');
+  expect(JSON.stringify(result.row)).not.toMatch(/target.data review required/i);
+  return { score, table };
+}
+
 describe.each(SOURCES)('Pokémon audited semantic eligibility through actual %s route, controlled offline responses', source => {
   it('restores Charizard V #154 Brilliant Stars/series and Full Art/Holo eligibility, preserving original PSA aliases', async () => {
     const result = await route(source); nativeScore(result); matched(result, source);
@@ -282,7 +315,7 @@ describe.each(SOURCES)('Pokémon audited semantic eligibility through actual %s 
   it('does not create visual approval when no target photo is supplied', async () => {
     const result = await route(source, null); nativeScore(result); expect(offline.model).not.toHaveBeenCalled(); held(result);
   });
-  it('retains audited Common target rarity as explicit target-data review, never silently rewriting it', async () => {
+  it('retains original Common target rarity without a target-data hold, requiring controlled deciding Match', async () => {
     target.title = '2019 Pokemon Magikarp & Wailord';
     targetDetails({ cardName: 'Magikarp & Wailord', cardNumber: '161', setName: 'Sun & Moon', editionEra: 'Sun & Moon',
       cardType: 'GX', finish: 'GX', rarity: 'Common', year: '2019' });
@@ -290,9 +323,10 @@ describe.each(SOURCES)('Pokémon audited semantic eligibility through actual %s 
       cardName: 'Magikarp & Wailord-GX', cardNumber: '161/181', setName: 'Team Up', editionEra: 'Sun & Moon',
       cardType: 'GX', finish: 'Full Art', rarity: 'Ultra Rare', language: 'English', year: '2019',
       gradingCompany: 'PSA', grade: '10', isGraded: 'yes' });
-    const result = await route(source); held(result);
-    expect(JSON.parse(target.itemDetails).rarity).toBe('Common');
-    expect(JSON.stringify(result.row)).toMatch(/target.data review required/i);
+    const result = await route(source); matched(result, source); commonRarityEvidence(result);
+    // Compatible number/denominator evidence is not a fabricated scalar Match.
+    expect(JSON.parse(target.itemDetails).cardNumber).toBe('161');
+    expect(provider.itemDetails.cardNumber).toBe('161/181'); expect(sale.cardNumber).toBe('161/181');
   });
   it.each([
     { name: 'different Pokémon name', patch: { cardName: 'Blastoise' }, title: TITLE.replace('CHARIZARD', 'BLASTOISE') },
@@ -309,29 +343,46 @@ describe.each(SOURCES)('Pokémon audited semantic eligibility through actual %s 
 });
 
 describe.each(SOURCES)('Pokémon screenshot set/GX regression through actual %s route, controlled offline responses', source => {
-  it('awards the existing fifteen set points for independently supplied same-series coverage without clearing original Common review', async () => {
-    useMagikarpWailord(); const result = await route(source); held(result);
-    expect(JSON.parse(target.itemDetails).rarity).toBe('Common');
-    expect(JSON.stringify(result.row)).toMatch(/target.data review required/i);
-    expect(offline.model).not.toHaveBeenCalled();
-    const score = nativeScore(result);
+  it('allows original Common/candidate Ultra Rare through controlled deciding Match with fifteen set and ten GX points', async () => {
+    useMagikarpWailord(); const result = await route(source);
+    matched(result, source, false, Math.round(sale.price));
+    const { score, table } = commonRarityEvidence(result);
     expect(score.awards.filter(award => award.field === 'setName')).toHaveLength(1);
     expect(score.awards.find(award => award.field === 'setName')?.awardedPoints).toBe(15);
     const set = result.row.metadataFieldComparisons.find((field: Row) => field.fieldKey === 'setName');
     expect(set).toMatchObject({ status: 'match', rankingContribution: { potentialPoints: 15, awardedPoints: 15 } });
-    const table = renderToStaticMarkup(createElement(MetadataComparisonTable, { listing: result.row }));
     expect(table).toContain('Team Up');
     const setHtml = table.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/g)?.find(html => html.includes('Set Name'));
     expect(setHtml).toMatch(/data-ranking-potential-points[^>]*>15<\/td>/);
     expect(setHtml).toMatch(/data-ranking-score[^>]*>15<\/td>/);
-    // Optional controlled browser artifact: SSR only, no script or signed packet.
+    expect(provider.itemDetails).toMatchObject({ cardType: 'Unknown', finishVariant: 'GX', rarity: 'Ultra Rare' });
+    expect(sale).toMatchObject({ cardType: 'Unknown', finishVariant: 'GX', rarity: 'Ultra Rare' });
+    // Optional controlled offline artifact: real React SSR, no script or signed packet.
     if (source === 'active' && process.env.POKEMON_ROUTE_SSR_ARTIFACT === '1') {
       const body = `${result.html}${table}`;
       expect(body).not.toMatch(/<script\b|provenanceToken|identityApproval|pokemon-route-test-only-key/i);
-      mkdirSync('/tmp/pokemon-set-gx', { recursive: true });
-      writeFileSync('/tmp/pokemon-set-gx/rendered-common.html', `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Controlled Pokémon Common-review route fixture</title><style>body{background:#0f172a;color:#e2e8f0;font:14px system-ui;margin:24px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #334155;padding:8px;text-align:left}details{margin:12px 0}img{display:none}a{color:#67e8f9}</style></head><body><h1>Controlled offline route fixture — not live verification</h1><p>Original Common rarity remains on target-data review; generic Sun &amp; Moon coverage earns the existing 15 set points. No live provider/model proof or valuation admission.</p>${body}</body></html>\n`);
+      mkdirSync('/tmp/pokemon-rarity-policy', { recursive: true });
+      writeFileSync('/tmp/pokemon-rarity-policy/rendered-common.html', `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Controlled Pokémon non-blocking rarity route fixture</title><style>body{background:#0f172a;color:#e2e8f0;font:14px system-ui;margin:24px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #334155;padding:8px;text-align:left}details{margin:12px 0}img{display:none}a{color:#67e8f9}</style></head><body><h1>Controlled offline route fixture — not live verification</h1><p>Original target Common and candidate Ultra Rare remain different, with zero rarity points and no rarity-only hold. Independently supplied series coverage earns 15 set points and GX earns 10 mechanic points. The actual route received a controlled deciding Match and admitted Current Market Context only, not completed-sale valuation. No live provider/model or photo proof.</p>${body}</body></html>\n`);
     }
     expect(Number(provider.price.value)).toBe(3694.39);
+  });
+  it('keeps original Common/candidate Unknown descriptive and unawarded without assuming Ultra Rare', async () => {
+    useMagikarpWailord(); details({ rarity: 'Unknown' });
+    const result = await route(source); matched(result, source, false, Math.round(sale.price));
+    commonRarityEvidence(result, 'Unknown');
+  });
+  it.each(['target', 'candidate'] as const)('retains opposing original %s rarity aliases without withholding controlled Match or unrelated set/GX awards', async side => {
+    useMagikarpWailord();
+    if (side === 'target') targetDetails({ Rarity: 'Ultra Rare' });
+    else details({ Rarity: 'Common' });
+    const result = await route(source); matched(result, source, false, Math.round(sale.price));
+    commonRarityEvidence(result);
+    if (side === 'target') expect(JSON.parse(target.itemDetails)).toMatchObject({ rarity: 'Common', Rarity: 'Ultra Rare' });
+    else {
+      expect(provider.itemDetails).toMatchObject({ rarity: 'Ultra Rare', Rarity: 'Common' });
+      expect(provider.itemSpecifics).toMatchObject({ rarity: 'Ultra Rare', Rarity: 'Common' });
+      expect(sale).toMatchObject({ rarity: 'Ultra Rare', Rarity: 'Common' });
+    }
   });
   it('projects candidate-owned GX under Card Type instead of preserving Unknown as the comparison value', async () => {
     useMagikarpWailord('Ultra Rare'); const result = await route(source);
@@ -343,12 +394,10 @@ describe.each(SOURCES)('Pokémon screenshot set/GX regression through actual %s 
     const table = renderToStaticMarkup(createElement(MetadataComparisonTable, { listing: result.row }));
     expect(table).toContain('Card Type'); expect(table).toContain('GX');
   });
-  it.each(['Normal', 'Unknown'])('removes only the false finish-original hold for original finish %s, retaining the Common target-data review', async finish => {
-    useMagikarpWailord('Common', finish); const result = await route(source); held(result);
-    expect(JSON.stringify(result.row)).toMatch(/target.data review required/i);
+  it.each(['Normal', 'Unknown'])('removes false finish-original and rarity-only holds for original Common and candidate finish %s', async finish => {
+    useMagikarpWailord('Common', finish); const result = await route(source);
+    matched(result, source, false, Math.round(sale.price)); commonRarityEvidence(result);
     expect(JSON.stringify(result.row)).not.toMatch(/finish differs|foil differs|artwork differs|finish[^\"]*original[^\"]*conflict/i);
-    expect(offline.model).not.toHaveBeenCalled();
-    expect(candidateVisualFinalDecision(result.row)).toBeUndefined();
     expect(JSON.parse(target.itemDetails)).toMatchObject({ rarity: 'Common', finish: 'Normal' });
     expect(provider.itemDetails).toMatchObject({ finish, finishVariant: 'GX', cardType: 'Unknown' });
   });
@@ -361,39 +410,54 @@ describe.each(SOURCES)('Pokémon screenshot set/GX regression through actual %s 
     expect(JSON.parse(target.itemDetails).rarity).toBe('Ultra Rare');
     expect(JSON.stringify(result.row)).not.toMatch(/target.data review required|finish differs|foil differs|artwork differs/i);
   });
-  it.each<Decision>(['no_match', 'missing'])('keeps corrected set/mechanic metadata held for controlled deciding %s', async value => {
-    useMagikarpWailord('Ultra Rare'); decision = value;
+  it.each([
+    ...(['no_match', 'inconclusive', 'missing'] as Decision[]).map(value => ({ rarity: 'Common', value })),
+    ...(['no_match', 'missing'] as Decision[]).map(value => ({ rarity: 'Ultra Rare', value })),
+  ])('keeps original $rarity set/mechanic metadata held for controlled deciding $value', async ({ rarity, value }) => {
+    useMagikarpWailord(rarity); decision = value;
     const result = await route(source); held(result); expect(offline.model).toHaveBeenCalled();
     expect(candidateVisualFinalDecision(result.row)).toBe(value === 'missing' ? undefined : value);
+    if (rarity === 'Common') {
+      commonRarityEvidence(result);
+      if (value === 'no_match') {
+        expect(offline.model).toHaveBeenCalledTimes(2);
+        expect(parts(offline.model.mock.calls[1][0]).some(part => part.type === 'text' && /INDEPENDENT HIGH-RESOLUTION GRADING ADJUDICATION/.test(part.text))).toBe(true);
+      }
+    }
   });
-  it('does not turn corrected screenshot metadata into a visual Match when the target image is missing', async () => {
-    useMagikarpWailord('Ultra Rare'); const result = await route(source, null);
+  it.each(['Common', 'Ultra Rare'])('does not turn original %s screenshot metadata into a visual Match when the target image is missing', async rarity => {
+    useMagikarpWailord(rarity); const result = await route(source, null);
     held(result); expect(offline.model).not.toHaveBeenCalled();
     expect(candidateVisualFinalDecision(result.row)).toBeUndefined();
+    if (rarity === 'Common') commonRarityEvidence(result);
   });
   it.each([
     { name: 'different named expansion', targetPatch: { setName: 'Lost Thunder' }, patch: {}, field: 'setName' },
     { name: 'opposing original expansion alias', targetPatch: {}, patch: { cardSet: 'Pokémon Sun & Moon Lost Thunder' }, field: 'setName' },
     { name: 'opposing original mechanic alias', targetPatch: {}, patch: { mechanic: 'VMAX' }, field: 'cardType' },
     { name: 'opposing original foil alias', targetPatch: {}, patch: { finishVariant: 'Reverse Holo' }, field: 'finish' },
-  ])('retains genuine $name despite controlled Match availability', async ({ targetPatch, patch, field }) => {
-    useMagikarpWailord('Ultra Rare'); targetDetails(targetPatch); details(patch);
+    { name: 'different original physical grade', targetPatch: {}, patch: { grade: '9' }, field: 'grade' },
+  ].flatMap(conflict => ['Common', 'Ultra Rare'].map(rarity => ({ ...conflict, rarity }))))('retains genuine $name with original $rarity despite controlled Match availability', async ({ targetPatch, patch, field, rarity }) => {
+    useMagikarpWailord(rarity); targetDetails(targetPatch); details(patch);
     const result = await route(source); held(result);
     expect(offline.model).not.toHaveBeenCalled();
     expect(pokemonVisualScore(result.row, buildVisualTargetMetadata(target as any)).awards.some(award => award.field === field)).toBe(false);
+    expect(JSON.parse(target.itemDetails).rarity).toBe(rarity);
+    expect(provider.itemDetails.rarity).toBe('Ultra Rare');
   });
 });
 
-describe('Pokémon screenshot corrected-target signed and financial controls, controlled offline responses', () => {
+describe.each(['Common', 'Ultra Rare'])('Pokémon screenshot original %s signed and financial controls, controlled offline responses', rarity => {
   it.each([
     { name: 'unconfirmed completed amount', patch: { price_confirmed: false } },
     { name: 'missing completed currency', patch: { currency: null } },
-  ])('keeps $name held after correcting only target rarity', async ({ patch }) => {
-    useMagikarpWailord('Ultra Rare'); Object.assign(sale, patch);
+  ])('keeps $name held independently of non-blocking rarity metadata', async ({ patch }) => {
+    useMagikarpWailord(rarity); Object.assign(sale, patch);
     const result = await route('completed'); held(result);
+    expect(JSON.parse(target.itemDetails).rarity).toBe(rarity);
   });
   it('rejects unsigned browser Match authority after a real controlled completed route approval', async () => {
-    useMagikarpWailord('Ultra Rare'); const result = await route('completed');
+    useMagikarpWailord(rarity); const result = await route('completed');
     matched(result, 'completed', false, Math.round(sale.price));
     const changed = wire(result.row); delete changed.provenanceToken;
     changed.visualReviewFinalDecision = 'match'; changed.evidenceDisposition = 'valuation_eligible';

@@ -35,11 +35,39 @@ describe('reported Pokémon set credit and GX field correction', () => {
     expect(points(candidate, target, 'cardType')).toBe(10);
     expect(JSON.stringify(candidate)).toBe(before);
   });
-  it('retains the original Common-rarity target-data review and never manufactures a visual Match', () => {
+  it('retains original Common rarity without a hard hold and never manufactures a visual Match', () => {
     const target = duoTarget(), candidate = duoCandidate();
-    expect(findMaterialMetadataConflicts(target, candidate).some(conflict => conflict.field === 'rarity' && /Target-data review required/.test(conflict.reason))).toBe(true);
-    expect(buildDeclaredIdentityReviews([candidate], target).length).toBeGreaterThan(0);
+    expect(findMaterialMetadataConflicts(target, candidate)).toEqual([]);
+    expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
     expect(candidateFinalDecision(withMetadataFieldComparisons(target, { ...candidate, visualReviewStatus: 'not_reviewed', visualRequirement: 'required', valuationEligible: false })).label).not.toMatch(/^MATCH CONFIRMED/);
+  });
+  it.each(['Ultra Rare', 'Unknown', 'Common'])('keeps candidate rarity %s visible with correct points and no declared-identity hold', rarity => {
+    const target = duoTarget(), candidate = duoCandidate();
+    Object.assign(candidate.fullItemDetails, { rarity });
+    const before = JSON.stringify(candidate);
+    const score = pokemonVisualScore(candidate, target);
+    const row = buildMetadataFieldComparisons(target, { ...candidate, metadataScoreAwards: score.awards }).find(row => row.fieldKey === 'rarity');
+    expect(row?.targetValue).toBe('Common');
+    expect(row?.candidateValue).toBe(rarity);
+    expect(row?.status).toBe(rarity === 'Unknown' ? 'unknown' : rarity === 'Common' ? 'match' : 'different');
+    expect(points(candidate, target, 'rarity')).toBe(rarity === 'Common' ? 5 : 0);
+    expect(points(candidate, target, 'setName')).toBe(15);
+    expect(points(candidate, target, 'cardType')).toBe(10);
+    expect(findMaterialMetadataConflicts(target, candidate)).toEqual([]);
+    expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
+    expect(JSON.stringify(candidate)).toBe(before);
+  });
+  it('withholds rarity points for opposing original rarity aliases without a material hold', () => {
+    const target = duoTarget(), candidate = { ...duoCandidate(), rarity: 'Common', itemSpecifics: [{ name: 'Rarity', values: ['Ultra Rare'] }] };
+    expect(points(candidate, target, 'rarity')).toBe(0);
+    expect(findMaterialMetadataConflicts(target, candidate)).toEqual([]);
+    expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
+  });
+  it('withholds rarity points for contradictory target rarity aliases without a material hold', () => {
+    const target = duoTarget({ customRarity: 'Rare' }), candidate = { ...duoCandidate(), rarity: 'Common' };
+    expect(points(candidate, target, 'rarity')).toBe(0);
+    expect(findMaterialMetadataConflicts(target, candidate)).toEqual([]);
+    expect(buildDeclaredIdentityReviews([candidate], target)).toEqual([]);
   });
   it('does not award broad-series points over independent opposing expansions or series', () => {
     for (const candidate of [
