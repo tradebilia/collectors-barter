@@ -27,6 +27,7 @@ export default defineConfig({
       "server/testAiMercariUndatedTransport.test.tsx", "server/testAiCurrentMarketVisualAdmission.test.tsx",
       "server/testAiStructuredVisualUi.test.tsx",
       "server/testAiPokemonAuditRoutes.test.tsx",
+      "server/testAiPokemonApprovalSoldRoute.test.tsx",
       "server/testAiMetadataOriginalConflictsStage2Pokemon.test.tsx",
     ],
     setupFiles: ["./vitest.setup.ts"],

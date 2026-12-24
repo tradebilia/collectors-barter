@@ -124,7 +124,7 @@ describe('identity-target-v1 semantic binding', () => {
     expect(canonicalizeIdentityApprovalCandidateFields('movies', { ...movie.fields })).toEqual(movie);
     expect(canonicalizeIdentityApprovalCandidateFields('sports_cards', { title: 'Kobe Bryant' }).conflicts).toContain('unsupported candidate identity field title');
     for (const invalid of [{ browserApproved: 'yes' }, { grade: 10 }, { grade: '9', numericGrade: '10' }, { player: 'x'.repeat(301) }]) {
-      expect(canonicalizeIdentityApprovalCandidateFields('sports_cards', invalid as Record<string, string>).conflicts.length).toBeGreaterThan(0);
+      expect(canonicalizeIdentityApprovalCandidateFields('sports_cards', invalid as unknown as Record<string, string>).conflicts.length).toBeGreaterThan(0);
     }
     expect(canonicalizeIdentityApprovalCandidateFields('sports_cards', Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`key${i}`, 'x']))).conflicts.length).toBeGreaterThan(0);
   });
@@ -136,10 +136,10 @@ describe('identity-target-v1 semantic binding', () => {
       canonicalizeIdentityApprovalCandidateFields('sports_cards', values).fields);
     expect(compatible({ grade: '10.00', gradingCompany: 'PSA', year: '1997' })).toBe(true);
     expect(compatible({ player: 'Unknown' })).toBe(true);
-    for (const values of [{ grade: '9' }, { gradingCompany: 'BGS' }, { isGraded: 'No' }, { player: 'Michael Jordan' }, { cardNumber: '139' }]) expect(compatible(values)).toBe(false);
+    for (const values of [{ grade: '9' }, { gradingCompany: 'BGS' }, { isGraded: 'No' }, { player: 'Michael Jordan' }, { cardNumber: '139' }] as Record<string, string>[]) expect(compatible(values)).toBe(false);
     const gameFields = canonicalizeIdentityApprovalTarget(game).fields;
     expect(identityApprovalCandidateFieldsCompatible(gameFields, canonicalizeIdentityApprovalCandidateFields('video_games', { grade: '7.5', gradingCompany: 'WATA' }).fields)).toBe(true);
-    for (const values of [{ gameTitle: 'Mario' }, { platform: 'SNES' }, { itemType: 'manual' }, { condition: 'CIB' }, { saleForm: 'complete_in_box' }, { sealed: 'No' }]) {
+    for (const values of [{ gameTitle: 'Mario' }, { platform: 'SNES' }, { itemType: 'manual' }, { condition: 'CIB' }, { saleForm: 'complete_in_box' }, { sealed: 'No' }] as Record<string, string>[]) {
       expect(identityApprovalCandidateFieldsCompatible(gameFields, canonicalizeIdentityApprovalCandidateFields('video_games', values).fields)).toBe(false);
     }
   });
@@ -160,5 +160,112 @@ describe('identity-target-v1 semantic binding', () => {
       expect(identityApprovalTargetsEquivalent({ ...toy, itemDetails: { ...toy.itemDetails, [alias]: 'vehicle' } },
         { ...toy, itemDetails: { ...toy.itemDetails, [alias]: 'action figure' } })).toBe(false);
     }
+  });
+});
+
+describe('Pokémon canonical approval finish/mechanic separation', () => {
+  // Minimal original fields from the rejected target, without personal specimen
+  // identifiers, provider packets, signing tokens or real listing images.
+  const pokemon = { title: '2019 Pokemon Magikarp & Wailord', category: 'pokemon',
+    itemType: 'single_card', grade: '10', condition: 'mint', certificationCompany: 'PSA',
+    itemDetails: { cardName: 'Magikarp & Wailord', cardNumber: '161', cardType: 'GX',
+      finish: 'Full Art', finishVariant: 'GX', isGraded: 'yes', language: 'English',
+      quantity: '1', rarity: 'Common', setName: 'Sun & Moon', editionEra: 'Sun & Moon', year: '2019' } };
+
+  it('binds the actual unchanged Full Art/GX target without a false conflicting finish', () => {
+    const original = structuredClone(pokemon);
+    const canonical = canonicalizeIdentityApprovalTarget(pokemon);
+    expect(canonical.conflicts).toEqual([]);
+    expect(canonical.fields).toMatchObject({ finish: 'full art', cardType: 'gx', cardNumber: '161',
+      grade: '10', certificationCompany: 'PSA', gradedState: 'graded' });
+    expect(identityApprovalTargetsEquivalent(pokemon, { ...pokemon, itemDetails: JSON.stringify(pokemon.itemDetails) })).toBe(true);
+    const reconstructed = canonicalizeIdentityApprovalTarget({ category: canonical.fields.category,
+      itemType: canonical.fields.itemType, itemDetails: canonical.fields });
+    expect(reconstructed.conflicts).toEqual([]);
+    expect(reconstructed.serialized).toBe(canonical.serialized);
+    expect(pokemon).toEqual(original);
+  });
+
+  it.each(['GX', 'V', 'VMAX', 'VSTAR', 'ex'])('types only standalone %s in finish aliases as mechanic', mechanic => {
+    const target = { ...pokemon, itemDetails: { ...pokemon.itemDetails, cardType: mechanic, finishVariant: mechanic } };
+    const canonical = canonicalizeIdentityApprovalTarget(target);
+    expect(canonical.conflicts).toEqual([]);
+    expect(canonical.fields).toMatchObject({ finish: 'full art', cardType: mechanic.toLowerCase() });
+  });
+
+  it.each(['finish', 'finishVariant'])('retains a %s-only GX mechanic without inventing a finish', alias => {
+    const { finish: _finish, finishVariant: _variant, cardType: _type, ...details } = pokemon.itemDetails;
+    const target = { ...pokemon, itemDetails: { ...details, [alias]: 'GX' } };
+    const canonical = canonicalizeIdentityApprovalTarget(target);
+    expect(canonical.conflicts).toEqual([]);
+    expect(canonical.fields.cardType).toBe('gx');
+    expect(canonical.fields.finish).toBeUndefined();
+  });
+
+  it('uses the same nonmutating typed view for original candidate fields and reconstructed verification', () => {
+    const candidate = { cardName: 'Magikarp & Wailord', cardNumber: '161', finish: 'Full Art',
+      finishVariant: 'GX', cardType: 'GX', grade: '10', grader: 'PSA' };
+    const original = structuredClone(candidate);
+    const canonical = canonicalizeIdentityApprovalCandidateFields('pokemon', candidate);
+    expect(canonical.conflicts).toEqual([]);
+    expect(canonical.fields).toMatchObject({ finish: 'full art', cardType: 'gx' });
+    expect(canonicalizeIdentityApprovalCandidateFields('pokemon', { ...canonical.fields })).toEqual(canonical);
+    expect(identityApprovalCandidateFieldsCompatible(canonicalizeIdentityApprovalTarget(pokemon).fields, canonical.fields)).toBe(true);
+    expect(candidate).toEqual(original);
+  });
+
+  it.each(['Pokémon', 'Pokemon', 'Pokemon TCG', 'Pokemon Card'])('keeps %s class independent of an original GX mechanic', cardType => {
+    const details = { ...pokemon.itemDetails, cardType };
+    const target = { ...pokemon, itemDetails: details };
+    const original = structuredClone(target);
+    const canonical = canonicalizeIdentityApprovalTarget(target);
+    expect(canonical.conflicts).toEqual([]);
+    expect(canonical.fields).toMatchObject({ finish: 'full art', cardType: 'gx' });
+    const reversed = { ...target, itemDetails: Object.fromEntries(Object.entries(details).reverse()) };
+    expect(canonicalizeIdentityApprovalTarget(reversed)).toEqual(canonical);
+    expect(canonicalizeIdentityApprovalTarget({ category: canonical.fields.category,
+      itemType: canonical.fields.itemType, itemDetails: canonical.fields }).serialized).toBe(canonical.serialized);
+    const candidate = canonicalizeIdentityApprovalCandidateFields('pokemon', { finish: 'Full Art', finishVariant: 'GX', cardType });
+    expect(candidate.conflicts).toEqual([]);
+    expect(candidate.fields).toMatchObject({ finish: 'full art', cardType: 'gx' });
+    expect(canonicalizeIdentityApprovalCandidateFields('pokemon', { ...candidate.fields })).toEqual(candidate);
+    expect(target).toEqual(original);
+  });
+
+  it('does not remove a generic class unless a separately declared whole mechanic is known', () => {
+    const target = { ...pokemon, itemDetails: { ...pokemon.itemDetails, cardType: 'Pokémon', finishVariant: 'Full Art' } };
+    expect(canonicalizeIdentityApprovalTarget(target).fields.cardType).toBe('pokémon');
+    for (const cardType of ['VMAX', 'Unknown Class', 'Pokémon GX']) {
+      expect(canonicalizeIdentityApprovalTarget({ ...pokemon, itemDetails: { ...pokemon.itemDetails, cardType } }).conflicts).toContain('conflicting cardType');
+    }
+  });
+
+  it.each(['Holo', 'Reverse Holo', 'GX Holo', 'GX Full Art'])('preserves independent or mixed %s finish declarations', finishVariant => {
+    const canonical = canonicalizeIdentityApprovalTarget({ ...pokemon,
+      itemDetails: { ...pokemon.itemDetails, finishVariant } });
+    expect(canonical.conflicts).toContain('conflicting finish');
+  });
+
+  it('keeps opposing mechanics restrictive rather than silently dropping the misfiled GX', () => {
+    for (const patch of [{ cardType: 'VMAX' }, { mechanic: 'V' }, { finish: 'V' }]) {
+      const canonical = canonicalizeIdentityApprovalTarget({ ...pokemon, itemDetails: { ...pokemon.itemDetails, ...patch } });
+      expect(canonical.conflicts).toContain('conflicting cardType');
+    }
+    const target = canonicalizeIdentityApprovalTarget(pokemon).fields;
+    const opposing = canonicalizeIdentityApprovalCandidateFields('pokemon', { cardType: 'VMAX', finishVariant: 'VMAX' });
+    expect(identityApprovalCandidateFieldsCompatible(target, opposing.fields)).toBe(false);
+  });
+
+  it.each([['GX'], { value: 'GX' }, true, 10])('does not discard malformed or non-mechanic finish evidence %j', finishVariant => {
+    const canonical = canonicalizeIdentityApprovalTarget({ ...pokemon,
+      itemDetails: { ...pokemon.itemDetails, finishVariant } });
+    expect(canonical.conflicts.length).toBeGreaterThan(0);
+  });
+
+  it('keeps changed identity, grade and genuine finish targets unequal after canonical typing', () => {
+    for (const patch of [{ cardNumber: '162' }, { language: 'German' }, { finish: 'Reverse Holo' }, { cardType: 'VMAX' }]) {
+      expect(identityApprovalTargetsEquivalent(pokemon, { ...pokemon, itemDetails: { ...pokemon.itemDetails, ...patch } })).toBe(false);
+    }
+    expect(identityApprovalTargetsEquivalent(pokemon, { ...pokemon, grade: '9' })).toBe(false);
   });
 });

@@ -6,6 +6,7 @@ import { canonicalVideoGameGrader } from './videoGameGraderEquivalence';
 import { isCoinSetTarget } from './testAiItemType';
 import { sportsCardProductFormat } from './testAiSportsCardBoxPolicy';
 import { assessSportsCardCertificationSeal } from './testAiSportsCardCertificationSeal';
+import { canonicalPokemonText, pokemonStandaloneMechanic } from './testAiPokemonSemanticIdentity';
 
 export const IDENTITY_APPROVAL_TARGET_VERSION = 'identity-target-v1' as const;
 export type IdentityApprovalTargetInput = {
@@ -137,7 +138,19 @@ export function canonicalizeIdentityApprovalTarget(input: IdentityApprovalTarget
     if (category === 'disney_pins' && DISNEY_IRRELEVANT_GRADING_FIELDS.has(key)) continue;
     if (readers.some((reader) => details[reader] !== undefined && details[reader] !== null
       && !['string', 'number', 'boolean'].includes(typeof details[reader]))) conflicts.push(`malformed ${key}`);
-    const values: unknown[] = readers.map((reader) => typeof details[reader] === 'boolean' ? details[reader] : resolveTestAiDetailValue(details, reader));
+    let values: unknown[] = readers.map((reader) => typeof details[reader] === 'boolean' ? details[reader] : resolveTestAiDetailValue(details, reader));
+    // A whole GX/V/ex scalar is a mechanic even when its original alias says
+    // Finish Variant. Preserve it in mechanic binding, not as an opposing foil.
+    // Mixed strings and malformed originals still use the existing strict gate.
+    if (category === 'pokemon' && key === 'finish') values = values.filter(value => !pokemonStandaloneMechanic(value));
+    if (category === 'pokemon' && key === 'cardType') {
+      values.push(...aliases.finish.map(reader => resolveTestAiDetailValue(details, reader))
+        .filter(value => pokemonStandaloneMechanic(value)));
+      // The recognized generic Pokémon class is independent of a known whole
+      // mechanic; arbitrary declarations and opposing mechanics stay bound.
+      if (values.some(value => pokemonStandaloneMechanic(value))) values = values.filter(value =>
+        !/^(?:pokemon|pokemon tcg|pokemon card)$/.test(canonicalPokemonText(value)));
+    }
     if (key === 'grade') values.push(input.grade);
     if (key === 'certificationCompany') values.push(input.certificationCompany, resolveTestAiDetailValue(details, 'customGradingCompany'));
     collect(key, values);
@@ -148,6 +161,8 @@ export function canonicalizeIdentityApprovalTarget(input: IdentityApprovalTarget
   for (const field of identity.fields) {
     if (/certificate|certNumber|authentication/i.test(field.key)) continue;
     if (category === 'disney_pins' && DISNEY_IRRELEVANT_GRADING_FIELDS.has(field.key)) continue;
+    // The P0 fallback must not reintroduce the same misfiled mechanic as finish.
+    if (category === 'pokemon' && field.key === 'finish' && pokemonStandaloneMechanic(field.value)) continue;
     // The itemType is already independently bound above. Do not manufacture a
     // second Movies collectibleType from itemType only when replaying canonical
     // fields; that changes the fingerprint between issue and verification.
