@@ -61,6 +61,32 @@ function semanticField(field: string): string | undefined {
 }
 export function pokemonSemanticFieldSupported(field: string): boolean { return Boolean(semanticField(field)); }
 
+/** A whole scalar mechanic, not incidental prose or a mixed foil/artwork value. */
+export function pokemonStandaloneMechanic(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const text = canonicalPokemonText(meaningfulMetadataText(value));
+  return /^(?:v|vmax|vstar|gx|ex)$/.test(text) ? text : null;
+}
+
+/** Comparison-only view; neither provider/inventory data nor its provenance is rewritten. */
+export function pokemonTypedMetadataView(input: unknown, projected: RecordValue): RecordValue {
+  const result = { ...projected };
+  for (const [key, value] of Object.entries(result)) {
+    if (semanticField(key) !== 'finish') continue;
+    if (pokemonStandaloneMechanic(value)) delete result[key];
+    else if (Array.isArray(value) && value.length <= 256) {
+      const finishes = value.filter(member => !pokemonStandaloneMechanic(member));
+      if (finishes.length) result[key] = finishes;
+      else delete result[key];
+    }
+  }
+  const ledger = readPokemonSemanticObservations(input);
+  const mechanics = ledger.observations.filter(o => ['cardType', 'mechanic'].includes(o.field) && pokemonStandaloneMechanic(o.value));
+  if (!ledger.truncated && !readMetadataValue(result, ['cardType', 'mechanic']) && mechanics.length
+    && new Set(mechanics.map(o => pokemonStandaloneMechanic(o.value))).size === 1) result.cardType = mechanics[0].value;
+  return result;
+}
+
 /**
  * Bounded originals, including all named value/values/propertyValue siblings.
  * This local supplement does not change the generic metadata projection. Paths
@@ -76,7 +102,8 @@ export function readPokemonSemanticObservations(input: unknown, side: 'target' |
     if (Array.isArray(raw)) { raw.slice(0, 256).forEach((value, i) => add(field, value, `${path}[${i}]`)); return; }
     const value = meaningfulMetadataText(raw);
     if (!value || typeof raw === 'object') return;
-    if (!observations.some(o => o.path === path && o.field === resolved && o.value === value)) observations.push({ field: resolved, value, path });
+    const typedField = resolved === 'finish' && pokemonStandaloneMechanic(value) ? 'cardType' : resolved;
+    if (!observations.some(o => o.path === path && o.field === typedField && o.value === value)) observations.push({ field: typedField, value, path });
   };
   // The generic ledger supplies its bounded-read state only. Its scalar `name`
   // can be an aspect descriptor ("Character"), not a card subject. The typed
@@ -154,6 +181,15 @@ function releaseDimensions(text: string): Array<[Dimension, string]> {
   if (/^(?:base set|1999 pokemon game|pokemon game 1999)$/.test(clean)) return [['expansion', 'base set']];
   return [];
 }
+
+/** Native set-component coverage only, never exact expansion/catalog equality. */
+export function pokemonSetSeriesCoverage(left: unknown, right: unknown): boolean {
+  const a = releaseDimensions(canonicalPokemonText(left)), b = releaseDimensions(canonicalPokemonText(right));
+  const series = (facts: Array<[Dimension, string]>) => facts.find(([dimension]) => dimension === 'series')?.[1];
+  const expansion = (facts: Array<[Dimension, string]>) => facts.some(([dimension]) => dimension === 'expansion');
+  return Boolean(series(a) && series(a) === series(b) && expansion(a) !== expansion(b));
+}
+
 function dimensions(field: string, value: unknown, path = ''): Fact[] {
   let text = canonicalPokemonText(value);
   const resolved = semanticField(field);
@@ -221,6 +257,15 @@ function titleWithoutConditionLabels(title: string): string {
     .replace(/\bEX\s+condition\b|\bcondition\s*[:=]?\s*EX\b/gi, ' ')
     .replace(/\b(?:PSA|BGS|CGC|SGC)\s+(?:EX(?:[- ]MT)?|NM(?:[- ]MT)?)\s*\d+(?:\.\d+)?\b/gi, ' ');
 }
+
+/** Independent title evidence; no target tokens or ranking awards are inputs. */
+export function pokemonMechanicTitleValue(title: string): string | null {
+  if (title.length > 4096 || /\b(?:not|no|without|maybe|possibly|style|inspired|reference|proxy|replica)\b/i.test(title)) return null;
+  const mechanics = [...new Set(knownDimensions(canonicalPokemonText(titleWithoutConditionLabels(title)))
+    .filter(([dimension]) => dimension === 'mechanic').map(([, value]) => value))];
+  return mechanics.length === 1 ? mechanics[0] === 'ex' ? 'ex' : mechanics[0].toUpperCase() : null;
+}
+
 function titleCardName(title: string): string | null {
   if (title.length > 4096 || /\b(?:not|no|without|maybe|possibly|style|inspired|reference|proxy|replica|lot|bundle|collection|choose|pick)\b/i.test(title)) return null;
   const numbers = readPokemonCardNumbersFromTitle(title);
@@ -322,6 +367,12 @@ export function comparePokemonMetadataField(field: string, left: unknown, right:
   }
   if (a === b) return 'match';
   if (resolved === 'cardType' && [a, b].some(value => /^(?:pokemon|pokemon tcg|pokemon card)$/.test(value))) return 'independent';
+  if (resolved === 'finish' && Boolean(pokemonStandaloneMechanic(left)) !== Boolean(pokemonStandaloneMechanic(right))) {
+    // A pure mechanic cannot oppose a finish scalar. Mixed values still pass
+    // through the dimension comparison below and retain actual opposition.
+    const other = pokemonStandaloneMechanic(left) ? right : left;
+    if (!dimensions('finish', other).some(f => f.dimension === 'mechanic')) return 'independent';
+  }
   const leftFacts = dimensions(field, left), rightFacts = dimensions(field, right);
   const comparisons: PokemonMetadataComparison[] = [];
   for (const x of leftFacts) for (const y of rightFacts) if (x.dimension === y.dimension) {

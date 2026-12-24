@@ -11,6 +11,84 @@ const single = (details: Record<string, unknown> = {}) => buildVisualTargetMetad
 const box = () => buildVisualTargetMetadata({ title: 'Pokémon TCG Base Set 1st Edition Booster Box 36 Packs English 1999 WOTC', category: 'pokemon', itemType: 'unopened_product', fullItemDetails: { productName: 'Pokemon', productType: 'Booster Box', setName: 'Base Set', releaseYear: '1999', year: '1999', factorySealed: 'yes', quantity: '1' } });
 const points = (candidate: Record<string, unknown>, target: string, field: string) => pokemonVisualScore(candidate, target).awards.filter(a => a.field === field).reduce((sum, a) => sum + a.awardedPoints, 0);
 
+const duoTarget = (details: Record<string, unknown> = {}) => buildVisualTargetMetadata({ title: 'Magikarp & Wailord', category: 'pokemon', itemType: 'single_card', grade: '10', certificationCompany: 'PSA', fullItemDetails: { cardName: 'Magikarp & Wailord', cardNumber: '161', setName: 'Sun & Moon', language: 'English', finish: 'Normal', cardType: 'GX', rarity: 'Common', editionEra: 'Sun & Moon', isGraded: 'yes', ...details } });
+const duoCandidate = () => ({ title: 'Pokemon Magikarp & Wailord GX English Sun & Moon Team Up #161 Gem Mint PSA 10', sourceId: 'ebay_active', fullItemDetails: { cardName: 'Magikarp & Wailord GX', cardNumber: '161', setName: 'Pokemon Sun & Moon Team Up', language: 'English', finish: 'Normal', finishVariant: 'GX', cardType: 'Unknown', grade: '10' } });
+
+describe('reported Pokémon set credit and GX field correction', () => {
+  it('awards the existing set-name 15 points for compatible original Sun & Moon series coverage', () => {
+    const target = duoTarget(), candidate = duoCandidate(), before = JSON.stringify(candidate);
+    const score = pokemonVisualScore(candidate, target);
+    expect(points(candidate, target, 'setName')).toBe(15);
+    expect(score.awards.filter(award => award.field === 'setName')).toHaveLength(1);
+    expect(score.awards.find(award => award.field === 'setName')?.evidence?.[0]?.value).toBe('Pokemon Sun & Moon Team Up');
+    const rows = buildMetadataFieldComparisons(target, { ...candidate, metadataScoreAwards: score.awards });
+    expect(rows.find(row => row.fieldKey === 'setName')?.status).toBe('match');
+    expect(rows.find(row => row.fieldKey === 'setName')?.rankingContribution?.awardedPoints).toBe(15);
+    expect(JSON.stringify(candidate)).toBe(before);
+  });
+  it('projects misfiled standalone GX as Card Type without a false finish conflict or duplicate mechanic award', () => {
+    const target = duoTarget(), candidate = duoCandidate(), before = JSON.stringify(candidate);
+    expect(findMaterialMetadataConflicts(target, candidate).filter(conflict => /finish/i.test(conflict.field))).toEqual([]);
+    const rows = buildMetadataFieldComparisons(target, candidate);
+    expect(rows.find(row => row.fieldKey === 'cardType')?.candidateValue).toBe('GX');
+    expect(rows.filter(row => /finish/i.test(row.fieldKey ?? '')).some(row => row.candidateValue === 'GX')).toBe(false);
+    expect(points(candidate, target, 'cardType')).toBe(10);
+    expect(JSON.stringify(candidate)).toBe(before);
+  });
+  it('retains the original Common-rarity target-data review and never manufactures a visual Match', () => {
+    const target = duoTarget(), candidate = duoCandidate();
+    expect(findMaterialMetadataConflicts(target, candidate).some(conflict => conflict.field === 'rarity' && /Target-data review required/.test(conflict.reason))).toBe(true);
+    expect(buildDeclaredIdentityReviews([candidate], target).length).toBeGreaterThan(0);
+    expect(candidateFinalDecision(withMetadataFieldComparisons(target, { ...candidate, visualReviewStatus: 'not_reviewed', visualRequirement: 'required', valuationEligible: false })).label).not.toMatch(/^MATCH CONFIRMED/);
+  });
+  it('does not award broad-series points over independent opposing expansions or series', () => {
+    for (const candidate of [
+      { title: 'Magikarp & Wailord GX Sun & Moon Team Up #161 PSA 10', setName: 'Pokemon Sun & Moon Team Up', fullItemDetails: { setName: 'Brilliant Stars' } },
+      { title: 'Magikarp & Wailord GX Sword & Shield Brilliant Stars #161 PSA 10', setName: 'Sword & Shield Brilliant Stars' },
+    ]) expect(points(candidate, duoTarget(), 'setName')).toBe(0);
+    expect(points({ title: 'Pokemon Sun & Moon Team Up', setName: 'Brilliant Stars' }, duoTarget({ setName: 'Team Up' }), 'setName')).toBe(0);
+  });
+  it('keeps GX/VMAX opposition and genuine foil or mixed finish aliases restrictive', () => {
+    const target = duoTarget({ rarity: 'Ultra Rare', finish: 'Holo' });
+    for (const patch of [{ cardType: 'VMAX' }, { finish: 'Reverse Holo' }, { holoType: 'Reverse Holo' }, { finishVariant: 'GX Reverse Holo' }]) {
+      const candidate = duoCandidate(); Object.assign(candidate.fullItemDetails, patch);
+      expect(findMaterialMetadataConflicts(target, candidate).length).toBeGreaterThan(0);
+    }
+  });
+  it('keeps array-valued finish aliases typed without an informational GX finish difference', () => {
+    const target = duoTarget({ finishVariant: 'Normal' });
+    const candidate = { title: duoCandidate().title, fullItemDetails: { finishVariant: ['Normal', 'GX'] } };
+    const before = JSON.stringify(candidate);
+    const rows = buildMetadataFieldComparisons(target, candidate);
+    expect(rows.filter(row => /finish/i.test(row.fieldKey ?? '')).every(row => row.status !== 'different' && !/GX/.test(row.candidateValue))).toBe(true);
+    expect(rows.find(row => row.fieldKey === 'cardType')?.candidateValue).toBe('GX');
+    expect(JSON.stringify(candidate)).toBe(before);
+  });
+  it('retains legitimate title-only finish and mechanic matches with their native points', () => {
+    const target = duoTarget({ finish: 'Holo', rarity: 'Ultra Rare' });
+    const candidate = { title: 'Pokemon Magikarp & Wailord GX Holo English Sun & Moon Team Up #161 PSA 10' };
+    const score = pokemonVisualScore(candidate, target);
+    for (const field of ['finish', 'cardType']) {
+      expect(points(candidate, target, field)).toBe(10);
+      const row = buildMetadataFieldComparisons(target, { ...candidate, metadataScoreAwards: score.awards }).find(row => row.fieldKey === field);
+      expect(row?.status).toBe('match');
+      expect(row?.rankingContribution?.awardedPoints).toBe(10);
+    }
+  });
+  it.each([{ cardType: 'Pokémon', finishVariant: 'GX' }, { finishVariant: 'GX', cardType: 'Pokémon' }])('uses independently declared mechanic evidence rather than class-field order: %j', details => {
+    const target = duoTarget(), candidate = { title: duoCandidate().title, fullItemDetails: details };
+    expect(points(candidate, target, 'cardType')).toBe(10);
+    const row = buildMetadataFieldComparisons(target, candidate).find(row => row.fieldKey === 'cardType');
+    expect(row?.candidateValue).toBe('GX'); expect(row?.status).toBe('match');
+    expect(points({ title: candidate.title, cardType: 'Pokémon' }, target, 'cardType')).toBe(0);
+  });
+  it('uses a target-owned mechanic alongside Pokémon class without erasing opposing aliases', () => {
+    const target = duoTarget({ cardType: 'Pokémon', mechanic: 'GX' });
+    expect(points({ title: duoCandidate().title, cardType: 'GX' }, target, 'cardType')).toBe(10);
+    expect(points({ title: duoCandidate().title, cardType: 'GX', fullItemDetails: { mechanic: 'VMAX' } }, target, 'cardType')).toBe(0);
+  });
+});
+
 describe('approved Pokémon audit native scoring and diagnostics', () => {
   it('maps Year Manufactured with immutable original aspect evidence', () => {
     const candidate = { title: 'Pokémon Booster Box', localizedAspects: [{ name: 'Year Manufactured', value: '1999' }] };

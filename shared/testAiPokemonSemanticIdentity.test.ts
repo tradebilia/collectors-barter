@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { canonicalPokemonText, canonicalPokemonGradingCompany, comparePokemonMetadataField,
-  pokemonSemanticMetadataConflicts, readPokemonSemanticObservations } from './testAiPokemonSemanticIdentity';
+  pokemonSemanticMetadataConflicts, readPokemonSemanticObservations, pokemonStandaloneMechanic, pokemonTypedMetadataView, pokemonSetSeriesCoverage, pokemonMechanicTitleValue } from './testAiPokemonSemanticIdentity';
 import { findMaterialMetadataConflicts, metadataConflictReviewReason } from './testAiMetadataConflict';
 
 const metadata = (details: Record<string, unknown>, extra = '') =>
@@ -9,6 +9,56 @@ const conflicts = (target: Record<string, unknown>, candidate: Record<string, un
   findMaterialMetadataConflicts(metadata(target), candidate);
 const duo = { cardName: 'Magikarp & Wailord', cardNumber: '161', setName: 'Sun & Moon', finishVariant: 'GX' };
 const exactDuo = { title: '2019 Magikarp & Wailord-GX #161/181 Team Up PSA 10', cardName: 'Magikarp', cardNumber: '161/181', setName: 'SM-Team Up' };
+
+describe('Pokémon typed mechanic and series coverage views', () => {
+  it.each(['NM/EX', 'EX condition', 'condition: EX', 'PSA EX 5'])('reads independent GX title evidence without confusing %s condition', condition => {
+    expect(pokemonMechanicTitleValue(`Pokemon Magikarp & Wailord GX Team Up #161 ${condition}`)).toBe('GX');
+    expect(pokemonMechanicTitleValue(`Pokemon Charizard #4 ${condition}`)).toBeNull();
+  });
+  it.each(['not GX', 'GX style', 'maybe GX', 'GX VMAX', 'Pokemon card'])('leaves ambiguous or non-affirmative title %s unresolved', title => {
+    expect(pokemonMechanicTitleValue(title)).toBeNull();
+  });
+  it.each(['GX', 'V', 'VMAX', 'VSTAR', 'ex'])('keeps standalone %s mechanic evidence and physical alias provenance', mechanic => {
+    const candidate = { fullItemDetails: { finish: 'Normal', finishVariant: mechanic, cardType: 'Unknown' } };
+    const before = JSON.stringify(candidate);
+    const observations = readPokemonSemanticObservations(candidate).observations;
+    expect(observations).toContainEqual({ field: 'cardType', value: mechanic, path: 'fullItemDetails.finishVariant' });
+    expect(observations.some(o => o.field === 'finish' && o.value === mechanic)).toBe(false);
+    expect(pokemonTypedMetadataView(candidate, candidate.fullItemDetails)).toEqual({ finish: 'Normal', cardType: mechanic });
+    expect(conflicts({ finish: 'Normal', cardType: mechanic }, candidate)).toEqual([]);
+    expect(JSON.stringify(candidate)).toBe(before);
+  });
+  it('keeps named value/values siblings independently typed without dropping genuine finish opposition', () => {
+    const candidate = { localizedAspects: [{ name: 'Finish Variant', value: 'GX', values: ['Reverse Holo'] }] };
+    const observations = readPokemonSemanticObservations(candidate).observations;
+    expect(observations).toContainEqual({ field: 'cardType', value: 'GX', path: 'localizedAspects[0].value' });
+    expect(observations).toContainEqual({ field: 'finish', value: 'Reverse Holo', path: 'localizedAspects[0].values[0]' });
+    expect(conflicts({ cardType: 'GX', finish: 'Holo' }, candidate).some(c => c.field === 'finish')).toBe(true);
+  });
+  it.each(['GX Reverse Holo', 'Full Art GX', 'not GX', 'GX style', 'Unknown', { value: 'GX' }, ['GX', 'VMAX']])('does not relabel mixed, uncertain or unsupported %j as one standalone mechanic', value => {
+    expect(pokemonStandaloneMechanic(value)).toBeNull();
+  });
+  it('does not resolve conflicting or bounded-out mechanic observations into a fabricated Card Type', () => {
+    const candidate = { fullItemDetails: { finishVariant: 'GX' }, rawMetadata: { variant: 'VMAX' } };
+    expect(pokemonTypedMetadataView(candidate, { finishVariant: 'GX' }).cardType).toBeUndefined();
+    expect(conflicts({ cardType: 'GX' }, candidate).some(c => /cardType|mechanic/.test(c.field))).toBe(true);
+    const bounded = { localizedAspects: Array.from({ length: 257 }, () => ({ name: 'Finish', value: 'GX' })) };
+    expect(pokemonTypedMetadataView(bounded, {}).cardType).toBeUndefined();
+  });
+  it('leaves original Pokémon class authoritative rather than borrowing a mechanic into it', () => {
+    const candidate = { cardType: 'Pokémon', finishVariant: 'GX' };
+    expect(pokemonTypedMetadataView(candidate, candidate)).toEqual({ cardType: 'Pokémon' });
+  });
+  it('permits known series coverage only for scoring, without equating explicit expansions', () => {
+    expect(pokemonSetSeriesCoverage('Sun & Moon', 'Pokemon Sun & Moon Team Up')).toBe(true);
+    expect(pokemonSetSeriesCoverage('SM-Team Up', 'Sun & Moon')).toBe(true);
+    expect(comparePokemonMetadataField('setName', 'Sun & Moon', 'Pokemon Sun & Moon Team Up')).toBe('independent');
+    for (const [left, right] of [['Sun & Moon', 'Sword & Shield Brilliant Stars'], ['Sun & Moon Team Up', 'Sun & Moon Cosmic Eclipse'],
+      ['Team Up', 'Brilliant Stars'], ['Sun & Moon', 'Unrecognized release'], ['Sun & Moon', 'not Sun & Moon Team Up']]) {
+      expect(pokemonSetSeriesCoverage(left, right)).toBe(false);
+    }
+  });
+});
 
 describe('Pokémon semantic comparison views', () => {
   it('folds decomposed and composed diacritics without coercing unsupported objects', () => {

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { mkdirSync, writeFileSync } from 'node:fs';
 
 // Synthetic/minimal facts from the 2026-12-19 audit, not captured packets or photos.
 // Only external HTTP/model responses, test signing configuration and forbidden DB
@@ -58,6 +59,20 @@ function details(patch: Row) {
 }
 function changeTitle(title: string) { provider.title = sale.title = title; }
 function targetDetails(patch: Row) { target.itemDetails = JSON.stringify({ ...JSON.parse(target.itemDetails), ...patch }); }
+function useMagikarpWailord(rarity = 'Common', finish = 'Normal') {
+  // Screenshot-shaped synthetic metadata, not captured listing photos or live
+  // provider verification. Ultra Rare is only an explicitly corrected test target.
+  target = { title: 'Magikarp & Wailord', category: 'pokemon', itemType: 'single_card',
+    grade: '10', certificationCompany: 'PSA', itemDetails: JSON.stringify({
+      cardName: 'Magikarp & Wailord', cardNumber: '161', setName: 'Sun & Moon',
+      language: 'English', finish: 'Normal', cardType: 'GX', rarity,
+      editionEra: 'Sun & Moon', isGraded: 'yes' }) };
+  setCandidate('Magikarp & Wailord GX English Sun & Moon Team Up #161 Gem Mint PSA 10', {
+    cardName: 'Magikarp & Wailord', cardNumber: '161', setName: 'Pokémon Sun & Moon Team Up',
+    language: 'English', finish, finishVariant: 'GX', cardType: 'Unknown',
+    rarity: 'Ultra Rare', editionEra: 'Sun & Moon', gradingCompany: 'PSA', grade: '10', isGraded: 'yes',
+  }, 3694.39);
+}
 function useBaseSet() {
   target = { title: 'Pokemon Charizard', category: 'pokemon', itemType: 'single_card', grade: '9.00',
     certificationCompany: 'PSA', itemDetails: JSON.stringify({ cardName: 'Charizard', cardNumber: '4',
@@ -204,7 +219,7 @@ function held(result: Result) {
   for (const row of result.profile.comparables) expect(['CURRENT_SALES_PRIMARY', 'HISTORIC_MARKET_CONTEXT', 'CURRENT_MARKET_CONTEXT']).not.toContain(row.valuationUse?.use.code);
   if (result.rows.length === 1) { expect(result.html).not.toContain('MATCH CONFIRMED'); expect(result.html).not.toContain('USED IN VALUATION'); }
 }
-function matched(result: Result, source: Source, historic = false) {
+function matched(result: Result, source: Source, historic = false, expectedPrimaryValue = sale.price) {
   expect(offline.model).toHaveBeenCalled(); expect(candidateVisualFinalDecision(result.row)).toBe('match');
   if (source === 'active') {
     expect(currentMarketContextAdmission(result.row)).toEqual({ eligible: true, basis: 'visual_match' });
@@ -219,7 +234,7 @@ function matched(result: Result, source: Source, historic = false) {
     const payload = JSON.parse(Buffer.from(result.row.provenanceToken.split('.')[0], 'base64url').toString('utf8'));
     expect(payload.facts).toMatchObject({ title: sale.title, price: sale.price, currency: 'USD', visualReviewFinalDecision: 'match' });
     expect(result.profile.comparables[0].valuationUse?.use.code).toBe(historic ? 'HISTORIC_MARKET_CONTEXT' : 'CURRENT_SALES_PRIMARY');
-    expect(result.profile.primaryValue).toBe(historic ? null : sale.price);
+    expect(result.profile.primaryValue).toBe(historic ? null : expectedPrimaryValue);
     expect(result.profile.authoritativeSaleCount).toBe(historic ? 0 : 1);
     expect(result.html).toContain(historic ? 'HISTORIC MARKET CONTEXT' : 'USED IN VALUATION');
   }
@@ -290,6 +305,104 @@ describe.each(SOURCES)('Pokémon audited semantic eligibility through actual %s 
     { name: 'opposing original name alias', patch: { pokemonName: 'Blastoise' }, title: TITLE },
   ])('keeps independent $name held even when a controlled Match is available', async ({ patch, title }) => {
     details(patch); changeTitle(title); const result = await route(source); held(result);
+  });
+});
+
+describe.each(SOURCES)('Pokémon screenshot set/GX regression through actual %s route, controlled offline responses', source => {
+  it('awards the existing fifteen set points for independently supplied same-series coverage without clearing original Common review', async () => {
+    useMagikarpWailord(); const result = await route(source); held(result);
+    expect(JSON.parse(target.itemDetails).rarity).toBe('Common');
+    expect(JSON.stringify(result.row)).toMatch(/target.data review required/i);
+    expect(offline.model).not.toHaveBeenCalled();
+    const score = nativeScore(result);
+    expect(score.awards.filter(award => award.field === 'setName')).toHaveLength(1);
+    expect(score.awards.find(award => award.field === 'setName')?.awardedPoints).toBe(15);
+    const set = result.row.metadataFieldComparisons.find((field: Row) => field.fieldKey === 'setName');
+    expect(set).toMatchObject({ status: 'match', rankingContribution: { potentialPoints: 15, awardedPoints: 15 } });
+    const table = renderToStaticMarkup(createElement(MetadataComparisonTable, { listing: result.row }));
+    expect(table).toContain('Team Up');
+    const setHtml = table.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/g)?.find(html => html.includes('Set Name'));
+    expect(setHtml).toMatch(/data-ranking-potential-points[^>]*>15<\/td>/);
+    expect(setHtml).toMatch(/data-ranking-score[^>]*>15<\/td>/);
+    // Optional controlled browser artifact: SSR only, no script or signed packet.
+    if (source === 'active' && process.env.POKEMON_ROUTE_SSR_ARTIFACT === '1') {
+      const body = `${result.html}${table}`;
+      expect(body).not.toMatch(/<script\b|provenanceToken|identityApproval|pokemon-route-test-only-key/i);
+      mkdirSync('/tmp/pokemon-set-gx', { recursive: true });
+      writeFileSync('/tmp/pokemon-set-gx/rendered-common.html', `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Controlled Pokémon Common-review route fixture</title><style>body{background:#0f172a;color:#e2e8f0;font:14px system-ui;margin:24px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #334155;padding:8px;text-align:left}details{margin:12px 0}img{display:none}a{color:#67e8f9}</style></head><body><h1>Controlled offline route fixture — not live verification</h1><p>Original Common rarity remains on target-data review; generic Sun &amp; Moon coverage earns the existing 15 set points. No live provider/model proof or valuation admission.</p>${body}</body></html>\n`);
+    }
+    expect(Number(provider.price.value)).toBe(3694.39);
+  });
+  it('projects candidate-owned GX under Card Type instead of preserving Unknown as the comparison value', async () => {
+    useMagikarpWailord('Ultra Rare'); const result = await route(source);
+    const type = result.row.metadataFieldComparisons.find((field: Row) => field.fieldKey === 'cardType');
+    expect(type).toMatchObject({ candidateValue: 'GX', status: 'match' });
+    expect(provider.itemDetails).toMatchObject({ cardType: 'Unknown', finishVariant: 'GX' });
+    expect(sale).toMatchObject({ cardType: 'Unknown', finishVariant: 'GX' });
+    expect(type.titleDerivedValue).toMatch(/GX/i);
+    const table = renderToStaticMarkup(createElement(MetadataComparisonTable, { listing: result.row }));
+    expect(table).toContain('Card Type'); expect(table).toContain('GX');
+  });
+  it.each(['Normal', 'Unknown'])('removes only the false finish-original hold for original finish %s, retaining the Common target-data review', async finish => {
+    useMagikarpWailord('Common', finish); const result = await route(source); held(result);
+    expect(JSON.stringify(result.row)).toMatch(/target.data review required/i);
+    expect(JSON.stringify(result.row)).not.toMatch(/finish differs|foil differs|artwork differs|finish[^\"]*original[^\"]*conflict/i);
+    expect(offline.model).not.toHaveBeenCalled();
+    expect(candidateVisualFinalDecision(result.row)).toBeUndefined();
+    expect(JSON.parse(target.itemDetails)).toMatchObject({ rarity: 'Common', finish: 'Normal' });
+    expect(provider.itemDetails).toMatchObject({ finish, finishVariant: 'GX', cardType: 'Unknown' });
+  });
+  it.each(['Normal', 'Unknown'])('allows an explicitly corrected Ultra Rare target and controlled deciding Match for original finish %s through native destination gates', async finish => {
+    useMagikarpWailord('Ultra Rare', finish); const result = await route(source); const score = nativeScore(result);
+    expect(score.awards.find(award => award.field === 'setName')?.awardedPoints).toBe(15);
+    expect(offline.model.mock.calls.length, JSON.stringify({ score, receipt: result.row.visualExecution, reasons: result.row.evidenceReasons })).toBeGreaterThan(0);
+    // Canonical source facts retain cents; the existing final summary rounds.
+    matched(result, source, false, Math.round(sale.price));
+    expect(JSON.parse(target.itemDetails).rarity).toBe('Ultra Rare');
+    expect(JSON.stringify(result.row)).not.toMatch(/target.data review required|finish differs|foil differs|artwork differs/i);
+  });
+  it.each<Decision>(['no_match', 'missing'])('keeps corrected set/mechanic metadata held for controlled deciding %s', async value => {
+    useMagikarpWailord('Ultra Rare'); decision = value;
+    const result = await route(source); held(result); expect(offline.model).toHaveBeenCalled();
+    expect(candidateVisualFinalDecision(result.row)).toBe(value === 'missing' ? undefined : value);
+  });
+  it('does not turn corrected screenshot metadata into a visual Match when the target image is missing', async () => {
+    useMagikarpWailord('Ultra Rare'); const result = await route(source, null);
+    held(result); expect(offline.model).not.toHaveBeenCalled();
+    expect(candidateVisualFinalDecision(result.row)).toBeUndefined();
+  });
+  it.each([
+    { name: 'different named expansion', targetPatch: { setName: 'Lost Thunder' }, patch: {}, field: 'setName' },
+    { name: 'opposing original expansion alias', targetPatch: {}, patch: { cardSet: 'Pokémon Sun & Moon Lost Thunder' }, field: 'setName' },
+    { name: 'opposing original mechanic alias', targetPatch: {}, patch: { mechanic: 'VMAX' }, field: 'cardType' },
+    { name: 'opposing original foil alias', targetPatch: {}, patch: { finishVariant: 'Reverse Holo' }, field: 'finish' },
+  ])('retains genuine $name despite controlled Match availability', async ({ targetPatch, patch, field }) => {
+    useMagikarpWailord('Ultra Rare'); targetDetails(targetPatch); details(patch);
+    const result = await route(source); held(result);
+    expect(offline.model).not.toHaveBeenCalled();
+    expect(pokemonVisualScore(result.row, buildVisualTargetMetadata(target as any)).awards.some(award => award.field === field)).toBe(false);
+  });
+});
+
+describe('Pokémon screenshot corrected-target signed and financial controls, controlled offline responses', () => {
+  it.each([
+    { name: 'unconfirmed completed amount', patch: { price_confirmed: false } },
+    { name: 'missing completed currency', patch: { currency: null } },
+  ])('keeps $name held after correcting only target rarity', async ({ patch }) => {
+    useMagikarpWailord('Ultra Rare'); Object.assign(sale, patch);
+    const result = await route('completed'); held(result);
+  });
+  it('rejects unsigned browser Match authority after a real controlled completed route approval', async () => {
+    useMagikarpWailord('Ultra Rare'); const result = await route('completed');
+    matched(result, 'completed', false, Math.round(sale.price));
+    const changed = wire(result.row); delete changed.provenanceToken;
+    changed.visualReviewFinalDecision = 'match'; changed.evidenceDisposition = 'valuation_eligible';
+    const normalized = normalizeAnalysisMarketSales([changed], NOW, { target: result.auditTarget as any, signingKey: KEY });
+    expect(getVerifiedIdentityApproval(normalized[0], result.auditTarget as any)).toBeNull();
+    const calls = [offline.fetch.mock.calls.length, offline.model.mock.calls.length];
+    const audit = await caller().auditItemValuation(wire({ item: result.auditTarget, sales: [changed] }) as any);
+    expect([offline.fetch.mock.calls.length, offline.model.mock.calls.length]).toEqual(calls);
+    expect(audit.snapshot.profile.primaryValue).toBeNull(); expect(audit.snapshot.profile.authoritativeSaleCount).toBe(0);
   });
 });
 
