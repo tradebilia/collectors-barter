@@ -237,6 +237,8 @@ export const FINAL_VISUAL_ACCEPTANCE_POLICY = 'visual-acceptance-final-v2' as co
 export type IdentityApprovalV1 = {
   version: typeof IDENTITY_APPROVAL_VERSION;
   policyVersion: typeof IDENTITY_APPROVAL_POLICY | typeof FINAL_VISUAL_ACCEPTANCE_POLICY;
+  /** Omitted on completed-sale approvals to retain their original signed hashes. */
+  purpose?: 'current_market_context';
   status: 'approved';
   origin: 'server_final_visual';
   verdict: 'match';
@@ -614,6 +616,45 @@ function approvalFactsAreEligible(facts: CanonicalObservationFacts, acquiredAt: 
     && facts.evidenceDisposition === 'valuation_eligible'
     && evidenceReasonsEligible && !approvalTransactionFormConflict(target, facts.lotQuantity, facts.saleForm);
 }
+/** Active asking economics are a separate policy, never a completed-sale exception. */
+function currentMarketContextFactsAreEligible(
+  facts: CanonicalObservationFacts, acquiredAt: string, adapterId: FinalIdentityAdapterId,
+  target: Pick<IdentityApprovalTargetInput, 'category' | 'itemType'>,
+): boolean {
+  const execution = facts.finalVisualExecution;
+  const last = execution?.attempts.at(-1);
+  const date = facts.date ? Date.parse(facts.date) : null;
+  const acquisition = Date.parse(acquiredAt);
+  return adapterId === 'cardsight_ai' && facts.saleStatus === 'active'
+    && facts.evidenceDisposition === 'context_only' && facts.priceBasis === 'unknown'
+    && (facts.sourceEndpoint === 'pricing' && facts.listingType?.toLowerCase() === 'fixed'
+      || facts.sourceEndpoint === 'marketplace' && ['fixed', 'auction'].includes(facts.listingType?.toLowerCase() ?? ''))
+    && Boolean(facts.originMarketplace && !/^(?:unknown(?:_marketplace)?|none|null|undefined|n_a)$/.test(facts.originMarketplace))
+    && hasMeaningfulTransactionIdentity({ title: facts.title, price: facts.price,
+      saleId: facts.sourceRecordId?.startsWith('server-row:') ? null : facts.sourceRecordId, url: facts.canonicalUrl })
+    && facts.currency === 'USD' && facts.price !== null && facts.price > 0 && Boolean(facts.title)
+    && Number.isFinite(acquisition) && (date === null || Number.isFinite(date) && date <= acquisition)
+    && facts.saleDatePolicy === undefined
+    && facts.validationErrors.every(reason => reason === 'provider record is missing a valid sale date' && facts.date === null)
+    && facts.visualRequirement === 'required' && facts.visualReviewStatus === 'match'
+    && facts.visualReviewFinalDecision === 'match'
+    && execution?.state === 'completed' && execution.selectedForReview === true && execution.hardExclusion === false
+    && execution.identity.origin === 'visual' && execution.identity.result === 'match'
+    && execution.identity.reviewVerdict === 'match' && execution.identity.finalDecision === 'match'
+    && last?.outcome === 'usable_review' && execution.identity.decidingAttemptOrdinal === last.ordinal
+    && !approvalTransactionFormConflict(target, facts.lotQuantity, facts.saleForm);
+}
+/** Independent source/partition holds remain authoritative even after a visual Match. */
+function currentMarketContextHasIndependentHold(sale: MarketSale): boolean {
+  const row = sale as MarketSale & { marketUseHoldReasons?: unknown; preVisionExclusionReasons?: unknown;
+    contextOnlyReason?: unknown; cardsightGradePartition?: unknown; hardException?: boolean };
+  return row.hardException === true || (row.visualExecution as { hardExclusion?: boolean } | undefined)?.hardExclusion === true
+    || row.cardsightGradePartition === 'other_grade'
+    || Boolean(clip(row.contextOnlyReason, 600))
+    || [row.marketUseHoldReasons, row.preVisionExclusionReasons].some(value =>
+      Array.isArray(value) ? value.length > 0 : Boolean(value))
+    || Boolean(sale.duplicateStatus && !['unique', 'possible_duplicate'].includes(sale.duplicateStatus));
+}
 function metadataTarget(metadata: string): IdentityApprovalTargetInput | null {
   const details = metadata.match(/(?:^|;)\s*fullItemDetails=(.*)$/s)?.[1];
   if (!details) return null;
@@ -686,6 +727,7 @@ function validAutographAssessment(value: unknown): boolean {
 
 export type ServerFinalIdentityApprovalOptions = {
   sale: MarketSale;
+  purpose?: 'current_market_context';
   target: IdentityApprovalTargetInput;
   reviewedTarget: IdentityApprovalTargetInput;
   targetImageReference: string;
@@ -706,13 +748,17 @@ export type ServerFinalIdentityApprovalOptions = {
 export function createServerFinalIdentityApproval(options: ServerFinalIdentityApprovalOptions): ServerFinalIdentityApproval | null {
   const { sale, target, reviewedTarget, review, targetMetadata } = options;
   const visualIsFinal = options.visualAcceptanceIsFinal === true;
+  const currentMarketContext = options.purpose === 'current_market_context';
   const reject = (reason: string): null => { options.onRejected?.(reason); return null; };
   if (sale.sourceId !== 'sold_comps' && sale.sourceId !== 'goldin' && sale.sourceId !== 'mercari_sold_comps' && sale.sourceId !== 'the_card_api' && sale.sourceId !== 'cardsight_ai' && sale.sourceId !== 'pokemon_price_tracker') return reject('APPROVAL_SOURCE_UNSUPPORTED: source adapter cannot issue this visual approval.');
   const adapterId = sale.sourceId;
+  if (options.purpose !== undefined && (!currentMarketContext || adapterId !== 'cardsight_ai')) return reject('APPROVAL_CONTEXT_SOURCE_UNSUPPORTED: current-market context approval is restricted to Cardsight.');
+  if (currentMarketContext && (currentMarketContextHasIndependentHold(sale)
+    || sale.date != null && !Number.isFinite(Date.parse(sale.date)))) return reject('APPROVAL_CONTEXT_INDEPENDENT_HOLD: an independent source, partition, duplicate or date hold remains.');
   if (sale.sourceAdapter && sale.sourceAdapter !== adapterId) return reject('APPROVAL_ADAPTER_CONFLICT: source ID and adapter disagree.');
   if (adapterId === 'the_card_api' && ((!['ebay', 'goldin'].includes(sale.originMarketplace ?? '') || sale.saleStatus !== 'completed'
     || !['sold', 'realized'].includes(sale.priceBasis ?? '')))) return reject('CARD_API_POLICY_BINDING_INVALID: only confirmed completed eBay or Goldin final-sale economics can issue this approval.');
-  if (adapterId === 'cardsight_ai' && (sale.sourceEndpoint !== 'pricing'
+  if (adapterId === 'cardsight_ai' && !currentMarketContext && (sale.sourceEndpoint !== 'pricing'
     || String(sale.listingType ?? '').toLowerCase() !== 'auction'
     || sale.originMarketplace === 'unknown_marketplace'
     || sale.saleStatus !== 'completed' || sale.priceBasis !== 'realized' || sale.buyerPremium !== 'included')) return reject('CARDSIGHT_POLICY_BINDING_INVALID: only resolved pricing-endpoint completed auctions reported as buyer-paid realized amounts can issue this approval.');
@@ -764,11 +810,13 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
     return reject(`APPROVAL_VISUAL_REVIEW_NOT_MATCH: ${detail}`);
   }
   if (!review.visualAudit) return reject('APPROVAL_VISUAL_AUDIT_MISSING: a matched visual review did not preserve its required audit.');
-  if (!approvalFactsAreEligible(facts, acquiredAt, adapterId, canonical.fields)) return reject('APPROVAL_FACTS_OR_REVIEW_INVALID: source facts failed the approval policy.');
+  if (!(currentMarketContext ? currentMarketContextFactsAreEligible(facts, acquiredAt, adapterId, canonical.fields)
+    : approvalFactsAreEligible(facts, acquiredAt, adapterId, canonical.fields))) return reject('APPROVAL_FACTS_OR_REVIEW_INVALID: source facts failed the approval policy.');
   if (!visualIsFinal && !identityApprovalCandidateFieldsCompatible(canonical.fields, { saleForm: facts.saleForm ?? '' })
     || candidate && approvalTransactionFormConflict(canonical.fields, Number(candidate.fields.lotQuantity), candidate.fields.saleForm ?? candidate.fields.productForm ?? null)) return reject('APPROVAL_TRANSACTION_FORM_CONFLICT: lot, bundle or partial-product form conflicts with the target.');
   const audit = review.visualAudit;
   const isRetry = audit.finalPass === 'high_resolution_retry';
+  if (currentMarketContext && facts.finalVisualExecution?.attempts.at(-1)?.stage !== audit.finalPass) return reject('APPROVAL_CONTEXT_DECIDING_RECEIPT_INVALID: the usable receipt does not bind to the deciding visual pass.');
   const confidence = isRetry ? audit.retryConfidence : audit.initialConfidence;
   const decidingVerdict = isRetry ? audit.retryVerdict : audit.initialVerdict;
   if (!Number.isInteger(audit.imageCount) || audit.imageCount < 1) return reject('APPROVAL_IMAGE_COUNT_MISSING: no submitted image count is recorded in the visual audit.');
@@ -801,10 +849,10 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
     && hasCandidateDObservation(review.visualDifferences) ? coinCandidateMintYear(sale as any) : '';
   const candidateMintYear = mintYear && mintYear !== coinCandidateMintYear({ title: facts.title }) ? mintYear : '';
   const graded = canonical.fields.category !== 'disney_pins' && canonical.fields.gradedState === 'graded';
-  if ((!visualIsFinal || review.finalDecision !== undefined && canonical.fields.category === 'sports_cards')
+  if ((!visualIsFinal || currentMarketContext || review.finalDecision !== undefined && canonical.fields.category === 'sports_cards')
     && graded && !gradedVisualEvidenceIsConfirmed(evidence)) return reject('APPROVAL_GRADED_EVIDENCE_INCOMPLETE: slab, label, grader, numeric grade and grade match were not all confirmed.');
-  if (!visualIsFinal && canonical.fields.category !== 'disney_pins' && canonical.fields.gradedState === 'raw' && (evidence.rawOrLooseVisible !== true || evidence.slabVisible === true)) return reject('APPROVAL_UNGRADED_STATE_UNCONFIRMED: the target is ungraded, but deciding evidence did not confirm rawOrLooseVisible=true with no visible slab.');
-  if (!visualIsFinal && canonical.fields.category !== 'disney_pins' && evidence.identityMatches !== true) return reject('APPROVAL_IDENTITY_NOT_CONFIRMED: deciding visual evidence did not confirm identityMatches=true.');
+  if ((!visualIsFinal || currentMarketContext) && canonical.fields.category !== 'disney_pins' && canonical.fields.gradedState === 'raw' && (evidence.rawOrLooseVisible !== true || evidence.slabVisible === true)) return reject('APPROVAL_UNGRADED_STATE_UNCONFIRMED: the target is ungraded, but deciding evidence did not confirm rawOrLooseVisible=true with no visible slab.');
+  if ((!visualIsFinal || currentMarketContext) && canonical.fields.category !== 'disney_pins' && evidence.identityMatches !== true) return reject('APPROVAL_IDENTITY_NOT_CONFIRMED: deciding visual evidence did not confirm identityMatches=true.');
   if (!visualIsFinal && canonical.fields.category === 'disney_pins' && !disneyPinsEvidenceIsExact(evidence, targetMetadata)) return reject('APPROVAL_PIN_IDENTITY_INCOMPLETE: required exact pin identity evidence was not confirmed.');
   const visualIdentityConflicts = conflictingVisualIdentityFields(canonical.fields.category, evidence);
   if ((!visualIsFinal || review.finalDecision !== undefined) && visualIdentityConflicts.length) {
@@ -831,6 +879,7 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
       : facts.originMarketplace === 'mercari' ? 'mercari' : 'ebay';
   const approval: IdentityApprovalV1 = immutableCopy({
     version: IDENTITY_APPROVAL_VERSION, policyVersion: visualIsFinal ? FINAL_VISUAL_ACCEPTANCE_POLICY : IDENTITY_APPROVAL_POLICY, status: 'approved',
+    ...(currentMarketContext ? { purpose: 'current_market_context' as const } : {}),
     origin: 'server_final_visual', verdict: 'match', confidence, decidingPass: audit.finalPass,
     // Reaching this point proves the retry's own complete deciding evidence.
     // Coins additionally passed their independent confirmed-adjudication guard.
@@ -863,10 +912,15 @@ function conflictingVisualIdentityFields(category: string, evidence: VisualEvide
 function validApproval(approval: IdentityApprovalV1, facts: CanonicalObservationFacts, provenance: CanonicalObservationProvenance): boolean {
   if (!approval || typeof approval !== 'object' || Array.isArray(approval)) return false;
   const visualIsFinal = approval.policyVersion === FINAL_VISUAL_ACCEPTANCE_POLICY;
+  const currentMarketContext = approval.purpose === 'current_market_context';
   const keys = ['version', 'policyVersion', 'status', 'origin', 'verdict', 'confidence', 'decidingPass', 'requiredAdjudication',
     'adjudicationCompleted', 'targetVersion', 'targetFields', 'targetFingerprint', 'targetImageReferenceFingerprint',
     'adapterId', 'adapterVersion', 'originMarketplace', 'sourceRecordId', 'canonicalTransactionId', 'sourceFactsHash',
     'acquiredAt', 'decidingEvidence', 'decidingRationale', 'visualDifferences'];
+  if (Object.prototype.hasOwnProperty.call(approval, 'purpose')) {
+    if (!currentMarketContext || approval.adapterId !== 'cardsight_ai') return false;
+    keys.push('purpose');
+  }
   if (Object.prototype.hasOwnProperty.call(approval, 'candidateIdentityFields')) keys.push('candidateIdentityFields');
   if (Object.prototype.hasOwnProperty.call(approval, 'candidateMintMark')) keys.push('candidateMintMark');
   if (Object.prototype.hasOwnProperty.call(approval, 'candidateMintYear')) keys.push('candidateMintYear');
@@ -894,7 +948,9 @@ function validApproval(approval: IdentityApprovalV1, facts: CanonicalObservation
     certificationCompany: fields.certificationCompany, condition: fields.hardCondition, itemDetails: fields,
   }, facts.visualReviewFinalDecision !== undefined);
   if (reconstructedTarget.conflicts.length || sha256(reconstructedTarget.serialized) !== approval.targetFingerprint) return false;
-  if (!approvalFactsAreEligible(facts, provenance.acquiredAt, approval.adapterId, fields)) return false;
+  if (!(currentMarketContext ? currentMarketContextFactsAreEligible(facts, provenance.acquiredAt, approval.adapterId, fields)
+    : approvalFactsAreEligible(facts, provenance.acquiredAt, approval.adapterId, fields))) return false;
+  if (currentMarketContext && facts.finalVisualExecution?.attempts.at(-1)?.stage !== approval.decidingPass) return false;
   if (fields.category === 'autographs' || /original art|signed item|reference/.test(fields.itemType ?? '')) return false;
   if (Object.prototype.hasOwnProperty.call(approval, 'candidateIdentityFields')) {
     if (visualIsFinal) return false; // Final-visual tokens deliberately carry no metadata authorization.
@@ -938,9 +994,9 @@ function validApproval(approval: IdentityApprovalV1, facts: CanonicalObservation
     { title: facts.title, ...(approval.candidateMintMark ? { mintMark: approval.candidateMintMark } : {}),
       ...(approval.candidateMintYear ? { year: approval.candidateMintYear } : {}) }, evidence, approval.visualDifferences);
   if (mint.state === 'conflict' || mint.state === 'unresolved') return false;
-  if (!visualIsFinal && fields.category !== 'disney_pins' && (fields.gradedState === 'graded' && !gradedVisualEvidenceIsConfirmed(evidence)
+  if ((!visualIsFinal || currentMarketContext) && fields.category !== 'disney_pins' && (fields.gradedState === 'graded' && !gradedVisualEvidenceIsConfirmed(evidence)
     || fields.gradedState === 'raw' && (evidence.rawOrLooseVisible !== true || evidence.slabVisible === true))) return false;
-  if (!visualIsFinal && (fields.category !== 'disney_pins' && evidence.identityMatches !== true
+  if ((!visualIsFinal || currentMarketContext) && (fields.category !== 'disney_pins' && evidence.identityMatches !== true
     || fields.category === 'disney_pins' && !disneyPinsEvidenceIsExact(evidence))) return false;
   if ((!visualIsFinal || facts.visualReviewFinalDecision !== undefined)
     && conflictingVisualIdentityFields(fields.category, evidence).length) return false;
@@ -960,6 +1016,10 @@ function authorityStillBound(sale: MarketSale, authority: VerifiedApproval): boo
   const elapsed = Date.now() - authority.verifiedAtWallMs;
   if (elapsed < 0 || elapsed > authority.remainingAgeMs) return false;
   const adapterId = authority.approval.adapterId;
+  const currentMarketContext = authority.approval.purpose === 'current_market_context';
+  if (currentMarketContext && (currentMarketContextHasIndependentHold(sale)
+    || !currentMarketContextFactsAreEligible(authority.facts, authority.provenance.acquiredAt,
+      adapterId, authority.approval.targetFields))) return false;
   const receipt = readServerNormalizationReport(sale);
   const historicalDateOnlyDowngrade = hasVerifiedHistoricSaleEconomics(sale)
     && authority.facts.evidenceDisposition === 'valuation_eligible' && sale.evidenceDisposition === 'context_only'
@@ -970,7 +1030,8 @@ function authorityStillBound(sale: MarketSale, authority: VerifiedApproval): boo
   if (sale.sourceId !== adapterId || sale.sourceAdapter !== adapterId
     || adapterId === 'mercari_sold_comps' && sale.recency !== 'undated'
     || sale.observationId !== authority.provenance.payloadHash || sale.canonicalTransactionId !== authority.provenance.canonicalTransactionId
-    || sale.evidenceDisposition !== 'valuation_eligible' && !historicalDateOnlyDowngrade
+    || (currentMarketContext ? sale.evidenceDisposition !== 'context_only'
+      : sale.evidenceDisposition !== 'valuation_eligible' && !historicalDateOnlyDowngrade)
     || sale.duplicateStatus && !['unique', 'possible_duplicate'].includes(sale.duplicateStatus)) return false;
   // Mercari rows without provider IDs use a server-owned reference minted at
   // sealing. Reconstruct the same trusted fact set during approval binding;
@@ -1012,7 +1073,7 @@ export function getVerifiedIdentityApproval(
   sale: MarketSale, target: IdentityApprovalTargetInput & { approvalTargetImageReference?: string }, imageReference?: string,
 ): IdentityApprovalV1 | null {
   const authority = verifiedIdentityApprovals.get(sale);
-  if (!authority || !authorityStillBound(sale, authority)) return null;
+  if (!authority || authority.approval.purpose !== undefined || !authorityStillBound(sale, authority)) return null;
   const canonical = canonicalApprovalTarget(target, authority.facts.visualReviewFinalDecision !== undefined);
   if (canonical.conflicts.length || sha256(canonical.serialized) !== authority.approval.targetFingerprint
     || imageFingerprint(imageReference ?? target.approvalTargetImageReference) !== authority.approval.targetImageReferenceFingerprint) return null;
@@ -1021,7 +1082,28 @@ export function getVerifiedIdentityApproval(
 /** Only an already verified object can deliberately authorize its normalized successor. */
 export function transferVerifiedIdentityApproval(from: MarketSale, to: MarketSale): boolean {
   const authority = verifiedIdentityApprovals.get(from);
-  if (!authority || !authorityStillBound(from, authority) || !authorityStillBound(to, authority)) return false;
+  if (!authority || authority.approval.purpose !== undefined || !authorityStillBound(from, authority) || !authorityStillBound(to, authority)) return false;
+  verifiedIdentityApprovals.set(to, authority);
+  return true;
+}
+
+/** Private verified context authority, independently bound to the actual target and image. */
+export function getVerifiedCurrentMarketContextApproval(
+  sale: MarketSale, target: IdentityApprovalTargetInput & { approvalTargetImageReference?: string }, imageReference?: string,
+): IdentityApprovalV1 | null {
+  const authority = verifiedIdentityApprovals.get(sale);
+  if (!authority || authority.approval.purpose !== 'current_market_context' || !authorityStillBound(sale, authority)) return null;
+  const canonical = canonicalApprovalTarget(target, authority.facts.visualReviewFinalDecision !== undefined);
+  if (canonical.conflicts.length || sha256(canonical.serialized) !== authority.approval.targetFingerprint
+    || imageFingerprint(imageReference ?? target.approvalTargetImageReference) !== authority.approval.targetImageReferenceFingerprint) return null;
+  return authority.approval;
+}
+
+/** Deliberate normalized-successor transfer; never grants completed-sale authority. */
+export function transferVerifiedCurrentMarketContextApproval(from: MarketSale, to: MarketSale): boolean {
+  const authority = verifiedIdentityApprovals.get(from);
+  if (!authority || authority.approval.purpose !== 'current_market_context'
+    || !authorityStillBound(from, authority) || !authorityStillBound(to, authority)) return false;
   verifiedIdentityApprovals.set(to, authority);
   return true;
 }

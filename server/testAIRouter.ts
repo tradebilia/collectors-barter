@@ -2512,12 +2512,22 @@ function sealCardApiFinalVisualListings<T extends MarketSale>(sales: T[], contex
       && sale.evidenceDisposition !== 'not_visually_reviewed_window'
       && sale.evidenceDisposition !== 'rejected_objective_conflict'
       && (sale.visualExecution as { hardExclusion?: boolean } | undefined)?.hardExclusion !== true;
+    // Active Cardsight economics are asking context, never completed-sale authority.
+    // The issuer independently checks original live facts, partition holds and
+    // the actual usable deciding receipt rather than trusting this selection.
+    const currentMarketContextCandidate = adapterId === 'cardsight_ai'
+      && sale.sourceId === adapterId && sale.saleStatus === 'active'
+      && sale.evidenceDisposition === 'context_only' && sale.visualRequirement === 'required'
+      && review.finalDecision === 'match' && sale.visualReviewStatus === 'match' && Boolean(audit)
+      && securityReasons.length === 0
+      && (sale.visualExecution as { hardExclusion?: boolean } | undefined)?.hardExclusion !== true;
     const approvalSale = finalVisualAcceptanceCandidate && securityReasons.length === 0
       ? { ...sale, evidenceDisposition: 'valuation_eligible' as const, evidenceReasons: [] }
       : sale;
     const approvalFailures: string[] = [];
-    const approval = finalVisualAcceptanceCandidate
+    const approval = finalVisualAcceptanceCandidate || currentMarketContextCandidate
       ? createServerFinalIdentityApproval({ sale: approvalSale, target: context.target, reviewedTarget: context.target,
+          ...(currentMarketContextCandidate ? { purpose: 'current_market_context' as const } : {}),
           targetImageReference: context.targetImageReference, expectedImageReference: context.targetImageReference,
           targetMetadata: context.targetMetadata, review, acquiredAt, visualAcceptanceIsFinal: true,
           serverOwnedIdentity: typeof sale.saleId === 'string' && sale.saleId.startsWith('server-row:'),
@@ -2525,7 +2535,9 @@ function sealCardApiFinalVisualListings<T extends MarketSale>(sales: T[], contex
       : null;
     const finalApprovalReason = approvalFailures.length
       ? `Final approval rejected: ${approvalFailures.join('; ')}`
-      : 'Final approval was not issued because the completed visual/economic acceptance conditions were not met.';
+      : adapterId === 'cardsight_ai' && sale.saleStatus === 'active'
+        ? 'Current-market context approval was not issued because the deciding visual or active economic safeguards were not met.'
+        : 'Final approval was not issued because the completed visual/economic acceptance conditions were not met.';
     const sealedSale = sale.visualRequirement === 'required' && !approval
       ? { ...sale, evidenceReasons: [...new Set([...reasons, finalApprovalReason])],
           ...(sale.evidenceDisposition === 'valuation_eligible' ? { evidenceDisposition: 'context_only' as const } : {}) }
@@ -3589,7 +3601,7 @@ export const testAIRouter = router({
       imageUrl: z.string().url().optional(),
       visualProvider: z.enum(['manus_forge', 'openai']).optional(),
       visualReviewVersion: z.string().max(80).optional(),
-      displayProtocolVersion: z.enum(['cardsight-provider-dedupe-v2', 'cardsight-pokemon-discovery-v3', 'cardsight-pokemon-identity-v4']).optional(),
+      displayProtocolVersion: z.enum(['cardsight-provider-dedupe-v2', 'cardsight-pokemon-discovery-v3', 'cardsight-pokemon-identity-v4', 'cardsight-current-market-context-v5']).optional(),
     }))
     .query(async ({ ctx, input }) => {
       if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
@@ -3636,17 +3648,19 @@ export const testAIRouter = router({
       ]);
       const nonOverlappingContext = removeOverlappingCardsightProviderRows(reviewedSales, reviewedContext);
       const mapped = mapNamedSourcePartitions('cardsight_ai', { listings: reviewedSales, contextListings: nonOverlappingContext });
-      const sealedSales = sealCardApiFinalVisualListings(mapped.sales, {
+      const sealingContext = {
         target: { title: input.title, category: input.category, itemType: input.itemType ?? undefined, grade: input.grade ?? undefined, certificationCompany: input.certificationCompany ?? undefined, itemDetails: input.itemDetails ?? undefined },
-        targetMetadata, targetImageReference: input.imageUrl ?? '', query: input.title, adapterId: 'cardsight_ai',
-      });
+        targetMetadata, targetImageReference: input.imageUrl ?? '', query: input.title, adapterId: 'cardsight_ai' as const,
+      };
+      const sealedSales = sealCardApiFinalVisualListings(mapped.sales, sealingContext);
+      const sealedContext = sealCardApiFinalVisualListings(mapped.context, sealingContext);
       return {
         ...result,
         activeListings: reviewedPrimary,
         broaderActiveListings: reviewedSecondary,
         pricingContext: reviewedRows.filter(row => pricingContextRows.some(held => held.metadataRanking?.occurrenceKey === row.metadataRanking?.occurrenceKey)),
         sales: attachCanonicalProvenance('cardsight_ai', sealedSales, { query: input.title }),
-        context: attachCanonicalProvenance('cardsight_ai', mapped.context, { query: input.title }),
+        context: attachCanonicalProvenance('cardsight_ai', sealedContext, { query: input.title }),
         visualFilter,
       };
     }),

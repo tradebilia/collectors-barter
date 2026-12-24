@@ -113,6 +113,9 @@ export function candidateIdentityFact(row: CandidateDisplayRow): CandidateDispla
   if (row.valuationUse?.use?.code === 'HISTORIC_MARKET_CONTEXT' && finalIdentity?.accepted === true) return {
     label: 'Final identity match — historic market context', code: 'final_historic_identity_match', className: green,
   };
+  if (row.valuationUse?.use?.code === 'CURRENT_MARKET_CONTEXT'
+    && finalIdentity?.serverCurrentMarketContextApprovalVerified === true) return { ...fact,
+    label: `${fact.label} · final server asking-context approved`, code: 'server_current_market_visual', className: green };
   if (finalIdentity?.serverFinalApprovalVerified === true) return { ...fact,
     label: `${fact.label} · final server identity approved`, code: 'server_final_visual', className: green };
   if (finalIdentity?.accepted === true && finalIdentity.basis === 'title_evidence') return { ...fact,
@@ -122,6 +125,7 @@ export function candidateIdentityFact(row: CandidateDisplayRow): CandidateDispla
 export const finalPricingUseLabels: Record<string, string> = {
   CURRENT_SALES_PRIMARY: 'Used to support primary sales valuation',
   CURRENT_SALES_DIAGNOSTIC_ONLY: 'Current-sales diagnostics only',
+  CURRENT_MARKET_CONTEXT: 'Current market asking-price context',
   HISTORIC_MARKET_CONTEXT: 'Historic market context',
   HISTORICAL_DIAGNOSTIC_ONLY: 'Historical diagnostics only', SOURCE_ELIGIBLE_NOT_SELECTED: 'Source eligible — not selected',
   OMITTED_BY_CAP: 'Matched but omitted by cap', EXACT_DUPLICATE: 'Exact duplicate excluded', PROBABLE_DUPLICATE: 'Probable duplicate excluded',
@@ -138,6 +142,10 @@ export const economicPricingReasonLabels: Record<string, string> = {
 };
 export function candidatePricingFact(row: CandidateDisplayRow): CandidateDisplayFact {
   const use = row.valuationUse?.use;
+  if (use?.code === 'CURRENT_MARKET_CONTEXT') return {
+    label: finalPricingUseLabels.CURRENT_MARKET_CONTEXT, code: use.code, className: green,
+    reason: 'A verified matching active asking listing; not a completed sale or primary value input.',
+  };
   if (use?.code === 'HISTORIC_MARKET_CONTEXT') return {
     label: finalPricingUseLabels.HISTORIC_MARKET_CONTEXT, code: use.code, className: 'text-sky-300',
     reason: 'A matching completed sale over one year ago; context only, not today’s value.',
@@ -166,7 +174,19 @@ export function candidateHistoricPrice(row: CandidateDisplayRow): number | null 
   return typeof use.historicPrice === 'number' && Number.isFinite(use.historicPrice) && use.historicPrice > 0
     ? use.historicPrice : null;
 }
+/** Final asking economics only; browser/provider overlays cannot replace them. */
+export function candidateCurrentMarketContextPrice(row: CandidateDisplayRow): number | null {
+  const use = row.valuationUse?.use;
+  if (use?.code !== 'CURRENT_MARKET_CONTEXT' || use.currentMarketContext !== true
+    || use.currentMarketContextCurrency !== 'USD') return null;
+  return typeof use.currentMarketContextPrice === 'number' && Number.isFinite(use.currentMarketContextPrice)
+    && use.currentMarketContextPrice > 0 ? use.currentMarketContextPrice : null;
+}
 export function formatCandidateDisplayPrice(row: CandidateDisplayRow): string {
+  if (row.valuationUse?.use?.code === 'CURRENT_MARKET_CONTEXT') {
+    const askingPrice = candidateCurrentMarketContextPrice(row);
+    return askingPrice === null ? 'Price unavailable' : `USD ${askingPrice.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+  }
   if (row.valuationUse?.use?.code === 'HISTORIC_MARKET_CONTEXT') {
     const historicPrice = candidateHistoricPrice(row);
     return historicPrice === null ? 'Price unavailable' : `USD ${historicPrice.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;

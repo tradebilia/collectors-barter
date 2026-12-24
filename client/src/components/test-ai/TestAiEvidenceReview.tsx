@@ -5,7 +5,7 @@ import { dedupeCardsightProviderRows, sourceVisualDisplayGroups, sourceRetainedD
 import { sortMetadataRankedCandidates } from '../../../../shared/testAiRankingDisplay';
 import { currentMarketContextAdmission, isConfirmedCurrentMarketVisualMatch } from '../../../../shared/testAiMarketContext';
 import { isRetiredTestAiObservation, isRetiredTestAiSource } from '../../../../shared/testAiRetiredSources';
-import { candidateHistoricPrice, candidateHistoricSaleDate } from '../../../../shared/testAiCandidateStatus';
+import { candidateCurrentMarketContextPrice, candidateHistoricPrice, candidateHistoricSaleDate } from '../../../../shared/testAiCandidateStatus';
 import { TestAiCandidateMasterList } from '../TestAiCandidateMasterList';
 import { TestAiSafeImage } from '../TestAiSafeImage';
 import { useTestAiCandidateDisplay } from '../TestAiCandidateStatus';
@@ -134,6 +134,7 @@ function isCurrentMarketContextCandidate(row: any): boolean {
 }
 
 function candidatePrice(row: any): number | null {
+  if (row?.valuationUse?.use?.code === 'CURRENT_MARKET_CONTEXT') return candidateCurrentMarketContextPrice(row);
   for (const value of [row?.price, row?.soldPrice, row?.salePrice, row?.finalPrice, row?.transactionPrice, row?.currentPrice, row?.current_price, row?.amount]) {
     const raw = value && typeof value === 'object' ? value.value ?? value.amount ?? value.price : value;
     const parsed = typeof raw === 'string' ? Number(raw.replace(/[$,]/g, '')) : Number(raw);
@@ -143,6 +144,7 @@ function candidatePrice(row: any): number | null {
 }
 
 function candidateCurrency(row: any): string | null {
+  if (row?.valuationUse?.use?.code === 'CURRENT_MARKET_CONTEXT') return row.valuationUse.use.currentMarketContextCurrency ?? null;
   const candidates = [row?.currency, row?.soldCurrency, row?.saleCurrency, row?.price?.currency, row?.currentPrice?.currency];
   const currency = candidates.find((value) => typeof value === 'string' && value.trim());
   return currency ? currency.trim().toUpperCase() : null;

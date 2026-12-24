@@ -5,7 +5,7 @@ import { evaluateAdapterEconomicPolicy, hasMeaningfulTransactionIdentity, signed
 import { evaluateSoldCompPriceSafety } from '../shared/testAiSoldCompSafety';
 import { nullableTestAiPrice } from '../shared/testAiEvidenceNormalization';
 import { isRetiredTestAiObservation } from '../shared/testAiRetiredSources';
-import { getVerifiedIdentityApproval, hasVerifiedMercariUndatedSale, transferVerifiedIdentityApproval, verifyCanonicalObservation,
+import { getVerifiedIdentityApproval, getVerifiedCurrentMarketContextApproval, hasVerifiedMercariUndatedSale, transferVerifiedIdentityApproval, transferVerifiedCurrentMarketContextApproval, verifyCanonicalObservation,
   MERCARI_REPORTED_SOLD_PRICE_BASIS } from './testAiCanonicalObservation';
 import { randomUUID } from 'node:crypto';
 import { hasStrongVisualContradiction, highScoreVisualAdmission, isNonMaterialComicProtectiveSleeveDifference, isNonMaterialComicSignaturePresentationDifference, isNonMaterialComicUnlabeledClearHolderDifference } from '../shared/testAiHighScoreAdmission';
@@ -189,6 +189,9 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
   const identityApproval = verification.verified && options?.target
     ? getVerifiedIdentityApproval(trustedInput, options.target, targetImageReference)
     : null;
+  const contextApproval = verification.verified && options?.target
+    ? getVerifiedCurrentMarketContextApproval(trustedInput, options.target, targetImageReference)
+    : null;
   const hakesVisualApproval = verification.verified && sourceId === 'hakes'
     && trustedInput.evidenceDisposition === 'valuation_eligible'
     && trustedInput.visualReviewStatus === 'match'
@@ -358,6 +361,19 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
   if (transactionLotConflict) blockerCodes.push('TRANSACTION_LOT_CONFLICT');
   if (transactionLotConflict && identityApproval) blockerCodes.push('APPROVED_LOT_CONFLICT');
   if (requiresFinalVisual && (visualReviewStatus !== 'match' || !finalVisualApproval) && !highScoreVisualUncertaintyAdmission) blockerCodes.push('REQUIRED_APPROVAL_MISSING');
+  // These remain valid reasons NOT to use an ask as a completed sale. Only a
+  // separately minted target/source/image-bound context approval can establish
+  // the independent asking destination; no browser eligibility flag is read.
+  const saleOnlyContextCodes = new Set<NormalizationBlockerCode>([
+    'SOURCE_DISPOSITION_RESTRICTIVE', 'NOT_COMPLETED', 'UNKNOWN_PRICE_BASIS',
+    'AUCTION_AMOUNT_UNRESOLVED', 'REQUIRED_APPROVAL_MISSING', 'INVALID_DATE', 'HISTORICAL_DATE',
+  ]);
+  const currentMarketContextEligible = Boolean(contextApproval && sourceId === 'cardsight_ai'
+    && saleStatus === 'active' && restrictiveInputDisposition === 'context_only'
+    && currency === 'USD' && price !== null && price > 0 && transactionIdentityPresent
+    && !highValuePriceConflict && !transactionLotConflict && !visualMismatch && !visualInconclusive
+    && isConfirmedCurrentMarketVisualMatch(trustedInput)
+    && blockerCodes.every(code => saleOnlyContextCodes.has(code)));
   const warningCodes: string[] = [];
   if (!safeText(trustedInput.title, 600)) warningCodes.push('MISSING_TITLE');
   if (economics.warning) warningCodes.push(economics.warning);
@@ -378,7 +394,7 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
       verifiedSourceId: verification.verified ? sourceId || null : null,
       verifiedSourceDisposition: verification.verified ? safeText(trustedInput.evidenceDisposition, 80) : null,
       verification: verification.verified ? 'verified' as const : 'unverified' as const,
-      normalizationEligible: valuationEligible, historicMarketContextEligible, blockerCodes,
+      normalizationEligible: valuationEligible, historicMarketContextEligible, currentMarketContextEligible, blockerCodes,
       sourceBlockers: blockerCodes.map((code) => structuredSourceAdmissionBlocker(code,
         code === 'PROVENANCE_UNVERIFIED'
           ? verification.reasons[0]
@@ -432,7 +448,7 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
     ...(finalVisualDecision !== undefined ? { visualReviewFinalDecision: finalVisualDecision } : {}),
     // Verified source text is already signed and bounded. Re-trimming a
     // truncated trailing space changes its facts and loses approval transfer.
-    visualReviewRationale: identityApproval
+    visualReviewRationale: identityApproval || contextApproval
       ? trustedInput.visualReviewRationale ?? null
       : safeText(trustedInput.visualReviewRationale, 300),
     buyerPremium,
@@ -448,10 +464,10 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
       ? { pcgsIdentityScope: trustedInput.pcgsIdentityScope } : {}),
     evidenceDisposition,
     evidenceReasons: uniqueReasons(reasons),
-    ...(identityApproval ? { identityApproval } : {}),
-    ...(identityApproval ? { visualEvidence: identityApproval.decidingEvidence }
+    ...(identityApproval || contextApproval ? { identityApproval: identityApproval ?? contextApproval } : {}),
+    ...(identityApproval || contextApproval ? { visualEvidence: (identityApproval ?? contextApproval)!.decidingEvidence }
       : input.visualEvidence ? { visualEvidence: input.visualEvidence } : {}),
-    ...(identityApproval?.candidateIdentityFields !== undefined ? { normalizedStructuredMetadata: trustedInput.normalizedStructuredMetadata } : {}),
+    ...((identityApproval ?? contextApproval)?.candidateIdentityFields !== undefined ? { normalizedStructuredMetadata: trustedInput.normalizedStructuredMetadata } : {}),
     // These remain display diagnostics from the transported source row. They
     // never mint authority, change economic facts, or supply scoring points.
     visualAudit: input.visualAudit,
@@ -471,6 +487,9 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
     displayCorrelation: analysisIntake.auditRef.displayCorrelation,
     analysisIntake,
   };
+  if (currentMarketContextEligible && !transferVerifiedCurrentMarketContextApproval(trustedInput, sale)) {
+    analysisIntake.sourceAdmission.currentMarketContextEligible = false;
+  }
   retainServerNormalizationReport(sale, analysisIntake);
   if ((valuationEligible || historicMarketContextEligible) && identityApproval) transferVerifiedIdentityApproval(trustedInput, sale);
   return { sale, valuationEligible, reasons: sale.evidenceReasons ?? [] };

@@ -47,6 +47,35 @@ export function cardsightLiveContextHasBlockingCode(row: CandidateDisplayRow, co
   return codes.some((code) => !CARDSIGHT_LIVE_CONTEXT_ALLOWED_BLOCKERS.has(code));
 }
 
+/** Completed-sale diagnostics are retained, not reused as live-context denials.
+ * This reads a reconciled server result for display; it never issues authority. */
+const CARDSIGHT_CONTEXT_SALE_ONLY_CODES = new Set([
+  ...CARDSIGHT_LIVE_CONTEXT_ALLOWED_BLOCKERS, 'AUCTION_AMOUNT_UNRESOLVED',
+  'REQUIRED_APPROVAL_MISSING', 'INVALID_DATE', 'HISTORICAL_DATE',
+]);
+export function hasFinalCardsightCurrentMarketContext(row: CandidateDisplayRow): boolean {
+  const final = row.valuationUse;
+  const source = final?.sourceAdmission;
+  const identity = final?.identityAdmission;
+  return row.sourceId === 'cardsight_ai'
+    && final?.use?.code === 'CURRENT_MARKET_CONTEXT' && final.use.currentMarketContext === true
+    && final.use.currentMarketContextCurrency === 'USD'
+    && typeof final.use.currentMarketContextPrice === 'number'
+    && Number.isFinite(final.use.currentMarketContextPrice) && final.use.currentMarketContextPrice > 0
+    && source?.verification === 'verified' && source.verifiedSourceId === 'cardsight_ai'
+    && source.currentMarketContextEligible === true && !source.approvalFailure
+    && identity?.accepted === true && identity.serverCurrentMarketContextApprovalVerified === true
+    && identity.basis === 'server_current_market_visual'
+    && !identity.blockerCodes?.length && !identity.categoryIdentity?.conflicts?.length
+    && (source.blockerCodes ?? []).every((code: string) => CARDSIGHT_CONTEXT_SALE_ONLY_CODES.has(code))
+    && !(final.use.reasonCodes ?? []).some((code: string) => !CARDSIGHT_CONTEXT_SALE_ONLY_CODES.has(code)
+      && code !== 'VERIFIED_MATCHED_ACTIVE_ASK_CONTEXT_ONLY')
+    && isConfirmedCurrentMarketVisualMatch(row)
+    && !isHardCandidateDisplayException(row)
+    && row.evidenceDisposition !== 'rejected_objective_conflict'
+    && !currentMarketContextGradingHold(row);
+}
+
 type GradingContextHold = { kind: 'conflict' | 'review'; reason: string };
 const fieldKey = (value: unknown) => String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const bareValue = (value: unknown) => String(value ?? '').replace(/\s*\((?:detected|inferred)\s+(?:in|from)\s+title\)\s*$/i, '').trim();
@@ -323,6 +352,11 @@ export function currentMarketContextAdmission(row: CandidateDisplayRow): Current
   const finalDecision = candidateVisualFinalDecision(row);
   const sourceAdmissionCodes = row.valuationUse?.sourceAdmission?.blockerCodes;
   const useReasonCodes = row.valuationUse?.use?.reasonCodes;
+  // A separate target/image-bound asking approval survives the sale-only audit.
+  // A negative or incomplete final context result must not fall back to source UI.
+  if (row.sourceId === 'cardsight_ai' && row.valuationUse?.use?.code === 'CURRENT_MARKET_CONTEXT') {
+    return hasFinalCardsightCurrentMarketContext(row) ? { eligible: true, basis: 'visual_match' } : held;
+  }
   // New decisions only classify visual identity. They never clear final source,
   // signed approval, economic or deterministic identity holds.
   if (finalDecision !== undefined && (finalDecision !== 'match' || !hasCompletedUsableVisualResponse(row)

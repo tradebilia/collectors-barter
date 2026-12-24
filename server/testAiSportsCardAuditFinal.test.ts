@@ -287,7 +287,7 @@ describe('sports audit actual cache declarations and typed final policy', () => 
       const block = clientText.slice(clientText.indexOf(start), clientText.indexOf(end));
       expect(block.match(/visualReviewVersion: VISUAL_DECISION_CONTRACT_VERSION/g)).toHaveLength(4);
     }
-    expect(clientText).toContain("displayProtocolVersion: 'cardsight-provider-dedupe-v2'");
+    expect(clientText).toContain("displayProtocolVersion: 'cardsight-current-market-context-v5'");
   });
   it('keeps contextual number and physical-grade readers in actual outer filters', () => {
     const titles = ['#12 1989 Topps Ken Griffey Jr. Card Number #482 PSA NM 7', '1989 Topps Ken Griffey Jr Card 1989', '1989 Topps Ken Griffey Jr #482 PSA/DNA GEM MT 10'];

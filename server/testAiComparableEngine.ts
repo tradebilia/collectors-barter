@@ -14,7 +14,7 @@ import { hasVerifiedHistoricSaleEconomics } from './testAiHistoricMarketContext'
 import { videoGameGradersEquivalent } from '../shared/videoGameGraderEquivalence';
 import { autographAuthenticationCompaniesEquivalent, videoGamePlatformComparable, videoGamePlatformFromTitle } from '../shared/testAiMetadataConflict';
 import { normalizeAutographAuthenticator, findAutographAuthenticatorInText } from '../shared/testAiAutographAuthentication';
-import { getVerifiedIdentityApproval, hasVerifiedMercariUndatedSale, transferVerifiedIdentityApproval, verifyCanonicalObservation } from './testAiCanonicalObservation';
+import { getVerifiedIdentityApproval, getVerifiedCurrentMarketContextApproval, hasVerifiedMercariUndatedSale, transferVerifiedIdentityApproval, verifyCanonicalObservation } from './testAiCanonicalObservation';
 import { resolveTestAiGradingCompany } from '../shared/testAiCriteria';
 import { signedTransactionLotConflict, transactionIdentity, type TransactionIdentity } from './testAiEconomicIntegrity';
 import { autographMarketExclusionReason, autographMarketRelevanceScore, autographValuationEligibility,
@@ -2865,7 +2865,7 @@ export function buildMarketProfile(
       verifiedSourceId: null, verifiedSourceDisposition: null, verification: 'unmeasured' as const, normalizationEligible: null,
       blockerCodes: [], warningCodes: ['NORMALIZATION_NOT_MEASURED'],
     };
-    const identityAdmission = match.identityAdmission!;
+    let identityAdmission = match.identityAdmission!;
     const preselected = Boolean(rawMatch && selectedMatches.has(rawMatch));
     const omittedByCap = Boolean(rawMatch?.accepted && !preselected);
     const postPolicySaleDiagnostics = Boolean(rawMatch && postPolicySet.has(rawMatch));
@@ -2883,6 +2883,28 @@ export function buildMarketProfile(
     const hardExcluded = sourceAdmission.verification === 'verified' && (
       identityAdmission.blockerCodes.some((code) => hardIdentityCodes.has(code))
       || sourceAdmission.verifiedSourceDisposition === 'rejected_objective_conflict');
+    const contextApproval = sourceAdmission.verification === 'verified'
+      && sourceAdmission.verifiedSourceId === 'cardsight_ai'
+      && sourceAdmission.currentMarketContextEligible === true
+      ? getVerifiedCurrentMarketContextApproval(original, target, target.approvalTargetImageReference ?? target.imageUrl)
+      : null;
+    const contextPrice = nullableTestAiPrice(original.price);
+    const currentMarketContext = Boolean(contextApproval && !duplicate && !outlierExcluded && !omittedByCap
+      && !hardExcluded && !unsupportedCurrency && original.saleStatus === 'active'
+      && original.evidenceDisposition === 'context_only' && original.currency === 'USD'
+      && contextPrice !== null && contextPrice > 0 && isConfirmedCurrentMarketVisualMatch(original));
+    if (currentMarketContext) {
+      // This reporting-only identity comes from a distinct private approval.
+      // It neither changes match.accepted nor feeds any completed-sale set.
+      const contextCategory = { category: String(target.category ?? 'unknown'), status: 'direct_confirmed' as const,
+        confirmedFields: ['server_target_source_image_bound_visual_match'], unconfirmedFields: [], conflicts: [] };
+      identityAdmission = { ...identityAdmission, accepted: true, classification: 'exact',
+        identityRelationship: 'exact_identity', valuationRelationship: 'reference_only',
+        categoryIdentity: contextCategory, titleCategoryIdentity: contextCategory,
+        serverFinalApprovalVerified: false, serverCurrentMarketContextApprovalVerified: true,
+        basis: 'server_current_market_visual', visualReviewStatus: 'match', blockerCodes: [],
+        reasonDetails: ['Verified target/source/image-bound active asking context only; not completed-sale authority.'] };
+    }
     const reviewRequired = sourceAdmission.blockerCodes.some((code) => ['PROVENANCE_UNVERIFIED', 'REQUIRED_APPROVAL_MISSING', 'VISUAL_MISMATCH'].includes(code))
       || identityAdmission.blockerCodes.some((code) => ['REQUIRED_APPROVAL_MISSING', 'CATEGORY_REVIEW_REQUIRED', 'UNIVERSAL_REVIEW_REQUIRED',
         'VISUAL_MISMATCH', 'VARIANT_REVIEW_REQUIRED', 'TARGET_IDENTITY_INCOMPLETE'].includes(code));
@@ -2901,6 +2923,7 @@ export function buildMarketProfile(
       : postPolicySaleDiagnostics ? 'HISTORICAL_DIAGNOSTIC_ONLY'
       : hardExcluded ? 'FINAL_HARD_EXCLUDED'
       : unsupportedCurrency ? 'UNSUPPORTED_CURRENCY'
+      : currentMarketContext ? 'CURRENT_MARKET_CONTEXT'
       : reviewRequired ? 'REVIEW_REQUIRED'
       : ['grade_adjacent_comparable', 'condition_adjacent', 'variant_comparable'].includes(identityAdmission.valuationRelationship) ? 'SECONDARY_ONLY'
       : sourceAdmission.normalizationEligible ? 'SOURCE_ELIGIBLE_NOT_SELECTED' : 'CONTEXT_ONLY';
@@ -2913,6 +2936,7 @@ export function buildMarketProfile(
       : valuationBasis === 'guide_fallback' ? 'GUIDE_FALLBACK_PRIMARY' : 'INSUFFICIENT_CURRENT_SUPPORT');
     if (postPolicySaleDiagnostics && !valuationPoolDiagnostics) reasonCodes.push('HISTORICAL_EXTENSION_NOT_CURRENT_PRIMARY');
     if (historicMarketContext) reasonCodes.push('VERIFIED_MATCHED_HISTORIC_SALE_CONTEXT_ONLY');
+    if (currentMarketContext) reasonCodes.push('VERIFIED_MATCHED_ACTIVE_ASK_CONTEXT_ONLY');
     if (ledgerOnly) reasonCodes.push('LEDGER_ONLY_COVERAGE_FALLBACK');
     const valuationUse: FinalValuationUse = {
       version: FINAL_VALUATION_USE_VERSION,
@@ -2924,6 +2948,8 @@ export function buildMarketProfile(
       sourceAdmission, identityAdmission,
       selection: preselected ? 'selected_pre_outlier' : omittedByCap ? 'omitted_by_cap' : 'not_selected',
       use: { code, reasonCodes: [...new Set(reasonCodes)], postPolicySaleDiagnostics, currentSaleMedianDiagnostics, primaryMarketSales,
+        currentMarketContext, currentMarketContextPrice: currentMarketContext ? contextPrice : null,
+        currentMarketContextCurrency: currentMarketContext ? 'USD' : null,
         historicMarketContext, historicSaleDate: historicMarketContext ? sale.date ?? null : null,
         historicPrice: historicMarketContext ? nullableTestAiPrice(sale.price) : null,
         historicCurrency: historicMarketContext ? 'USD' : null,
@@ -2958,6 +2984,7 @@ export function buildMarketProfile(
     ] : []),
     { id: 'historical_diagnostics', label: 'Included post-policy historical-extension sale diagnostics, not current primary', currency: 'USD', role: 'historical_sale_diagnostic', includes: (row) => row.use.postPolicySaleDiagnostics && !row.use.currentSaleMedianDiagnostics && !row.use.reasonCodes.includes('MERCARI_UNDATED_QUALIFIED_EXCEPTION') },
     { id: 'historic_market_context', label: 'Verified matching completed sales older than one year; historical context, not current primary', currency: 'USD', role: 'historic_market_context', includes: (row) => row.use.code === 'HISTORIC_MARKET_CONTEXT' },
+    { id: 'current_market_context', label: 'Verified matched active asking listings; context only, not completed sales', currency: 'USD', role: 'current_market_context', includes: (row) => row.use.code === 'CURRENT_MARKET_CONTEXT' },
     { id: 'historical_prompt', label: 'Actual qualitative historical formatter inclusion, not model attention', role: 'qualitative_historical_prompt', includes: (row) => row.use.historicalPromptIncluded === true, unmeasured: !historicalPromptKnown },
   ];
   const populationsFor = (rows: FinalValuationUse[]) => populationDefinitions.map((definition) => finalUsePopulation(definition.id,

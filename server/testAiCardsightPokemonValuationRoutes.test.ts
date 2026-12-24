@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 
 // Exercise real Cardsight HTTP adapter, protected route, reviewer, signer,
 // JSON transport, Cardsight intake, normalizer, final audit and candidate UI.
@@ -15,16 +15,22 @@ vi.mock('./db', () => ({ getDb: offline.db, requireDb: offline.db }));
 
 import { testAIRouter } from './testAIRouter';
 import { normalizeAnalysisMarketSales } from './testAiMarketEvidence';
-import { verifyCanonicalObservation, getVerifiedIdentityApproval } from './testAiCanonicalObservation';
+import { verifyCanonicalObservation, getVerifiedIdentityApproval, getVerifiedCurrentMarketContextApproval } from './testAiCanonicalObservation';
 import { buildItemAuditSubmission } from '../client/src/components/test-ai/TestAiItemAudit';
 import { TestAiCandidateDisplayProvider } from '../client/src/components/TestAiCandidateStatus';
 import { TestAiCandidateMasterList } from '../client/src/components/TestAiCandidateMasterList';
 import { candidateVisualFinalDecision } from '../shared/testAiVisualDecision';
 import { currentMarketContextAdmission } from '../shared/testAiMarketContext';
 import { buildApprovalTargetInput } from '../shared/testAiSoldCompsTransport';
+import { reconcileCandidateFinalUse, stampCandidateDisplayIntake } from '../shared/testAiCandidateLedger';
+import { normalizeTestAiEvidence } from '../shared/testAiEvidenceNormalization';
+import { TestAiEvidenceReview, summarizeCurrentMarketPrices, summarizeHistoricMarketContext,
+  summarizeUsedValuationPrices } from '../client/src/components/test-ai/TestAiEvidenceReview';
 
 type Row = Record<string, any>;
-const NOW = new Date('2026-12-23T03:00:00Z');
+// After the captured USD 3,320 record's original observation timestamp. Move
+// the fixture clock, never its source date or the real future-date safeguard.
+const NOW = new Date('2026-12-24T03:00:00Z');
 const KEY = 'cardsight-pokemon-offline-signing-key';
 const CARD_ID = '9e5763df-b747-4f93-9d2b-111111111110';
 const GRADE_ID = '2b69914e-cc6b-48b7-b784-777777777777';
@@ -75,6 +81,22 @@ function magikarpFixture() {
   marketplace = { graded: [group([], 'PSA', '10')], raw: { records: [] } };
 }
 
+// Captured scalar facts, not live-photo classification evidence. Keep the exact
+// screenshot titles, amounts, dates, marketplaces and listing URLs; only photos
+// and internal IDs are controlled offline fixtures. Never repair the target.
+const SCREENSHOT_ASKS = [
+  { title: '2019 Pokemon Sun & Moon Team Up Full Art Magikarp & Wailord GX #161 PSA 10 GEM MINT',
+    price: 3320, date: '2026-12-23T19:42:56.605073Z', source: 'fanatics', url: 'https://showme.cards/VYkRZ32i' },
+  { title: '2019 POKEMON SUN & MOON TEAM UP #161 FULL ART/MAGIKARP & WAILORD GX PSA 10',
+    price: 5750, date: '2026-12-13T11:20:11.221016Z', source: 'ebay', url: 'https://showme.cards/uy4MkJsC' },
+] as const;
+function screenshotAskFixture(indices: number[] = [0, 1]) {
+  magikarpFixture();
+  const base = wire(member());
+  pricing.graded = [group(indices.map(index => ({ ...wire(base), ...SCREENSHOT_ASKS[index],
+    id: `offline-screenshot-ask-${index}`, saleId: null, currency: 'USD', listing_type: 'fixed', image_url: IMAGE })), 'PSA', '10')];
+}
+
 beforeEach(() => {
   vi.clearAllMocks(); offline.denied.length = 0; requests = []; decision = 'match'; rawTarget = false;
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW);
@@ -112,17 +134,18 @@ beforeEach(() => {
     const parts = request.messages.flatMap((message: Row) => Array.isArray(message.content) ? message.content : []);
     const images = parts.filter((part: Row) => part.type === 'image_url');
     const text = parts.filter((part: Row) => part.type === 'text').map((part: Row) => part.text).join('\n');
-    const index = text.match(/CANDIDATE (\d+)/)?.[1];
-    if (index === undefined || images.length !== 2 || images[0].image_url.url !== TARGET_IMAGE || images[1].image_url.url !== IMAGE) {
+    const indexes = [...new Set([...text.matchAll(/CANDIDATE (\d+)/g)].map(match => Number(match[1])))];
+    if (!indexes.length || images.length !== indexes.length + 1 || images[0].image_url.url !== TARGET_IMAGE
+      || images.slice(1).some((image: Row) => image.image_url.url !== IMAGE)) {
       offline.denied.push('Unexpected model image binding'); throw new Error('Unconfigured external model request');
     }
     const match = decision === 'match';
-    return { choices: [{ message: { content: JSON.stringify({ reviews: [{ candidateIndex: Number(index), finalDecision: decision,
+    return { choices: [{ message: { content: JSON.stringify({ reviews: indexes.map(candidateIndex => ({ candidateIndex, finalDecision: decision,
       verdict: match ? 'match' : decision === 'no_match' ? 'mismatch' : 'unreadable', confidence: 'high',
       rationale: 'Synthetic offline response, not live photo proof: ' + (match ? 'same card, printing and required grading' : 'identity not confirmed'),
       visualDifferences: [], visualEvidence: { identityMatches: match, artworkMatches: match, dateMatches: match, varietyMatches: match,
         slabVisible: !rawTarget, gradingLabelVisible: !rawTarget, graderVisible: !rawTarget, numericGradeVisible: !rawTarget,
-        gradeMatches: match, rawOrLooseVisible: rawTarget } }] }) } }] };
+        gradeMatches: match, rawOrLooseVisible: rawTarget } })) }) } }] };
   });
 });
 afterEach(() => {
@@ -143,10 +166,16 @@ async function route(options: { target?: Row; targetImage?: boolean; displayProt
   const normalized = normalizeAnalysisMarketSales(wire(intake.submitted), NOW, { target: auditTarget as any, signingKey: KEY });
   expect([offline.fetch.mock.calls.length, offline.model.mock.calls.length]).toEqual(boundaryCalls);
   const profile = audit.snapshot.profile;
-  const html = renderToStaticMarkup(createElement(TestAiCandidateDisplayProvider, { side: 'item_a', outcome: {
+  const outcome = {
     side: 'item_a', requestRunId: 'cardsight-pokemon-run', submitted: wire(intake.submitted), analysisRunId: audit.analysisRunId,
-    finalRows: profile.comparables }, children: createElement(TestAiCandidateMasterList, { listings: intake.sources[0].rows,
+    finalRows: profile.comparables } as const;
+  const reconciled = reconcileCandidateFinalUse(intake.sources[0].rows, outcome, { side: 'item_a', sourceId: 'cardsight_ai' });
+  const html = renderToStaticMarkup(createElement(TestAiCandidateDisplayProvider, { side: 'item_a', outcome,
+    children: createElement(TestAiCandidateMasterList, { listings: intake.sources[0].rows,
     sourceLabel: 'Cardsight.ai', targetImageUrl: hasImage ? TARGET_IMAGE : undefined }) }));
+  const evidenceHtml = renderToStaticMarkup(createElement(TestAiCandidateDisplayProvider, { side: 'item_a', outcome,
+    children: createElement(TestAiEvidenceReview, { item: { ...target, primaryPhotoUrl: hasImage ? TARGET_IMAGE : undefined } as any,
+      side: 'left', summary: normalizeTestAiEvidence(target as any, []), sources: [{ ...intake.sources[0], packet }] }) }));
   const sourceHtml = renderToStaticMarkup(createElement(TestAiCandidateDisplayProvider, { side: 'item_a',
     children: createElement(TestAiCandidateMasterList, { listings: intake.sources[0].rows,
       sourceLabel: 'Cardsight.ai', targetImageUrl: hasImage ? TARGET_IMAGE : undefined }) }));
@@ -155,13 +184,97 @@ async function route(options: { target?: Row; targetImage?: boolean; displayProt
   if (packet.raw.pricing !== null) expect(packet.raw.pricing).toEqual(originals.pricing);
   if (packet.raw.marketplace !== null) expect(packet.raw.marketplace).toEqual(originals.marketplace);
   if (packet.raw.detail !== null) expect(packet.raw.detail).toEqual(originals.detail);
-  return { packet, intake, profile, normalized, html, sourceHtml, auditTarget };
+  return { packet, intake, profile, normalized, html, evidenceHtml, reconciled, sourceHtml, auditTarget };
 }
 type Result = Awaited<ReturnType<typeof route>>;
+async function auditAgain(result: Result, submitted: Row[], auditTarget: Result['auditTarget'] = result.auditTarget): Promise<Result> {
+  const boundaries = [offline.fetch.mock.calls.length, offline.model.mock.calls.length];
+  const sales = wire(submitted);
+  const audit = await caller().auditItemValuation(wire({ item: auditTarget, sales }) as any);
+  const profile = audit.snapshot.profile;
+  const normalized = normalizeAnalysisMarketSales(wire(sales), NOW, { target: auditTarget as any, signingKey: KEY });
+  expect([offline.fetch.mock.calls.length, offline.model.mock.calls.length]).toEqual(boundaries);
+  const sources = [{ ...result.intake.sources[0], rows: sales }];
+  const outcome = { side: 'item_a', requestRunId: 'cardsight-pokemon-run', submitted: sales,
+    analysisRunId: audit.analysisRunId, finalRows: profile.comparables } as const;
+  const reconciled = reconcileCandidateFinalUse(sales, outcome, { side: 'item_a', sourceId: 'cardsight_ai' });
+  const html = renderToStaticMarkup(createElement(TestAiCandidateDisplayProvider, { side: 'item_a', outcome,
+    children: createElement(TestAiCandidateMasterList, { listings: sales, sourceLabel: 'Cardsight.ai', targetImageUrl: TARGET_IMAGE }) }));
+  const evidenceHtml = renderToStaticMarkup(createElement(TestAiCandidateDisplayProvider, { side: 'item_a', outcome,
+    children: createElement(TestAiEvidenceReview, { item: { ...auditTarget, primaryPhotoUrl: TARGET_IMAGE } as any,
+      side: 'left', summary: normalizeTestAiEvidence(auditTarget as any, []), sources: [{ ...sources[0], packet: { sales } }] }) }));
+  return { ...result, intake: { ...result.intake, submitted: sales, sources }, auditTarget, profile, normalized, reconciled, html, evidenceHtml };
+}
+function renderedStat(html: string, label: string) {
+  return html.match(new RegExp(`<p[^>]*>([^<]+)</p><p[^>]*>${label}</p>`))?.[1];
+}
 function destination(result: Result, code: string, label: string) {
   expect(result.profile.comparables).toHaveLength(1);
   expect(result.profile.comparables[0].valuationUse?.use.code).toBe(code);
   expect(result.html).toContain(label);
+}
+function noSaleAuthority(profile: Row) {
+  expect(profile).toMatchObject({ primaryValue: null, authoritativeSaleCount: 0, recentSaleCount: 0,
+    comparableCount: 0, currentWindowSaleCount: 0, valuationEligibleSaleCount: 0 });
+  expect(profile.saleMedianValue).toBeNull();
+  for (const row of profile.comparables) {
+    expect(row.valuationUse?.use).toMatchObject({ primaryMarketSales: false,
+      postPolicySaleDiagnostics: false, currentSaleMedianDiagnostics: false });
+    expect(row.valuationUse?.use.code).not.toBe('HISTORIC_MARKET_CONTEXT');
+  }
+}
+function confirmedContext(result: Result, prices: number[]) {
+  noSaleAuthority(result.profile);
+  expect(result.profile.comparables.map(row => row.valuationUse?.use.code)).toEqual(prices.map(() => 'CURRENT_MARKET_CONTEXT'));
+  for (const [index, row] of result.normalized.entries()) {
+    expect(row.price).toBe(prices[index]);
+    expect(row.analysisIntake?.sourceAdmission).toMatchObject({ verification: 'verified', currentMarketContextEligible: true });
+    expect(getVerifiedIdentityApproval(row, result.auditTarget as any)).toBeNull();
+    expect(getVerifiedCurrentMarketContextApproval(row, result.auditTarget as any)).toMatchObject({ purpose: 'current_market_context' });
+    // JSON alone never carries the private verified-object brand.
+    expect(getVerifiedCurrentMarketContextApproval(wire(row), result.auditTarget as any)).toBeNull();
+    expect(result.intake.submitted[index].identityApproval).toMatchObject({ status: 'approved', purpose: 'current_market_context' });
+    expect(verifyCanonicalObservation(result.intake.submitted[index], { now: NOW, signingKey: KEY }).verified).toBe(true);
+  }
+  expect(result.reconciled).toHaveLength(prices.length);
+  for (const [index, row] of result.reconciled.entries()) {
+    expect(row.candidatePricingLink).toBe('resolved');
+    expect(row.valuationUse?.sourceAdmission.currentMarketContextEligible).toBe(true);
+    expect(row.valuationUse?.identityAdmission).toMatchObject({ serverCurrentMarketContextApprovalVerified: true,
+      serverFinalApprovalVerified: false, basis: 'server_current_market_visual' });
+    expect(row.valuationUse?.use).toMatchObject({ code: 'CURRENT_MARKET_CONTEXT', currentMarketContext: true,
+      currentMarketContextPrice: prices[index], currentMarketContextCurrency: 'USD' });
+    expect(currentMarketContextAdmission(row)).toMatchObject({ eligible: true, basis: 'visual_match' });
+    expect(candidateVisualFinalDecision(row)).toBe('match');
+    expect(row).toMatchObject({ completed: false, saleStatus: 'active', evidenceDisposition: 'context_only' });
+  }
+  expect(summarizeCurrentMarketPrices(result.reconciled)).toEqual({ count: prices.length,
+    low: Math.min(...prices), high: Math.max(...prices), average: prices.reduce((sum, price) => sum + price, 0) / prices.length });
+  expect(summarizeUsedValuationPrices(result.reconciled).count).toBe(0);
+  expect(summarizeHistoricMarketContext(result.reconciled).count).toBe(0);
+  expect(result.html).toContain('MATCH CONFIRMED — CURRENT MARKET CONTEXT');
+  expect(result.html).not.toContain('USED IN VALUATION');
+  expect(result.html).not.toContain('held for verification / review');
+  expect(result.evidenceHtml).toContain(`Based on ${prices.length} active listing`);
+  expect(result.evidenceHtml).not.toMatch(/<script\b|provenanceToken|identityApproval|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/i);
+}
+function contextHeld(result: Result) {
+  noSaleAuthority(result.profile);
+  for (const row of result.normalized) {
+    expect(row.analysisIntake?.sourceAdmission?.currentMarketContextEligible).not.toBe(true);
+    expect(getVerifiedIdentityApproval(row, result.auditTarget as any)).toBeNull();
+    expect(getVerifiedCurrentMarketContextApproval(row, result.auditTarget as any)).toBeNull();
+  }
+  for (const row of result.reconciled) {
+    expect(row.valuationUse?.use.code).not.toBe('CURRENT_MARKET_CONTEXT');
+    expect(row.valuationUse?.use.currentMarketContext).not.toBe(true);
+    expect(currentMarketContextAdmission(row).eligible).toBe(false);
+  }
+  expect(summarizeCurrentMarketPrices(result.reconciled).count).toBe(0);
+  expect(summarizeUsedValuationPrices(result.reconciled).count).toBe(0);
+  expect(summarizeHistoricMarketContext(result.reconciled).count).toBe(0);
+  expect(result.html).not.toContain('MATCH CONFIRMED — CURRENT MARKET CONTEXT');
+  expect(result.html).not.toContain('USED IN VALUATION');
 }
 function held(result: Result, code = 'FINAL_HARD_EXCLUDED') {
   expect(result.profile.primaryValue).toBeNull(); expect(result.profile.authoritativeSaleCount).toBe(0);
@@ -212,9 +325,7 @@ describe('Cardsight Pokémon actual adapter → protected route → signed JSON 
     expect(result.intake.sources[0].rows).toHaveLength(1);
     expect(result.intake.sources[0].rows[0]).toMatchObject({ price: 3499.99, completed: false, saleStatus: 'active' });
     expect(result.normalized[0]).toMatchObject({ saleStatus: 'active', sourceEndpoint: 'pricing', listingType: 'fixed' });
-    expect(currentMarketContextAdmission(result.intake.sources[0].rows[0]).eligible).toBe(true);
-    expect(candidateVisualFinalDecision(result.intake.sources[0].rows[0])).toBe('match');
-    expect(result.sourceHtml).toContain('CURRENT MARKET CONTEXT'); held(result, 'REVIEW_REQUIRED');
+    confirmedContext(result, [3499.99]);
   });
   it('keeps the exact-target marketplace auction live even with an amount and past record date', async () => {
     magikarpFixture(); const active = wire(member()); active.end_date = '2026-12-30';
@@ -224,9 +335,144 @@ describe('Cardsight Pokémon actual adapter → protected route → signed JSON 
     expect(result.intake.sources[0].rows).toHaveLength(1);
     expect(result.intake.sources[0].rows[0]).toMatchObject({ price: 3499.99, completed: false, saleStatus: 'active' });
     expect(result.normalized[0]).toMatchObject({ saleStatus: 'active', sourceEndpoint: 'marketplace' });
-    expect(currentMarketContextAdmission(result.intake.sources[0].rows[0]).eligible).toBe(true);
-    expect(candidateVisualFinalDecision(result.intake.sources[0].rows[0])).toBe('match');
-    expect(result.sourceHtml).toContain('CURRENT MARKET CONTEXT'); held(result, 'REVIEW_REQUIRED');
+    confirmedContext(result, [3499.99]);
+  });
+  it.each(SCREENSHOT_ASKS.map((record, index) => [record.price, index] as const))(
+    'carries screenshot USD %s fixed ask from immutable Magikarp target through signed JSON and final context', async (price, index) => {
+      screenshotAskFixture([index]); const captured = wire(member());
+      const result = await route({ target: MAGIKARP_TARGET });
+      expect(result.packet.status).toBe('success'); expect(offline.model).toHaveBeenCalledTimes(1);
+      expect(result.packet.sales[0]).toMatchObject({ ...SCREENSHOT_ASKS[index], price, listing_type: 'fixed',
+        completed: false, saleStatus: 'active', certificationCompany: 'PSA', grade: '10' });
+      expect(member()).toEqual(captured);
+      expect(result.packet.raw.pricing.graded[0].grades[0].records[0]).toEqual(captured);
+      confirmedContext(result, [price]);
+      expect(result.html).toContain(SCREENSHOT_ASKS[index].title.replaceAll('&', '&amp;'));
+      expect(result.html).toContain(price.toLocaleString('en-US'));
+    });
+  it.each(['no_match', 'inconclusive'] as const)('holds a live fixed ask after actual deciding %s', async value => {
+    magikarpFixture(); member().listing_type = 'fixed'; decision = value;
+    const result = await route({ target: MAGIKARP_TARGET });
+    expect(offline.model.mock.calls.length).toBeGreaterThan(0);
+    expect(candidateVisualFinalDecision(result.intake.submitted[0])).toBe(value);
+    contextHeld(result);
+  });
+  it.each(['target', 'candidate'] as const)('holds a live fixed ask without the required %s image', async missing => {
+    magikarpFixture(); member().listing_type = 'fixed';
+    if (missing === 'candidate') { delete member().image_url; detail.imageUrl = IMAGE; }
+    const result = await route({ target: MAGIKARP_TARGET, targetImage: missing !== 'target' });
+    expect(result.intake.submitted).toHaveLength(1); expect(offline.model).not.toHaveBeenCalled();
+    contextHeld(result);
+  });
+  it('holds a live ask after failed actual visual execution rather than using its metadata score', async () => {
+    magikarpFixture(); member().listing_type = 'fixed'; offline.model.mockRejectedValue(new Error('Controlled visual failure'));
+    const result = await route({ target: MAGIKARP_TARGET });
+    expect(offline.model.mock.calls.length).toBeGreaterThan(0); contextHeld(result);
+  });
+  it.each([
+    ['grade', { title: MAGIKARP_SALE_TITLE.replace('PSA 10', 'PSA 9'), metadata: { grade: '9' } }],
+    ['company', { title: MAGIKARP_SALE_TITLE.replace('PSA 10', 'BGS 10'), metadata: { certificationCompany: 'BGS' } }],
+    ['quantity', { title: MAGIKARP_SALE_TITLE + ' Lot of 2 Cards', lotQuantity: 2 }],
+    ['number', { title: MAGIKARP_SALE_TITLE.replace('#161', '#160'), cardNumber: '160' }],
+  ] as const)('retains a genuine live ask %s conflict without context or sale authority', async (_dimension, patch) => {
+    magikarpFixture(); Object.assign(member(), { listing_type: 'fixed' }, patch);
+    const result = await route({ target: MAGIKARP_TARGET });
+    expect(result.intake.submitted).toHaveLength(1); contextHeld(result);
+  });
+  it('holds genuine Holo versus Non-Holo live printing opposition independently of a visual Match', async () => {
+    // Unlike Full Art versus Reverse Holo (artwork and foil), these are opposed
+    // declarations of the same dimension, using the unchanged Holo target.
+    Object.assign(member(), { listing_type: 'fixed', title: TITLE.replace(' Holo ', ' Non-Holo '), finish: 'Non-Holo' });
+    const result = await route(); expect(result.intake.submitted).toHaveLength(1); contextHeld(result);
+  });
+  it('holds a captured off-grade live fixed ask instead of substituting it for the PSA 10 target', async () => {
+    magikarpFixture(); const ask = { ...wire(member()), listing_type: 'fixed', title: MAGIKARP_SALE_TITLE.replace('PSA 10', 'PSA 9') };
+    pricing.graded = [group([ask], 'PSA', '9', 'offline-psa9')];
+    const result = await route({ target: MAGIKARP_TARGET });
+    expect(result.packet.sales).toEqual([]); expect(result.packet.pricingContext).toHaveLength(1);
+    expect(offline.model).not.toHaveBeenCalled(); contextHeld(result);
+  });
+  it.each([
+    ['zero USD', 0, 'USD'], ['negative USD', -1, 'USD'], ['missing USD amount', null, 'USD'],
+    ['malformed USD amount', 'not-a-price', 'USD'], ['positive non-USD', 3320, 'CAD'],
+  ] as const)('holds a live ask with %s without inventing positive USD authority', async (_case, price, currency) => {
+    magikarpFixture(); Object.assign(member(), { listing_type: 'fixed', price, currency });
+    const result = await route({ target: MAGIKARP_TARGET });
+    expect(result.intake.submitted).toHaveLength(1); contextHeld(result);
+  });
+  it.each(['grade', 'card number', 'target image'] as const)('rejects live context approval after the browser changes %s', async dimension => {
+    magikarpFixture(); member().listing_type = 'fixed'; const result = await route({ target: MAGIKARP_TARGET });
+    confirmedContext(result, [3499.99]);
+    const target = dimension === 'grade' ? { ...MAGIKARP_TARGET, grade: '9' } : dimension === 'card number'
+      ? { ...MAGIKARP_TARGET, itemDetails: JSON.stringify({ ...MAGIKARP_DETAILS, cardNumber: 160 }) } : MAGIKARP_TARGET;
+    const changedTarget = { ...buildApprovalTargetInput(target), approvalTargetImageReference:
+      dimension === 'target image' ? 'https://example.test/cardsight-pokemon/changed-target.jpg' : TARGET_IMAGE };
+    contextHeld(await auditAgain(result, result.intake.submitted, changedTarget));
+  });
+  it('restores signed original live price/status in final context and asking summaries despite client overlays', async () => {
+    screenshotAskFixture([0]); const result = await route({ target: MAGIKARP_TARGET }); confirmedContext(result, [3320]);
+    const changed = { ...wire(result.intake.submitted[0]), price: 1, completed: true, saleStatus: 'completed',
+      listingType: 'auction', listing_type: 'auction', valuationEligible: true, evidenceDisposition: 'valuation_eligible' };
+    const signed = await auditAgain(result, [changed]);
+    noSaleAuthority(signed.profile);
+    expect(signed.normalized[0]).toMatchObject({ price: 3320, saleStatus: 'active', listingType: 'fixed', evidenceDisposition: 'context_only' });
+    expect(signed.profile.comparables[0].valuationUse?.use).toMatchObject({ code: 'CURRENT_MARKET_CONTEXT', currentMarketContext: true,
+      currentMarketContextPrice: 3320, currentMarketContextCurrency: 'USD' });
+    expect(summarizeCurrentMarketPrices(signed.reconciled)).toEqual({ count: 1, low: 3320, high: 3320, average: 3320 });
+    expect(renderedStat(signed.evidenceHtml, 'Low Asking Price')).toBe('$3,320');
+    expect(signed.html).toContain('MATCH CONFIRMED — CURRENT MARKET CONTEXT');
+  });
+  it('rejects unsigned actual live Match and client eligibility/status/price flags as context or completed-sale authority', async () => {
+    screenshotAskFixture([0]); const result = await route({ target: MAGIKARP_TARGET }); confirmedContext(result, [3320]);
+    const changed = { ...wire(result.intake.submitted[0]), price: 1, completed: true, saleStatus: 'completed',
+      listingType: 'auction', listing_type: 'auction', valuationEligible: true, currentMarketContextEligible: true,
+      evidenceDisposition: 'valuation_eligible' };
+    delete changed.provenanceToken;
+    const unsigned = await auditAgain(result, [changed]);
+    expect(candidateVisualFinalDecision(unsigned.intake.submitted[0])).toBe('match'); contextHeld(unsigned);
+  });
+  it('renders both actual analyzer sides with reconciled screenshot asking counts/prices and zero sale or historic use', async () => {
+    screenshotAskFixture(); const result = await route({ target: MAGIKARP_TARGET }); confirmedContext(result, [3320, 5750]);
+    const run = 'cardsight-live-both-sides';
+    const left = stampCandidateDisplayIntake(wire(result.intake.submitted), 'item_a', run);
+    const right = stampCandidateDisplayIntake(wire(result.intake.submitted), 'item_b', run);
+    const fetchCalls = offline.fetch.mock.calls.length;
+    offline.model.mockRejectedValue(new Error('Controlled narrative unavailable; deterministic context remains authoritative'));
+    const trade = await caller().analyzeTrade(wire({ leftItem: result.auditTarget, rightItem: result.auditTarget,
+      leftHistoricalTrendSales: left, rightHistoricalTrendSales: right, useImageAnalyzer: false, useVisualFieldCompletion: false }) as any);
+    expect(offline.fetch.mock.calls.length).toBe(fetchCalls);
+    const rendered: string[] = [];
+    for (const [side, scopeSide, submitted, profile] of [
+      ['left', 'item_a', left, trade.leftMarketProfile], ['right', 'item_b', right, trade.rightMarketProfile],
+    ] as const) {
+      noSaleAuthority(profile);
+      const outcome = { side: scopeSide, requestRunId: run, submitted, finalRows: profile.comparables,
+        analysisRunId: profile.comparables[0].valuationUse?.auditRef.analysisRunId ?? null };
+      const reconciled = reconcileCandidateFinalUse(submitted, outcome, { side: scopeSide, sourceId: 'cardsight_ai' });
+      expect(reconciled).toHaveLength(2);
+      expect(reconciled.map(row => row.candidatePricingLink)).toEqual(['resolved', 'resolved']);
+      expect(reconciled.every(row => row.valuationUse?.use.code === 'CURRENT_MARKET_CONTEXT'
+        && row.valuationUse?.use.currentMarketContext === true && currentMarketContextAdmission(row).eligible)).toBe(true);
+      expect(summarizeCurrentMarketPrices(reconciled)).toEqual({ count: 2, low: 3320, high: 5750, average: (3320 + 5750) / 2 });
+      expect(summarizeUsedValuationPrices(reconciled).count).toBe(0); expect(summarizeHistoricMarketContext(reconciled).count).toBe(0);
+      const html = renderToStaticMarkup(createElement(TestAiCandidateDisplayProvider, { side: scopeSide, outcome,
+        children: createElement(TestAiEvidenceReview, { item: { ...MAGIKARP_TARGET, primaryPhotoUrl: TARGET_IMAGE }, side,
+          summary: normalizeTestAiEvidence(MAGIKARP_TARGET, []), sources: [{ id: 'cardsight_ai', label: 'Cardsight.ai', packet: { sales: submitted } }] }) }));
+      expect(html).toContain(`aria-label="${scopeSide === 'item_a' ? 'Item A' : 'Item B'} evidence review"`);
+      expect(renderedStat(html, 'Candidates')).toBe('2'); expect(renderedStat(html, 'Current market context')).toBe('2');
+      expect(renderedStat(html, 'Used in valuation')).toBe('0'); expect(renderedStat(html, 'Historic market context')).toBe('0');
+      expect(renderedStat(html, 'Low Asking Price')).toBe('$3,320'); expect(renderedStat(html, 'High Asking Price')).toBe('$5,750');
+      expect(renderedStat(html, 'Average Asking Price')).toBe('$4,535');
+      expect(html.match(/MATCH CONFIRMED — CURRENT MARKET CONTEXT/g)).toHaveLength(2);
+      expect(html).not.toMatch(/<script\b|provenanceToken|identityApproval|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/i);
+      rendered.push(html);
+    }
+    if (process.env.CARDSIGHT_LIVE_CONTEXT_EXPORT_SSR === '1') {
+      mkdirSync('/tmp/cardsight-live-context', { recursive: true });
+      writeFileSync('/tmp/cardsight-live-context/rendered-context.html', '<!doctype html><html><head><meta charset="utf-8">'
+        + '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src \'none\'; style-src \'unsafe-inline\'">'
+        + '<title>Controlled offline Cardsight final current-market context — both sides</title></head><body>' + rendered.join('\n') + '</body></html>\n');
+    }
   });
   it.each(['no_match', 'inconclusive'] as const)('retains the exact-target deciding %s without catalog artwork granting approval', async value => {
     magikarpFixture(); decision = value; const result = await route({ target: MAGIKARP_TARGET });
@@ -301,13 +547,7 @@ describe('Cardsight Pokémon actual adapter → protected route → signed JSON 
     expect(result.profile.primaryValue).toBeNull(); expect(result.profile.authoritativeSaleCount).toBe(0);
     expect(result.intake.sources[0].rows[0]).toMatchObject({ completed: false, saleStatus: 'active' });
     expect(result.normalized[0]).toMatchObject({ saleStatus: 'active', sourceEndpoint: 'pricing', listingType: 'fixed' });
-    expect(currentMarketContextAdmission(result.intake.sources[0].rows[0]).eligible).toBe(true);
-    expect(candidateVisualFinalDecision(result.intake.sources[0].rows[0])).toBe('match');
-    expect(result.sourceHtml).toContain('CURRENT MARKET CONTEXT');
-    // Live asks receive no completed-sale identity approval. The sale-only
-    // final audit records that absence as a review hold, not sale authority.
-    destination(result, 'REVIEW_REQUIRED', 'held for verification / review');
-    expect(result.html).not.toContain('USED IN VALUATION');
+    confirmedContext(result, [1500]);
   });
   it('keeps a matched marketplace auction live even when it has a price and an old date', async () => {
     pricing.graded = [group([])]; marketplace.graded = [group([sale({ listing_type: 'auction', end_date: '2026-12-30' })])];
@@ -315,11 +555,7 @@ describe('Cardsight Pokémon actual adapter → protected route → signed JSON 
     expect(result.profile.primaryValue).toBeNull(); expect(result.profile.authoritativeSaleCount).toBe(0);
     expect(result.intake.sources[0].rows[0]).toMatchObject({ completed: false, saleStatus: 'active' });
     expect(result.normalized[0]).toMatchObject({ saleStatus: 'active', sourceEndpoint: 'marketplace' });
-    expect(currentMarketContextAdmission(result.intake.sources[0].rows[0]).eligible).toBe(true);
-    expect(candidateVisualFinalDecision(result.intake.sources[0].rows[0])).toBe('match');
-    expect(result.sourceHtml).toContain('CURRENT MARKET CONTEXT');
-    destination(result, 'REVIEW_REQUIRED', 'held for verification / review');
-    expect(result.html).not.toContain('USED IN VALUATION');
+    confirmedContext(result, [1500]);
   });
   it('uses raw pricing for an explicitly ungraded target with null grade/company, not a graded substitute', async () => {
     rawTarget = true;

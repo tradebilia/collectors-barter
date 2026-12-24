@@ -2,7 +2,7 @@ import type { CandidateDisplayRow } from '../../../../shared/testAiCandidateLedg
 import { candidateExecutionAttemptFacts, candidateExecutionFact, candidateExecutionReceipt, candidateHistoricSaleDate, candidateIdentityFact, candidatePricingFact, formatCandidateDisplayPrice, hasActualVisualDispatch, hasActualVisualResponse, isHardCandidateDisplayException } from '../../../../shared/testAiCandidateStatus';
 import { hasMercariUndatedSoldAdmission, mercariPriceContextLabel } from '../../../../shared/testAiMercariTransport';
 import { adjudicateVisualDifferences } from '../../../../shared/testAiHighScoreAdmission';
-import { cardsightLiveContextHasBlockingCode, currentMarketContextAdmission, currentMarketContextGradingHold, hasCompletedUsableVisualResponse, isCurrentMarketContextSource } from '../../../../shared/testAiMarketContext';
+import { cardsightLiveContextHasBlockingCode, currentMarketContextAdmission, currentMarketContextGradingHold, hasCompletedUsableVisualResponse, hasFinalCardsightCurrentMarketContext, isCurrentMarketContextSource } from '../../../../shared/testAiMarketContext';
 import { candidateVisualFinalDecision } from '../../../../shared/testAiVisualDecision';
 export type CandidateFinalDecision = { label: string; reason: string; code: string; className: string };
 const neutral = 'border-slate-600/60 bg-slate-900/60 text-slate-200';
@@ -12,6 +12,7 @@ const green = 'border-emerald-600/50 bg-emerald-950/30 text-emerald-200';
 const historic = 'border-sky-600/50 bg-sky-950/30 text-sky-200';
 const finalLabels: Record<string, string> = {
   CURRENT_SALES_DIAGNOSTIC_ONLY: 'NOT USED — SALES DIAGNOSTICS ONLY',
+  CURRENT_MARKET_CONTEXT: 'MATCH CONFIRMED — CURRENT MARKET CONTEXT',
   HISTORIC_MARKET_CONTEXT: 'HISTORIC MARKET CONTEXT',
   HISTORICAL_DIAGNOSTIC_ONLY: 'NOT USED — HISTORICAL DIAGNOSTICS ONLY',
   SOURCE_ELIGIBLE_NOT_SELECTED: 'MATCH CONFIRMED — NOT USED IN VALUE',
@@ -526,6 +527,11 @@ export function candidateFinalDecision(row: CandidateDisplayRow): CandidateFinal
   if (earlyHardHold) return { label: 'NOT USED — HARD EXCLUSION',
     reason: hardExclusionReason(row) || 'A recorded hard exclusion prevents this listing from entering valuation or market context.',
     code: pricing.code === 'FINAL_HARD_EXCLUDED' ? pricing.code : 'HARD_EXCLUDED', className: red };
+  if (hasFinalCardsightCurrentMarketContext(row)) return {
+    label: finalLabels.CURRENT_MARKET_CONTEXT,
+    reason: `Image match confirmed. Final analysis verified this active asking listing at ${formatCandidateDisplayPrice(row)} for Current Market Context only. It is not a completed sale and does not set the primary sold-price value.`,
+    code: 'CURRENT_MARKET_CONTEXT', className: green,
+  };
   // Historic normalization is intentionally ineligible for current sales. The
   // age code describes that destination, not an economic or security failure.
   const verifiedHistoricDestination = pricing.code === 'HISTORIC_MARKET_CONTEXT'

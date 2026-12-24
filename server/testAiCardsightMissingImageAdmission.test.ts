@@ -242,15 +242,23 @@ describe('Cardsight Sports Card missing-image admission through actual route/JSO
     expect(summarizeCurrentMarketPrices([result.row])).toEqual({ count: 1, low: 300, high: 300, average: 300 });
     expect(candidateFinalDecision(result.row).code).toBe('ACTIVE_MARKET_CONTEXT_MATCH');
     expect(result.sourceHtml).toContain('MATCH CONFIRMED — CURRENT MARKET CONTEXT');
-    // An active undated asking record still has independent final-audit
-    // approval/economic blockers. This pre-existing hold must not be cleared
-    // merely because recovered pixels now have a completed visual Match.
-    expect(result.audit.snapshot.profile.comparables[0].valuationUse.sourceAdmission.blockerCodes)
+    // Retain completed-sale diagnostics, but use the separate verified context
+    // approval after final audit. Recovery or the public Match alone is not
+    // authority and the active amount never enters completed-sale statistics.
+    expect(result.audit.snapshot.profile.comparables[0].valuationUse!.sourceAdmission.blockerCodes)
       .toEqual(expect.arrayContaining(['INVALID_DATE', 'REQUIRED_APPROVAL_MISSING']));
-    expect(result.html).toContain('NOT USED — REVIEW REQUIRED');
-    expect(result.html).toContain('data-final-decision-code="FINAL_ADMISSION_HELD"');
+    expect(result.audit.snapshot.profile.comparables[0].valuationUse).toMatchObject({
+      sourceAdmission: { verification: 'verified', currentMarketContextEligible: true, normalizationEligible: false },
+      identityAdmission: { serverFinalApprovalVerified: false, serverCurrentMarketContextApprovalVerified: true },
+      use: { code: 'CURRENT_MARKET_CONTEXT', currentMarketContextPrice: 300, currentMarketContextCurrency: 'USD',
+        primaryMarketSales: false, postPolicySaleDiagnostics: false, currentSaleMedianDiagnostics: false, historicMarketContext: false } });
+    expect(result.audit.snapshot.profile.primaryValue).toBeNull();
+    expect(result.audit.snapshot.profile.authoritativeSaleCount).toBe(0);
+    expect(result.html).toContain('MATCH CONFIRMED — CURRENT MARKET CONTEXT');
+    expect(result.html).toContain('data-final-decision-code="CURRENT_MARKET_CONTEXT"');
+    expect(result.html).not.toContain('NOT USED — REVIEW REQUIRED');
     expect(result.html).not.toContain('NOT USED — HARD EXCLUSION');
-    expect(result.row.identityApproval).toBeUndefined();
+    expect(result.row.identityApproval?.purpose).toBe('current_market_context');
   });
 
   it.each(['no_match', 'inconclusive', 'missing_response', 'failure'] as const)(

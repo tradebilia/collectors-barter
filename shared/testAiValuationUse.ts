@@ -103,6 +103,8 @@ export type FinalSourceAdmission = {
   normalizationEligible: boolean | null;
   /** Separate older-sale qualification; only the private server receipt grants authority. */
   historicMarketContextEligible?: boolean;
+  /** Separate verified asking-context qualification; never completed-sale authority. */
+  currentMarketContextEligible?: boolean;
   blockerCodes: NormalizationBlockerCode[];
   /** Bounded server normalization explanations; reporting only, not admission input. */
   reasonDetails?: string[];
@@ -131,7 +133,8 @@ export type FinalIdentityAdmission = {
   categoryIdentity: FinalCategoryIdentity;
   titleCategoryIdentity: FinalCategoryIdentity;
   serverFinalApprovalVerified: boolean;
-  basis: 'server_final_visual' | 'server_autograph_market_relevance' | 'server_original_art_market_relevance' | 'title_evidence' | 'high_score_visual_uncertainty' | 'not_admitted';
+  serverCurrentMarketContextApprovalVerified?: boolean;
+  basis: 'server_final_visual' | 'server_current_market_visual' | 'server_autograph_market_relevance' | 'server_original_art_market_relevance' | 'title_evidence' | 'high_score_visual_uncertainty' | 'not_admitted';
   /** Bounded diagnostic explanations from the actual final identity assessment. */
   reasonDetails?: string[];
   visualReviewStatus: string;
@@ -139,7 +142,7 @@ export type FinalIdentityAdmission = {
 };
 export type TerminalValuationUseCode =
   | 'CURRENT_SALES_PRIMARY' | 'CURRENT_SALES_DIAGNOSTIC_ONLY' | 'HISTORICAL_DIAGNOSTIC_ONLY'
-  | 'HISTORIC_MARKET_CONTEXT'
+  | 'HISTORIC_MARKET_CONTEXT' | 'CURRENT_MARKET_CONTEXT'
   | 'SOURCE_ELIGIBLE_NOT_SELECTED' | 'OMITTED_BY_CAP' | 'EXACT_DUPLICATE' | 'PROBABLE_DUPLICATE'
   | 'OUTLIER_EXCLUDED' | 'SECONDARY_ONLY' | 'REVIEW_REQUIRED' | 'CONTEXT_ONLY'
   | 'FINAL_HARD_EXCLUDED' | 'UNSUPPORTED_CURRENCY';
@@ -154,6 +157,10 @@ export type FinalValuationUse = FinalIntakeReport & {
     postPolicySaleDiagnostics: boolean;
     currentSaleMedianDiagnostics: boolean;
     primaryMarketSales: boolean;
+    /** Verified active asking context, excluded from every completed-sale population. */
+    currentMarketContext?: boolean;
+    currentMarketContextPrice?: number | null;
+    currentMarketContextCurrency?: 'USD' | null;
     /** Qualified, matched older sales used only as dated market history. */
     historicMarketContext?: boolean;
     historicSaleDate?: string | null;
