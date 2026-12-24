@@ -117,6 +117,50 @@ describe('reported Pokémon set credit and GX field correction', () => {
   });
 });
 
+describe('reported Pokémon card161 out of181 native comparison', () => {
+  const title = '2019 Pokemon Magikarp & Wailord GX 161/181 Sm-Team Up Holo PSA 10';
+  it.each([
+    ['161', { cardNumber: '161/181' }],
+    ['161/181', { cardNumber: '161' }],
+    ['161', {}],
+  ])('awards the existing15 number points for %s with original/title evidence %j', (cardNumber, original) => {
+    const target = duoTarget({ cardNumber }), candidate = { title, ...original };
+    const before = JSON.stringify({ target, candidate });
+    const score = pokemonVisualScore(candidate, target);
+    expect(points(candidate, target, 'cardNumber')).toBe(15);
+    expect(score.awards.filter(a => a.field === 'cardNumber')).toHaveLength(1);
+    const row = buildMetadataFieldComparisons(target, { ...candidate, metadataScoreAwards: score.awards }).find(r => r.fieldKey === 'cardNumber');
+    expect(row?.status).toBe('match');
+    expect(row?.rankingContribution?.awardedPoints).toBe(15);
+    expect(row?.titleDerivedValue).toContain('161/181');
+    expect(JSON.stringify({ target, candidate })).toBe(before);
+  });
+  it('preserves original fraction, title witness and Card Number Match while the screenshot Normal/Holo finish still holds', () => {
+    const target = duoTarget(), candidate = { title, sourceId: 'ebay_active', fullItemDetails: {
+      cardName: 'Magikarp & Wailord GX', cardNumber: '161/181', setName: 'Sm-Team Up',
+      language: 'English', finish: 'Holo', cardType: 'Pokémon', rarity: 'Ultra Rare',
+    } };
+    const before = JSON.stringify(candidate), score = pokemonVisualScore(candidate, target);
+    const row = buildMetadataFieldComparisons(target, { ...candidate, metadataScoreAwards: score.awards }).find(r => r.fieldKey === 'cardNumber');
+    expect(points(candidate, target, 'cardNumber')).toBe(15);
+    expect(row?.candidateValue).toBe('161/181');
+    expect(row?.status).toBe('match');
+    expect(row?.rankingContribution?.awardedPoints).toBe(15);
+    expect(findMaterialMetadataConflicts(target, candidate).some(c => c.field === 'finish')).toBe(true);
+    expect(buildDeclaredIdentityReviews([candidate], target)).toHaveLength(1);
+    expect(JSON.stringify(candidate)).toBe(before);
+  });
+  it.each([
+    { cardNumber: '162/181' }, { cardNumber: '161/182' },
+    { cardNumber: '161/181', customCardNumber: '161/182' },
+  ])('keeps genuine opposing original number evidence unawarded and held: %j', original => {
+    const target = duoTarget({ cardNumber: '161/181' }), candidate = { title, ...original };
+    expect(points(candidate, target, 'cardNumber')).toBe(0);
+    expect(findMaterialMetadataConflicts(target, candidate).some(c => c.field === 'cardNumber')).toBe(true);
+    expect(buildDeclaredIdentityReviews([candidate], target).length).toBeGreaterThan(0);
+  });
+});
+
 describe('approved Pokémon audit native scoring and diagnostics', () => {
   it('maps Year Manufactured with immutable original aspect evidence', () => {
     const candidate = { title: 'Pokémon Booster Box', localizedAspects: [{ name: 'Year Manufactured', value: '1999' }] };

@@ -36,7 +36,7 @@ import { rankingAwardContribution, rankingAwardFieldKey } from "../shared/testAi
 import { metadataOwners, metadataOwnerForField, metadataOwnerObservations, type MetadataOwner } from "../shared/testAiMetadataOwners";
 import { randomUUID } from "node:crypto";
 import { freezeMetadataRankingPopulation, bindMetadataRankingPopulation, overlayMetadataRankingPopulation, type MetadataRankingPopulation, type MetadataRankingBinding } from "../shared/testAiRankingPopulation";
-import { parsePokemonCardNumber, comparePokemonCardNumbers, readPokemonCardNumbersFromTitle } from "../shared/testAiPokemonCardNumber";
+import { parsePokemonCardNumber, comparePokemonCardNumbers, comparePokemonCardNumberComponents, readPokemonCardNumbersFromTitle } from "../shared/testAiPokemonCardNumber";
 import { parseToyNumericValue, readToyNumericTitleEvidence, extractToyNumericTitleEvidence, type ToyNumericField } from "../shared/testAiToyNumericEvidence";
 import { determineExplicitGradingState, titleCertificationCompany, type ExplicitGradingState as ObservedExplicitGradingState } from "../shared/testAiExplicitGradingState";
 import { compareComparableGrades, parseComparableGrade, parseSourceGradeFromTitle, readSourceGradeClaimsFromTitle, findStructuredGradeConflict, type ComparableGrade, type ComparableGradeOptions } from "../shared/testAiGradeComparison";
@@ -3894,7 +3894,7 @@ function rankingContributionForField(listing: VisualSourceCandidate, key: string
         return compareComparableGrades(displayed, gradeWitness, { allowBareNumeric: true, category }) === "match";
       }
       if (category === "pokemon" && /^(?:cardNumber|cardNo|number)$/i.test(rowKey)) {
-        return comparePokemonCardNumbers(displayed, evidence.value) === "match";
+        return comparePokemonCardNumberComponents(displayed, evidence.value) === "match";
       }
       if (category === "stamps" && /^scottnumber$/i.test(rowKey)) {
         return compareStampScottNumbers(displayed, evidence.value) === "match";
@@ -4095,7 +4095,7 @@ function comparisonStatus(targetValue: string, candidateValue: string, category 
     return a === 'unknown' || b === 'unknown' || a === 'conflicted' || b === 'conflicted' ? 'unknown' : a === b ? 'match' : 'different';
   }
   if (category === "pokemon" && /^(?:cardNumber|cardNo|number)$/i.test(key)) {
-    const compared = comparePokemonCardNumbers(targetValue, candidateValue);
+    const compared = comparePokemonCardNumberComponents(targetValue, candidateValue);
     return compared === "partial" ? "unknown" : compared;
   }
   if (category === "stamps" && /^(?:scottNumber|scottNo|catalogNumber|catalogNo)$/i.test(key)) {
@@ -4189,7 +4189,7 @@ function metadataOwnerStatus(category: string, type: string, component: string, 
     if(field)return compareSportsCardNamedValues(field,target,bare);
   }
   if (category === 'pokemon') {
-    if (component === 'cardNumber') { const result = comparePokemonCardNumbers(target,bare); return result === 'partial' ? 'unknown' : result; }
+    if (component === 'cardNumber') { const result = comparePokemonCardNumberComponents(target,bare); return result === 'partial' ? 'unknown' : result; }
     if (['factorySealed','fromASealedCase'].includes(component)) { const a=pokemonBoolean(target),b=pokemonBoolean(bare); return verdict(a && b ? a===b : null); }
     const semantic = comparePokemonMetadataField(component, target, bare);
     if (semantic === 'match') return 'match';
@@ -11279,7 +11279,7 @@ function pokemonScoreCardNumber(targetValue: unknown, listing: VisualSourceCandi
   const explicit = scoreCandidateEvidence(listing, aliases);
   const titleObservation = pokemonTitleNumber(canonicalCandidateTitle(listing));
   const witness = explicit ?? (titleObservation ? { value: titleObservation.raw, source: 'title' as const, field: 'cardNumber' } : null);
-  const result = comparePokemonCardNumbers(targetValue, witness?.value);
+  const result = comparePokemonCardNumberComponents(targetValue, witness?.value);
   return scoreMatch(result === 'match' ? true : result === 'different' ? false : null, witness);
 }
 export function pokemonVisualScore(listing: VisualSourceCandidate, targetMetadata: string): MetadataScoreResult {

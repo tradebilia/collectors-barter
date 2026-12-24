@@ -273,6 +273,85 @@ function commonRarityEvidence(result: Result, candidateRarity: 'Ultra Rare' | 'U
   return { score, table };
 }
 
+const NUMBER_TITLE = '2019 Pokemon Magikarp & Wailord GX 161/181 Sm-Team Up Holo PSA 10';
+function useCollectorNumber(finish = 'Holo') {
+  useMagikarpWailord('Common', 'Holo');
+  // Independently compatible fixture, not a correction to GX/class or finish policy.
+  targetDetails({ finish, year: '2019' });
+  details({ cardNumber: '161/181', cardType: 'GX', year: '2019' });
+  changeTitle(NUMBER_TITLE);
+}
+function collectorNumberEvidence(result: Result) {
+  const score = nativeScore(result);
+  const awards = score.awards.filter(award => award.field === 'cardNumber');
+  expect(awards).toHaveLength(1);
+  expect(awards[0]).toMatchObject({ awardedPoints: 15,
+    evidence: [expect.objectContaining({ field: 'cardNumber', value: '161/181', source: 'structured' })] });
+  expect(JSON.parse(target.itemDetails).cardNumber).toBe('161');
+  for (const original of [provider.itemDetails, provider.itemSpecifics, sale]) expect(original.cardNumber).toBe('161/181');
+  expect(result.row.title).toBe(NUMBER_TITLE);
+  const number = wire(result.row.metadataFieldComparisons).find((field: Row) => field.fieldKey === 'cardNumber');
+  expect(number).toMatchObject({ targetValue: '161', candidateValue: '161/181', status: 'match',
+    titleDerivedValue: expect.stringContaining('161/181'), titleDerivedStatus: 'match',
+    rankingContribution: { potentialPoints: 15, awardedPoints: 15 } });
+  const table = renderToStaticMarkup(createElement(MetadataComparisonTable, { listing: result.row }));
+  const numberHtml = table.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/g)?.find(html => html.includes('Card Number'));
+  expect(numberHtml).toContain('161/181'); expect(numberHtml).toContain('match');
+  expect(numberHtml).toMatch(/data-ranking-potential-points[^>]*>15<\/td>/);
+  expect(numberHtml).toMatch(/data-ranking-score[^>]*>15<\/td>/);
+  expect(numberHtml).not.toContain('unknown');
+  return table;
+}
+
+describe.each(SOURCES)('Pokémon collector number through actual %s route, controlled offline responses', source => {
+  it('earns Card Number Match 15/15 for target 161 and original/title 161/181 through native destination gates', async () => {
+    useCollectorNumber(); const result = await route(source);
+    const table = collectorNumberEvidence(result);
+    matched(result, source, false, Math.round(sale.price));
+    expect(result.normalized[0].title).toBe(NUMBER_TITLE);
+    if (source === 'completed') {
+      expect(result.packet.raw.sales.data[0]).toMatchObject({ cardNumber: '161/181', title: NUMBER_TITLE });
+      expect(result.normalized[0].visualReviewFinalDecision).toBe('match');
+      const payload = JSON.parse(Buffer.from(result.row.provenanceToken.split('.')[0], 'base64url').toString('utf8'));
+      expect(payload.facts.title).toBe(NUMBER_TITLE);
+    }
+    if (source === 'active' && process.env.POKEMON_ROUTE_SSR_ARTIFACT === '1') {
+      const body = `${result.html}${table}`;
+      expect(body).not.toMatch(/<script\b|provenanceToken|identityApproval|pokemon-route-test-only-key|pokemon-fixture-(?:client|secret|token|cardapi)/i);
+      mkdirSync('/tmp/pokemon-card-number-policy', { recursive: true });
+      writeFileSync('/tmp/pokemon-card-number-policy/rendered-number.html', `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Controlled Pokémon collector-number route fixture</title><style>body{background:#0f172a;color:#e2e8f0;font:14px system-ui;margin:24px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #334155;padding:8px;text-align:left}details{margin:12px 0}img{display:none}a{color:#67e8f9}</style></head><body><h1>Controlled offline route fixture — not live verification</h1><p>Target 161 and original candidate 161/181 earn Card Number Match 15/15; 181 is the set total, retained with the original title witness. This separately compatible Holo/Holo fixture received the controlled model's actual Match and entered Current Market Context only. Number agreement does not clear an independent Normal/Holo hold or create completed-sale valuation.</p>${body}</body></html>\n`);
+    }
+  });
+  it('still earns Card Number 15/15 while the screenshot Normal/Holo finish conflict remains held', async () => {
+    useCollectorNumber('Normal'); details({ cardType: 'Unknown' }); const result = await route(source);
+    collectorNumberEvidence(result); held(result);
+    expect(JSON.parse(target.itemDetails).finish).toBe('Normal'); expect(provider.itemDetails.finish).toBe('Holo');
+    expect(provider.itemDetails).toMatchObject({ cardType: 'Unknown', finishVariant: 'GX' });
+    expect(result.row.metadataFieldComparisons.find((field: Row) => field.fieldKey === 'finish').status).toBe('different');
+    expect(offline.model).not.toHaveBeenCalled();
+  });
+  it.each([
+    { name: 'known opposing denominator', targetNumber: '161/181', patch: { cardNumber: '161/182' }, title: NUMBER_TITLE.replace('161/181', '161/182') },
+    { name: 'different numerator', targetNumber: '161', patch: { cardNumber: '162/181' }, title: NUMBER_TITLE.replace('161/181', '162/181') },
+    { name: 'opposing original number alias', targetNumber: '161', patch: { cardNo: '162/181' }, title: NUMBER_TITLE },
+  ])('keeps $name held without a card-number award despite controlled Match availability', async ({ targetNumber, patch, title }) => {
+    useCollectorNumber(); targetDetails({ cardNumber: targetNumber }); details(patch); changeTitle(title);
+    const result = await route(source); held(result);
+    expect(pokemonVisualScore(result.row, buildVisualTargetMetadata(target as any)).awards.some(award => award.field === 'cardNumber')).toBe(false);
+    expect(offline.model).not.toHaveBeenCalled();
+  });
+  it('does not promote number agreement over the controlled deciding No Match', async () => {
+    useCollectorNumber(); decision = 'no_match'; const result = await route(source);
+    collectorNumberEvidence(result); held(result); expect(offline.model).toHaveBeenCalled();
+    expect(candidateVisualFinalDecision(result.row)).toBe('no_match');
+  });
+  it('does not invent visual Match for number agreement without a target image', async () => {
+    useCollectorNumber(); const result = await route(source, null);
+    collectorNumberEvidence(result); held(result); expect(offline.model).not.toHaveBeenCalled();
+    expect(candidateVisualFinalDecision(result.row)).toBeUndefined();
+  });
+});
+
 describe.each(SOURCES)('Pokémon audited semantic eligibility through actual %s route, controlled offline responses', source => {
   it('restores Charizard V #154 Brilliant Stars/series and Full Art/Holo eligibility, preserving original PSA aliases', async () => {
     const result = await route(source); nativeScore(result); matched(result, source);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { comparePokemonCardNumbers, parsePokemonCardNumber, readPokemonCardNumbersFromTitle } from './testAiPokemonCardNumber';
+import { comparePokemonCardNumberComponents, comparePokemonCardNumbers, parsePokemonCardNumber, readPokemonCardNumbersFromTitle } from './testAiPokemonCardNumber';
 
 describe('parsePokemonCardNumber', () => {
   it.each(['4/102', '#4/102', '004/0102', ' card no. #004 / 0102 ', 'Card Number: 4/102'])('canonicalizes %s without losing raw input', raw => {
@@ -31,6 +31,25 @@ describe('comparePokemonCardNumbers', () => {
   ] as const)('%j versus %j is %s, symmetrically', (left, right, result) => {
     expect(comparePokemonCardNumbers(left, right)).toBe(result);
     expect(comparePokemonCardNumbers(right, left)).toBe(result);
+  });
+});
+
+describe('reported 161 out of 181 collector numbering', () => {
+  it.each(['161/181', '#161 / 181', '0161/0181'])('matches known card161 against optional set-total notation %s without mutation', original => {
+    expect(comparePokemonCardNumberComponents('161', original)).toBe('match');
+    expect(comparePokemonCardNumberComponents(original, '161')).toBe('match');
+    expect(comparePokemonCardNumbers('161', original)).toBe('partial');
+    expect(parsePokemonCardNumber(original)).toMatchObject({ original,
+      numerator: { number: '161', prefix: null, suffix: null },
+      denominator: { number: '181', prefix: null, suffix: null } });
+  });
+  it.each([
+    ['161/181', '162/181', 'different'], ['161/181', '161/182', 'different'],
+    ['TG161', 'GG161/181', 'different'], ['161A', '161B/181', 'different'],
+    ['161', 'TG161/TG181', 'partial'], ['161', '161/181/7', 'unknown'],
+  ] as const)('retains %s versus %s as %s, not a fabricated numerator Match', (target, candidate, result) => {
+    expect(comparePokemonCardNumberComponents(target, candidate)).toBe(result);
+    expect(comparePokemonCardNumberComponents(candidate, target)).toBe(result);
   });
 });
 

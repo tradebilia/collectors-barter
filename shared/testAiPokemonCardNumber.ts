@@ -47,8 +47,8 @@ export function parsePokemonCardNumber(value: unknown): ParsedPokemonCardNumber 
     canonical: componentText(numerator) + (denominator ? `/${componentText(denominator)}` : '') };
 }
 
-function compareParsed(left: ParsedPokemonCardNumber, right: ParsedPokemonCardNumber): PokemonCardNumberComparison {
-  let partial = Boolean(left.denominator) !== Boolean(right.denominator);
+function compareParsed(left: ParsedPokemonCardNumber, right: ParsedPokemonCardNumber, optionalSetTotal = false): PokemonCardNumberComparison {
+  let partial = !optionalSetTotal && Boolean(left.denominator) !== Boolean(right.denominator);
   const pairs = [[left.numerator, right.numerator], [left.denominator, right.denominator]] as const;
   for (const [a, b] of pairs) {
     if (!a || !b) continue;
@@ -66,6 +66,15 @@ export function comparePokemonCardNumbers(target: unknown, candidate: unknown): 
   const left = parsePokemonCardNumber(target);
   const right = parsePokemonCardNumber(candidate);
   return left && right ? compareParsed(left, right) : 'unknown';
+}
+
+/** Card Number scoring/display only: 161/181 is card161 with optional set total181.
+ * Known opposing totals and incomplete numerator namespaces remain restrictive.
+ * Strict whole-number identity consumers keep comparePokemonCardNumbers above. */
+export function comparePokemonCardNumberComponents(target: unknown, candidate: unknown): PokemonCardNumberComparison {
+  const left = parsePokemonCardNumber(target);
+  const right = parsePokemonCardNumber(candidate);
+  return left && right ? compareParsed(left, right, true) : 'unknown';
 }
 
 // Broad tokens consume malformed/overlong identifiers whole before the exact parser checks them.
