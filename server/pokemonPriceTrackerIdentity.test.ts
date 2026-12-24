@@ -23,7 +23,7 @@ describe('Pokémon Price Tracker source-local identity', () => {
     expect(exact({}, target({ setName: 'Brilliant Stars' }), [])).toBe(true);
     expect(pokemonPriceTrackerSetMatches('Brilliant Stars', 'SWSH09: Brilliant Stars')).toBe(true);
     expect(pokemonPriceTrackerSetMatches('Pokemon Sword & Shield', 'SWSH09: Brilliant Stars')).toBe(false);
-    expect(POKEMON_PRICE_TRACKER_QUERY_VERSION).toBe('ppt-catalog-identity-v4');
+    expect(POKEMON_PRICE_TRACKER_QUERY_VERSION).toBe('ppt-first-character-discovery-v5');
   });
   it.each(['SWSH90: Brilliant Stars', 'ABC09: Brilliant Stars', 'SWSH08: Brilliant Stars', 'SWSH09: Lost Origin'])('does not erase unrecognized or opposing release code %s', setName => {
     expect(exact({ setName }, target({ setName: 'Brilliant Stars' }), [])).toBe(false);

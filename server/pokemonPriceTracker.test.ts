@@ -46,6 +46,24 @@ describe('Pokémon Price Tracker sandbox adapter', () => {
     expect(buildPokemonPriceTrackerQuery(rayquaza).identity.variant).toBe('Holo');
   });
 
+  it.each([
+    ['Magikarp & Wailord', 'Magikarp'], ['Magikarp and Wailord', 'Magikarp'],
+    ['Magikarp + Wailord', 'Magikarp'], ['Magikarp/Wailord', 'Magikarp'],
+    ['Mr. Mime & Mime Jr.', 'Mr. Mime'], ['Tapu Koko AND Tapu Lele', 'Tapu Koko'],
+  ])('uses the first complete character only for source discovery: %s', (cardName, first) => {
+    const input = { ...pokemonListing, itemDetails: JSON.stringify({ cardName, cardNumber: '161', setName: 'Team Up', language: 'English' }) };
+    const before = JSON.stringify(input), query = buildPokemonPriceTrackerQuery(input);
+    expect(query.query).toBe(`${first} 161`);
+    expect(query.identity.cardName).toBe(cardName);
+    expect(JSON.stringify(input)).toBe(before);
+    expect(query.candidateLimit).toBe(3);
+  });
+  it.each(['Charizard', 'Mr. Mime', 'Sandshrew', 'Ho-Oh', 'Magikarp &', '& Wailord', 'Magikarp & Wailord & Pikachu'])('does not shorten a single or malformed character name: %s', cardName => {
+    const query = buildPokemonPriceTrackerQuery({ ...pokemonListing, itemDetails: JSON.stringify({ cardName, cardNumber: '161', setName: 'Team Up' }) });
+    expect(query.query).toBe(`${cardName} 161`);
+    expect(query.identity.cardName).toBe(cardName);
+  });
+
   it('admits a provider candidate only after exact name, set, and card-number alignment', () => {
     const ranked = rankPokemonPriceTrackerCandidates(pokemonListing, [
       { tcgPlayerId: '100001', name: 'Charizard', setName: 'Base Set', cardNumber: '004/102', totalSetNumber: null, language: 'English', prices: { primaryPrinting: 'Holofoil' }, printingsAvailable: ['Holofoil'] },

@@ -116,6 +116,12 @@ function cardPrintings(candidate: JsonRecord): string[] {
   ].map(normalize).filter(Boolean);
 }
 
+/** Discovery only: keep multiword names and leave malformed/extra joins intact. */
+function discoveryCardName(cardName: string): string {
+  const characters = cardName.split(/(?:[&+/]|\band\b)/i).map(name => name.trim());
+  return characters.length === 2 && characters.every(Boolean) ? characters[0] : cardName;
+}
+
 function listingIdentity(input: PokemonPriceTrackerLookupInput) {
   const details = parseDetails(input.itemDetails);
   const cardName = firstText(details, ['cardName', 'pokemonName', 'name']);
@@ -124,8 +130,9 @@ function listingIdentity(input: PokemonPriceTrackerLookupInput) {
   const variant = ['variant', 'variation', 'printing', 'finish', 'editionEra']
     .map(key => firstText(details, [key])).find(value => value && !/^(?:other|unknown|none|n\/a)$/i.test(value)) || '';
   const language = normalizeLanguage(firstText(details, ['language', 'cardLanguage', 'printingLanguage']));
-  const search = [cardName, cardNumber].filter(Boolean).join(' ').trim();
-  return { cardName, cardNumber, setName, variant, language, search };
+  const searchCardName = discoveryCardName(cardName);
+  const search = [searchCardName, cardNumber].filter(Boolean).join(' ').trim();
+  return { cardName, searchCardName, cardNumber, setName, variant, language, search };
 }
 
 export function buildPokemonPriceTrackerQuery(input: PokemonPriceTrackerLookupInput) {
@@ -340,7 +347,7 @@ async function lookupPokemonPriceTrackerCatalog(input: PokemonPriceTrackerLookup
     || typeof responseMetadata(search.payload).total === 'number' && Number(responseMetadata(search.payload).total) > candidateCards.length;
   if (!rankPokemonPriceTrackerCandidates(input, candidateCards).some(candidate => candidate.exactIdentity) && request.identity.cardName) {
     const fallbackParams = new URLSearchParams({
-      search: request.identity.cardName,
+      search: request.identity.searchCardName,
       language: request.language,
       limit: String(FALLBACK_CANDIDATE_LIMIT),
     });
