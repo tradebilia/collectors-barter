@@ -131,6 +131,30 @@ describe('Automatic Item A-only audit', () => {
     expect(container.querySelector('[aria-label="Source and technical audit"] [data-final-decision-code]')?.getAttribute('data-final-decision-code'))
       .not.toBe('CURRENT_SALES_PRIMARY');
   });
+  it('sorts Cardsight cards without reordering the audit request or swapping final-use receipts', async () => {
+    const rows = [31, 1].map(rank => ({ sourceId: 'cardsight_ai', id: `cardsight-rank-${rank}`,
+      title: `Controlled Cardsight rank ${rank}`, metadataMatchRank: rank, metadataMatchScore: 65,
+      metadataOriginOccurrenceKey: `cardsight_ai:rank-run:occ:${rank}`, price: rank, currency: 'USD' }));
+    const packets = [{ id: 'cardsight_ai', label: 'Cardsight.ai', kind: 'market_completed', status: 'success', packet: { context: rows } }];
+    await act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(TestAiItemAudit, {
+      item, summary: normalizeTestAiEvidence(item, []), sources: packets,
+    }))));
+    const cards = () => [...container.querySelectorAll('[data-candidate-card="true"]')];
+    expect(cards().map(card => card.querySelector('h4')?.textContent)).toEqual(['Controlled Cardsight rank 1', 'Controlled Cardsight rank 31']);
+    await tick();
+    const [input, callbacks] = mocks.mutate.mock.calls[0];
+    expect(input.sales.map((row: any) => row.metadataMatchRank)).toEqual([31, 1]);
+    await act(async () => callbacks.onSuccess({ side: 'item_a', analysisRunId: 'cardsight-rank-audit', snapshot: { profile: {
+      primaryValue: 1, valuationBasis: 'current_sales_primary', comparables: input.sales.map((row: any, intakeOrdinal: number) => ({
+        ...row, valuationUse: { auditRef: { side: 'item_a', analysisRunId: 'cardsight-rank-audit', intakeOrdinal,
+          displayCorrelation: row.displayCorrelation, sourceCorrelation: { metadataOriginOccurrenceKey: row.metadataOriginOccurrenceKey } },
+        use: { code: intakeOrdinal === 1 ? 'CURRENT_SALES_PRIMARY' : 'CONTEXT_ONLY', reasonCodes: [] } },
+      })),
+    } } }));
+    expect(cards().map(card => card.querySelector('[data-final-decision-code]')?.getAttribute('data-final-decision-code')))
+      .toEqual(['CURRENT_SALES_PRIMARY', 'CONTEXT_ONLY']);
+    expect(input.sales.map((row: any) => row.metadataMatchRank)).toEqual([31, 1]);
+  });
   it('retains the later trade panel behind an explicit disabled-by-default option', () => {
     const page = readFileSync(`${process.cwd()}/client/src/pages/TestAI.tsx`, 'utf8');
     expect(page).toContain("useState(false)"); expect(page).toContain('Enable two-item trade testing — later phase');
@@ -177,7 +201,16 @@ describe('Bounded audit population', () => {
     } })), 'cap-test');
     expect(intake.submitted).toHaveLength(120); expect(intake.omitted).toBe(80);
     expect(intake.submitted.filter(row => row.sourceId === 'a')).toHaveLength(60);
-    const omitted = intake.sources[0].rows.find(row => row.auditOmittedByCap)!;
+    const omitted = intake.sources[0].rows.find((row: any) => row.auditOmittedByCap)!;
     expect(candidateFinalDecision(omitted).reason).toContain('120 retained candidates');
+  });
+  it('preserves Cardsight producer order and the existing 120-row audit ceiling regardless of display ranks', () => {
+    const rows = Array.from({ length: 121 }, (_, index) => ({ sourceId: 'cardsight_ai', id: `bounded-cardsight-${index}`,
+      title: `Controlled capped Cardsight ${index}`, metadataMatchRank: 121 - index, metadataMatchScore: 65 }));
+    const intake = buildItemAuditSubmission([{ id: 'cardsight_ai', label: 'Cardsight.ai', kind: 'market_completed', packet: { context: rows } }], 'cardsight-cap-run');
+    expect(intake.submitted.map(row => row.id)).toEqual(rows.slice(0, 120).map(row => row.id));
+    expect(intake.omitted).toBe(1);
+    expect(intake.sources[0].rows.find((row: any) => row.auditOmittedByCap)?.metadataMatchRank).toBe(1);
+    expect(intake.submitted[0].displayCorrelation.requestOccurrenceRef).toBe('cardsight-cap-run:item_a:intake:0');
   });
 });

@@ -156,6 +156,8 @@ The source-local title reader uses bounded condition-label removal compatible wi
 
 Reuse Tradebilia's existing dark comparison-card layout, typography, cyan/amber side accents, and green/red/amber outcome colors. The final visual decision is a small always-visible status line; the existing collapsible difference list and separate economic destination card remain intact. No new animation, decorative assets, or redesign is required.
 
+Cardsight's final Evidence Review presentation applies `sortMetadataRankedCandidates` after source deduplication and `reconcileCandidateFinalUse`. The shared `evidenceReviewCandidates` builder also feeds `TestAiItemAudit`, so it retains its existing producer order; display sorting must not change capped intake selection or ordinal-bound final receipts. The shared comparator orders valid assigned ranks first, then existing score/stable ties, without recalculating scores, ranks, visual selection or pricing use. Other source paths and the lower-level Cardsight duplicate/projection owners remain unchanged.
+
 The shared Full Metadata Comparison renderer displays only the existing status conclusion in each Result cell. It does not render `scoreExplanation`; backend evidence/provenance remains available unchanged for internal use. Candidate values additionally carry bounded source/state labels and hover-only original/evidence diagnostics. Unresolved candidate evidence cannot borrow a scored title or stale Match conclusion; established Different conclusions remain Different. Recorded awards, score highlights and visual/market-use logic remain unchanged.
 
 ## Individual Sports Card autograph visual evidence

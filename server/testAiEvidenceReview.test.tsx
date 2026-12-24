@@ -71,6 +71,44 @@ describe('Evidence Review is the complete candidate decision view', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ id: 'cardsight-active-1', url: 'https://showme.cards/jeogFW2O', visualReviewStatus: 'match' });
   });
+  it.each(['left', 'right'] as const)('renders all 59 Cardsight candidates by assigned rank on %s without changing intake order or receipts', (side) => {
+    const ranks = [31, 32, ...Array.from({ length: 59 }, (_, index) => index + 1).filter(rank => rank !== 31 && rank !== 32)];
+    const rows = ranks.map(rank => ({ sourceId: 'cardsight_ai', id: `rank-fixture-${rank}`,
+      title: `Controlled ranked card ${rank}`, price: rank, currency: 'USD', completed: false,
+      sourceEndpoint: 'pricing', listingType: 'fixed', saleStatus: 'active',
+      metadataMatchRank: rank, metadataMatchScore: rank <= 30 ? 85 : 65,
+      imageUrl: `https://example.test/ranked-card-${rank}.jpg`,
+      visualExecution: { version: 1, state: 'not_dispatched', reasonCode: 'selection_excluded',
+        selectedForReview: false, hardExclusion: false, attempts: [] },
+    }));
+    const source = { id: 'cardsight_ai', label: 'Cardsight.ai', packet: JSON.parse(JSON.stringify({
+      context: rows, activeListings: [rows[0]], visualReviewListings: [rows[0], rows[1]],
+    })) };
+    const before = JSON.stringify(source);
+    const html = renderToStaticMarkup(createElement(TestAiEvidenceReview, { item, side, summary, sources: [source] }));
+    const displayedRanks = [...html.matchAll(/Rank #(\d+)/g)].map(match => Number(match[1]));
+    expect(displayedRanks).toEqual(Array.from({ length: 59 }, (_, index) => index + 1));
+    expect((html.match(/data-candidate-card="true"/g) ?? []).length).toBe(59);
+    expect(html).toContain('Final decisions — ranked candidates (59)');
+    expect(html).toContain('Visual decision:');
+    expect(html).toContain('No completed visual comparison');
+    expect(html).not.toContain('USED IN VALUATION');
+    expect(JSON.stringify(source)).toBe(before);
+    // The same builder feeds the bounded audit intake, which must not be reordered.
+    expect(evidenceReviewCandidates(source).map(row => row.metadataMatchRank)).toEqual(ranks);
+  });
+  it('uses the existing Cardsight rank, score and stable tie rules without dropping unranked records', () => {
+    const row = (id: string, rank: unknown, score: number) => ({ sourceId: 'cardsight_ai', id,
+      title: id, metadataMatchRank: rank, metadataMatchScore: score });
+    const source = { id: 'cardsight_ai', label: 'Cardsight.ai', packet: { context: [
+      row('Unranked card', null, 100), row('Third card', '3', 65), row('Second lower score', 2, 60),
+      row('Second higher score', 2, 85), row('Second stable tie', 2, 85), row('Invalid rank card', 0, 10),
+    ] } };
+    const html = review([source]);
+    const titles = [...html.matchAll(/<h4\b[^>]*>(.*?)<\/h4>/g)].map(match => match[1]);
+    expect(titles).toEqual(['Second higher score', 'Second stable tie', 'Second lower score', 'Third card', 'Unranked card', 'Invalid rank card']);
+    expect(evidenceReviewCandidates(source).map(row => row.id)).toEqual(source.packet.context.map(row => row.id));
+  });
   it('preserves Hake’s completed visual receipt on the context-only final card path', () => {
     const reviewed = {
       sourceId: 'hakes', sourceLabel: 'Hake’s Auctions',

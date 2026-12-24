@@ -2,6 +2,7 @@ import React from 'react';
 import { excludeRetiredTestAiEvidence, type NormalizedEvidenceSummary } from '../../../../shared/testAiEvidenceNormalization';
 import { collectEbayCandidateDisplayOccurrences, mergeCandidateDisplayGroups, reconcileCandidateFinalUse } from '../../../../shared/testAiCandidateLedger';
 import { dedupeCardsightProviderRows, sourceVisualDisplayGroups, sourceRetainedDisplayGroups } from '../../../../shared/testAiSourceDisplay';
+import { sortMetadataRankedCandidates } from '../../../../shared/testAiRankingDisplay';
 import { currentMarketContextAdmission, isConfirmedCurrentMarketVisualMatch } from '../../../../shared/testAiMarketContext';
 import { isRetiredTestAiObservation, isRetiredTestAiSource } from '../../../../shared/testAiRetiredSources';
 import { candidateHistoricPrice, candidateHistoricSaleDate } from '../../../../shared/testAiCandidateStatus';
@@ -200,7 +201,10 @@ export function TestAiEvidenceReview({ item, side, summary: suppliedSummary, sou
     candidates: source.id === 'hakes'
       ? dedupeHakesSales(reconcileCandidateFinalUse(source.candidates, context.outcome, { side: scopeSide, sourceId: source.id }))
       : reconcileCandidateFinalUse(source.candidates, context.outcome, { side: scopeSide, sourceId: source.id }),
-  }));
+  // Sort only the final presentation; the shared builder also supplies capped audit intake.
+  })).map(source => source.id === 'cardsight_ai'
+    ? { ...source, candidates: sortMetadataRankedCandidates(source.candidates) }
+    : source);
   const displayed = reconciledGroups.flatMap(source => source.candidates);
   const used = displayed.filter(row => row.valuationUse?.use?.code === 'CURRENT_SALES_PRIMARY').length;
   const usedPriceSummary = summarizeUsedValuationPrices(displayed);
