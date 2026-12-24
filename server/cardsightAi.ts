@@ -1,5 +1,6 @@
 import { dedupeCardsightProviderRows } from '../shared/testAiSourceDisplay';
 import { determineExplicitGradingState } from '../shared/testAiExplicitGradingState';
+import { assessCardsightPokemonIdentity, assessCardsightPokemonDetail, assessCardsightPokemonCatalogSiblings, cardsightPokemonYear, selectCardsightPokemonPartition } from './cardsightPokemonIdentity';
 
 export type CardsightLookupInput = {
   title: string;
@@ -89,6 +90,17 @@ function firstYear(details: JsonRecord): string {
   return /^\d{4}$/.test(value) ? value : '';
 }
 
+function firstPokemonYear(details: JsonRecord): string {
+  for (const key of ['year', 'releaseYear', 'cardYear', 'yearManufactured', 'yearOfManufacture', 'Year Manufactured']) {
+    const value = details[key];
+    if (value === undefined || value === null || typeof value === 'string' && !value.trim()) continue;
+    // Validate the original scalar, never a stringified array/object or a
+    // later alias that masks the first meaningful malformed declaration.
+    return cardsightPokemonYear(value);
+  }
+  return '';
+}
+
 function normalizedReleaseYear(value: unknown): string {
   return text(value).match(/^\d{4}/)?.[0] ?? '';
 }
@@ -134,7 +146,7 @@ function identityFromInput(input: CardsightLookupInput): CardsightIdentity {
     subject,
     setName: isPokemon ? cardsightPokemonReleaseName(rawSetName) : cardsightSportsReleaseName(rawSetName),
     cardNumber: firstText(details, ['cardNumber', 'cardNo', 'number']),
-    year: isPokemon ? firstYear({ year: firstText(details, ['year', 'releaseYear', 'cardYear', 'yearManufactured', 'yearOfManufacture']) }) : firstYear(details),
+    year: isPokemon ? firstPokemonYear(details) : firstYear(details),
     manufacturer: firstText(details, ['manufacturer', 'brand']),
     variant: isPokemon ? pokemonParallelDeclarations(details)[0] ?? ''
       : firstText(details, ['cardType', 'mechanic', 'variant', 'parallel', 'parallelVariation', 'printing', 'edition', 'editionEra', 'finish', 'finishVariant']),
@@ -161,9 +173,15 @@ export function buildCardsightCatalogQuery(input: CardsightLookupInput, options:
   return { identity, categorySupported: isCardCategory(input.category), path: `/catalog/cards?${params.toString()}`, catalogLimit: CATALOG_LIMIT };
 }
 
-export type CardsightCatalogCandidate = { card: JsonRecord; score: number; exactIdentity: boolean; matched: string[] };
+export type CardsightCatalogCandidate = { card: JsonRecord; score: number; exactIdentity: boolean; matched: string[]; failingDimensions?: string[] };
 
 export function rankCardsightCatalogCandidates(input: CardsightLookupInput, cards: JsonRecord[]): CardsightCatalogCandidate[] {
+  if (normalize(input.category) === 'pokemon') {
+    return cards.map(card => {
+      const assessment = assessCardsightPokemonIdentity(input, card);
+      return { card, ...assessment, score: assessment.matched.reduce((score, dimension) => score + ({ subject: 8, mechanic: 4, set: 7, 'card number': 8, year: 3 }[dimension] ?? 1), 0) };
+    }).sort((left, right) => right.score - left.score);
+  }
   const identity = identityFromInput(input);
   const subject = normalize(identity.subject);
   const setName = normalize(identity.setName);
@@ -199,31 +217,6 @@ export function selectCardsightParallel(detail: JsonRecord, variant: string): { 
   return id ? { id, name: text(candidate?.name) || null, status: 'exact' } : { id: null, name: null, status: 'review_required' };
 }
 
-function selectCardsightPokemonParallel(detail: JsonRecord, input: CardsightLookupInput): ReturnType<typeof selectCardsightParallel> {
-  const declarations = pokemonParallelDeclarations(parseDetails(input.itemDetails));
-  const base: ReturnType<typeof selectCardsightParallel> = { id: null, name: null, status: 'base' };
-  const held: ReturnType<typeof selectCardsightParallel> = { id: null, name: null, status: 'review_required' };
-  const parallelName = (value: unknown) => normalize(value).replace(/\bholofoil\b/g, 'holo');
-  // The catalog's base finish is independent of its parallel list. In particular,
-  // ordinary Holo must never substring-match Reverse Holo. Missing base evidence
-  // stays unresolved; neither target wording nor catalog images supplies it.
-  const baseIsHolo = Array.isArray(detail.attributes) && detail.attributes.some(attribute => normalize(attribute) === 'pokemon holo rare')
-    || asRecords(detail.fields).some(field => normalize(field.key) === 'rarity'
-      && /\bholo\b/.test(parallelName(field.value)) && !/\b(reverse|non)\b/.test(parallelName(field.value)));
-  const names = declarations.map(parallelName);
-  if (names.includes('holo') && names.some(name => /\b(?:reverse|non) holo\b/.test(name))) return held;
-  let selected = base;
-  for (const declaration of declarations) {
-    if (parallelName(declaration) === 'holo' && baseIsHolo) continue;
-    const candidates = asRecords(detail.parallels).filter(parallel => parallelName(parallel.name) === parallelName(declaration) && text(parallel.id));
-    const ids = new Set(candidates.map(candidate => text(candidate.id)));
-    if (ids.size !== 1) return held;
-    const candidate = candidates[0];
-    if (selected.id && selected.id !== text(candidate.id)) return held;
-    selected = { id: text(candidate.id), name: text(candidate.name), status: 'exact' };
-  }
-  return selected;
-}
 
 function extractProviderMessages(payload: JsonRecord | null): string[] {
   return asRecords(payload?.messages).map((message) => text(message.message || message.detail || message.code)).filter(Boolean);
@@ -514,25 +507,58 @@ export async function lookupCardsightAi(input: CardsightLookupInput) {
     catalogMessages.push(`Cardsight.ai returned no catalog row for provider year ${request.identity.year}; retried without the year filter and applied normalized release-year matching.`);
   }
 
-  const candidates = rankCardsightCatalogCandidates(input, asRecords(catalog.payload?.cards));
+  const isPokemon = normalize(input.category) === 'pokemon';
+  const cards = asRecords(catalog.payload?.cards);
+  const candidates = rankCardsightCatalogCandidates(input, cards);
   const exactCandidates = candidates.filter(candidate => candidate.exactIdentity);
-  const ambiguousPokemonIdentity = normalize(input.category).replace(/ /g, '_') === 'pokemon'
-    && new Set(exactCandidates.map(candidate => text(candidate.card.id))).size > 1;
-  const selected = ambiguousPokemonIdentity ? null : exactCandidates[0] ?? null;
+  const ambiguousPokemonIdentity = isPokemon && new Set(exactCandidates.map(candidate => text(candidate.card.id))).size > 1;
+  const siblingFailures = isPokemon && exactCandidates.length ? assessCardsightPokemonCatalogSiblings(
+    cards.filter(card => text(card.id) === text(exactCandidates[0].card.id))) : [];
+  const count = catalog.payload?.total_count;
+  const skip = catalog.payload?.skip;
+  const incompletePokemonPopulation = isPokemon && (!Array.isArray(catalog.payload?.cards)
+    || catalog.payload.cards.length > CATALOG_LIMIT || catalog.payload.cards.length !== cards.length
+    || (count === undefined && cards.length === CATALOG_LIMIT)
+    || (count !== undefined && (typeof count !== 'number' || !Number.isSafeInteger(count) || count !== cards.length))
+    || (skip !== undefined && skip !== 0));
+  const selected = ambiguousPokemonIdentity || incompletePokemonPopulation || siblingFailures.length ? null : exactCandidates[0] ?? null;
   if (!selected) {
-    return { status: candidates.length ? 'review_required' as LookupStatus : 'not_found' as LookupStatus, request: catalogRequest, candidates, selected: null, detail: null, parallel: null, sales: [], activeListings: [], population: null, messages: [...catalogMessages, ambiguousPokemonIdentity ? 'Multiple exact Pokémon catalog IDs were returned. No pricing or population lookup was requested until the card identity is resolved.' : candidates.length ? 'Catalog candidates were returned, but none passed the strict subject, set, card-number, and release-year identity gate. No pricing or population lookup was requested.' : 'No Cardsight.ai catalog candidate was returned for this listing identity.'], raw: { catalog: catalog.payload, detail: null, pricing: null, marketplace: null, population: null } };
+    const failingDimensions = ambiguousPokemonIdentity ? ['ambiguous catalog IDs'] : incompletePokemonPopulation
+      ? ['incomplete catalog population'] : siblingFailures.length ? siblingFailures : [...new Set(candidates.flatMap(candidate => candidate.failingDimensions ?? []))];
+    return { status: candidates.length || incompletePokemonPopulation ? 'review_required' as LookupStatus : 'not_found' as LookupStatus,
+      request: catalogRequest, candidates, selected: null, detail: null, parallel: null, sales: [], activeListings: [], population: null,
+      messages: [...catalogMessages, ambiguousPokemonIdentity ? 'Multiple exact Pokémon catalog IDs were returned. No pricing or population lookup was requested until the card identity is resolved.'
+        : incompletePokemonPopulation ? 'The Pokémon catalog population is incomplete or malformed. No detail or market data was requested.'
+        : siblingFailures.length ? `Same-ID Pokémon catalog rows have conflicting identity claims: ${siblingFailures.join(', ')}. No detail or market data was requested.`
+        : candidates.length ? isPokemon
+          ? `Catalog candidates did not pass exact identity${failingDimensions.length ? ': ' + failingDimensions.join(', ') : ' (subject, set, card-number, release-year)'}. No pricing or population lookup was requested.`
+          : 'Catalog candidates were returned, but none passed the strict subject, set, card-number, and release-year identity gate. No pricing or population lookup was requested.'
+        : 'No Cardsight.ai catalog candidate was returned for this listing identity.'],
+      ...(isPokemon ? { diagnostics: { acquisitionStage: 'catalog', marketDataStatus: 'not_requested', failingDimensions } } : {}),
+      raw: { catalog: catalog.payload, detail: null, pricing: null, marketplace: null, population: null } };
   }
 
   const cardId = text(selected.card.id);
   const detail = cardId ? await apiGet(`/catalog/cards/${encodeURIComponent(cardId)}`, apiKey) : { status: 0, payload: null, error: 'The matched catalog candidate did not include a card ID.' };
   if (detail.error || !detail.payload) {
-    return { status: 'partial' as LookupStatus, request: catalogRequest, candidates, selected, detail: null, parallel: null, sales: [], activeListings: [], population: null, messages: [...catalogMessages, `Card-detail request: ${detail.error ?? 'No detail payload returned.'}`], raw: { catalog: catalog.payload, detail: detail.payload, pricing: null, marketplace: null, population: null } };
+    return { status: 'partial' as LookupStatus, request: catalogRequest, candidates, selected, detail: null, parallel: null, sales: [], activeListings: [], population: null, messages: [...catalogMessages, `Card-detail request: ${detail.error ?? 'No detail payload returned.'}`],
+      ...(isPokemon ? { diagnostics: { acquisitionStage: 'detail', marketDataStatus: 'not_requested', failingDimensions: ['detail acquisition'] } } : {}),
+      raw: { catalog: catalog.payload, detail: detail.payload, pricing: null, marketplace: null, population: null } };
   }
 
-  const parallel = normalize(input.category).replace(/ /g, '_') === 'pokemon'
-    ? selectCardsightPokemonParallel(detail.payload, input) : selectCardsightParallel(detail.payload, request.identity.variant);
+  const detailFailures = isPokemon ? assessCardsightPokemonDetail(input, selected.card, detail.payload) : [];
+  if (detailFailures.length) {
+    return { status: 'review_required' as LookupStatus, request: catalogRequest, candidates, selected, detail: detail.payload,
+      parallel: null, sales: [], activeListings: [], population: null,
+      messages: [...catalogMessages, `Selected Pokémon detail failed catalog identity revalidation: ${detailFailures.join(', ')}. No market or population data was requested.`],
+      diagnostics: { acquisitionStage: 'detail', marketDataStatus: 'not_requested', failingDimensions: detailFailures },
+      raw: { catalog: catalog.payload, detail: detail.payload, pricing: null, marketplace: null, population: null } };
+  }
+
+  const parallel = isPokemon
+    ? selectCardsightPokemonPartition(detail.payload, input) : selectCardsightParallel(detail.payload, request.identity.variant);
   if (parallel.status === 'review_required') {
-    return { status: 'review_required' as LookupStatus, request: catalogRequest, candidates, selected, detail: detail.payload, parallel, sales: [], activeListings: [], population: null, messages: [...catalogMessages, `The listing specifies variant / parallel “${catalogRequest.identity.variant}”, but it did not resolve to a Cardsight.ai parallel. No price, active-market, or population data was requested.`], raw: { catalog: catalog.payload, detail: detail.payload, pricing: null, marketplace: null, population: null } };
+    return { status: 'review_required' as LookupStatus, request: catalogRequest, candidates, selected, detail: detail.payload, parallel, sales: [], activeListings: [], population: null, messages: [...catalogMessages, isPokemon ? 'Pokémon printing/finish or edition declarations did not resolve to an independently supported catalog artwork/base or unique provider parallel. No price, active-market, or population data was requested.' : `The listing specifies variant / parallel “${catalogRequest.identity.variant}”, but it did not resolve to a Cardsight.ai parallel. No price, active-market, or population data was requested.`], ...(isPokemon ? { diagnostics: { acquisitionStage: 'parallel', marketDataStatus: 'not_requested', failingDimensions: ['printing/finish'] } } : {}), raw: { catalog: catalog.payload, detail: detail.payload, pricing: null, marketplace: null, population: null } };
   }
 
   if (normalize(input.category).replace(/ /g, '_') === 'pokemon') {
@@ -541,6 +567,7 @@ export async function lookupCardsightAi(input: CardsightLookupInput) {
     if (grading.state === 'conflicted' || grading.truncated || (!completeGrade && grading.state !== 'raw')) {
       return { status: 'review_required' as LookupStatus, request: catalogRequest, candidates, selected, detail: detail.payload,
         parallel, sales: [], activeListings: [], population: null,
+        diagnostics: { acquisitionStage: 'grading', marketDataStatus: 'not_requested', failingDimensions: ['grading'] },
         messages: [...catalogMessages, 'Target grading is incomplete, unknown or conflicting. Supply the exact grader and grade, or explicit ungraded evidence. No raw or substitute-grade pricing was requested.'],
         raw: { catalog: catalog.payload, detail: detail.payload, pricing: null, marketplace: null, population: null } };
     }
@@ -627,6 +654,6 @@ export async function lookupCardsightAi(input: CardsightLookupInput) {
     populationDetails: population.payload,
     messages: [...catalogMessages, ...messages],
     raw: { catalog: catalog.payload, detail: detail.payload, pricing: pricing.payload, pricingTimeseries: pricingTimeseries.payload, marketplace: marketplace.payload, marketplaceExact: marketplaceExact.payload, population: population.payload },
-    diagnostics: { pricingStatus: pricing.status, pricingTimeseriesStatus: pricingTimeseries.status, marketplaceStatus: marketplace.status, marketplaceExactStatus: marketplaceExact.status, populationStatus: population.status, pricingLimit: PRICING_LIMIT, marketplaceLimit: MARKETPLACE_LIMIT, pricingPeriods: PRICING_PERIODS },
+    diagnostics: { ...(isPokemon ? { acquisitionStage: 'complete', marketDataStatus: 'requested', failingDimensions: [] as string[] } : {}), pricingStatus: pricing.status, pricingTimeseriesStatus: pricingTimeseries.status, marketplaceStatus: marketplace.status, marketplaceExactStatus: marketplaceExact.status, populationStatus: population.status, pricingLimit: PRICING_LIMIT, marketplaceLimit: MARKETPLACE_LIMIT, pricingPeriods: PRICING_PERIODS },
   };
 }

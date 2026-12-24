@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { writeFileSync } from 'node:fs';
 
 // Exercise real Cardsight HTTP adapter, protected route, reviewer, signer,
 // JSON transport, Cardsight intake, normalizer, final audit and candidate UI.
@@ -36,10 +37,24 @@ const TARGET = { title: TITLE, category: 'pokemon', itemType: 'single_card', gra
   certificationCompany: 'BGS', itemDetails: JSON.stringify(DETAILS) };
 const CARD = { id: CARD_ID, name: 'Rayquaza', number: 'SL10', setName: 'Call of Legends',
   releaseName: 'Call of Legends', releaseYear: '2011' };
+// Exact owner target aliases and original values; all provider IDs/photos below
+// are synthetic. Do not "repair" this inventory to match provider metadata.
+const MAGIKARP_DETAILS = { cardName: 'Magikarp & Wailord', cardNumber: 161, cardType: 'GX', certificationCompany: 'PSA',
+  editionEra: 'Sun & Moon', finish: 'Full Art', finishVariant: 'GX', isGraded: 'yes', language: 'English', quantity: 1,
+  rarity: 'Common', setName: 'Sun & Moon', shippingAvailable: 'yes', specialAttributes: 'None', year: 2019 };
+const MAGIKARP_TARGET = { title: '2019 Pokemon Magikarp & Wailord', category: 'pokemon', itemType: 'single_card',
+  grade: '10', condition: 'mint', certificationCompany: 'PSA', itemDetails: JSON.stringify(MAGIKARP_DETAILS) };
+const MAGIKARP_SALE_TITLE = '2019 Pokemon Sun & Moon Team Up #161 Full Art / Magikarp & Wailord GX PSA 10';
+const MAGIKARP_CARD = { id: CARD_ID, name: 'Magikarp & Wailord-GX', number: '161', releaseName: 'Team Up',
+  setName: 'Checklist', releaseYear: '2019', attributes: ['pokemon-gx'], fields: [
+    { key: 'SERIES', value: 'Sun & Moon' }, { key: 'RELEASE_CODE', value: 'TEU' }, { key: 'LANGUAGE', value: 'en' },
+    { key: 'PRINTED_TOTAL', value: '181' }, { key: 'ARTIST', value: 'OOYAMA' },
+  ] };
 const wire = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 const caller = () => testAIRouter.createCaller({ user: { id: 1, role: 'admin' } as any,
   req: { headers: {} } as any, res: {} as any });
 let pricing: Row, marketplace: Row, catalog: Row[], detail: Row;
+let catalogMetadata: Row | undefined;
 let decision: 'match' | 'no_match' | 'inconclusive';
 let rawTarget: boolean;
 let requests: URL[];
@@ -51,12 +66,20 @@ const sale = (patch: Row = {}): Row => ({ id: 'cardsight-rayquaza-sale', saleId:
 const group = (records: Row[], company = 'BGS', grade = '7', gradeId = GRADE_ID): Row => ({ company_name: company,
   grades: [{ grade_value: grade, grade_id: gradeId, records }] });
 const member = () => pricing.graded[0].grades[0].records[0] as Row;
+function magikarpFixture() {
+  catalog = [wire(MAGIKARP_CARD)]; catalogMetadata = { total_count: 1, skip: 0, take: 5 };
+  detail = { ...wire(MAGIKARP_CARD), parallels: [{ id: '7f1b4dce-cc6e-4707-a7c3-222222222222', name: 'Reverse Holo' }] };
+  pricing = { graded: [group([sale({ id: 'cardsight-magikarp-wailord-sale', title: MAGIKARP_SALE_TITLE,
+    price: 3499.99, date: '2026-12-09', cardName: 'Magikarp & Wailord-GX', cardNumber: '161',
+    cardType: 'GX', setName: 'Team Up', year: '2019', finish: 'Full Art', language: 'English' })], 'PSA', '10')], raw: { records: [] } };
+  marketplace = { graded: [group([], 'PSA', '10')], raw: { records: [] } };
+}
 
 beforeEach(() => {
   vi.clearAllMocks(); offline.denied.length = 0; requests = []; decision = 'match'; rawTarget = false;
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW);
   vi.stubEnv('CARDSIGHT_API_KEY', 'cardsight-pokemon-offline-key'); vi.stubEnv('DATABASE_URL', '');
-  catalog = [wire(CARD)];
+  catalog = [wire(CARD)]; catalogMetadata = undefined;
   // A base Holo Rare catalog card is not its separately declared Reverse Holo parallel.
   detail = { ...wire(CARD), attributes: ['pokemon-holo-rare'],
     parallels: [{ id: '7f1b4dce-cc6e-4707-a7c3-222222222222', name: 'Reverse Holo' }] };
@@ -69,7 +92,7 @@ beforeEach(() => {
     if (url.origin === 'https://api.cardsight.ai' && (!init?.method || init.method === 'GET')
       && new Headers(init?.headers).get('X-API-Key') === 'cardsight-pokemon-offline-key') {
       requests.push(url);
-      if (url.pathname === '/v1/catalog/cards') return Response.json({ cards: wire(catalog) });
+      if (url.pathname === '/v1/catalog/cards') return Response.json({ total_count: catalog.length, skip: 0, take: 5, ...catalogMetadata, cards: wire(catalog) });
       if (url.pathname === `/v1/catalog/cards/${CARD_ID}`) return Response.json(wire(detail));
       if (url.pathname === `/v1/marketplace/${CARD_ID}`) return Response.json(wire(marketplace));
       if (url.pathname === `/v1/pricing/${CARD_ID}`) return Response.json(wire(pricing));
@@ -107,10 +130,12 @@ afterEach(() => {
   finally { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); }
 });
 
-async function route(options: { target?: Row; targetImage?: boolean } = {}) {
+async function route(options: { target?: Row; targetImage?: boolean; displayProtocolVersion?: string } = {}) {
   const target = options.target ?? TARGET, hasImage = options.targetImage !== false;
   const originals = wire({ target, pricing, marketplace, catalog, detail });
-  const packet: Row = wire(await caller().getCardsightAiData({ ...target, ...(hasImage ? { imageUrl: TARGET_IMAGE } : {}) } as any));
+  const originalCatalogEnvelope = wire({ total_count: catalog.length, skip: 0, take: 5, ...catalogMetadata, cards: catalog });
+  const packet: Row = wire(await caller().getCardsightAiData({ ...target, ...(hasImage ? { imageUrl: TARGET_IMAGE } : {}),
+    ...(options.displayProtocolVersion ? { displayProtocolVersion: options.displayProtocolVersion } : {}) } as any));
   const intake = buildItemAuditSubmission([{ id: 'cardsight_ai', label: 'Cardsight.ai', kind: 'market_completed', packet }], 'cardsight-pokemon-run');
   const auditTarget = { ...buildApprovalTargetInput(target as any), ...(hasImage ? { approvalTargetImageReference: TARGET_IMAGE } : {}) };
   const boundaryCalls = [offline.fetch.mock.calls.length, offline.model.mock.calls.length];
@@ -126,6 +151,7 @@ async function route(options: { target?: Row; targetImage?: boolean } = {}) {
     children: createElement(TestAiCandidateMasterList, { listings: intake.sources[0].rows,
       sourceLabel: 'Cardsight.ai', targetImageUrl: hasImage ? TARGET_IMAGE : undefined }) }));
   expect({ target, pricing, marketplace, catalog, detail }).toEqual(originals);
+  if (packet.raw.catalog !== null) expect(packet.raw.catalog).toEqual(originalCatalogEnvelope);
   if (packet.raw.pricing !== null) expect(packet.raw.pricing).toEqual(originals.pricing);
   if (packet.raw.marketplace !== null) expect(packet.raw.marketplace).toEqual(originals.marketplace);
   if (packet.raw.detail !== null) expect(packet.raw.detail).toEqual(originals.detail);
@@ -143,8 +169,109 @@ function held(result: Result, code = 'FINAL_HARD_EXCLUDED') {
   destination(result, code, code === 'REVIEW_REQUIRED' ? 'held for verification / review' : 'Final hard exclusion');
   for (const row of result.normalized) expect(getVerifiedIdentityApproval(row, result.auditTarget as any)).toBeNull();
 }
+function acquisitionHeld(result: Result) {
+  expect(result.packet.status).toBe('review_required'); expect(result.packet.sales).toEqual([]);
+  expect(result.packet.raw.pricing).toBeNull(); expect(result.packet.raw.marketplace).toBeNull();
+  expect(requests.some(url => /\/(?:pricing|marketplace|population)\//.test(url.pathname))).toBe(false);
+  expect(offline.model).not.toHaveBeenCalled(); expect(result.intake.submitted).toEqual([]);
+  expect(result.profile.comparables).toEqual([]); expect(result.profile.primaryValue).toBeNull();
+  expect(result.profile.authoritativeSaleCount).toBe(0); expect(result.html).not.toContain('USED IN VALUATION');
+}
 
 describe('Cardsight Pokémon actual adapter → protected route → signed JSON → Cardsight intake → final audit → React', () => {
+  it('values the immutable captured Magikarp & Wailord target through exact catalog artwork, PSA 10 and real signed final audit', async () => {
+    magikarpFixture(); const result = await route({ target: MAGIKARP_TARGET, displayProtocolVersion: 'cardsight-pokemon-identity-v4' });
+    expect(Object.fromEntries(requests[0].searchParams)).toEqual({ take: '5', year: '2019', name: 'Magikarp & Wailord', number: '161' });
+    expect(result.packet.status).toBe('success'); expect(result.packet.selected.card.id).toBe(CARD_ID);
+    expect(result.packet.parallel).toMatchObject({ id: null, status: 'base' });
+    const pricingRequest = requests.find(url => url.pathname === `/v1/pricing/${CARD_ID}`)!;
+    expect(Object.fromEntries(pricingRequest.searchParams)).toEqual({ period: '90d', listing_type: 'both', limit: '500', parallel_id: 'null', grade_id: GRADE_ID });
+    expect(requests.some(url => url.pathname === `/v1/marketplace/${CARD_ID}` && url.searchParams.get('grade_id') === GRADE_ID
+      && url.searchParams.get('parallel_id') === 'null')).toBe(true);
+    expect(result.packet.sales).toHaveLength(1); expect(offline.model).toHaveBeenCalledTimes(1);
+    expect(result.packet.sales[0]).toMatchObject({ title: MAGIKARP_SALE_TITLE, price: 3499.99, currency: 'USD', date: '2026-12-09',
+      grade: '10', certificationCompany: 'PSA' });
+    expect(candidateVisualFinalDecision(result.packet.sales[0])).toBe('match');
+    expect(result.packet.sales[0].identityApproval).toMatchObject({ status: 'approved' });
+    expect(verifyCanonicalObservation(result.packet.sales[0], { now: NOW, signingKey: KEY }).verified).toBe(true);
+    expect(result.normalized).toHaveLength(1); expect(result.normalized[0].price).toBe(3499.99);
+    expect(result.normalized[0].analysisIntake?.sourceAdmission).toMatchObject({ verification: 'verified', normalizationEligible: true });
+    expect(getVerifiedIdentityApproval(result.normalized[0], result.auditTarget as any)).not.toBeNull();
+    expect(result.profile.primaryValue).toBe(3500); expect(result.profile.authoritativeSaleCount).toBe(1);
+    expect(result.html).not.toContain('signing failed'); destination(result, 'CURRENT_SALES_PRIMARY', 'USED IN VALUATION');
+    expect(result.html).not.toMatch(/<script\b|provenanceToken|identityApproval|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/i);
+    if (process.env.CARDSIGHT_ROUTE_EXPORT_SSR === '1') writeFileSync('/tmp/cardsight-magikarp-diagnosis/rendered-cardsight.html',
+      '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" '
+      + 'content="default-src \'none\'; img-src \'none\'; style-src \'unsafe-inline\'">'
+      + '<title>Offline exact-target Cardsight React rendering</title></head><body>' + result.html + '</body></html>\n');
+  });
+  it('keeps exact-target fixed pricing as live context rather than a completed-sale valuation', async () => {
+    magikarpFixture(); member().listing_type = 'fixed';
+    const result = await route({ target: MAGIKARP_TARGET });
+    expect(result.packet.status).toBe('success'); expect(offline.model).toHaveBeenCalledTimes(1);
+    expect(result.intake.sources[0].rows).toHaveLength(1);
+    expect(result.intake.sources[0].rows[0]).toMatchObject({ price: 3499.99, completed: false, saleStatus: 'active' });
+    expect(result.normalized[0]).toMatchObject({ saleStatus: 'active', sourceEndpoint: 'pricing', listingType: 'fixed' });
+    expect(currentMarketContextAdmission(result.intake.sources[0].rows[0]).eligible).toBe(true);
+    expect(candidateVisualFinalDecision(result.intake.sources[0].rows[0])).toBe('match');
+    expect(result.sourceHtml).toContain('CURRENT MARKET CONTEXT'); held(result, 'REVIEW_REQUIRED');
+  });
+  it('keeps the exact-target marketplace auction live even with an amount and past record date', async () => {
+    magikarpFixture(); const active = wire(member()); active.end_date = '2026-12-30';
+    pricing.graded = [group([], 'PSA', '10')]; marketplace.graded = [group([active], 'PSA', '10')];
+    const result = await route({ target: MAGIKARP_TARGET });
+    expect(result.packet.status).toBe('success'); expect(offline.model).toHaveBeenCalledTimes(1);
+    expect(result.intake.sources[0].rows).toHaveLength(1);
+    expect(result.intake.sources[0].rows[0]).toMatchObject({ price: 3499.99, completed: false, saleStatus: 'active' });
+    expect(result.normalized[0]).toMatchObject({ saleStatus: 'active', sourceEndpoint: 'marketplace' });
+    expect(currentMarketContextAdmission(result.intake.sources[0].rows[0]).eligible).toBe(true);
+    expect(candidateVisualFinalDecision(result.intake.sources[0].rows[0])).toBe('match');
+    expect(result.sourceHtml).toContain('CURRENT MARKET CONTEXT'); held(result, 'REVIEW_REQUIRED');
+  });
+  it.each(['no_match', 'inconclusive'] as const)('retains the exact-target deciding %s without catalog artwork granting approval', async value => {
+    magikarpFixture(); decision = value; const result = await route({ target: MAGIKARP_TARGET });
+    expect(result.packet.status).toBe('success'); expect(offline.model.mock.calls.length).toBeGreaterThan(0);
+    expect(candidateVisualFinalDecision(result.intake.sources[0].rows[0])).toBe(value);
+    held(result, value === 'no_match' ? 'FINAL_HARD_EXCLUDED' : 'REVIEW_REQUIRED');
+  });
+  it('holds the exact target without a target image and never dispatches the model', async () => {
+    magikarpFixture(); const result = await route({ target: MAGIKARP_TARGET, targetImage: false });
+    expect(result.packet.status).toBe('success'); expect(offline.model).not.toHaveBeenCalled();
+    expect(result.packet.context).toHaveLength(1);
+    expect(result.packet.context[0].visualExecution.reasonCode).toBe('target_image_unavailable'); held(result, 'REVIEW_REQUIRED');
+  });
+  it('does not discard a genuine unresolved foil declaration alongside the exact target Full Art artwork', async () => {
+    magikarpFixture();
+    // Full Art describes artwork, not foil. A real foil claim still requires its
+    // own supported partition; unlike the original GX scalar, it is not generic.
+    const target = { ...MAGIKARP_TARGET,
+      itemDetails: JSON.stringify({ ...MAGIKARP_DETAILS, finishVariant: 'Cosmos Holo' }) };
+    acquisitionHeld(await route({ target }));
+  });
+  it('holds an independently opposed target mechanic before acquiring any candidate records', async () => {
+    magikarpFixture(); const target = { ...MAGIKARP_TARGET,
+      itemDetails: JSON.stringify({ ...MAGIKARP_DETAILS, cardType: 'VMAX' }) };
+    acquisitionHeld(await route({ target }));
+  });
+  it('holds an exact-target catalog/detail card-number disagreement before requesting prices or model review', async () => {
+    magikarpFixture(); detail.number = '160'; acquisitionHeld(await route({ target: MAGIKARP_TARGET }));
+  });
+  it.each(['grade', 'card number'] as const)('rejects the issued exact-target approval after the browser changes target %s', async dimension => {
+    magikarpFixture(); const result = await route({ target: MAGIKARP_TARGET });
+    expect(result.profile.authoritativeSaleCount).toBe(1);
+    expect(getVerifiedIdentityApproval(result.normalized[0], result.auditTarget as any)).not.toBeNull();
+    const target = dimension === 'grade' ? { ...MAGIKARP_TARGET, grade: '9' } : { ...MAGIKARP_TARGET,
+      itemDetails: JSON.stringify({ ...MAGIKARP_DETAILS, cardNumber: 160 }) };
+    const changedTarget = { ...buildApprovalTargetInput(target), approvalTargetImageReference: TARGET_IMAGE };
+    const boundaries = [offline.fetch.mock.calls.length, offline.model.mock.calls.length];
+    const changed = await caller().auditItemValuation(wire({ item: changedTarget, sales: result.intake.submitted }) as any);
+    const normalized = normalizeAnalysisMarketSales(wire(result.intake.submitted), NOW, { target: changedTarget as any, signingKey: KEY });
+    expect([offline.fetch.mock.calls.length, offline.model.mock.calls.length]).toEqual(boundaries);
+    expect(changed.snapshot.profile.primaryValue).toBeNull(); expect(changed.snapshot.profile.authoritativeSaleCount).toBe(0);
+    expect(changed.snapshot.profile.comparables).toHaveLength(1);
+    expect(changed.snapshot.profile.comparables[0].valuationUse?.use.code).not.toBe('CURRENT_SALES_PRIMARY');
+    expect(getVerifiedIdentityApproval(normalized[0], changedTarget as any)).toBeNull();
+  });
   it('discovers with ONLY take/year/name/number, uses selected UUID and BGS 7 UUID, and values a recent actual Match', async () => {
     const result = await route();
     expect(Object.fromEntries(requests[0].searchParams)).toEqual({ take: '5', year: '2011', name: 'Rayquaza', number: 'SL10' });

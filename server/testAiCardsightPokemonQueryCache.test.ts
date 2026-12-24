@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs';
+import * as React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 const text = readFileSync(new URL('../client/src/pages/TestAI.tsx', import.meta.url), 'utf8');
@@ -25,13 +27,53 @@ describe('Actual both-side Cardsight Pokémon request cache boundary', () => {
       const packet = evaluate(item, item, item, item, 'openai', 'synthetic-visual-contract');
       expect(packet).toMatchObject({ category, grade: '7', certificationCompany: 'BGS', itemDetails: '{}',
         imageUrl: item.primaryPhotoUrl, visualReviewVersion: 'synthetic-visual-contract',
-        displayProtocolVersion: category === 'pokemon' ? 'cardsight-pokemon-discovery-v3' : 'cardsight-provider-dedupe-v2' });
+        displayProtocolVersion: category === 'pokemon' ? 'cardsight-pokemon-identity-v4' : 'cardsight-provider-dedupe-v2' });
     }
   });
   it.each(['left', 'right'] as const)('%s uses the actual inventory category rather than a stale search category', side => {
     const stale = { title: 'Synthetic target', category: 'sports_cards' };
     const current = { category: 'pokemon' };
     expect(queryInput(side)(stale, current, stale, current, 'openai', 'contract')).toMatchObject({
-      category: 'pokemon', displayProtocolVersion: 'cardsight-pokemon-discovery-v3' });
+      category: 'pokemon', displayProtocolVersion: 'cardsight-pokemon-identity-v4' });
+  });
+});
+
+// Execute and render the actual source panel, not a copied empty-state predicate.
+// Child sections are inert here; the acquisition explanation belongs to this panel.
+function sourcePanel(data: Record<string, unknown>) {
+  const node = file.statements.find(statement => ts.isFunctionDeclaration(statement)
+    && statement.name?.text === 'CardsightAiSection');
+  if (!node) throw new Error('Actual Cardsight source panel not found');
+  const js = ts.transpileModule(node.getText(file), { compilerOptions: {
+    target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React,
+  } }).outputText;
+  const child = () => null;
+  const component = new Function('React', 'Spinner', 'MarketplaceVisualReview', 'PokemonProviderFieldGrid',
+    'AnalyzerUseLine', 'formatCandidateDisplayPrice', `${js}; return CardsightAiSection;`)(
+    React, child, child, child, child, () => 'unavailable');
+  return renderToStaticMarkup(React.createElement(component, {
+    item: { category: 'pokemon', grade: '10', gradingCompany: 'PSA' }, side: 'left', isLoading: false, data,
+  }));
+}
+describe('Actual Cardsight panel acquisition explanations', () => {
+  const selected = { card: { id: 'synthetic-magikarp', name: 'Magikarp & Wailord-GX' } };
+  const empty = 'The exact provider partition returned no price or active-market records';
+  it('does not describe an unresolved partition as a successful empty market request', () => {
+    const html = sourcePanel({ status: 'review_required', selected, parallel: { status: 'review_required' },
+      raw: { pricing: null, marketplace: null } });
+    expect(html).toContain('did not request market or population data');
+    expect(html).not.toContain(empty);
+    expect(html).not.toContain('No pricing records were returned.');
+    expect(html).not.toContain('No exact-grade active marketplace listings were returned.');
+  });
+  it('does not call a failed provider endpoint an empty successful partition', () => {
+    const html = sourcePanel({ status: 'partial', selected, parallel: { status: 'base' },
+      diagnostics: { pricingStatus: 503, marketplaceStatus: 503, marketplaceExactStatus: 503 } });
+    expect(html).not.toContain(empty);
+  });
+  it('reports successful empty endpoints as empty only after they actually ran', () => {
+    const html = sourcePanel({ status: 'success', selected, parallel: { status: 'base' },
+      diagnostics: { pricingStatus: 200, marketplaceStatus: 200, marketplaceExactStatus: 200 } });
+    expect(html).toContain(empty);
   });
 });
