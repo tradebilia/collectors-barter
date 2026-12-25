@@ -2246,8 +2246,8 @@ describe("bounded public fallback and independently bound catalog/detail identit
 });
 
 describe("actual comparison query cache wiring", () => {
-  it("uses the shared v6 key in populated and empty branches on both sides without changing legacy input acceptance", async () => {
-    expect(POKEMON_PRICE_TRACKER_QUERY_VERSION).toBe("ppt-development-transport-v6");
+  it("uses the shared v7 key in populated and empty branches on both sides without changing legacy input acceptance", async () => {
+    expect(POKEMON_PRICE_TRACKER_QUERY_VERSION).toBe("ppt-base-card-identity-v7");
     const text = readFileSync(
       new NodeURL("../client/src/pages/TestAI.tsx", import.meta.url),
       "utf8"

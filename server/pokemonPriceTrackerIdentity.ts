@@ -1,6 +1,6 @@
 import type { PokemonPriceTrackerLookupInput } from './pokemonPriceTracker';
 import { meaningfulMetadataText } from '../shared/testAiMetadataValues';
-import { comparePokemonMetadataField, canonicalPokemonText, pokemonMechanicTitleValue,
+import { comparePokemonMetadataField, canonicalPokemonText, pokemonMechanicTitleValue, pokemonMechanicTitleIsUnresolved,
   pokemonSemanticMetadataConflicts, pokemonStandaloneMechanic, readPokemonSemanticObservations } from '../shared/testAiPokemonSemanticIdentity';
 import { collectPokemonOriginalEvidence, pokemonOriginalNumberGradeConflicts } from '../shared/testAiPokemonOriginalEvidence';
 import { comparePokemonCardNumbers, parsePokemonCardNumber, readPokemonCardNumbersFromTitle } from '../shared/testAiPokemonCardNumber';
@@ -137,10 +137,21 @@ function mechanics(claims: Claims, names: Name[], title = ''): string[] {
     if (!/^(?:pokemon|pokemon tcg|pokemon card)$/i.test(value)) claims.failing.push('mechanic');
     return [];
   });
-  const fromFinish = [...values(claims, 'finish'), ...values(claims, 'printing')].map(pokemonStandaloneMechanic).filter((value): value is string => Boolean(value));
+  // Use the semantic owner's finite word-boundary vocabulary for compound values
+  // too: GX Holofoil still declares GX, and multiple mechanics remain conflicts.
+  const fromFinish = [...values(claims, 'finish'), ...values(claims, 'printing')]
+    .flatMap(value => canonicalPokemonText(value).match(/\b(?:vmax|vstar|gx|ex|v)\b/g) ?? []);
   const fromTitle = pokemonMechanicTitleValue(title);
-  return unique([...typed, ...fromFinish, ...names.flatMap(name => name.mechanic ? [name.mechanic] : []),
+  if (pokemonMechanicTitleIsUnresolved(title)) claims.failing.push('mechanic');
+  const declared = unique([...typed, ...fromFinish, ...names.flatMap(name => name.mechanic ? [name.mechanic] : []),
     ...(fromTitle ? [pokemonStandaloneMechanic(fromTitle)!] : [])]);
+  // An explicit generic card class plus coherent complete names describes base,
+  // not an enhanced mechanic. Missing/unknown class and all opposing originals stay held.
+  const genericClass = values(claims, 'mechanic').some(value => /^(?:pokemon|pokemon tcg|pokemon card)$/i.test(value));
+  const completeNames = names.length > 0 && names.length === values(claims, 'cardName').length
+    && new Set(names.map(name => name.subject)).size === 1 && !claims.failing.includes('cardName');
+  if (!declared.length && genericClass && completeNames && !claims.failing.includes('mechanic')) return ['regular'];
+  return declared;
 }
 function years(claims: Claims, title = ''): string[] {
   const all = values(claims, 'year');

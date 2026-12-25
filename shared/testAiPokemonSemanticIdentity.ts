@@ -266,6 +266,13 @@ export function pokemonMechanicTitleValue(title: string): string | null {
   return mechanics.length === 1 ? mechanics[0] === 'ex' ? 'ex' : mechanics[0].toUpperCase() : null;
 }
 
+/** Unresolved mechanic wording is not affirmative evidence of a base card. */
+export function pokemonMechanicTitleIsUnresolved(title: string): boolean {
+  if (title.length > 4096) return true;
+  return pokemonMechanicTitleValue(title) === null
+    && knownDimensions(canonicalPokemonText(titleWithoutConditionLabels(title))).some(([dimension]) => dimension === 'mechanic');
+}
+
 function titleCardName(title: string): string | null {
   if (title.length > 4096 || /\b(?:not|no|without|maybe|possibly|style|inspired|reference|proxy|replica|lot|bundle|collection|choose|pick)\b/i.test(title)) return null;
   const numbers = readPokemonCardNumbersFromTitle(title);
