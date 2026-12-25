@@ -1,5 +1,6 @@
 import { JSDOM } from 'jsdom';
 import { pokemonPriceTrackerSetMatches } from '../shared/testAiPokemonPriceTracker';
+import { fetchPokemonPriceTracker } from './pokemonPriceTrackerTransport';
 
 type Row = Record<string, unknown>;
 type PublicSearch = { cards: Row[]; complete: boolean; error: string | null; raw: Row | null };
@@ -82,7 +83,7 @@ export async function lookupPokemonPriceTrackerPublicSearch(query: string, langu
       || !Number.isInteger(limit) || limit < 1 || limit > 3) throw new Error('Public catalog query or candidate cap is invalid.');
     const params = new URLSearchParams({ name: query });
     if (language === 'japanese') params.set('language', language);
-    const response = await fetch(`${ORIGIN}/pokemon-prices?${params}`, { headers: { Accept: 'text/html' },
+    const response = await fetchPokemonPriceTracker(`${ORIGIN}/pokemon-prices?${params}`, { headers: { Accept: 'text/html' },
       redirect: 'error', signal: AbortSignal.timeout(15_000) });
     if (!response.ok) throw new Error(`Public catalog returned HTTP ${response.status}.`);
     const declaredLength = response.headers.get('content-length');

@@ -1,7 +1,7 @@
 import { comparePokemonMetadataField } from './testAiPokemonSemanticIdentity';
 
 /** Separate dated-sale contract; query versions never grant market-use approval. */
-export const POKEMON_PRICE_TRACKER_QUERY_VERSION = 'ppt-first-character-discovery-v5';
+export const POKEMON_PRICE_TRACKER_QUERY_VERSION = 'ppt-development-transport-v6';
 
 function catalogText(value: string): string {
   return value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();

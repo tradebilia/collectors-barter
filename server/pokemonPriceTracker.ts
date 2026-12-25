@@ -3,6 +3,7 @@ import { POKEMON_PRICE_TRACKER_QUERY_VERSION, pokemonPriceTrackerSetMatches } fr
 import { projectPokemonPriceTrackerSales } from './pokemonPriceTrackerSales';
 import { assessPokemonPriceTrackerIdentity, assessPokemonPriceTrackerDetail, pokemonPriceTrackerCatalogRowsAgree } from './pokemonPriceTrackerIdentity';
 import { lookupPokemonPriceTrackerPublicSearch } from './pokemonPriceTrackerPublicSearch';
+import { fetchPokemonPriceTracker, withPokemonPriceTrackerTransport } from './pokemonPriceTrackerTransport';
 
 export type PokemonPriceTrackerLookupInput = {
   title: string;
@@ -180,7 +181,7 @@ export function getPokemonPriceTrackerApiKey(env: NodeJS.ProcessEnv = process.en
 
 async function apiGet(path: string, apiKey: string, shape: 'catalog' | 'detail' | 'population' = 'catalog'): Promise<ApiResponse> {
   try {
-    const response = await fetch(`${API_BASE}${path}`, {
+    const response = await fetchPokemonPriceTracker(`${API_BASE}${path}`, {
       headers: { Accept: 'application/json', Authorization: `Bearer ${apiKey}` },
       signal: AbortSignal.timeout(15_000),
     });
@@ -490,6 +491,8 @@ async function lookupPokemonPriceTrackerCatalog(input: PokemonPriceTrackerLookup
 
 /** Acquisition/projection only; the protected route owns visual review and sealing. */
 export async function lookupPokemonPriceTracker(input: PokemonPriceTrackerLookupInput) {
-  const catalog = await lookupPokemonPriceTrackerCatalog(input);
-  return { ...catalog, ...projectPokemonPriceTrackerSales(catalog) };
+  return withPokemonPriceTrackerTransport(async () => {
+    const catalog = await lookupPokemonPriceTrackerCatalog(input);
+    return { ...catalog, ...projectPokemonPriceTrackerSales(catalog) };
+  });
 }
