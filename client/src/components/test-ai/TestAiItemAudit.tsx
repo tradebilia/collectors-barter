@@ -71,7 +71,7 @@ export function buildItemAuditSubmission(sources: ItemAuditSource[], runId?: str
   const stamped = runId === undefined ? dedupedOrdered : stampCandidateDisplayIntake(dedupedOrdered, 'item_a', runId);
   const byInput = new Map(dedupedOrdered.map((row, index) => [row, { ...stamped[index], auditOmittedByCap: index >= 120 }]));
   return { sources: groups.map(group => ({ ...group, packet: undefined, auditRows: undefined, rows: group.rows.map((row: any) => byInput.get(row) ?? row) })),
-    submitted: stamped.slice(0, 120), omitted: Math.max(0, dedupedOrdered.length - 120) };
+    submitted: stamped.slice(0, 120), omittedRows: stamped.slice(120), omitted: Math.max(0, dedupedOrdered.length - 120) };
 }
 const PENDING_SOURCE_STATUSES = new Set(['loading', 'pending', 'running', 'fetching']);
 
@@ -173,6 +173,7 @@ export function TestAiItemAudit({ item, displayItem = item, summary: suppliedSum
         // `intake.submitted` and are not broadened by this display choice.
         setReceipt({ key, sources, omitted: intake.omitted, snapshot: data.snapshot,
           outcome: { side: 'item_a', requestRunId: runId, submitted: intake.submitted,
+            omittedRows: intake.omittedRows,
             finalRows: data.snapshot.profile.comparables, analysisRunId: data.analysisRunId } });
       },
       onError: error => {

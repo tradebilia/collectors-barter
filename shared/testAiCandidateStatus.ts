@@ -153,6 +153,10 @@ export function candidatePricingFact(row: CandidateDisplayRow): CandidateDisplay
   if (use?.code) return { label: finalPricingUseLabels[use.code] ?? `Final use: ${use.code}`, code: use.code,
     className: use.code === 'CURRENT_SALES_PRIMARY' ? green : use.code === 'FINAL_HARD_EXCLUDED' ? red : amber,
     reason: (use.reasonCodes ?? []).map((code: string) => economicPricingReasonLabels[code] ?? code).join(' · ') || undefined };
+  if (row.auditOmittedByCap === true) return {
+    label: 'Not submitted — audit cap', code: 'AUDIT_TRANSPORT_CAP', className: amber,
+    reason: 'The Item A audit transport limit is 120 retained candidates; no final decision was made for this row.',
+  };
   const link = row.candidatePricingLink;
   if (link === 'not_submitted') return { label: finalPricingUseLabels.NOT_SUBMITTED_NOT_ASSESSED, code: 'NOT_SUBMITTED_NOT_ASSESSED', className: neutral };
   if (link === 'unresolved' || link === 'submitted_unresolved') return { label: link === 'submitted_unresolved' ? 'Submitted — unresolved final audit link' : 'Unresolved final audit link', code: 'UNRESOLVED_AUDIT_LINK', className: amber };

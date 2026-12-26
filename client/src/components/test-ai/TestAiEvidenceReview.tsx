@@ -99,6 +99,9 @@ export function evidenceReviewCandidates(source: EvidenceReviewSource): any[] {
   // non-identity fields, so genuinely distinct records are preserved.
   if (source.id === 'cardsight_ai') {
     const cardsightGroups = [
+      // The same stable population supplies capped audit intake. Mapped sales
+      // must not fall behind hundreds of retained context-only observations.
+      array(packet?.sales),
       ...sourceRetainedDisplayGroups(packet),
       ...sourceVisualDisplayGroups(packet),
       array(packet?.activeListings), array(packet?.data?.items), array(packet?.data?.records),

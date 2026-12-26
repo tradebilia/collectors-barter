@@ -908,3 +908,176 @@ describe('Cardsight original Charizard series and artwork protected route', () =
     expect(result.packet.raw.catalog.cards).toEqual(catalog);
   });
 });
+describe('Cardsight sold audit intake population', () => {
+  // Exact normal-owner target and captured sale facts. Only provider IDs, URLs,
+  // specimen images and external responses are synthetic; never change TARGET,
+  // DETAILS, sale() defaults, or the captured 04:44 source timestamp to pass.
+  const intakeNow = new Date('2026-12-24T12:00:00Z');
+  const ownerTitle = '2011 Pokemon Call of Legends Shiny Rayquaza Holo #SL10 BGS 7';
+  const ownerDetails = { cardName: 'Rayquaza', cardNumber: 'SL10', cardType: 'Regular',
+    certificationNumber: 'OFFLINE-INTAKE-CERT', customEditionEra: 'Call of Legends', editionEra: 'Other',
+    finish: 'Holo', isGraded: 'yes', language: 'English', quantity: '1', setName: 'Call of Legends',
+    shippingAvailable: 'yes', specialAttributes: 'None', year: '2011' };
+  const ownerTarget = { title: ownerTitle, category: 'pokemon', itemType: 'single_card', grade: '7',
+    condition: 'mint', certificationCompany: 'BGS', itemDetails: JSON.stringify(ownerDetails) };
+  const capturedDate = '2026-12-24T04:44:00Z';
+  const historicDate = '2025-11-16';
+  const selectedUrl = 'https://showme.cards/offline-intake-selected-bgs7';
+  // The established final normalizer strips protocol from safe display text.
+  const normalizedSelectedUrl = 'showme.cards/offline-intake-selected-bgs7';
+  const heldCountPerEndpoint = 135;
+
+  function populationFixture(date = capturedDate) {
+    vi.setSystemTime(intakeNow);
+    // The adapter's broad and exact marketplace requests may return the same
+    // observations; distinct per-record URLs test real provider deduplication.
+    const selected = sale({ id: 'offline-intake-selected-bgs7', saleId: 'offline-intake-selected-bgs7',
+      url: selectedUrl, title: ownerTitle, price: 1500, currency: 'USD', date });
+    const heldRecords = (endpoint: string) => Array.from({ length: heldCountPerEndpoint }, (_, index) => sale({
+      id: `offline-intake-${endpoint}-${index}`, saleId: `offline-intake-${endpoint}-${index}`,
+      url: `https://showme.cards/offline-intake-${endpoint}-${index}`,
+      title: ownerTitle.replace('BGS 7', 'BGS 6'), price: 1000 + index, currency: index === 0 ? 'CAD' : 'USD',
+      date: capturedDate, image_url: null,
+    }));
+    pricing = { graded: [group([selected]), group(heldRecords('pricing'), 'BGS', '6', 'offline-intake-bgs6')], raw: { records: [] } };
+    marketplace = { graded: [group([]), group(heldRecords('marketplace'), 'BGS', '6', 'offline-intake-bgs6')], raw: { records: [] } };
+    const configuredProvider = offline.fetch.getMockImplementation()!;
+    offline.fetch.mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(typeof input === 'object' && 'url' in input ? input.url : String(input));
+      if (url.origin === 'https://showme.cards' && url.pathname.startsWith('/offline-intake-')
+        && (!init?.method || init.method === 'GET')) {
+        // Real bounded direct recovery fails; unresolved showme shortlinks do
+        // not enter the external reader. Never recover a catalog substitute.
+        return new Response('Offline retained record has no specimen photo', { status: 404 });
+      }
+      return configuredProvider(input, init);
+    });
+    return wire(selected);
+  }
+
+  // Reuse the established real route/JSON/intake/final-audit/React helper, then
+  // normalize using this fixture's valid later clock (the old helper's NOW is
+  // intentionally unchanged so all pre-existing bytes and tests stay intact).
+  async function populationRoute() {
+    const result = await route({ target: ownerTarget, displayProtocolVersion: 'cardsight-pokemon-series-artwork-v6' });
+    return { ...result, normalized: normalizeAnalysisMarketSales(wire(result.intake.submitted), intakeNow,
+      { target: result.auditTarget as any, signingKey: KEY }) };
+  }
+
+  function populationBoundaries(result: Result, captured: Row) {
+    expect(result.packet.status).toBe('success');
+    expect(result.packet.sales).toHaveLength(1);
+    expect(result.packet.context).toHaveLength(270);
+    expect(result.packet.pricingContext).toHaveLength(heldCountPerEndpoint);
+    expect(result.packet.sales[0]).toMatchObject({ title: ownerTitle, price: 1500, currency: 'USD', date: captured.date,
+      certificationCompany: 'BGS', grade: '7', sourceEndpoint: 'pricing', listingType: 'auction', completed: true });
+    expect(candidateVisualFinalDecision(result.packet.sales[0])).toBe('match');
+    expect(result.packet.sales[0].identityApproval).toMatchObject({ status: 'approved' });
+    expect(verifyCanonicalObservation(result.packet.sales[0], { now: intakeNow, signingKey: KEY }).verified).toBe(true);
+    expect(result.intake.sources[0].rows).toHaveLength(271);
+    expect(new Set(result.intake.sources[0].rows.map((row: Row) => row.url)).size).toBe(271);
+    expect(result.intake.submitted).toHaveLength(120);
+    expect(result.intake.omitted).toBe(151);
+    expect(result.profile.comparables).toHaveLength(120);
+    // Population repair must not expand acquisition or visual review budgets.
+    expect(Object.fromEntries(requests[0].searchParams)).toEqual({ take: '5', year: '2011', name: 'Rayquaza', number: 'SL10' });
+    const pricingRequest = requests.find(url => url.pathname === `/v1/pricing/${CARD_ID}`)!;
+    expect(Object.fromEntries(pricingRequest.searchParams)).toEqual({ period: '90d', listing_type: 'both',
+      limit: '500', parallel_id: 'null', grade_id: GRADE_ID });
+    expect(requests).toHaveLength(7);
+    expect(requests.filter(url => url.pathname === `/v1/marketplace/${CARD_ID}`)).toHaveLength(2);
+    expect(offline.model).toHaveBeenCalledTimes(1);
+    expect(result.packet.visualFilter.reviewedCount).toBe(1);
+    expect(offline.fetch.mock.calls.filter(([input]) => String(input).startsWith('https://showme.cards/'))).toHaveLength(32);
+    expect(offline.fetch.mock.calls.some(([input]) => String(input).startsWith('https://r.jina.ai/'))).toBe(false);
+    const retainedHeld = result.intake.sources[0].rows.filter((row: Row) => row.url !== selectedUrl);
+    expect(retainedHeld).toHaveLength(270);
+    for (const row of retainedHeld) {
+      expect(row).toMatchObject({ grade: '6', valuationEligible: false });
+      expect(candidateVisualFinalDecision(row)).not.toBe('match');
+      expect(row.identityApproval?.status).not.toBe('approved');
+    }
+    for (const row of result.normalized.filter((row: Row) => row.url !== normalizedSelectedUrl)) {
+      expect(getVerifiedIdentityApproval(row, result.auditTarget as any)).toBeNull();
+      expect(getVerifiedCurrentMarketContextApproval(row, result.auditTarget as any)).toBeNull();
+    }
+    for (const row of result.profile.comparables.filter((row: Row) => row.url !== normalizedSelectedUrl)) {
+      expect(row.valuationUse?.use.primaryMarketSales).toBe(false);
+      expect(row.valuationUse?.use.currentMarketContext).not.toBe(true);
+      expect(row.valuationUse?.use.code).not.toBe('HISTORIC_MARKET_CONTEXT');
+    }
+    expect(result.html).toContain('held for verification / review');
+    expect(result.html).not.toMatch(/<script\b|provenanceToken|identityApproval|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/i);
+  }
+
+  it('submits the original dated signed BGS 7 sale before 270 retained off-grade/no-image records under the unchanged 120 cap and renders primary USD 1500', async () => {
+    const captured = populationFixture(); const result = await populationRoute();
+    populationBoundaries(result, captured);
+    // Explicitly exercise the bug: mapped pricing sales precede distinct held
+    // context without rank sorting or changing any source economics/authority.
+    expect.soft(result.intake.submitted[0]?.url).toBe(selectedUrl);
+    expect.soft(result.intake.sources[0].rows[0]?.url).toBe(selectedUrl);
+    expect.soft(result.intake.submitted.some((row: Row) => row.url === selectedUrl)).toBe(true);
+    const normalizedSale = result.normalized.find((row: Row) => row.url === normalizedSelectedUrl);
+    // Exact BGS/7 belongs to the source packet assertion above; normalization
+    // verifies that binding but does not expose those as top-level sale fields.
+    expect.soft(normalizedSale).toMatchObject({ price: 1500, currency: 'USD', date: new Date(capturedDate).toISOString(),
+      sourceEndpoint: 'pricing', listingType: 'auction', saleStatus: 'completed' });
+    if (normalizedSale) expect(getVerifiedIdentityApproval(normalizedSale, result.auditTarget as any)).not.toBeNull();
+    expect.soft(result.profile).toMatchObject({ primaryValue: 1500, authoritativeSaleCount: 1, recentSaleCount: 1 });
+    expect.soft(result.profile.comparables.find((row: Row) => row.url === normalizedSelectedUrl)?.valuationUse?.use.code).toBe('CURRENT_SALES_PRIMARY');
+    expect.soft(result.html).toContain('USED IN VALUATION');
+    expect.soft(result.evidenceHtml).toContain('USED IN VALUATION');
+    expect.soft(renderedStat(result.evidenceHtml, 'Candidates')).toBe('271');
+    expect.soft(renderedStat(result.evidenceHtml, 'Used in valuation')).toBe('1');
+    expect.soft(summarizeUsedValuationPrices(result.reconciled)).toMatchObject({ count: 1, low: 1500, high: 1500, average: 1500 });
+  });
+
+  it('submits an independently dated older signed sold Match in the same retained population but keeps it Historic and never primary', async () => {
+    const captured = populationFixture(historicDate); const result = await populationRoute();
+    populationBoundaries(result, captured);
+    expect.soft(result.intake.submitted[0]?.url).toBe(selectedUrl);
+    expect.soft(result.normalized.find((row: Row) => row.url === normalizedSelectedUrl)).toMatchObject({ price: 1500,
+      date: new Date(historicDate).toISOString(), recency: 'historical' });
+    expect(result.profile.primaryValue).toBeNull(); expect(result.profile.authoritativeSaleCount).toBe(0);
+    expect.soft(result.profile.comparables.find((row: Row) => row.url === normalizedSelectedUrl)?.valuationUse?.use.code).toBe('HISTORIC_MARKET_CONTEXT');
+    expect.soft(result.html).toContain('HISTORIC MARKET CONTEXT');
+    expect.soft(result.evidenceHtml).toContain('HISTORIC MARKET CONTEXT');
+    expect(result.html).not.toContain('USED IN VALUATION');
+    expect(summarizeUsedValuationPrices(result.reconciled).count).toBe(0);
+    expect.soft(summarizeHistoricMarketContext(result.reconciled)).toMatchObject({ count: 1, low: 1500, high: 1500, average: 1500 });
+  });
+
+  it('keeps the actual source-reviewed Match held when its required signature is missing, without browser approval or currency/grade/source hold bypass', async () => {
+    const captured = populationFixture(); const result = await populationRoute();
+    populationBoundaries(result, captured);
+    // Use the real route-issued row even on RED, when the intake bug omits it.
+    // Put only that genuine signed row through existing auditAgain; do not mint
+    // a token, mock an internal helper, expand the cap or manufacture a Match.
+    const reviewed = wire(result.intake.sources[0].rows.find((row: Row) => row.url === selectedUrl));
+    delete reviewed.provenanceToken;
+    const heldRows = result.intake.submitted.filter((row: Row) => row.url !== selectedUrl).slice(0, 119);
+    const diagnosticSubmission = stampCandidateDisplayIntake([reviewed, ...heldRows], 'item_a', 'cardsight-pokemon-run');
+    const changed = await auditAgain(result, diagnosticSubmission);
+    const normalized = normalizeAnalysisMarketSales(wire(changed.intake.submitted), intakeNow,
+      { target: changed.auditTarget as any, signingKey: KEY });
+    expect(changed.intake.submitted).toHaveLength(120);
+    expect(candidateVisualFinalDecision(changed.intake.submitted[0])).toBe('match');
+    expect(changed.profile).toMatchObject({ primaryValue: null, authoritativeSaleCount: 0 });
+    expect(changed.profile.comparables[0].valuationUse?.use.code).toBe('REVIEW_REQUIRED');
+    for (const row of normalized) {
+      expect(getVerifiedIdentityApproval(row, changed.auditTarget as any)).toBeNull();
+      expect(getVerifiedCurrentMarketContextApproval(row, changed.auditTarget as any)).toBeNull();
+    }
+    for (const row of changed.profile.comparables) {
+      expect(row.valuationUse?.use.primaryMarketSales).toBe(false);
+      expect(row.valuationUse?.use.currentMarketContext).not.toBe(true);
+      expect(row.valuationUse?.use.code).not.toBe('HISTORIC_MARKET_CONTEXT');
+    }
+    expect(changed.html).toContain('held for verification / review');
+    expect(changed.html).not.toContain('USED IN VALUATION');
+    expect(summarizeUsedValuationPrices(changed.reconciled).count).toBe(0);
+    expect(summarizeCurrentMarketPrices(changed.reconciled).count).toBe(0);
+    expect(offline.model).toHaveBeenCalledTimes(1);
+  });
+});

@@ -182,6 +182,8 @@ export type CandidateFinalDisplayOutcome = {
   side: 'item_a' | 'item_b';
   requestRunId: string;
   submitted: CandidateDisplayRow[];
+  /** Request-local diagnostic receipts only; never submitted for financial use. */
+  omittedRows?: CandidateDisplayRow[];
   finalRows: CandidateDisplayRow[];
   analysisRunId: string | null;
 };
@@ -201,7 +203,7 @@ function canonicalAlias(row: CandidateDisplayRow, scope: CandidateDisplayScope):
 export function reconcileCandidateFinalUse(rows: CandidateDisplayRow[], outcome: CandidateFinalDisplayOutcome | null | undefined,
   scope: CandidateDisplayScope = {}, allowCanonical = true): CandidateDisplayRow[] {
   if (!outcome || (scope.side && scope.side !== outcome.side)) return rows.map((row) => {
-    const { valuationUse: _stale, candidatePricingLink: _link, ...current } = row;
+    const { valuationUse: _stale, candidatePricingLink: _link, auditOmittedByCap: _cap, ...current } = row;
     return current;
   });
   const finalByOrdinal = new Map<number, CandidateDisplayRow[]>();
@@ -219,8 +221,26 @@ export function reconcileCandidateFinalUse(rows: CandidateDisplayRow[], outcome:
     const alias = canonicalAlias(row, { ...scope, side: outcome.side });
     if (alias) observationCounts.set(alias, (observationCounts.get(alias) ?? 0) + 1);
   });
+  const omittedByKey = new Map<string, CandidateDisplayRow[]>();
+  const omittedCounts = new Map<string, number>();
+  // Technical cards reconcile singleton projections: uniqueness must include
+  // the entire request intake, not only the visible slice or omitted partition.
+  for (const retained of [...outcome.submitted, ...(outcome.omittedRows ?? [])]) {
+    const key = candidateDisplayKey(retained, { side: outcome.side });
+    omittedCounts.set(key, (omittedCounts.get(key) ?? 0) + 1);
+  }
+  for (const [offset, omitted] of (outcome.omittedRows ?? []).entries()) {
+    const receipt = omitted.displayCorrelation;
+    const identity = candidateDisplayIdentity(omitted, { side: outcome.side });
+    if (!receipt || receipt.version !== 'stage5-display-v1' || receipt.side !== outcome.side
+      || receipt.sourceId !== identity.sourceId || receipt.runId !== identity.runId || receipt.occurrenceKey !== identity.occurrenceKey
+      || receipt.requestOccurrenceRef !== `${outcome.requestRunId}:${outcome.side}:intake:${outcome.submitted.length + offset}`) continue;
+    const key = candidateDisplayKey(omitted, { side: outcome.side });
+    if (omittedCounts.get(key) !== 1) continue;
+    omittedByKey.set(key, [...(omittedByKey.get(key) ?? []), omitted]);
+  }
   return rows.map((row, index) => {
-    const { valuationUse: _stale, ...current } = row;
+    const { valuationUse: _stale, auditOmittedByCap: _cap, ...current } = row;
     const origin = originatingRankingOccurrence(row);
     const key = candidateDisplayKey(row, { ...scope, side: outcome.side }, String(index));
     const observation = candidateCanonicalObservation(row);
@@ -237,6 +257,12 @@ export function reconcileCandidateFinalUse(rows: CandidateDisplayRow[], outcome:
       ? outcome.submitted.map((submitted, ordinal) => ({ submitted, ordinal }))
         .filter(({ submitted }) => canonicalAlias(submitted, { side: outcome.side }) === alias) : [];
     const matches = row.displayCorrelation ? receiptMatches : exactMatches.length ? exactMatches : canonicalMatches;
+    const omissions = omittedByKey.get(key) ?? [];
+    if (matches.length === 0 && sourceKeys.get(key) === 1 && omissions.length === 1
+      && (origin || row.displayCorrelation || text(row.candidateDisplayOccurrenceKey))
+      && (!row.displayCorrelation || sameDisplayReceipt(row.displayCorrelation, omissions[0].displayCorrelation))) {
+      return { ...current, auditOmittedByCap: true, candidatePricingLink: 'not_submitted' };
+    }
     if (matches.length !== 1 || ((origin || row.displayCorrelation) && sourceKeys.get(key) !== 1)) return { ...current,
       candidatePricingLink: matches.length > 1 || !origin ? 'unresolved' : 'not_submitted' };
     const receipt = matches[0].submitted.displayCorrelation;

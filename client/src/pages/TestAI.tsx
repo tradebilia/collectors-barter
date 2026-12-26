@@ -2392,7 +2392,9 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
         // while release + selected parallel carry the collectible identity.
         // Display both in the source panel but do not create a false Set conflict
         // in the cross-source evidence review.
-        fields: { subject: cardsightAiData?.detail?.name ?? cardsightAiData?.selected?.card?.name, cardNumber: cardsightAiData?.detail?.number ?? cardsightAiData?.selected?.card?.number, variant: cardsightAiData?.parallel?.name ?? (cardsightAiData?.parallel?.status === 'base' ? 'Base' : undefined), catalogId: cardsightAiData?.selected?.card?.id },
+        // A null/base pricing partition is not a Pokémon card mechanic/variant.
+        // Independently named parallels still carry their original evidence.
+        fields: { subject: cardsightAiData?.detail?.name ?? cardsightAiData?.selected?.card?.name, cardNumber: cardsightAiData?.detail?.number ?? cardsightAiData?.selected?.card?.number, variant: cardsightAiData?.parallel?.name ?? (item.category !== 'pokemon' && cardsightAiData?.parallel?.status === 'base' ? 'Base' : undefined), catalogId: cardsightAiData?.selected?.card?.id },
         message: cardsightAiData?.messages?.join(' ') ?? null,
       });
     }
