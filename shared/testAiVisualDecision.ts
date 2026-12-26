@@ -4,7 +4,7 @@ export type VisualFinalDecision = 'match' | 'no_match' | 'inconclusive';
 // deciding visual responses, source suffixes, caps or admission authority.
 export const VISUAL_DECISION_CONTRACT_VERSION = 'visual-final-v25-pokemon-set';
 export const EBAY_VISUAL_REVIEW_VERSION = `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v7`;
-export const SOLD_COMPS_VISUAL_REVIEW_VERSION = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba8`;
+export const SOLD_COMPS_VISUAL_REVIEW_VERSION = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba8-pokemon-find-v1`;
 export const MERCARI_VISUAL_REVIEW_VERSION = `mercari-v5-single-coin-mint-${VISUAL_DECISION_CONTRACT_VERSION}`;
 
 export function normalizeVisualFinalDecision(value: unknown): VisualFinalDecision {

@@ -68,6 +68,7 @@ import { lookupTheCardApi } from './theCardApi';
 import { lookupCardsightAi, splitCardsightMarketplacePartitions } from './cardsightAi';
 import { evaluateSoldCompPriceSafety, HIGH_VALUE_SOLD_COMP_MAX_RATIO, HIGH_VALUE_SOLD_COMP_MIN_RATIO, HIGH_VALUE_SOLD_COMP_TRADE_VALUE_THRESHOLD } from '../shared/testAiSoldCompSafety';
 import { normalizeEbayMarketplaceCandidate } from './ebayMarketplaceCandidate';
+import { buildPokemonSoldCompsIdentityQuery } from './testAiPokemonSoldCompsDiscovery';
 import { toEbayActiveVisualFilterResponse } from './ebayActiveResponseDto';
 import { lookupSiriusSportsAuctions } from './siriusSportsAuctionMarketData';
 import { lookupComicConnectSold } from './comicConnectMarketData';
@@ -4272,12 +4273,18 @@ export const testAIRouter = router({
             fallbackQueries: standardSearchDefinition.fallbackQueries,
             prioritizeFallbackQueries: input.category === 'autographs',
           });
+        const proposedPokemonIdentityQuery = buildPokemonSoldCompsIdentityQuery({
+          category: input.category, itemType: input.itemType, details, certificationCompany: cert, grade: grade ?? undefined,
+        });
+        const pokemonIdentityQuery = proposedPokemonIdentityQuery
+          && proposedPokemonIdentityQuery.toLowerCase() !== query.trim().toLowerCase()
+          ? proposedPokemonIdentityQuery : null;
         const seenSoldKeys = new Set<string>();
         for (const fetchQuery of queryCandidates) {
           // Hydrate Best Offer prices only in this repaired Autographs path.
           // The provider may miss; a missing accepted amount remains context.
           const offerHydration = input.category === 'autographs' && input.itemType === 'signed_item' ? '&hydrateBoa=true' : '';
-          const url = `https://api.sold-comps.com/v1/scrape?keyword=${encodeURIComponent(fetchQuery)}&count=100&sortOrder=endedRecently&ebaySite=ebay.com${offerHydration}`;
+          const url = `https://api.sold-comps.com/v1/scrape?keyword=${encodeURIComponent(fetchQuery)}&count=100&sortOrder=endedRecently&ebaySite=ebay.com${offerHydration}${pokemonIdentityQuery ? '&exactMatch=true' : ''}`;
           // Keep eBay's existing lack of a request timeout and all-tier union.
           const result = await retrieveItemsAttempt(() => fetch(url, { headers: { Authorization: `Bearer ${apiKey}` } }),
             { query: fetchQuery, stage: 'search', attempt: retrievalCoverage.length + 1 },
@@ -4286,7 +4293,20 @@ export const testAIRouter = router({
             // server-owned fingerprint path below; rows without those facts
             // remain rejected before matching.
             { titleFields: ['title'], priceFields: ['soldPrice', 'price'] });
+          if (pokemonIdentityQuery) Object.assign(result.receipt, {
+            searchMode: fetchQuery === pokemonIdentityQuery ? 'pokemon_identity_fallback'
+              : retrievalCoverage.length === 0 ? 'strict_primary' : 'existing_fallback',
+            exactMatch: true,
+          });
           retrievalCoverage.push(result.receipt);
+          // Only genuine provider-empty success replaces the ineffective generic
+          // tiers. Rejections, malformed responses, failures and later matching
+          // holds are not permission to broaden discovery or add requests.
+          if (pokemonIdentityQuery && retrievalCoverage.length === 1
+            && result.receipt.status === 'success' && result.receipt.outcome === 'not_found'
+            && result.receipt.received === 0 && result.receipt.accepted === 0 && result.receipt.rejected === 0) {
+            queryCandidates.splice(1, queryCandidates.length - 1, pokemonIdentityQuery);
+          }
           if (result.receipt.status === 'error' && result.receipt.outcome !== 'row_rejection') {
             const issue = retrievalIssue(result.receipt);
             if (issue) attemptIssues.push(issue);
