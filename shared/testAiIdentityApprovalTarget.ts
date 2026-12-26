@@ -6,7 +6,8 @@ import { canonicalVideoGameGrader } from './videoGameGraderEquivalence';
 import { isCoinSetTarget } from './testAiItemType';
 import { sportsCardProductFormat } from './testAiSportsCardBoxPolicy';
 import { assessSportsCardCertificationSeal } from './testAiSportsCardCertificationSeal';
-import { canonicalPokemonText, pokemonStandaloneMechanic } from './testAiPokemonSemanticIdentity';
+import { canonicalPokemonText, pokemonEditionMechanic, pokemonStandaloneMechanic } from './testAiPokemonSemanticIdentity';
+import { readTestAiCardGradingCompany } from './testAiCardGradingCompany';
 
 export const IDENTITY_APPROVAL_TARGET_VERSION = 'identity-target-v1' as const;
 export type IdentityApprovalTargetInput = {
@@ -97,8 +98,15 @@ export function canonicalizeIdentityApprovalTarget(input: IdentityApprovalTarget
   if (category) fields.category = category;
   else conflicts.push('missing category');
   const aliases = { ...COMMON, ...(CATEGORY[category] ?? {}) };
+  const cardCategory = category === 'pokemon' || category === 'sports_cards';
+  const cardCompany = (value: unknown): string => {
+    const read = readTestAiCardGradingCompany(value);
+    if (read.status === 'invalid') conflicts.push('malformed certificationCompany');
+    return read.identity ?? '';
+  };
   const convert = (key: string, value: unknown): string => key === 'grade' ? canonicalIdentityApprovalGrade(value)
-    : key === 'certificationCompany' ? canonicalVideoGameGrader(category, known(value))
+    : key === 'certificationCompany' ? cardCategory ? cardCompany(value)
+      : canonicalVideoGameGrader(category, known(value))
       : BOOLEAN_FIELDS.has(key) || category === 'stamps' && key === 'stampsAttached' ? booleanState(value) : semantic(value);
   const collect = (key: string, values: unknown[]) => {
     const normalized = [...new Set(values.map((value) => {
@@ -138,12 +146,18 @@ export function canonicalizeIdentityApprovalTarget(input: IdentityApprovalTarget
     if (category === 'disney_pins' && DISNEY_IRRELEVANT_GRADING_FIELDS.has(key)) continue;
     if (readers.some((reader) => details[reader] !== undefined && details[reader] !== null
       && !['string', 'number', 'boolean'].includes(typeof details[reader]))) conflicts.push(`malformed ${key}`);
-    let values: unknown[] = readers.map((reader) => typeof details[reader] === 'boolean' ? details[reader] : resolveTestAiDetailValue(details, reader));
+    let values: unknown[] = readers.map((reader) => cardCategory && key === 'certificationCompany'
+      ? details[reader] : typeof details[reader] === 'boolean' ? details[reader] : resolveTestAiDetailValue(details, reader));
+    // Only the approved whole Edition/Era scalar becomes an ex declaration.
+    // Keep actual era aliases, mixed values and every independent opposing type.
+    if (category === 'pokemon' && (key === 'edition' || key === 'editionEra')) values = values.filter((value, index) =>
+      !(['edition', 'editionEra'].includes(readers[index]) && pokemonEditionMechanic(value)));
     // A whole GX/V/ex scalar is a mechanic even when its original alias says
     // Finish Variant. Preserve it in mechanic binding, not as an opposing foil.
     // Mixed strings and malformed originals still use the existing strict gate.
     if (category === 'pokemon' && key === 'finish') values = values.filter(value => !pokemonStandaloneMechanic(value));
     if (category === 'pokemon' && key === 'cardType') {
+      values.push(...['edition', 'editionEra'].map(reader => pokemonEditionMechanic(resolveTestAiDetailValue(details, reader))).filter(Boolean));
       values.push(...aliases.finish.map(reader => resolveTestAiDetailValue(details, reader))
         .filter(value => pokemonStandaloneMechanic(value)));
       // The recognized generic Pokémon class is independent of a known whole
@@ -152,7 +166,11 @@ export function canonicalizeIdentityApprovalTarget(input: IdentityApprovalTarget
         !/^(?:pokemon|pokemon tcg|pokemon card)$/.test(canonicalPokemonText(value)));
     }
     if (key === 'grade') values.push(input.grade);
-    if (key === 'certificationCompany') values.push(input.certificationCompany, resolveTestAiDetailValue(details, 'customGradingCompany'));
+    if (key === 'certificationCompany') values.push(input.certificationCompany,
+      cardCategory ? details.customGradingCompany : resolveTestAiDetailValue(details, 'customGradingCompany'));
+    // Both existing Other companion names are original card-company declarations.
+    // Bind them independently so changes or opposing aliases cannot reuse approval.
+    if (cardCategory && key === 'certificationCompany') values.push(details.customCertificationCompany);
     collect(key, values);
   }
   // Reuse established category field readers for title fallback only. Alias values
@@ -161,8 +179,12 @@ export function canonicalizeIdentityApprovalTarget(input: IdentityApprovalTarget
   for (const field of identity.fields) {
     if (/certificate|certNumber|authentication/i.test(field.key)) continue;
     if (category === 'disney_pins' && DISNEY_IRRELEVANT_GRADING_FIELDS.has(field.key)) continue;
+    // Card companies were read from every original scalar above. A projected
+    // fallback must not trim away invalid controls or wrappers and restore one.
+    if (cardCategory && field.key === 'certificationCompany') continue;
     // The P0 fallback must not reintroduce the same misfiled mechanic as finish.
     if (category === 'pokemon' && field.key === 'finish' && pokemonStandaloneMechanic(field.value)) continue;
+    if (category === 'pokemon' && (field.key === 'edition' || field.key === 'editionEra') && pokemonEditionMechanic(field.value)) continue;
     // The itemType is already independently bound above. Do not manufacture a
     // second Movies collectibleType from itemType only when replaying canonical
     // fields; that changes the fingerprint between issue and verification.
@@ -267,7 +289,7 @@ export function identityApprovalCandidateFieldsCompatible(target: Readonly<Recor
     if (target.category === 'sports_cards' && value && targetValue) {
       if (key === 'grade') return compareComparableGrades(targetValue, value, { category: 'sports_cards', allowBareNumeric: true, grader: canonicalSportsCardGradingCompany(target.certificationCompany || candidate.certificationCompany) ?? undefined }) === 'different';
       if (key === 'sport') return sportsCardSportsAgree(targetValue, value) === false;
-      const canonical = key === 'certificationCompany' ? canonicalSportsCardGradingCompany
+      const canonical = key === 'certificationCompany' ? (company: unknown) => readTestAiCardGradingCompany(company).identity
         : key === 'manufacturer' ? canonicalSportsCardManufacturer : key === 'setName' ? canonicalSportsCardSetName
         : key === 'player' ? canonicalSportsCardPlayer : null;
       if (canonical) { const expected = canonical(targetValue), actual = canonical(value); return Boolean(expected && actual && expected !== actual); }

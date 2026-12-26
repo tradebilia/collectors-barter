@@ -1,5 +1,6 @@
 import { collectOriginalMetadataObservations, meaningfulMetadataText, readMetadataValue } from './testAiMetadataValues';
 import { comparePokemonCardNumbers, parsePokemonCardNumber, readPokemonCardNumbersFromTitle } from './testAiPokemonCardNumber';
+import { readTestAiCardGradingCompany } from './testAiCardGradingCompany';
 
 export type PokemonMetadataComparison = 'match' | 'conflict' | 'independent' | 'unknown';
 export type PokemonSemanticContext = {
@@ -21,12 +22,9 @@ export function canonicalPokemonText(value: unknown): string {
     .replace(/[’']/g, '').replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
 }
 
-/** Only the physical-card PSA expanded name is aliased. PSA/DNA stays distinct. */
+/** Complete physical-card identity only; custom punctuation and services remain distinct. */
 export function canonicalPokemonGradingCompany(value: unknown): string {
-  const text = canonicalPokemonText(value);
-  if (/^(?:psa|professional sports authenticator(?: psa)?)$/.test(text)) return 'psa';
-  if (/^(?:cgc|cgc cards?)$/.test(text)) return 'cgc';
-  return text;
+  return readTestAiCardGradingCompany(value).identity?.toLowerCase() ?? '';
 }
 
 function canonicalPokemonLanguage(value: unknown): string {
@@ -80,6 +78,12 @@ export function pokemonStandaloneMechanic(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const text = canonicalPokemonText(meaningfulMetadataText(value));
   return /^(?:v|vmax|vstar|gx|ex)$/.test(text) ? text : null;
+}
+
+/** Owner-confirmed whole Edition/Era declaration; not historical era equivalence. */
+export function pokemonEditionMechanic(value: unknown): 'ex' | null {
+  return typeof value === 'string' && value.length <= 4096
+    && /^ex +series$/i.test(value.normalize('NFKC').trim()) ? 'ex' : null;
 }
 
 /** Comparison-only view; neither provider/inventory data nor its provenance is rewritten. */
@@ -231,7 +235,8 @@ function dimensions(field: string, value: unknown, path = ''): Fact[] {
     if (!pairs.length) pairs = known.length && releaseText === text ? known
       : [[resolved === 'series' ? 'series' : 'expansion', releaseText], ...known];
     else if (releaseText !== text) pairs.push(...known);
-  } else if (resolved === 'edition') pairs = releaseDimensions(text).length ? releaseDimensions(text) : known;
+  } else if (resolved === 'edition') pairs = pokemonEditionMechanic(value) ? [['mechanic', 'ex']]
+    : releaseDimensions(text).length ? releaseDimensions(text) : known;
   else if (resolved === 'cardType' && /^(?:pokemon|pokemon tcg|pokemon card)$/.test(text)) pairs = [['cardClass', 'pokemon']];
   else if (['finish', 'mechanic', 'cardType', 'printing', 'features'].includes(resolved)) pairs = known;
   return pairs.map(([dimension, parsed]) => ({ dimension, value: parsed, raw: String(value), path }));

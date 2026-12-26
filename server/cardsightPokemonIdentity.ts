@@ -1,4 +1,4 @@
-import { canonicalPokemonText as canonical, pokemonStandaloneMechanic } from '../shared/testAiPokemonSemanticIdentity';
+import { canonicalPokemonText as canonical, pokemonEditionMechanic, pokemonStandaloneMechanic } from '../shared/testAiPokemonSemanticIdentity';
 import { comparePokemonCardNumberComponents, parsePokemonCardNumber } from '../shared/testAiPokemonCardNumber';
 import type { CardsightLookupInput } from './cardsightAi';
 
@@ -56,6 +56,10 @@ function targetFacts(input: CardsightLookupInput): Facts {
     if (dimension === 'subject') {
       const parsed = subject(s); result.facts.push({ dimension, value: parsed.name });
       if (parsed.mechanic) result.facts.push({ dimension: 'mechanic', value: parsed.mechanic });
+    } else if (dimension === 'printing/finish' && /^(?:edition|editionera)$/.test(key(name)) && pokemonEditionMechanic(s)) {
+      // Preserve the original Edition/Era text; its confirmed meaning is ex,
+      // not an actual era or a separately named printing/finish partition.
+      result.facts.push({ dimension: 'mechanic', value: 'ex' });
     } else if (dimension === 'mechanic' || dimension === 'printing/finish' && mechanic) {
       if (mechanic) result.facts.push({ dimension: 'mechanic', value: mechanic });
       else if (!/^(?:pokemon|pokemon tcg|pokemon card)$/.test(canonical(s))) result.failures.push('mechanic');
@@ -164,6 +168,7 @@ export function assessCardsightPokemonCatalogSiblings(cards: Row[]): string[] {
   if (codes.some(code => !code) || unique(codes).length > 1) failures.push('release');
   const artworks = cards.map(providerArtwork);
   if (artworks.some(a => a.malformed) || unique(artworks.flatMap(a => a.values)).length > 1) failures.push('printing/finish');
+  if (cards.some(isMewPrintingIdentity) && cards.some(card => mewPrintingConflict(card))) failures.push('printing/finish');
   return unique(failures);
 }
 
@@ -218,6 +223,13 @@ export function assessCardsightPokemonDetail(input: CardsightLookupInput, select
   if (before.malformed || after.malformed || unique(before.values).length > 1 || unique(after.values).length > 1
     || before.values.some(v => !after.values.includes(v))
     || after.values.some(v => before.values.length && !before.values.includes(v))) failures.push('printing/finish');
+  const mewCatalog = [selected, ...catalogSiblings.filter(card => scalar(card.id) === scalar(selected.id))];
+  if ([...mewCatalog, detail].some(isMewPrintingIdentity)) {
+    const catalogPrinting = mewCatalog.flatMap(card => mewProviderPrinting(card).values);
+    const detailPrinting = mewProviderPrinting(detail).values;
+    if ([...mewCatalog, detail].some(card => mewPrintingConflict(card))
+      || catalogPrinting.some(v => !detailPrinting.includes(v))) failures.push('printing/finish');
+  }
   return unique(failures);
 }
 
@@ -261,13 +273,76 @@ function verifiedArtwork(card: Row): string | null {
   return magikarp || charizard ? 'alternate full art' : null;
 }
 
+/** Scope the known printing without requiring the very facts being revalidated. */
+function isMewPrintingIdentity(card: Row): boolean {
+  const parsed = subject(scalar(card.name));
+  return parsed.name === 'mew' && parsed.mechanic === 'ex'
+    && cardsightPokemonYear(card.releaseYear) === '2024'
+    && release(scalar(card.releaseName) || scalar(card.setName)) === 'paldean fates'
+    && comparePokemonCardNumberComponents(scalar(card.number), '232/91') === 'match';
+}
+
+const foilName = (v: unknown) => artName(v).replace(/\bholofoil\b/g, 'holo');
+/** Independent exact-card foil evidence, not artwork or a rarity heuristic:
+ * https://www.pokemon.com/us/pokemon-tcg/pokemon-cards/series/sv4pt5/232/
+ * https://www.tcgplayer.com/product/534919/pokemon-sv-paldean-fates-mew-ex-232-091
+ * Every required provider-owned claim must exist and agree. No provider ID,
+ * target finish or partial Reverse Holo submarket establishes the base foil. */
+function verifiedMewHolofoil(card: Row): boolean {
+  const facts = providerFacts(card), numbers = providerNumbers(card);
+  if (facts.failures.length || numbers.failures.length) return false;
+  if (card.series !== undefined && card.series !== null && card.series !== ''
+    && (!scalar(card.series) || canonical(card.series) !== 'scarlet and violet')) return false;
+  if (card.attributes !== undefined && (!Array.isArray(card.attributes) || card.attributes.length > 256
+    || card.attributes.some(v => !scalar(v) || scalar(v).length > 4096))) return false;
+  const fieldMechanics = rows(card.fields).filter(f => /^(?:mechanic|cardtype)$/.test(key(scalar(f.key)))).map(f => f.value);
+  if (fieldMechanics.some(v => !scalar(v) || pokemonStandaloneMechanic(v) !== 'ex'
+    && !/^(?:pokemon|pokemon tcg|pokemon card)$/.test(canonical(v)))) return false;
+  const claims: Array<[Dimension, string]> = [['subject', 'mew'], ['mechanic', 'ex'], ['release', 'paldean fates'],
+    ['year', '2024'], ['series', 'scarlet and violet'], ['language', 'english'], ['artist', 'usgmen']];
+  return claims.every(([dimension, expected]) => {
+    const values = facts.facts.filter(f => f.dimension === dimension);
+    return values.length > 0 && values.every(f => normalized(dimension, f.value) === expected);
+  }) && providerField(card, 'RELEASE_CODE').length > 0
+    && providerField(card, 'RELEASE_CODE').every(v => canonical(v) === 'paf')
+    && providerField(card, 'PRINTED_TOTAL').length > 0
+    && providerField(card, 'PRINTED_TOTAL').every(v => parsePokemonCardNumber(v)?.canonical === '91')
+    && numbers.values.some(v => parsePokemonCardNumber(v)?.canonical === '232/91')
+    && numbers.values.every(v => comparePokemonCardNumberComponents(v, '232/91') === 'match');
+}
+
+/** Scoped original printing channels; parallels are separate submarkets.
+ * This does not alter the existing target series/edition-era interpretation. */
+function mewProviderPrinting(card: Row): { values: string[]; malformed: boolean } {
+  const printingKeys = new Set('finish finishvariant holotype foil foiltype printing edition variant parallel parallelvariation variety varietyname'.split(' '));
+  const claims = [...Object.entries(card).filter(([name]) => printingKeys.has(key(name))).map(([, value]) => value),
+    ...rows(card.fields).slice(0, 256).filter(f => printingKeys.has(key(scalar(f.key)))).map(f => f.value)]
+    .filter(v => v !== undefined && v !== null && v !== '');
+  return { values: claims.filter(v => scalar(v) && !placeholder(scalar(v)) && pokemonStandaloneMechanic(v) !== 'ex').map(foilName),
+    malformed: claims.some(v => !scalar(v) || scalar(v).length > 4096) };
+}
+function mewPrintingConflict(card: Row): boolean {
+  const printing = mewProviderPrinting(card), artwork = providerArtwork(card);
+  const mechanics = rows(card.fields).filter(f => /^(?:mechanic|cardtype)$/.test(key(scalar(f.key)))).map(f => f.value);
+  return printing.malformed || artwork.malformed || printing.values.some(v => v !== 'holo')
+    || artwork.values.some(v => foilName(v) !== 'holo')
+    || card.series !== undefined && card.series !== null && card.series !== ''
+      && (!scalar(card.series) || canonical(card.series) !== 'scarlet and violet')
+    || mechanics.some(v => !scalar(v) || pokemonStandaloneMechanic(v) !== 'ex'
+      && !/^(?:pokemon|pokemon tcg|pokemon card)$/.test(canonical(v)));
+}
+
 export function selectCardsightPokemonPartition(detail: Row, input: CardsightLookupInput): PokemonParallel {
   const base: PokemonParallel = { id: null, name: null, status: 'base' };
   const held: PokemonParallel = { id: null, name: null, status: 'review_required' };
   const target = targetFacts(input);
   if (target.failures.length) return held;
-  const parallelName = (v: unknown) => artName(v).replace(/\bholofoil\b/g, 'holo');
+  const parallelName = foilName;
   const declarations = target.facts.filter(f => f.dimension === 'printing/finish').map(f => parallelName(f.value));
+  const mewHolofoil = verifiedMewHolofoil(detail);
+  const mewPrinting = isMewPrintingIdentity(detail);
+  if (mewPrinting && (!assessCardsightPokemonIdentity(input, detail).exactIdentity
+    || declarations.some(v => v !== 'holo') || mewPrintingConflict(detail))) return held;
   const isHolo = (Array.isArray(detail.attributes) && detail.attributes.some(v => canonical(v) === 'pokemon holo rare'))
     || providerField(detail, 'RARITY').some(v => /\bholo\b/.test(parallelName(v)) && !/\b(?:reverse|non)\b/.test(parallelName(v)));
   const baseArts = [detail.artwork, ...providerField(detail, 'ARTWORK'), verifiedArtwork(detail)].filter(v => scalar(v)).map(artName);
@@ -286,7 +361,8 @@ export function selectCardsightPokemonPartition(detail: Row, input: CardsightLoo
       if (selected.id && selected.id !== ids[0]) return held;
       selected = { id: ids[0], name: scalar(candidates[0].name), status: 'exact' }; continue;
     }
-    if (declaration === 'holo' && isHolo) continue;
+    if (mewPrinting && declaration === 'holo' && !mewHolofoil) return held;
+    if (declaration === 'holo' && (isHolo || mewHolofoil)) continue;
     if (fullArt(declaration) && baseArts.length && baseArts.every(a => a === declaration || declaration === 'full art' && a === 'alternate full art')) continue;
     return held;
   }

@@ -1,6 +1,7 @@
 import { dedupeCardsightProviderRows } from '../shared/testAiSourceDisplay';
 import { determineExplicitGradingState } from '../shared/testAiExplicitGradingState';
 import { assessCardsightPokemonIdentity, assessCardsightPokemonDetail, assessCardsightPokemonCatalogSiblings, cardsightPokemonYear, selectCardsightPokemonPartition } from './cardsightPokemonIdentity';
+import { cardsightGradingCompanyIdentity, cardsightGradingCompaniesMatch } from './cardsightGradingCompany';
 
 export type CardsightLookupInput = {
   title: string;
@@ -245,14 +246,14 @@ function recency(date: string): 'recent' | 'historical' | 'undated' {
   return days >= 0 && days <= 365 ? 'recent' : 'historical';
 }
 
-function matchingGradeCompanyGroups(groups: JsonRecord[], targetCompany: string, targetGrade: string): Array<{ company: string; grade: string; gradeId: string | null; records: JsonRecord[] }> {
-  const company = normalize(targetCompany);
+function matchingGradeCompanyGroups(groups: JsonRecord[], targetCompany: unknown, targetGrade: string): Array<{ company: string; companyIdentity: string | null; grade: string; gradeId: string | null; records: JsonRecord[] }> {
+  const company = cardsightGradingCompanyIdentity(targetCompany);
   const grade = normalizeGrade(targetGrade);
   if (!company || !grade) return [];
   return groups.flatMap((group) => {
-    if (normalize(group.company_name) !== company) return [];
+    if (!cardsightGradingCompaniesMatch(group.company_name, targetCompany)) return [];
     return asRecords(group.grades).flatMap((gradeGroup) => normalizeGrade(gradeGroup.grade_value) === grade
-      ? [{ company: text(group.company_name), grade: text(gradeGroup.grade_value), gradeId: text(gradeGroup.grade_id) || null, records: asRecords(gradeGroup.records) }]
+      ? [{ company: text(group.company_name), companyIdentity: cardsightGradingCompanyIdentity(group.company_name), grade: text(gradeGroup.grade_value), gradeId: text(gradeGroup.grade_id) || null, records: asRecords(gradeGroup.records) }]
       : []);
   });
 }
@@ -261,7 +262,7 @@ export function cardsightGradeIdForTarget(
   payload: JsonRecord | null,
   input: Pick<CardsightLookupInput, 'grade' | 'certificationCompany'>,
 ): string | null {
-  const targetCompany = text(input.certificationCompany);
+  const targetCompany = input.certificationCompany;
   const targetGrade = text(input.grade);
   return matchingGradeCompanyGroups(asRecords(payload?.graded), targetCompany, targetGrade)[0]?.gradeId ?? null;
 }
@@ -280,15 +281,36 @@ export function buildCardsightMarketplaceParams(parallelId: string | null, grade
   return params;
 }
 
-function cardsightRawListingGrade(record: JsonRecord): { company: string; grade: string } {
-  const company = text(record.certification_company ?? record.certificationCompany ?? record.grading_company ?? record.gradingCompany ?? record.grader ?? record.company);
+function cardsightRawListingGrade(record: JsonRecord): { company: string; companyIdentity: string | null; grade: string } {
+  const companyValue = record.certification_company ?? record.certificationCompany ?? record.grading_company ?? record.gradingCompany ?? record.grader ?? record.company;
+  const company = text(companyValue);
   const explicitGrade = text(record.grade ?? record.grade_value ?? record.gradeValue);
   const title = text(record.title);
-  const recognizedCompany = company || (title.match(/\b(PSA|BGS|SGC|CGC|TAG|ISA)\b/i)?.[1] ?? '');
-  const grade = explicitGrade || (recognizedCompany
-    ? title.match(new RegExp(`\\b${recognizedCompany}\\b(?:\\s+(?:GEM\\s+MT|GEM\\s+MINT|MINT|NM[- ]MT|EX[- ]MT))?\\s*(\\d+(?:\\.\\d+)?)\\b`, 'i'))?.[1] ?? ''
+  // Title fallback is a bounded company-prefix reader, not a general prose
+  // canonicalizer. Longest complete brands retain the provider's original text.
+  const titleCompany = !company && typeof record.title === 'string' && record.title.length <= 4096
+    ? title.match(/\b(Professional\s+Sports\s+Authenticator(?:\s*\/\s*DNA)?(?:\s*\(\s*PSA(?:\s*\/\s*DNA)?\s*\))?|CGC\s+Cards|TAG\s+Grading|PSA(?:\s*\/\s*DNA|\s+DNA)?|BGS|BVG|BCCG|SGC|CGC|TAG|ISA)(?!\w)/i)
+    : null;
+  const before = titleCompany ? title.slice(Math.max(0, titleCompany.index! - 64), titleCompany.index) : '';
+  const after = titleCompany ? title.slice(titleCompany.index! + titleCompany[0].length) : '';
+  const unsafeTitleCompany = /\b(?:not|no|without|fake|style|replica|imitation|possibly|maybe|uncertain)\b[^.!?;]{0,48}$/i.test(before)
+    || /\b(?:like|reference(?:\s+to)?|similar\s+to|compared\s+(?:to|with)|inspired\s+by)\s*$/i.test(before)
+    || /[([{]\s*$/.test(before)
+    || /^\s*(?:[?\])}(]|[- ]style\b)/i.test(after)
+    || /^\s*\d+(?:\.\d+)?\s+(?:maybe|possibly|uncertain)\b/i.test(after)
+    // A longer unsupported brand (CGC Comics, TAG TEAM, etc.) is not the
+    // short physical grader. Keep existing designation/autograph grade owners.
+    || /^\s+[a-z]/i.test(after) && !/^\s+(?:GEM\s+MT|GEM\s+MINT|MINT|NM[- ]MT|EX[- ]MT|Pristine|autograph)\b/i.test(after);
+  const recognizedCompany = company || (titleCompany && !unsafeTitleCompany ? titleCompany[1] : '');
+  const companyIdentity = cardsightGradingCompanyIdentity(company ? companyValue : recognizedCompany);
+  const literalCompany = recognizedCompany.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // A verified expanded PSA label may end in its balanced abbreviation wrapper;
+  // the existing word boundary otherwise cannot match after that closing ')'.
+  const companyEnd = companyIdentity === 'PSA' && /\(\s*PSA\s*\)$/i.test(recognizedCompany) ? '(?!\\w)' : '\\b';
+  const grade = explicitGrade || (companyIdentity
+    ? title.match(new RegExp(`\\b${literalCompany}${companyEnd}(?:\\s+(?:GEM\\s+MT|GEM\\s+MINT|MINT|NM[- ]MT|EX[- ]MT))?\\s*(\\d+(?:\\.\\d+)?)\\b`, 'i'))?.[1] ?? ''
     : '');
-  return { company: recognizedCompany, grade };
+  return { company: recognizedCompany, companyIdentity, grade };
 }
 
 /** All already-captured partitions, including held image-review candidates.
@@ -299,14 +321,14 @@ export function flattenCardsightCapturedPricing(payload: JsonRecord | null, inpu
   const targetIsGraded = Boolean(targetCompany && targetGrade);
   const groups = [
     ...asRecords(payload?.graded).flatMap((group) => asRecords(group.grades).map((gradeGroup) => ({
-      company: text(group.company_name), grade: text(gradeGroup.grade_value), gradeId: text(gradeGroup.grade_id) || null,
+      company: text(group.company_name), companyIdentity: cardsightGradingCompanyIdentity(group.company_name), grade: text(gradeGroup.grade_value), gradeId: text(gradeGroup.grade_id) || null,
       records: asRecords(gradeGroup.records),
     }))),
-    { company: '', grade: '', gradeId: null, records: asRecords(asRecord(payload?.raw).records) },
+    { company: '', companyIdentity: null, grade: '', gradeId: null, records: asRecords(asRecord(payload?.raw).records) },
   ];
-  return groups.flatMap(({ company, grade, gradeId, records }) => records.map((record) => {
+  return groups.flatMap(({ company, companyIdentity, grade, gradeId, records }) => records.map((record) => {
     const partition = company || grade
-      ? (targetIsGraded && normalize(company) === normalize(targetCompany) && normalizeGrade(grade) === normalizeGrade(targetGrade) ? 'exact' as const : 'other_grade' as const)
+      ? (targetIsGraded && cardsightGradingCompaniesMatch(companyIdentity, input.certificationCompany) && normalizeGrade(grade) === normalizeGrade(targetGrade) ? 'exact' as const : 'other_grade' as const)
       : 'raw' as const;
     const selectedPartition = targetIsGraded ? partition === 'exact' : partition === 'raw';
     const contextOnlyReason = selectedPartition ? null
@@ -361,7 +383,7 @@ export function cardsightGradePartitionMessage(payload: JsonRecord | null, input
   const targetCompany = text(input.certificationCompany);
   const targetGrade = text(input.grade);
   if (!targetCompany || !targetGrade) return null;
-  const companyGroup = asRecords(payload?.graded).find((group) => normalize(group.company_name) === normalize(targetCompany));
+  const companyGroup = asRecords(payload?.graded).find((group) => cardsightGradingCompaniesMatch(group.company_name, input.certificationCompany));
   if (!companyGroup) return `Cardsight.ai grade partition: the exact catalog card was found, but no ${targetCompany} graded pricing partition was returned for the selected ${targetGrade} grade. Captured other-company and raw records are retained for image review with independent market-use holds, not selected-grade sales.`;
   const availableGrades = asRecords(companyGroup.grades).map((gradeGroup) => text(gradeGroup.grade_value)).filter(Boolean);
   const targetGradeHasRecords = asRecords(companyGroup.grades).some((gradeGroup) => normalizeGrade(text(gradeGroup.grade_value)) === normalizeGrade(targetGrade) && asRecords(gradeGroup.records).length > 0);
@@ -380,23 +402,24 @@ export function flattenCardsightMarketplace(payload: JsonRecord | null, input: P
   // listings merely because the target is graded. Keep the exact target grade
   // identifiable, but retain the broader returned market as context-only data.
   const exactGroups = targetIsGraded
-    ? matchingGradeCompanyGroups(asRecords(payload?.graded), targetCompany, targetGrade)
+    ? matchingGradeCompanyGroups(asRecords(payload?.graded), input.certificationCompany, targetGrade)
     : [];
-  const exactKeys = new Set(exactGroups.map((group) => `${normalize(group.company)}|${normalizeGrade(group.grade)}`));
+  const exactKeys = new Set(exactGroups.map((group) => `${group.companyIdentity}|${normalizeGrade(group.grade)}`));
   const groups = [
     ...exactGroups.map((group) => ({ ...group, partition: 'exact' as const })),
     ...asRecords(payload?.graded).flatMap((companyGroup) =>
       asRecords(companyGroup.grades).map((gradeGroup) => ({
-        company: text(companyGroup.company_name), grade: text(gradeGroup.grade_value), gradeId: text(gradeGroup.grade_id) || null,
+        company: text(companyGroup.company_name), companyIdentity: cardsightGradingCompanyIdentity(companyGroup.company_name), grade: text(gradeGroup.grade_value), gradeId: text(gradeGroup.grade_id) || null,
         records: asRecords(gradeGroup.records), partition: 'other_grade' as const,
       }))),
-    ...(targetIsGraded ? [{ company: '', grade: '', gradeId: null, records: asRecords(asRecord(payload?.raw).records), partition: 'raw' as const }] :
-      [{ company: '', grade: '', gradeId: null, records: asRecords(asRecord(payload?.raw).records), partition: 'raw' as const }]),
-  ].filter((group) => group.partition === 'exact' || !exactKeys.has(`${normalize(group.company)}|${normalizeGrade(group.grade)}`));
-  return groups.flatMap(({ company, grade, gradeId, records }) => records.map((record) => {
-    const rawListingGrade = company || grade ? { company, grade } : cardsightRawListingGrade(record);
+    ...(targetIsGraded ? [{ company: '', companyIdentity: null, grade: '', gradeId: null, records: asRecords(asRecord(payload?.raw).records), partition: 'raw' as const }] :
+      [{ company: '', companyIdentity: null, grade: '', gradeId: null, records: asRecords(asRecord(payload?.raw).records), partition: 'raw' as const }]),
+  ].filter((group) => group.partition === 'exact' || !exactKeys.has(`${group.companyIdentity}|${normalizeGrade(group.grade)}`));
+  return groups.flatMap(({ company, companyIdentity, grade, gradeId, records }) => records.map((record) => {
+    const rawListingGrade = company || grade ? { company, companyIdentity, grade } : cardsightRawListingGrade(record);
     const listingCompany = rawListingGrade.company;
     const listingGrade = rawListingGrade.grade;
+    const exactGrade = cardsightGradingCompaniesMatch(rawListingGrade.companyIdentity, input.certificationCompany) && normalizeGrade(listingGrade) === normalizeGrade(targetGrade);
     const money = cardsightCurrency(record.currency);
     return ({
     ...record,
@@ -419,9 +442,9 @@ export function flattenCardsightMarketplace(payload: JsonRecord | null, input: P
     grade: listingGrade || null,
     gradeId,
     cardsightGradePartition: listingCompany || listingGrade
-      ? (targetIsGraded && normalize(listingCompany) === normalize(targetCompany) && normalizeGrade(listingGrade) === normalizeGrade(targetGrade) ? 'exact' : 'other_grade')
+      ? (targetIsGraded && exactGrade ? 'exact' : 'other_grade')
       : 'raw',
-    contextOnlyReason: targetIsGraded ? !(normalize(listingCompany) === normalize(targetCompany) && normalizeGrade(listingGrade) === normalizeGrade(targetGrade))
+    contextOnlyReason: targetIsGraded ? !exactGrade
       ? 'Cardsight.ai returned this live listing outside the target grading-company/grade partition; retained for market context only.'
       : null : listingCompany || listingGrade ? 'Cardsight.ai returned this graded live listing for a raw target; retained outside the primary market partition.' : null,
     completed: false,
@@ -455,8 +478,7 @@ function populationForTarget(payload: JsonRecord | null, parallel: { id: string 
   const variant = parallel.status === 'base'
     ? asRecord(payload.base)
     : asRecords(payload.parallels).find((entry) => text(entry.parallel_id) === parallel.id) ?? {};
-  const company = normalize(certificationCompany);
-  const companyData = asRecords(variant.grading_companies).find((entry) => normalize(entry.name) === company) ?? null;
+  const companyData = asRecords(variant.grading_companies).find((entry) => cardsightGradingCompaniesMatch(entry.name, certificationCompany)) ?? null;
   return {
     totalPopulation: payload.total_population ?? null,
     variantPopulation: variant.total_population ?? null,

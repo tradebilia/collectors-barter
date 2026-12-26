@@ -30,18 +30,18 @@ const KEY = 'pokemon-discovery-test-only-key';
 const API_KEY = 'pokemon-discovery-fixture-api-key';
 const TARGET_IMAGE = 'https://example.test/pokemon-discovery/target.jpg';
 const IMAGE = 'https://example.test/pokemon-discovery/candidate.jpg';
-const PRIMARY = '2024 EX Series Mew Ex 232 Holo Regular English CGC 10';
+const PRIMARY = '2024 EX Series Mew Ex 232 Holo ex English CGC 10';
 const CORE = 'Mew Ex 232 Paldean Fates CGC 10';
 const TITLE = '2024 Mew Ex 232/091 Paldean Fates Holo English CGC 10';
 const TARGET_DETAILS = { cardName: 'Mew Ex', cardNumber: '232', setName: 'Paldean Fates',
-  year: '2024', editionEra: 'EX Series', finish: 'Holo', cardType: 'Regular', language: 'English',
+  year: '2024', editionEra: 'EX Series', finish: 'Holo', cardType: 'ex', language: 'English',
   isGraded: 'yes', quantity: '1' };
 const TARGET = { title: '2024 Pokemon Mew Ex', category: 'pokemon', itemType: 'single_card',
   grade: '10', certificationCompany: 'CGC', condition: 'mint', itemDetails: JSON.stringify(TARGET_DETAILS) };
 // Independently supplied compatible originals, not a proposed Regular/ex
-// equivalence. The provider independently declares the same Regular class.
+// equivalence. EX Series is now owner-confirmed ex; both originals declare ex.
 const CANDIDATE_DETAILS = { cardName: 'Mew Ex', cardNumber: '232/091', setName: 'Paldean Fates',
-  year: '2024', editionEra: 'EX Series', finish: 'Holo', cardType: 'Regular', language: 'English',
+  year: '2024', editionEra: 'EX Series', finish: 'Holo', cardType: 'ex', language: 'English',
   gradingCompany: 'CGC', grade: '10', isGraded: 'yes', quantity: '1' };
 // No Sports-only graderVisible/numericGradeVisible observations are invented.
 const EVIDENCE = { slabVisible: true, gradingLabelVisible: true, gradeMatches: true,

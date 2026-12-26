@@ -44,6 +44,7 @@ function questionable(value: string): boolean {
 const GRADERS: Readonly<Record<string, string>> = {
   psa: 'PSA', 'professional sports authenticator': 'PSA', 'professional sports authenticator (psa)': 'PSA',
   bgs: 'BGS', bvg: 'BVG', bccg: 'BCCG', sgc: 'SGC', cgc: 'CGC', csg: 'CSG', hga: 'HGA',
+  'cgc cards': 'CGC', 'tag grading': 'TAG',
   isa: 'ISA', gma: 'GMA', ksa: 'KSA', tag: 'TAG', wata: 'WATA',
 };
 const AUTOGRAPH_COMPANIES = /^(?:psa\s*\/\s*dna|professional sports authenticator\s*\/\s*dna(?:\s*\(psa\s*\/\s*dna\))?)$/i;
