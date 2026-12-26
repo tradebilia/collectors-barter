@@ -36,7 +36,21 @@ function canonicalPokemonLanguage(value: unknown): string {
 }
 
 function canonicalPokemonExpansion(value: unknown): string {
-  const text = canonicalPokemonText(value).replace(/\s+/g, ' ').trim();
+  // Provider family labels are presentation, not the named expansion. Keep
+  // the complete suffix and accept only one colon with a recognized family;
+  // arbitrary prefixes, empty/mixed labels and original facts are not erased.
+  const parts = typeof value === 'string' && value.length <= 4096
+    ? value.normalize('NFKC').trim().split(':') : [];
+  // Validate the actual prefix grammar: generic punctuation compaction would
+  // incorrectly turn malformed SV/1 or SV / into a recognized family.
+  const family = (parts[0] ?? '').normalize('NFKD').replace(/\p{M}+/gu, '')
+    .replace(/^pokemon(?:\s+tcg)?\s+/i, '').replace(/&/g, ' and ')
+    .replace(/\s+/g, ' ').trim().toLowerCase();
+  const namedExpansion = parts.length === 2 && parts[1].trim()
+    && !/[\r\n]/.test(String(value))
+    && /^(?:(?:sv|swsh|sm|xy) ?\d{0,2}|scarlet and violet|sword and shield|sun and moon)$/.test(family)
+    ? parts[1] : value;
+  const text = canonicalPokemonText(namedExpansion).replace(/\s+/g, ' ').trim();
   if (/^scarlet and violet(?: base set)?$/.test(text)) return 'scarlet and violet base set';
   if (/^(?:scarlet and violet )?stellar crown$/.test(text)) return 'scarlet and violet stellar crown';
   if (/^(?:sword and shield )?shining fates(?: shiny vault)?$/.test(text)) return 'shining fates shiny vault';
@@ -212,8 +226,11 @@ function dimensions(field: string, value: unknown, path = ''): Fact[] {
       .replace(/\b(?:vmax|vstar|gx|ex|v)\b/g, ' ').replace(/\s+/g, ' ').trim();
     pairs = [...known, ...(subject ? [['name', subject] as [Dimension, string]] : [])];
   } else if (resolved === 'setName' || resolved === 'series') {
-    pairs = releaseDimensions(text);
-    if (!pairs.length) pairs = known.length ? known : [[resolved === 'series' ? 'series' : 'expansion', text]];
+    const releaseText = resolved === 'setName' ? canonicalPokemonExpansion(value) : text;
+    pairs = releaseDimensions(releaseText);
+    if (!pairs.length) pairs = known.length && releaseText === text ? known
+      : [[resolved === 'series' ? 'series' : 'expansion', releaseText], ...known];
+    else if (releaseText !== text) pairs.push(...known);
   } else if (resolved === 'edition') pairs = releaseDimensions(text).length ? releaseDimensions(text) : known;
   else if (resolved === 'cardType' && /^(?:pokemon|pokemon tcg|pokemon card)$/.test(text)) pairs = [['cardClass', 'pokemon']];
   else if (['finish', 'mechanic', 'cardType', 'printing', 'features'].includes(resolved)) pairs = known;
