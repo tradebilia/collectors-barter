@@ -546,7 +546,8 @@ export async function lookupCardsightAi(input: CardsightLookupInput) {
       raw: { catalog: catalog.payload, detail: detail.payload, pricing: null, marketplace: null, population: null } };
   }
 
-  const detailFailures = isPokemon ? assessCardsightPokemonDetail(input, selected.card, detail.payload) : [];
+  const detailFailures = isPokemon ? assessCardsightPokemonDetail(input, selected.card, detail.payload,
+    cards.filter(card => text(card.id) === cardId)) : [];
   if (detailFailures.length) {
     return { status: 'review_required' as LookupStatus, request: catalogRequest, candidates, selected, detail: detail.payload,
       parallel: null, sales: [], activeListings: [], population: null,

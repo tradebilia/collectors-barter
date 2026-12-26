@@ -27,18 +27,26 @@ describe('Actual both-side Cardsight Pokémon request cache boundary', () => {
       const packet = evaluate(item, item, item, item, 'openai', 'synthetic-visual-contract');
       expect(packet).toMatchObject({ category, grade: '7', certificationCompany: 'BGS', itemDetails: '{}',
         imageUrl: item.primaryPhotoUrl, visualReviewVersion: 'synthetic-visual-contract',
-        displayProtocolVersion: 'cardsight-current-market-context-v5' });
+        displayProtocolVersion: category === 'pokemon' ? 'cardsight-pokemon-series-artwork-v6' : 'cardsight-current-market-context-v5' });
     }
   });
   it.each(['left', 'right'] as const)('%s uses the actual inventory category rather than a stale search category', side => {
     const stale = { title: 'Synthetic target', category: 'sports_cards' };
     const current = { category: 'pokemon' };
     expect(queryInput(side)(stale, current, stale, current, 'openai', 'contract')).toMatchObject({
-      category: 'pokemon', displayProtocolVersion: 'cardsight-current-market-context-v5' });
+      category: 'pokemon', displayProtocolVersion: 'cardsight-pokemon-series-artwork-v6' });
   });
   it.each(['left', 'right'] as const)('%s versions the disabled empty query input too', side => {
     expect(queryInput(side)(undefined, undefined, undefined, undefined, 'openai', 'contract')).toEqual({
       title: '', category: 'unknown', visualReviewVersion: 'contract', displayProtocolVersion: 'cardsight-current-market-context-v5' });
+  });
+  it.each(['left', 'right'] as const)('%s versions disabled known-Pokémon input without changing Sports Cards', side => {
+    for (const category of ['pokemon', 'sports_cards']) {
+      const item = { category };
+      expect(queryInput(side)(undefined, item, undefined, item, 'openai', 'contract')).toEqual({
+        title: '', category: 'unknown', visualReviewVersion: 'contract',
+        displayProtocolVersion: category === 'pokemon' ? 'cardsight-pokemon-series-artwork-v6' : 'cardsight-current-market-context-v5' });
+    }
   });
 });
 

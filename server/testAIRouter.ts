@@ -3601,7 +3601,7 @@ export const testAIRouter = router({
       imageUrl: z.string().url().optional(),
       visualProvider: z.enum(['manus_forge', 'openai']).optional(),
       visualReviewVersion: z.string().max(80).optional(),
-      displayProtocolVersion: z.enum(['cardsight-provider-dedupe-v2', 'cardsight-pokemon-discovery-v3', 'cardsight-pokemon-identity-v4', 'cardsight-current-market-context-v5']).optional(),
+      displayProtocolVersion: z.enum(['cardsight-provider-dedupe-v2', 'cardsight-pokemon-discovery-v3', 'cardsight-pokemon-identity-v4', 'cardsight-current-market-context-v5', 'cardsight-pokemon-series-artwork-v6']).optional(),
     }))
     .query(async ({ ctx, input }) => {
       if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });

@@ -25,7 +25,8 @@ for (const [dimension, names] of Object.entries({
 }) as Array<[Dimension, string]>) for (const name of names.split(' ')) aliases[key(name)] = dimension;
 const wrappers = new Set('itemDetails details fullItemDetails metadata rawMetadata structuredMetadata normalizedStructuredMetadata soldCompsMetadata itemSpecifics localizedAspects specifics aspects'.split(' ').map(key));
 const series = (v: unknown): string | null => {
-  const s = canonical(v);
+  // Presentation prefixes apply only to whole finite series labels, not releases.
+  const s = canonical(v).replace(/^pokemon(?: tcg)? /, '');
   return /^(?:sun and moon|sm)$/.test(s) ? 'sun and moon' : /^(?:sword and shield|swsh)$/.test(s) ? 'sword and shield' : null;
 };
 const release = (v: unknown): string => {
@@ -161,6 +162,8 @@ export function assessCardsightPokemonCatalogSiblings(cards: Row[]): string[] {
   if (values.some((v, i) => values.slice(i + 1).some(w => comparePokemonCardNumberComponents(v, w) !== 'match'))) failures.push('card number');
   const codes = cards.flatMap(card => providerField(card, 'RELEASE_CODE')).map(canonical);
   if (codes.some(code => !code) || unique(codes).length > 1) failures.push('release');
+  const artworks = cards.map(providerArtwork);
+  if (artworks.some(a => a.malformed) || unique(artworks.flatMap(a => a.values)).length > 1) failures.push('printing/finish');
   return unique(failures);
 }
 
@@ -194,7 +197,7 @@ export function assessCardsightPokemonIdentity(input: CardsightLookupInput, card
 }
 
 /** Selected detail is a separate response and must preserve the selected identity. */
-export function assessCardsightPokemonDetail(input: CardsightLookupInput, selected: Row, detail: Row): string[] {
+export function assessCardsightPokemonDetail(input: CardsightLookupInput, selected: Row, detail: Row, catalogSiblings: Row[] = []): string[] {
   const failures = assessCardsightPokemonIdentity(input, detail).failingDimensions;
   if (!scalar(selected.id) || scalar(detail.id) !== scalar(selected.id)) failures.push('catalog ID');
   const a = providerFacts(selected), b = providerFacts(detail);
@@ -209,29 +212,53 @@ export function assessCardsightPokemonDetail(input: CardsightLookupInput, select
     const before = providerField(selected, f), after = providerField(detail, f);
     if (before.some(v => !after.some(w => canonical(v) === canonical(w)))) failures.push('release');
   }
+  const catalogArtworks = [selected, ...catalogSiblings.filter(card => scalar(card.id) === scalar(selected.id))].map(providerArtwork);
+  const before = { values: catalogArtworks.flatMap(a => a.values), malformed: catalogArtworks.some(a => a.malformed) };
+  const after = providerArtwork(detail);
+  if (before.malformed || after.malformed || unique(before.values).length > 1 || unique(after.values).length > 1
+    || before.values.some(v => !after.values.includes(v))
+    || after.values.some(v => before.values.length && !before.values.includes(v))) failures.push('printing/finish');
   return unique(failures);
 }
 
 const artName = (v: unknown) => canonical(v).replace(/\b(?:alt|alternative)\b/g, 'alternate').replace(/^alternate art$/, 'alternate full art');
 const fullArt = (v: string) => /^(?:full art|alternate full art)$/.test(v);
+/** Keep catalog-owned artwork channels independent, including missing-on-detail claims. */
+function providerArtwork(card: Row): { values: string[]; malformed: boolean } {
+  const claims = [card.artwork, ...rows(card.fields).slice(0, 256)
+    .filter(f => key(scalar(f.key)) === 'artwork').map(f => f.value)]
+    .filter(v => v !== undefined && v !== null && v !== '');
+  return { values: claims.filter(v => scalar(v)).map(artName),
+    malformed: claims.some(v => !scalar(v) || scalar(v).length > 4096) };
+}
 
 /**
  * Independent exact artwork evidence, NOT rarity-derived and never copied from
  * the target. English Team Up 161/181 Magikarp & Wailord-GX, OOYAMA:
  * https://www.pokemon.com/us/pokemon-tcg/pokemon-cards/series/sm9/161/
  * https://www.tcgplayer.com/product/183964/pokemon-sm-team-up-magikarp-and-wailord-gx-alternate-full-art
+ * English Brilliant Stars 154/172 Charizard V, Ryota Murayama:
+ * https://www.pokemon.com/us/pokemon-tcg/pokemon-cards/series/swsh9/154/
+ * https://www.tcgplayer.com/product/263873/pokemon-swsh09-brilliant-stars-charizard-v-alternate-full-art
  * Catalog cards and parallel submarkets remain separate:
  * https://cardsight.ai/solutions/price-data
  */
 function verifiedArtwork(card: Row): string | null {
-  const facts = providerFacts(card);
-  const is = (d: Dimension, v: string) => facts.facts.some(f => f.dimension === d && normalized(d, f.value) === v);
-  return !facts.failures.length && is('subject', 'magikarp and wailord') && is('mechanic', 'gx') && is('release', 'team up')
-    && is('year', '2019') && is('series', 'sun and moon') && is('language', 'english') && is('artist', 'ooyama')
-    && providerField(card, 'RELEASE_CODE').length > 0 && providerField(card, 'RELEASE_CODE').every(v => canonical(v) === 'teu')
-    && providerNumbers(card).values.some(v => parsePokemonCardNumber(v)?.canonical === '161/181')
-    && providerNumbers(card).values.every(v => comparePokemonCardNumberComponents(v, '161/181') === 'match')
-    ? 'alternate full art' : null;
+  const facts = providerFacts(card), numbers = providerNumbers(card);
+  if (facts.failures.length || numbers.failures.length) return null;
+  const is = (d: Dimension, v: string) => {
+    const values = facts.facts.filter(f => f.dimension === d);
+    return values.length > 0 && values.every(f => normalized(d, f.value) === v);
+  };
+  const exact = (claims: Array<[Dimension, string]>, code: string, number: string) => claims.every(([d, v]) => is(d, v))
+    && providerField(card, 'RELEASE_CODE').length > 0 && providerField(card, 'RELEASE_CODE').every(v => canonical(v) === code)
+    && numbers.values.some(v => parsePokemonCardNumber(v)?.canonical === number)
+    && numbers.values.every(v => comparePokemonCardNumberComponents(v, number) === 'match');
+  const magikarp = exact([['subject', 'magikarp and wailord'], ['mechanic', 'gx'], ['release', 'team up'],
+    ['year', '2019'], ['series', 'sun and moon'], ['language', 'english'], ['artist', 'ooyama']], 'teu', '161/181');
+  const charizard = exact([['subject', 'charizard'], ['mechanic', 'v'], ['release', 'brilliant stars'],
+    ['year', '2022'], ['series', 'sword and shield'], ['language', 'english'], ['artist', 'ryota murayama']], 'brs', '154/172');
+  return magikarp || charizard ? 'alternate full art' : null;
 }
 
 export function selectCardsightPokemonPartition(detail: Row, input: CardsightLookupInput): PokemonParallel {

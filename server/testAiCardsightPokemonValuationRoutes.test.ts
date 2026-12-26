@@ -644,3 +644,267 @@ describe('Cardsight Pokémon actual adapter → protected route → signed JSON 
     expect(offline.fetch.mock.calls.length).toBe(fetchCalls);
   });
 });
+describe('Cardsight original Charizard series and artwork protected route', () => {
+  // Immutable owner target: the inventory declares a series, not Brilliant Stars.
+  // Exact public catalog facts independently identify this artwork:
+  // https://www.pokemon.com/us/pokemon-tcg/pokemon-cards/series/swsh9/154/
+  // https://www.tcgplayer.com/product/263873/pokemon-swsh09-brilliant-stars-charizard-v-alternate-full-art
+  // Both identify Charizard V 154/172, Ryota Murayama, Alternate Full Art.
+  // Provider IDs, listing IDs, photos and external visual responses are synthetic.
+  const charizardDetails = { cardName: 'Charizard', cardNumber: 154, cardType: 'V',
+    setName: 'Pokemon Sword & Shield', editionEra: 'Sword & Shield', finish: 'Full Art',
+    language: 'English', year: 2022, isGraded: 'yes', quantity: 1 };
+  const charizardTarget = { title: '2022 Charizard', category: 'pokemon', itemType: 'single_card',
+    grade: '10', certificationCompany: 'PSA', condition: 'mint', itemDetails: JSON.stringify(charizardDetails) };
+  const charizardCard = { id: CARD_ID, name: 'Charizard V', number: '154', releaseName: 'Brilliant Stars',
+    setName: 'Checklist', releaseYear: '2022', attributes: ['pokemon-v', 'pokemon-ultra-rare'], fields: [
+      { key: 'SERIES', value: 'Sword & Shield' }, { key: 'RELEASE_CODE', value: 'BRS' },
+      { key: 'LANGUAGE', value: 'en' }, { key: 'PRINTED_TOTAL', value: '172' },
+      { key: 'ARTIST', value: 'Ryota Murayama' },
+    ] };
+  const charizardSaleTitle = '2022 Pokemon Brilliant Stars Charizard V Alternate Full Art #154 PSA 10 English';
+  function charizardFixture(empty = true) {
+    catalog = [wire(charizardCard)]; catalogMetadata = { total_count: 1, skip: 0, take: 5 };
+    detail = { ...wire(charizardCard),
+      parallels: [{ id: '7f1b4dce-cc6e-4707-a7c3-222222222222', name: 'Reverse Holo' }] };
+    pricing = { graded: [group(empty ? [] : [sale({ id: 'cardsight-synthetic-charizard-psa10-sale',
+      title: charizardSaleTitle, price: 750, currency: 'USD', date: '2026-12-09',
+      cardName: 'Charizard V', cardNumber: '154', cardType: 'V', setName: 'Brilliant Stars',
+      year: '2022', language: 'English', finish: 'Alternate Full Art' })], 'PSA', '10')], raw: { records: [] } };
+    // Successful empty endpoints still declare the real adapter's synthetic PSA 10 UUID.
+    marketplace = { graded: [group([], 'PSA', '10')], raw: { records: [] } };
+  }
+  function changeField(row: Row, field: string, value?: string) {
+    row.fields = row.fields.filter((entry: Row) => entry.key !== field);
+    if (value !== undefined) row.fields.push({ key: field, value });
+  }
+  function originalCharizardPreserved(result: Result) {
+    expect(charizardTarget).toEqual({ title: '2022 Charizard', category: 'pokemon', itemType: 'single_card',
+      grade: '10', certificationCompany: 'PSA', condition: 'mint', itemDetails: JSON.stringify(charizardDetails) });
+    expect(JSON.parse(charizardTarget.itemDetails)).toEqual(charizardDetails);
+    expect(JSON.parse(charizardTarget.itemDetails).setName).toBe('Pokemon Sword & Shield');
+    expect(result.packet.raw.catalog.cards).toEqual(catalog);
+    expect(result.packet.raw.detail).toEqual(detail);
+    expect(result.packet.raw.pricing).toEqual(pricing);
+    expect(result.packet.raw.marketplace).toEqual(marketplace);
+    expect(result.packet.raw.detail).not.toHaveProperty('artwork');
+    expect(result.packet.raw.detail.fields.some((entry: Row) => entry.key === 'ARTWORK')).toBe(false);
+    expect(result.packet.raw.detail.parallels).toEqual([
+      { id: '7f1b4dce-cc6e-4707-a7c3-222222222222', name: 'Reverse Holo' },
+    ]);
+    // route() also compares every original and raw envelope after JSON transport,
+    // native normalization, final audit and React rendering.
+    expect(wire(result.packet)).toEqual(result.packet);
+  }
+  function charizardCatalogQueries() {
+    const catalogRequests = requests.filter(url => url.pathname === '/v1/catalog/cards');
+    expect(catalogRequests).toHaveLength(1);
+    for (const request of catalogRequests) expect(Object.fromEntries(request.searchParams)).toEqual({
+      take: '5', year: '2022', name: 'Charizard', number: '154',
+    });
+  }
+  function exactCharizardAcquisition(result: Result) {
+    charizardCatalogQueries();
+    expect(result.packet.status).toBe('success');
+    expect(result.packet.selected.card.id).toBe(CARD_ID);
+    expect(result.packet.parallel).toMatchObject({ id: null, status: 'base' });
+    expect(result.packet.diagnostics).toMatchObject({ acquisitionStage: 'complete', marketDataStatus: 'requested',
+      failingDimensions: [], pricingStatus: 200, marketplaceStatus: 200, marketplaceExactStatus: 200 });
+    expect(requests.some(url => url.pathname === `/v1/catalog/cards/${CARD_ID}`)).toBe(true);
+    const pricingRequest = requests.find(url => url.pathname === `/v1/pricing/${CARD_ID}`)!;
+    expect(pricingRequest).toBeDefined();
+    expect(Object.fromEntries(pricingRequest.searchParams)).toEqual({ period: '90d', listing_type: 'both',
+      limit: '500', parallel_id: 'null', grade_id: GRADE_ID });
+    const exactMarketplaceRequest = requests.find(url => url.pathname === `/v1/marketplace/${CARD_ID}`
+      && url.searchParams.get('grade_id') === GRADE_ID)!;
+    expect(exactMarketplaceRequest).toBeDefined();
+    expect(exactMarketplaceRequest.searchParams.get('parallel_id')).toBe('null');
+    expect(requests.filter(url => url.pathname === `/v1/marketplace/${CARD_ID}`)).toHaveLength(2);
+    expect(requests.find(url => url.pathname === `/v1/pricing/${CARD_ID}/timeseries`)?.searchParams.get('grade_id')).toBe(GRADE_ID);
+    originalCharizardPreserved(result);
+  }
+  function emptyCharizardResult(result: Result) {
+    exactCharizardAcquisition(result);
+    expect(result.packet.sales).toEqual([]); expect(result.packet.activeListings).toEqual([]);
+    expect(result.packet.pricingContext).toEqual([]); expect(result.packet.visualFilter).toBeNull();
+    expect(result.packet).not.toHaveProperty('identityApproval');
+    expect(result.intake.submitted).toEqual([]); expect(result.normalized).toEqual([]);
+    expect(result.profile.comparables).toEqual([]); expect(result.reconciled).toEqual([]);
+    expect(offline.model).not.toHaveBeenCalled(); noSaleAuthority(result.profile);
+    expect(result.html).not.toContain('USED IN VALUATION');
+    expect(result.html).not.toContain('MATCH CONFIRMED');
+  }
+  async function charizardAcquisitionHeld(target: Row = charizardTarget, stage?: string, dimension?: string) {
+    const result = await route({ target }); acquisitionHeld(result);
+    expect(result.packet.diagnostics).toMatchObject({ marketDataStatus: 'not_requested',
+      ...(stage ? { acquisitionStage: stage } : {}),
+      ...(dimension ? { failingDimensions: expect.arrayContaining([dimension]) } : {}) });
+    expect(result.packet.activeListings).toEqual([]); expect(result.normalized).toEqual([]);
+    expect(result.reconciled).toEqual([]); expect(result.packet.visualFilter).toBeNull();
+    expect(result.packet).not.toHaveProperty('identityApproval');
+    expect(result.html).not.toContain('MATCH CONFIRMED');
+    charizardCatalogQueries();
+    return result;
+  }
+
+  it('accepts the legacy v5 original target with successful EMPTY pricing and marketplace, not an identity hold or invented approval', async () => {
+    charizardFixture();
+    emptyCharizardResult(await route({ target: charizardTarget, displayProtocolVersion: 'cardsight-current-market-context-v5' }));
+  });
+  it('accepts the new v6 original target with successful EMPTY pricing and marketplace through signed-wire intake and final audit', async () => {
+    charizardFixture();
+    emptyCharizardResult(await route({ target: charizardTarget, displayProtocolVersion: 'cardsight-pokemon-series-artwork-v6' }));
+  });
+  function charizardListingFinishHeld(result: Result) {
+    const diagnostic = JSON.stringify(result);
+    const reason = 'Pokémon finish differs: target explicitly declares “Full Art”, but the candidate declares “Alternate Full Art”. Candidate retained for manual review.';
+    exactCharizardAcquisition(result);
+    // Exact catalog artwork permits acquisition, not a final listing Match.
+    // Broad Full Art remains unresolved against Alternate Full Art in the
+    // existing native semantic contract; no source/target fact is rewritten.
+    expect(result.packet.sales, diagnostic).toEqual([]);
+    expect(result.packet.context, diagnostic).toHaveLength(1);
+    expect(offline.model, diagnostic).not.toHaveBeenCalled();
+    expect(result.packet.context[0], diagnostic).toMatchObject({
+      preVisionExclusionReasons: [reason], evidenceDisposition: 'context_only', metadataMatchScore: 80,
+      visualExecution: { state: 'not_dispatched', reasonCode: 'declared_identity_conflict',
+        selectedForReview: false, hardExclusion: true, identity: { result: 'mismatch', origin: 'deterministic' } },
+    });
+    expect(result.packet.context[0].metadataFieldComparisons.find((row: Row) => row.fieldKey === 'finish'), diagnostic)
+      .toMatchObject({ targetValue: 'Full Art', candidateValue: 'Alternate Full Art', status: 'different' });
+    expect(result.packet.visualFilter, diagnostic).toMatchObject({ preVisualExcludedCount: 1, reviewedCount: 0 });
+    expect(result.intake.submitted, diagnostic).toHaveLength(1);
+    expect(result.normalized, diagnostic).toHaveLength(1);
+    expect(result.normalized[0].price, diagnostic).toBe(750);
+    expect(getVerifiedIdentityApproval(result.normalized[0], result.auditTarget as any), diagnostic).toBeNull();
+    expect(getVerifiedCurrentMarketContextApproval(result.normalized[0], result.auditTarget as any), diagnostic).toBeNull();
+    expect(result.profile.comparables[0].valuationUse?.use.code, diagnostic).toBe('REVIEW_REQUIRED');
+    noSaleAuthority(result.profile); contextHeld(result);
+    expect(result.html, diagnostic).toContain('Not dispatched — hard exclusion');
+    expect(result.html, diagnostic).toContain(reason);
+    expect(result.html, diagnostic).toContain(charizardSaleTitle);
+    expect(result.html, diagnostic).not.toContain('MATCH CONFIRMED');
+    expect(result.html, diagnostic).not.toMatch(/<script\b|provenanceToken|identityApproval|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/i);
+  }
+  it('holds the synthetic PSA 10 auction after exact acquisition because original Full Art versus Alternate Full Art remains a separate native listing review', async () => {
+    charizardFixture(false); const captured = wire(member());
+    const result = await route({ target: charizardTarget }); charizardListingFinishHeld(result);
+    expect(member()).toEqual(captured);
+    expect(result.packet.context[0]).toMatchObject({ title: charizardSaleTitle, price: 750, currency: 'USD', date: '2026-12-09',
+      grade: '10', certificationCompany: 'PSA', completed: true, saleStatus: 'completed' });
+    expect(result.packet.context[0]).not.toHaveProperty('identityApproval');
+    expect(verifyCanonicalObservation(result.packet.context[0], { now: NOW, signingKey: KEY }).verified).toBe(true);
+  });
+  it('holds the synthetic USD 750 fixed ask after exact acquisition because unresolved listing finish supplies no Current Market Context approval', async () => {
+    charizardFixture(false); member().listing_type = 'fixed'; const captured = wire(member());
+    const result = await route({ target: charizardTarget }); charizardListingFinishHeld(result);
+    expect(member()).toEqual(captured);
+    expect(result.packet.context[0]).toMatchObject({ title: charizardSaleTitle, price: 750, currency: 'USD', date: '2026-12-09',
+      grade: '10', certificationCompany: 'PSA', listing_type: 'fixed', completed: false, saleStatus: 'active' });
+    expect(result.packet.context[0]).not.toHaveProperty('identityApproval');
+    expect(verifyCanonicalObservation(result.packet.context[0], { now: NOW, signingKey: KEY }).verified).toBe(true);
+    expect(result.intake.submitted[0]).toMatchObject({ price: 750, completed: false, saleStatus: 'active' });
+    expect(result.normalized[0]).toMatchObject({ price: 750, sourceEndpoint: 'pricing', listingType: 'fixed', saleStatus: 'active' });
+    expect(renderedStat(result.evidenceHtml, 'Low Asking Price')).toBe('Not available');
+    expect(renderedStat(result.evidenceHtml, 'High Asking Price')).toBe('Not available');
+  });
+
+  it.each(['catalog', 'detail'] as const)('holds absent independent %s SERIES before market/model rather than borrowing the target series', async owner => {
+    charizardFixture(); changeField(owner === 'catalog' ? catalog[0] : detail, 'SERIES');
+    await charizardAcquisitionHeld(charizardTarget, owner, 'series');
+  });
+  it.each(['catalog', 'detail'] as const)('holds wrong independent %s SERIES before market/model', async owner => {
+    charizardFixture(); changeField(owner === 'catalog' ? catalog[0] : detail, 'SERIES', 'Sun & Moon');
+    await charizardAcquisitionHeld(charizardTarget, owner, 'series');
+  });
+  it('holds a genuinely opposing named target set alias under rawMetadata without discarding either original', async () => {
+    charizardFixture(); const details = { ...charizardDetails, rawMetadata: { setName: 'Astral Radiance' } };
+    const target = { ...charizardTarget, itemDetails: JSON.stringify(details) };
+    await charizardAcquisitionHeld(target, 'catalog', 'release');
+    expect(JSON.parse(target.itemDetails)).toEqual(details);
+    expect(JSON.parse(target.itemDetails).setName).toBe('Pokemon Sword & Shield');
+    expect(JSON.parse(target.itemDetails).rawMetadata.setName).toBe('Astral Radiance');
+  });
+  it.each([
+    ['release', { releaseName: 'Astral Radiance' }],
+    ['year', { releaseYear: '2021' }],
+    ['card number', { number: '153' }],
+    ['mechanic', { name: 'Charizard VMAX', attributes: ['pokemon-vmax', 'pokemon-ultra-rare'] }],
+  ] as const)('holds independent detail %s drift before any market/model acquisition', async (dimension, patch) => {
+    charizardFixture(); Object.assign(detail, patch);
+    await charizardAcquisitionHeld(charizardTarget, 'detail', dimension);
+  });
+  it.each([['missing', undefined], ['wrong', 'Other Artist']] as const)(
+    'holds %s independent detail ARTIST rather than inventing exact artwork', async (_label, value) => {
+      charizardFixture(); changeField(detail, 'ARTIST', value);
+      await charizardAcquisitionHeld(charizardTarget, 'detail', 'artist');
+    });
+  it.each(['catalog', 'detail'] as const)('holds opposing independent %s PRINTED_TOTAL instead of treating 154/173 as verified 154/172 artwork', async owner => {
+    charizardFixture(); changeField(owner === 'catalog' ? catalog[0] : detail, 'PRINTED_TOTAL', '173');
+    // Catalog's bare 154 target may reach detail; the incompatible original
+    // denominator must still prevent market acquisition, never be overwritten.
+    await charizardAcquisitionHeld(charizardTarget, owner === 'detail' ? 'detail' : undefined);
+  });
+  it('holds a five-row cap-full catalog with no total/completion evidence before detail or market/model', async () => {
+    charizardFixture(); catalog = Array.from({ length: 5 }, () => wire(charizardCard));
+    catalogMetadata = { total_count: undefined, skip: 0, take: 5 };
+    const result = await charizardAcquisitionHeld(charizardTarget, 'catalog', 'incomplete catalog population');
+    expect(requests).toHaveLength(1); expect(result.packet.raw.catalog).not.toHaveProperty('total_count');
+  });
+  it('holds a different original target finish rather than using the independently verified Full Art base artwork', async () => {
+    charizardFixture(); const target = { ...charizardTarget,
+      itemDetails: JSON.stringify({ ...charizardDetails, finish: 'Reverse Holo' }) };
+    await charizardAcquisitionHeld(target, 'parallel', 'printing/finish');
+    expect(JSON.parse(target.itemDetails).finish).toBe('Reverse Holo');
+  });
+  it('holds ambiguous matching Full Art provider parallels rather than selecting one or inventing a base Match', async () => {
+    charizardFixture(); detail.parallels.push(
+      { id: '7f1b4dce-cc6e-4707-a7c3-333333333333', name: 'Full Art' },
+      { id: '7f1b4dce-cc6e-4707-a7c3-444444444444', name: 'Alternate Full Art' });
+    await charizardAcquisitionHeld(charizardTarget, 'parallel', 'printing/finish');
+  });
+  it('holds a same-ID sibling number conflict before detail/market/model instead of hiding the opposing catalog original', async () => {
+    charizardFixture(); catalog.push({ ...wire(charizardCard), number: '153' });
+    catalogMetadata = { total_count: 2, skip: 0, take: 5 };
+    const result = await charizardAcquisitionHeld(charizardTarget, 'catalog', 'card number');
+    expect(requests).toHaveLength(1); expect(result.packet.raw.catalog.cards).toEqual(catalog);
+    expect(result.packet.raw.catalog.cards.map((row: Row) => row.number)).toEqual(['154', '153']);
+  });
+  it.each(['direct artwork', 'fields.ARTWORK'] as const)(
+    'holds opposing selected catalog %s even when independent detail omits that artwork claim', async location => {
+      charizardFixture();
+      if (location === 'direct artwork') catalog[0].artwork = 'Rainbow';
+      else changeField(catalog[0], 'ARTWORK', 'Rainbow');
+      const result = await charizardAcquisitionHeld();
+      expect(result.packet.raw.catalog.cards).toEqual(catalog);
+    });
+  it.each([
+    ['direct artwork', false], ['direct artwork', true],
+    ['fields.ARTWORK', false], ['fields.ARTWORK', true],
+  ] as const)('holds same-ID affirmative and opposing %s sibling artwork in reversed order=%s', async (location, reversed) => {
+    charizardFixture();
+    const affirmative: Row = wire(charizardCard), opposing: Row = wire(charizardCard);
+    if (location === 'direct artwork') {
+      affirmative.artwork = 'Alternate Full Art'; opposing.artwork = 'Rainbow';
+    } else {
+      changeField(affirmative, 'ARTWORK', 'Alternate Full Art'); changeField(opposing, 'ARTWORK', 'Rainbow');
+    }
+    catalog = reversed ? [opposing, affirmative] : [affirmative, opposing];
+    catalogMetadata = { total_count: 2, skip: 0, take: 5 };
+    const result = await charizardAcquisitionHeld();
+    expect(result.packet.raw.catalog.cards).toEqual(catalog);
+  });
+  it.each([
+    ['direct artwork', false], ['direct artwork', true],
+    ['fields.ARTWORK', false], ['fields.ARTWORK', true],
+  ] as const)('holds non-selected same-ID %s artwork when other catalog rows omit it, reversed=%s', async (location, reversed) => {
+    charizardFixture();
+    const absent: Row = wire(charizardCard), opposing: Row = wire(charizardCard);
+    if (location === 'direct artwork') opposing.artwork = 'Rainbow';
+    else changeField(opposing, 'ARTWORK', 'Rainbow');
+    catalog = reversed ? [opposing, absent] : [absent, opposing];
+    catalogMetadata = { total_count: 2, skip: 0, take: 5 };
+    const result = await charizardAcquisitionHeld();
+    expect(result.packet.raw.catalog.cards).toEqual(catalog);
+  });
+});
