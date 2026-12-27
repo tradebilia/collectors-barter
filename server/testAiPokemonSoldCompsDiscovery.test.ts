@@ -234,17 +234,17 @@ describe('Pokémon Sold-Comps source-local identity discovery query', () => {
 });
 
 describe('Pokémon discovery response-cache scope', () => {
-  it('refreshes only Sold-Comps with the selected length-safe discovery discriminator', () => {
-    const previousSoldCompsVersion = 'sold-comps-visual-final-v25-pokemon-set-sports-season-v4-ba8';
+  it('retains the length-safe Sold-Comps discovery discriminator after the shared name-evidence refresh', () => {
+    const previousSoldCompsVersion = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba8`;
 
     expect(SOLD_COMPS_VISUAL_REVIEW_VERSION).toBe(`${previousSoldCompsVersion}-pokemon-find-v1`);
     expect(SOLD_COMPS_VISUAL_REVIEW_VERSION).not.toBe(previousSoldCompsVersion);
     expect(SOLD_COMPS_VISUAL_REVIEW_VERSION.length).toBeLessThanOrEqual(80);
   });
 
-  it('keeps shared visual, eBay Active and Mercari versions byte-for-byte unchanged', () => {
-    expect(VISUAL_DECISION_CONTRACT_VERSION).toBe('visual-final-v25-pokemon-set');
-    expect(EBAY_VISUAL_REVIEW_VERSION).toBe('ebay-visual-final-v25-pokemon-set-sports-season-v4-bbce-box-v7');
-    expect(MERCARI_VISUAL_REVIEW_VERSION).toBe('mercari-v5-single-coin-mint-visual-final-v25-pokemon-set');
+  it('shares the approved name-evidence version while preserving eBay Active and Mercari source-specific suffixes', () => {
+    expect(VISUAL_DECISION_CONTRACT_VERSION).toBe('visual-final-v26-pokemon-name');
+    expect(EBAY_VISUAL_REVIEW_VERSION).toBe('ebay-visual-final-v26-pokemon-name-sports-season-v4-bbce-box-v7');
+    expect(MERCARI_VISUAL_REVIEW_VERSION).toBe('mercari-v5-single-coin-mint-visual-final-v26-pokemon-name');
   });
 });

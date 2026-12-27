@@ -295,19 +295,33 @@ export function pokemonMechanicTitleIsUnresolved(title: string): boolean {
     && knownDimensions(canonicalPokemonText(titleWithoutConditionLabels(title))).some(([dimension]) => dimension === 'mechanic');
 }
 
-function titleCardName(title: string): string | null {
+/** Candidate-own name witness; descriptors are comparison-only, never provider facts. */
+export function titleCardName(title: string): string | null {
   if (title.length > 4096 || /\b(?:not|no|without|maybe|possibly|style|inspired|reference|proxy|replica|lot|bundle|collection|choose|pick)\b/i.test(title)) return null;
   const numbers = readPokemonCardNumbersFromTitle(title);
   if (numbers.ambiguous) return null;
+  // An HP claim is a bounded integer descriptor, not an arbitrary numeric tail.
+  // Multiple claims, signs, decimals and longer/embedded spellings stay unresolved.
+  const hp = [...title.matchAll(/(?<![\p{L}\p{N}.+\-/])(?:[1-9]\d{1,2}\s?HP|HP\s?[1-9]\d{1,2})(?![\p{L}\p{N}.])/giu)];
+  if (hp.length > 1) return null;
   let subject = title;
   for (const observation of [...numbers.observations].sort((a, b) => b.index - a.index)) {
     subject = subject.slice(0, observation.index) + ' ' + subject.slice(observation.index + observation.raw.length);
   }
+  subject = subject.replace(/(?<![\p{L}\p{N}.+\-/])(?:[1-9]\d{1,2}\s?HP|HP\s?[1-9]\d{1,2})(?![\p{L}\p{N}.])/giu, ' ');
   subject = canonicalPokemonText(titleWithoutConditionLabels(subject))
     .replace(/\b(?:18|19|20)\d{2}\b/g, ' ')
     .replace(/\b(?:psa|bgs|cgc|sgc)(?:\s+(?:gem mint|mint|nm mt|ex mt|nm|ex|vg))?\s*\d+(?:\s+\d+)?\b/g, ' ')
-    .replace(/\b(?:pokemon(?: tcg)?|brilliant stars|team up|base set|sword and shield|sun and moon|english|japanese|gem mint|mint|graded|card|psa|bgs|cgc|sgc|wotc|shadowless|rare|clean|near)\b/g, ' ')
+    // Whole suffix descriptors only: Ultra Necrozma and Rare Candy are names.
+    // The lookahead does not swallow unknown offer prose after a rarity word.
+    .replace(/(?<=\S\s)\b(?:special illustration rare|shiny ultra rare|illustration rare|rainbow rare|secret rare|double rare|hyper rare|shiny rare|ultra rare|holo rare|rare holo|uncommon|common|rare)\b(?=\s*(?:(?:holo(?:graphic|foil)?|foil|regular|wizards|english|japanese|\d{4}|psa|bgs|cgc|sgc)\b|$))/g, ' ')
+    .replace(/\b(?:pokemon(?: tcg)?|brilliant stars|call of legends|team up|base set|sword and shield|sun and moon|english|japanese|gem mint|mint|graded|regular|wizards|card|psa|bgs|cgc|sgc|wotc|shadowless|clean|near)\b/g, ' ')
     .replace(/\s+/g, ' ').trim();
+  // Unknown offer prose is not a validated opposing species. Do not strip it
+  // into a title Match; independently supported metadata may still supply one.
+  if (/\b(?:deal|shipping|bargain|discount)\b/.test(subject)) return null;
+  if (!meaningfulMetadataText(subject) || /(?:^|\s)\d/.test(subject)) return null;
+  if (/\b(?:or|and)\b/.test(subject) && !/^[\p{L} ]+ and [\p{L} ]+(?: (?:gx|ex|v|vmax|vstar|holo|foil))*$/u.test(subject)) return null;
   const names = dimensions('cardName', subject).filter(f => f.dimension === 'name');
   // Unknown residual offer prose cannot be asserted to be a different species.
   return names.length === 1 && names[0].value.split(' ').length <= 4 ? subject : null;
