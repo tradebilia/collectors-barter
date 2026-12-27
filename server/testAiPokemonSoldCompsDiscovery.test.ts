@@ -242,9 +242,9 @@ describe('Pokémon discovery response-cache scope', () => {
     expect(SOLD_COMPS_VISUAL_REVIEW_VERSION.length).toBeLessThanOrEqual(80);
   });
 
-  it('shares the approved name-evidence version while preserving eBay Active and Mercari source-specific suffixes', () => {
-    expect(VISUAL_DECISION_CONTRACT_VERSION).toBe('visual-final-v26-pokemon-name');
-    expect(EBAY_VISUAL_REVIEW_VERSION).toBe('ebay-visual-final-v26-pokemon-name-sports-season-v4-bbce-box-v7');
-    expect(MERCARI_VISUAL_REVIEW_VERSION).toBe('mercari-v5-single-coin-mint-visual-final-v26-pokemon-name');
+  it('shares the approved title-field evidence version while preserving eBay Active and Mercari source-specific suffixes', () => {
+    expect(VISUAL_DECISION_CONTRACT_VERSION).toBe('visual-final-v27-pokemon-fields');
+    expect(EBAY_VISUAL_REVIEW_VERSION).toBe('ebay-visual-final-v27-pokemon-fields-sports-season-v4-bbce-box-v7');
+    expect(MERCARI_VISUAL_REVIEW_VERSION).toBe('mercari-v5-single-coin-mint-visual-final-v27-pokemon-fields');
   });
 });

@@ -90,12 +90,13 @@ describe('reported Pokémon Card Name: one independent witness, existing twenty 
     const title = reportedTitle.replace('Ultra Rare', rarity);
     const { score } = expectTitleMatch({ title });
     const supportedOriginal = assessed({ title, cardName: 'Charizard' }).score;
-    // Existing native Holo Rare agreement earns five; Rainbow artwork can
-    // oppose Holo. Name extraction must not add or remove either owner's credit.
+    // Complete Holo Rare / Rare Holo declarations share the existing five points.
+    // Rainbow artwork alone does not oppose a target declaring only Holo foil;
+    // the complete title retains Holo under the approved follow-up field repair.
     expect(points(score, 'rarity')).toBe(points(supportedOriginal, 'rarity'));
     expect(points(score, 'finish')).toBe(points(supportedOriginal, 'finish'));
-    expect(points(score, 'rarity')).toBe(rarity === 'Holo Rare' ? 5 : 0);
-    expect(points(score, 'finish')).toBe(rarity === 'Rainbow Rare' ? 0 : 10);
+    expect(points(score, 'rarity')).toBe(['Rare', 'Holo Rare', 'Rare Holo'].includes(rarity) ? 5 : 0);
+    expect(points(score, 'finish')).toBe(10);
   });
   it.each(['Ultra Necrozma', 'Rare Candy', 'Mr. Mime', 'Great Tusk', 'Magikarp & Wailord', "Farfetch'd", 'Porygon2'])
     ('does not take actual name words from %s', cardName => {

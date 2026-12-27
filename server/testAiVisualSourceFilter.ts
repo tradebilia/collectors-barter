@@ -10,6 +10,8 @@ import { candidateImageReferences } from "../shared/testAiCandidateImages";
 import { autographAuthenticationCompaniesEquivalent, findMaterialMetadataConflicts, metadataConflictReviewReason, mexicanCoinOneOnzaEquivalent, sportsCardOriginalYearConflicts, sportsCardSeasonSportContext, sportsCardSeasonYearMatch, usCoinOneDollarEquivalent, videoGamePlatformComparable, videoGamePlatformFromTitle, vintageToyFranchiseConflictIsBenign } from "../shared/testAiMetadataConflict";
 import { AUTOGRAPH_AUTHENTICATORS, findAutographAuthenticatorInText, normalizeAutographAuthenticator } from "../shared/testAiAutographAuthentication";
 import { buildSoldReviewBudget } from "../shared/testAiSalesEvidencePolicy";
+import { pokemonFinishTitleValue, pokemonRarityTitleValue, pokemonFinishTitleIsUnresolved, pokemonRarityTitleIsUnresolved } from '../shared/testAiPokemonTitleFields';
+import { withoutPokemonTitleReleaseNames } from '../shared/testAiPokemonReleaseNames';
 import {
   buildMarketplaceTitleEvidence,
   boardGameBoxIncludedState,
@@ -54,7 +56,7 @@ import { assessSingleCoinIdentity, isWalkingLibertySeries, walkingLibertySeriesF
 import { enrichListingPageImages } from './listingPageImageFallback';
 import { assessSportsCardOfferedProduct } from '../shared/testAiSportsCardOfferedProduct';
 import { assessPokemonOfferedProduct } from '../shared/testAiPokemonOfferedProduct';
-import { canonicalPokemonText, canonicalPokemonGradingCompany, comparePokemonMetadataField, readPokemonSemanticObservations, pokemonStandaloneMechanic, pokemonTypedMetadataView, pokemonSetSeriesCoverage, pokemonMechanicTitleValue, titleCardName } from '../shared/testAiPokemonSemanticIdentity';
+import { canonicalPokemonText, canonicalPokemonGradingCompany, comparePokemonMetadataField, readPokemonSemanticObservations, pokemonStandaloneMechanic, pokemonTypedMetadataView, pokemonSetSeriesCoverage, pokemonMechanicTitleValue, titleCardName, pokemonCardNameTitleOppositionValue } from '../shared/testAiPokemonSemanticIdentity';
 import { canonicalSportsCardGradingCompany, canonicalSportsCardSport, sportsCardSportsAgree, canonicalSportsCardManufacturer, canonicalSportsCardSetName, canonicalSportsCardPlayer, assessSportsCardMetadataField, sportsCardManufacturerTitleValue } from '../shared/testAiSportsCardMetadata';
 import { assessSportsCardAutograph, assessSportsCardSeal, type SportsCardSubjectAssessment } from '../shared/testAiSportsCardSubjectEvidence';
 import { assessSportsCardNumber, parseSportsCardNumberFromTitle, sportsCardSeasonSpans, assessSportsCardSerialFromTitle } from '../shared/testAiSportsCardTitleEvidence';
@@ -3520,8 +3522,12 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
       if (/^(?:fromASealedCase|fromSealedCase)$/i.test(key)) {
         return /\bnot\s+(?:FASC|from\s+(?:a\s+)?sealed\s+case)\b/i.test(title)
           ? "No (inferred from title)"
-          : /\b(?:FASC|from\s+(?:a\s+)?sealed\s+case)\b/i.test(title) ? "Yes (inferred from title)" : "Unknown";
+        : /\b(?:FASC|from\s+(?:a\s+)?sealed\s+case)\b/i.test(title) ? "Yes (inferred from title)" : "Unknown";
       }
+    }
+    if (category === 'pokemon' && /^(?:finish|finishVariant|rarity)$/i.test(key)) {
+      const value = /^rarity$/i.test(key) ? pokemonRarityTitleValue(title) : pokemonFinishTitleValue(title);
+      return value ? `${value} (detected in title)` : 'Unknown';
     }
     if (category === "pokemon" && /^(?:finish|finishVariant|rarity|editionEra|edition|era|setType|packaging|originalPackaging|productName|productTitle|productType|productConfiguration)$/i.test(key)) {
       const targetText = comparisonValue(targetValue);
@@ -4289,6 +4295,7 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
     const pokemonAssessment = category === 'pokemon' ? component === 'cardName' && pokemonTargetItemType(targetMetadata)==='single_card' ? pokemonOriginalNameAssessment(listing,targetMetadata)
       : component === 'language' ? pokemonOriginalLanguageAssessment(listing,targetMetadata)
       : component === 'grade' ? pokemonOriginalGradeAssessment(listing,targetMetadata)
+      : component === 'rarity' ? pokemonOriginalTitleFieldAssessment(listing,targetMetadata,'rarity')
       : component === 'finish' || component === 'cardType' ? pokemonOriginalTypedAssessment(listing,targetMetadata,component) : null : null;
     const coinsAssessment = category === 'coins' && ['yearDate','numericGrade','gradingCompany','numberOfCoins','originalPackagingIncluded'].includes(component)
       ? coinsOriginalAssessment(listing,targetMetadata,component as 'yearDate' | 'numericGrade' | 'gradingCompany' | 'numberOfCoins' | 'originalPackagingIncluded') : null;
@@ -4341,13 +4348,22 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
     }
     const awards=(listing.metadataScoreAwards??[]).filter(award=>award.awardedPoints>0 && (award.field===component || component==='toyName' && award.field==='toyNameCharacter' || component==='gradingCompany' && award.field==='certificationCompany' || component==='authenticated' && award.field==='authenticationIncluded'));
     awards.forEach(award=>ownedAwards.add(award));
-    if (category === 'pokemon' && component === 'cardName' && pokemonTargetItemType(targetMetadata) === 'single_card' && pokemonAssessment) {
+    if (category === 'pokemon' && ['cardName','finish','rarity'].includes(component) && pokemonTargetItemType(targetMetadata) === 'single_card' && pokemonAssessment) {
       const { status, titleValue, titleStatus, witness } = pokemonAssessment;
       // Display-token matches and transported awards are not independently parsed facts.
-      const selectedAwards = status === 'match' && witness ? awards.filter(award => award.source === witness.source
-        && award.evidence?.some(evidence => evidence.source === witness.source && evidence.field === witness.field && evidence.value === witness.value)).slice(0, 1) : [];
+      const potentialPoints = component === 'cardName' ? 20 : component === 'finish' ? 10 : 5;
+      const predicate = pokemonAssessment.predicate;
+      const expectedEvidence = predicate !== null && typeof predicate === 'object' ? predicate.evidence ?? [] : [];
+      const selectedAwards = status === 'match' && witness && expectedEvidence.length === 1 ? awards.filter(award =>
+        award.field === component && award.source === witness.source && award.awardedPoints === potentialPoints
+        && award.evidence?.length === expectedEvidence.length && award.evidence.every((evidence, index) => {
+          const expected = expectedEvidence[index];
+          return evidence.source === expected.source && evidence.field === expected.field
+            && evidence.value === expected.value && evidence.path === expected.path;
+        })).slice(0, 1) : [];
       const originals = [...targetObservations.map(o => `target:${o.path}=${o.value}`), ...observations.map(o => `candidate:${o.path}=${o.value}`)];
-      const provenance = `Original observations: ${originals.join('; ')}; candidate title Card Name: ${titleValue ?? 'Unknown'} (independently parsed; provider originals unchanged)`;
+      const fieldLabel = component === 'cardName' ? 'Card Name' : component === 'finish' ? 'Finish' : 'Rarity';
+      const provenance = `Original observations: ${originals.join('; ')}; candidate title ${fieldLabel}: ${titleValue ?? 'Unknown'} (independently parsed; provider originals unchanged)`;
       return { ...row, scoreComponent: component, targetValue: comparisonValue(target),
         candidateValue: comparisonValue(observations[0]?.value || row.candidateValue), status,
         titleDerivedValue: titleValue ? `${titleValue} (detected in title)` : 'Unknown', titleDerivedStatus: titleStatus ?? 'unknown',
@@ -4355,7 +4371,7 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
         rankingContribution: { matched: selectedAwards.length > 0,
           structured: selectedAwards.some(award => award.source === 'structured'),
           titleDerived: selectedAwards.some(award => award.source === 'title'),
-          potentialPoints: row.rankingContribution?.potentialPoints ?? 20,
+          potentialPoints,
           awardedPoints: selectedAwards.reduce((sum, award) => sum + award.awardedPoints, 0), awards: selectedAwards,
           sources: [...new Set(selectedAwards.map(award => award.source))],
           scoringEvidence: selectedAwards.map(award => ({ awardField: award.field, source: award.source,
@@ -7519,7 +7535,12 @@ function pokemonCandidateItemType(listing: VisualSourceCandidate): PokemonTarget
   if (offer.form === 'single_card') return 'single_card';
   if (offer.form === 'card_set') return 'set';
   if (['booster_box', 'pack', 'case'].includes(offer.form)) return 'unopened_product';
-  const title = withoutMarketplaceLotIdentifiers(canonicalCandidateTitle(listing));
+  const originalTitle = withoutMarketplaceLotIdentifiers(canonicalCandidateTitle(listing));
+  const releaseContext = withoutPokemonTitleReleaseNames(canonicalPokemonText(originalTitle));
+  // Complete release labels are not offered collection products. Keep explicit
+  // original forms above, partial labels and actual remaining lot wording.
+  const title = releaseContext.unresolved || releaseContext.possibleName
+    || releaseContext.text === canonicalPokemonText(originalTitle) ? originalTitle : releaseContext.text;
   if (/\b(?:booster|elite\s+trainer|collection\s+box|blaster|tin|build\s*&?\s*battle|premium\s+collection|sealed\s+product)\b/i.test(title)) return 'unopened_product';
   if (/\b(?:collection|lot|bundle|assortment|mixed)\b/i.test(title)) return 'collection_lot';
   if (/\b(?:master|complete|partial)\s+set\b|\bset\s+of\s+\d+/i.test(title)) return 'set';
@@ -7949,11 +7970,19 @@ export function buildDeclaredIdentityReviews<T extends VisualSourceCandidate>(
     // send the candidate to image review and let the visual result decide.
     // Edition wording remains a hard conflict for categories where it is an
     // identity-defining variant (comics, cards, games, etc.).
+    const pokemonFinishMatch = normalizedChoice(metadataValue(targetMetadata, 'category')) === 'pokemon'
+      && pokemonTargetItemType(targetMetadata) === 'single_card'
+      && pokemonOriginalTitleFieldAssessment(listing, targetMetadata, 'finish').status === 'match';
     const conflict = DECLARED_VARIANT_PATTERNS.find((pattern) => {
       // Video Games have no generic marketplace “variant” identity field.
       // Real game identity checks run below; seller wording alone must not
       // create a hard exclusion before visual review.
       if (isVideoGameTarget) return false;
+      // Whole Foil/Holofoil spellings share the validated Pokémon foil identity.
+      // Chrome, unresolved claims and every original finish opposition remain
+      // restrictive; this supplies eligibility, never a deciding visual Match.
+      if (pokemonFinishMatch && pattern.source.includes('holofoil')
+        && /^(?:foil|holofoil)$/i.test(title.match(pattern)?.[0] ?? '')) return false;
       if(normalizedChoice(metadataValue(targetMetadata,'category'))==='sports_cards' && /signed|autograph|signature/.test(pattern.source))return false;
       if (isMovieTarget && pattern.source.includes('edition')) return false;
       // Printing is a Single Comic identity field, not a category-wide comic
@@ -11146,19 +11175,60 @@ function pokemonOriginalNameAssessment(listing: VisualSourceCandidate, targetMet
   const targetDeclared = Object.keys(originalDetails).some(field => ['cardname','pokemonname','name'].includes(normalizedFieldKey(field)));
   const target = targetObservations[0] ? scalar(targetObservations[0]) : targetDeclared ? '' : extractTargetTitle(targetMetadata);
   const titleValue = titleCardName(canonicalCandidateTitle(listing));
-  const titleStatus = titleValue ? compare(target,titleValue) : 'unknown';
+  const oppositionValue = titleValue ?? pokemonCardNameTitleOppositionValue(canonicalCandidateTitle(listing));
+  const titleStatus = titleValue ? compare(target,titleValue)
+    : oppositionValue && compare(target,oppositionValue)==='different' ? 'different' : 'unknown';
   const selected = candidateObservations.find(o => compare(target,scalar(o)) === 'match');
   const originals = [...targetObservations,...candidateObservations];
   const opposed = originals.some((o,index) => compare(target,scalar(o)) === 'different'
     || originals.slice(index+1).some(other=>compare(scalar(o),scalar(other))==='different')
-    || titleValue !== null && compare(scalar(o),titleValue)==='different');
+    || oppositionValue !== null && compare(scalar(o),oppositionValue)==='different');
   const status = opposed || titleStatus === 'different' ? 'different'
     : targetLedger.truncated || candidateLedger.truncated ? 'unknown'
     : selected || titleStatus === 'match' ? 'match' : 'unknown';
   const witness: ScoreEvidence | null = status !== 'match' ? null
     : selected ? { field:selected.originalField,value:scalar(selected),source:'structured' }
     : titleValue ? { field:'cardName',value:titleValue,source:'title' } : null;
-  return { predicate:scoreMatch(status==='unknown'?null:status==='match',witness),status,targetObservations,candidateObservations,compare,titleValue,titleStatus,witness };
+  return { predicate:scoreMatch(status==='unknown'?null:status==='match',witness),status,targetObservations,candidateObservations,compare,
+    titleValue:titleValue ?? (status==='different'?oppositionValue:null),titleStatus,witness };
+}
+/** Complete candidate-owned title evidence and every original; rarity remains informational. */
+function pokemonOriginalTitleFieldAssessment(listing: VisualSourceCandidate, targetMetadata: string, field: 'finish' | 'rarity'): PokemonOriginalAssessment {
+  const targetLedger = readPokemonSemanticObservations({ fullItemDetails: extractTargetItemDetails(targetMetadata) }, 'target');
+  const candidateLedger = readPokemonSemanticObservations(listing, 'candidate');
+  const observations = (ledger: typeof targetLedger, side: OriginalMetadataObservation['inputSide']): OriginalMetadataObservation[] =>
+    ledger.observations.filter(o => o.field === field).map(o => ({
+      inputSide: side, originalField: o.field, normalizedLookupLabel: normalizedFieldKey(o.field),
+      rawScalar: o.value, physicalPath: o.path, sourceChannel: 'structured', wrapperPriority: 4,
+    }));
+  const targetObservations = observations(targetLedger, 'target');
+  const candidateObservations = observations(candidateLedger, 'candidate');
+  const scalar = (o: OriginalMetadataObservation) => meaningfulMetadataText(o.rawScalar);
+  const compare = (left: string, right: string): MetadataFieldComparison['status'] => {
+    if (!meaningfulMetadataText(left) || !meaningfulMetadataText(right)) return 'unknown';
+    if (field === 'finish') return metadataOwnerStatus('pokemon', pokemonTargetItemType(targetMetadata), field, left, right);
+    // Rarity is a complete scalar declaration, not a target-word subset or a foil dimension.
+    const normalize = (value: string) => canonicalPokemonText(value).replace(/^rare holo$/, 'holo rare');
+    return normalize(left) === normalize(right) ? 'match' : 'different';
+  };
+  const target = meaningfulMetadataText(targetObservations[0]?.rawScalar);
+  const title = canonicalCandidateTitle(listing);
+  const titleValue = field === 'finish' ? pokemonFinishTitleValue(title) : pokemonRarityTitleValue(title);
+  const unresolved = field === 'finish' ? pokemonFinishTitleIsUnresolved(title) : pokemonRarityTitleIsUnresolved(title);
+  const titleStatus = titleValue ? compare(target, titleValue) : 'unknown';
+  const originals = [...targetObservations, ...candidateObservations];
+  const opposed = originals.some((o, index) => compare(target, scalar(o)) === 'different'
+    || originals.slice(index + 1).some(other => compare(scalar(o), scalar(other)) === 'different')
+    || titleValue !== null && compare(scalar(o), titleValue) === 'different');
+  const selected = candidateObservations.find(o => compare(target, scalar(o)) === 'match');
+  const status = opposed || titleStatus === 'different' ? 'different'
+    : targetLedger.truncated || candidateLedger.truncated || unresolved ? 'unknown'
+    : selected || titleStatus === 'match' ? 'match' : 'unknown';
+  const witness: ScoreEvidence | null = status !== 'match' ? null
+    : selected ? { field: selected.originalField, value: scalar(selected), source: 'structured' }
+    : titleValue ? { field, value: titleValue, source: 'title' } : null;
+  return { predicate: scoreMatch(status === 'unknown' ? null : status === 'match', witness),
+    status, targetObservations, candidateObservations, compare, titleValue, titleStatus, witness };
 }
 /** Only existing eight language tokens; no target echo, synonyms or bilingual grammar. */
 function pokemonOriginalLanguageAssessment(listing: VisualSourceCandidate, targetMetadata: string): PokemonOriginalAssessment {
@@ -11202,6 +11272,11 @@ function pokemonOriginalGradeAssessment(listing: VisualSourceCandidate, targetMe
 
 /** Typed finish/mechanic observations retain physical paths, not their misfiled dimension. */
 function pokemonOriginalTypedAssessment(listing: VisualSourceCandidate, targetMetadata: string, field: 'finish' | 'cardType'): PokemonOriginalAssessment & { titleWitness: ScoreEvidence | null } {
+  if (field === 'finish') {
+    const assessment = pokemonOriginalTitleFieldAssessment(listing, targetMetadata, 'finish');
+    const titleWitness: ScoreEvidence | null = assessment.titleValue ? { field, value: assessment.titleValue, source: 'title' } : null;
+    return { ...assessment, titleWitness };
+  }
   const targetLedger = readPokemonSemanticObservations({ fullItemDetails: extractTargetItemDetails(targetMetadata) }, 'target');
   const candidateLedger = readPokemonSemanticObservations(listing);
   const select = (ledger: typeof targetLedger, side: 'target' | 'candidate'): OriginalMetadataObservation[] => ledger.observations
@@ -11218,8 +11293,7 @@ function pokemonOriginalTypedAssessment(listing: VisualSourceCandidate, targetMe
   const title = canonicalCandidateTitle(listing);
   const titleSafe = title.length <= 4096 && !/\b(?:not|no|without|maybe|possibly|style|inspired|reference|proxy|replica)\b/i.test(title);
   const titleValue = !candidateObservations.length && titleSafe && !targetLedger.truncated && !candidateLedger.truncated
-    ? field === 'cardType' ? pokemonMechanicTitleValue(title) ?? title.match(/\b(BREAK|Tag\s+Team|Radiant|Amazing\s+Rare|ACE\s+SPEC)\b/i)?.[1]
-      : title.match(/(Normal|Holo|Reverse\s+Holo|Full\s+Art|Rainbow|Gold)/i)?.[1] : undefined;
+    ? pokemonMechanicTitleValue(title) ?? title.match(/\b(BREAK|Tag\s+Team|Radiant|Amazing\s+Rare|ACE\s+SPEC)\b/i)?.[1] : undefined;
   const titleWitness: ScoreEvidence | null = titleValue ? { field, value: titleValue, source: 'title' } : null;
   const status = opposed ? 'different' : targetLedger.truncated || candidateLedger.truncated ? 'unknown'
     : compare(target, meaningfulMetadataText(candidateObservations[0]?.rawScalar) || titleValue || '');
@@ -11228,6 +11302,7 @@ function pokemonOriginalTypedAssessment(listing: VisualSourceCandidate, targetMe
 
 function pokemonScoreValue(targetValue: unknown, listing: VisualSourceCandidate, aliases: string[], patterns: RegExp[] = [], allowSubset = true, targetMetadata = ""): ScorePredicate {
   const field = aliases[0];
+  if (field === 'finish' || field === 'rarity') return pokemonOriginalTitleFieldAssessment(listing, targetMetadata, field).predicate;
   const typed = field === 'finish' || field === 'cardType' ? pokemonOriginalTypedAssessment(listing, targetMetadata, field) : null;
   if (field === 'cardType' && pokemonStandaloneMechanic(typed?.targetObservations[0]?.rawScalar)) targetValue = typed!.targetObservations[0].rawScalar;
   const target = pokemonComparableValue(meaningfulMetadataText(targetValue));
@@ -11235,11 +11310,6 @@ function pokemonScoreValue(targetValue: unknown, listing: VisualSourceCandidate,
   const observations = typed?.candidateObservations ?? originalComponentObservations(listing, aliases, 'candidate').observations;
   const context = { target: extractTargetItemDetails(targetMetadata), candidate: listing as Record<string, unknown>, candidateTitle: canonicalCandidateTitle(listing) };
   const comparison = (left: unknown, right: unknown) => comparePokemonMetadataField(field, left, right, context);
-  if (field === 'rarity') {
-    const originals = readPokemonSemanticObservations({ fullItemDetails: context.target }, 'target');
-    if (originals.truncated || originals.observations.filter(o => o.field === 'rarity')
-      .some(o => comparison(targetValue, o.value) === 'conflict')) return scoreMatch(false);
-  }
   if (aliases.some(alias => ['year', 'releaseYear'].includes(alias)) && !observations.length
     && /\b(?:auction|ended|closing|closed|certification|certificate|cert\.?|serial|sku|upc|ean)\b[\s\S]{0,32}?\b(?:19|20)\d{2}\b|\b(?:19|20)\d{2}[/-]\d{1,2}[/-]\d{1,2}\b/i.test(canonicalCandidateTitle(listing))) return null;
   if (observations.some((observation, index) => observations.slice(index + 1).some(other => {
@@ -11326,9 +11396,9 @@ export function pokemonVisualScore(listing: VisualSourceCandidate, targetMetadat
       case 'setName': add(field, points, pokemonScoreValue(firstMeaningfulValue(target.setName, target.set, target.cardSet, target.series), listing, ['setName', 'set', 'cardSet', 'series'], [], true, targetMetadata)); break;
       case 'cardNumber': add(field, points, pokemonScoreCardNumber(firstMeaningfulValue(target.cardNumber, target.cardNo, target.number), listing, targetMetadata)); break;
       case 'language': add(field, points, pokemonOriginalLanguageAssessment(listing,targetMetadata).predicate); break;
-      case 'finish': add(field, points, pokemonScoreValue(firstMeaningfulValue(target.finish, target.finishVariant), listing, ['finish', 'finishVariant'], [/(Normal|Holo|Reverse\s+Holo|Full\s+Art|Rainbow|Gold)/i], false, targetMetadata)); break;
+      case 'finish': add(field, points, pokemonOriginalTitleFieldAssessment(listing,targetMetadata,'finish').predicate); break;
       case 'cardType': add(field, points, pokemonScoreValue(firstMeaningfulValue(target.cardType, target.mechanic, target.variant), listing, ['cardType', 'mechanic', 'variant'], [/(VMAX|VSTAR|\bV\b|\bGX\b|\bex\b|BREAK|Tag\s+Team|Radiant|Amazing\s+Rare|ACE\s+SPEC)/i], false, targetMetadata)); break;
-      case 'rarity': add(field, points, pokemonScoreValue(target.rarity, listing, ['rarity'], [], true, targetMetadata)); break;
+      case 'rarity': add(field, points, pokemonOriginalTitleFieldAssessment(listing,targetMetadata,'rarity').predicate); break;
       case 'editionEra': add(field, points, pokemonScoreValue(firstMeaningfulValue(target.editionEra, target.edition, target.era), listing, ['editionEra', 'edition', 'era'], [], true)); break;
       case 'setType': {
         const setTarget=firstMeaningfulValue(target.setType, target.complete, target.setStatus);
