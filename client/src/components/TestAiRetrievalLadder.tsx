@@ -34,9 +34,10 @@ export function TestAiRetrievalLadder({ data, sourceLabel, marketplace }: { data
   return <div className="rounded border border-violet-700/30 bg-violet-950/15 px-2 py-1 text-[9px] text-violet-200" aria-label={`${sourceLabel} fallback search coverage`}>
     <p className="font-semibold uppercase tracking-wide">Search attempts and outcomes</p>
     <p className="mt-0.5">{attempts.length ? 'Recorded request outcomes are listed below; unavailable requests are marked not executed. An unreadable or failed response is not a zero-match result.' : rows.length ? 'Legacy query names are listed, but execution and outcomes are unconfirmed.' : 'No provider query execution was recorded.'}</p>
-    {marketplace === 'Mercari' && <p className="mt-0.5">Mercari stops at the first minimally valid provider result, before metadata ranking, image review or pricing eligibility. Unusable responses may continue the existing bounded fallback ladder.</p>}
+    {marketplace === 'Mercari' && <p className="mt-0.5">Mercari uses bounded queries and deadlines. The Test AI source stops when native preparation finds an eligible image-review opportunity, not merely a valid provider row. Pokémon identity discovery requires a successful empty primary; failed or rejected responses are not empty searches. Retrieval never establishes a visual Match or pricing eligibility.</p>}
     {rows.map((tier: any, index: number) => <p key={`${tier.query}-${index}`} className="break-words font-mono text-violet-200/80" data-retrieval-outcome={tier.outcome ?? tier.status}>
       <span className="font-semibold">{attemptLabel(tier, index, marketplace)}</span>: &quot;{typeof tier.query === 'string' ? tier.query : 'query unavailable'}&quot; · returned count: {count(tier.received)} · {tier.outcome ?? tier.status ?? 'unknown'}
+    {tier.searchMode && <> · search mode: {tier.searchMode}</>}
     {tier.accepted !== undefined && <> · valid provider rows: {count(tier.accepted)}</>}
     {tier.rejected !== undefined && <> · rejected provider rows: {count(tier.rejected)}</>}
     {tier.normalized !== undefined && <> · normalized rows: {count(tier.normalized)}</>}

@@ -1,4 +1,4 @@
-import { buildMarketplaceSearchDefinition, filterMonotonicSearchFallbacks } from '../shared/marketplaceSearchDefinition';
+import { buildMarketplaceSearchDefinition, buildMercariPokemonIdentityFallback, filterMonotonicSearchFallbacks } from '../shared/marketplaceSearchDefinition';
 import { isComicsOriginalArt, parseTestAiDetails, resolveTestAiDetailValue } from '../shared/testAiCriteria';
 import { normalizeMarketplaceCandidate, type MarketplaceCandidate, type MarketplaceConditionEvidence } from '../shared/testAiMarketplaceCandidate';
 import { retrieveItemsAttempt, retrievalIssue, unavailableRetrievalAttempt, validateRetrievalRow,
@@ -415,7 +415,8 @@ export type MercariReturnedPopulations = Readonly<{
   activeListings: readonly AdditionalSoldCompsListing[];
   unknownListings: readonly AdditionalSoldCompsListing[];
 }>;
-type MercariRetrievalAttempt = RetrievalAttempt & { requestedMode: MercariRequestedMode; responseScrapedAt?: MercariObservedField };
+type MercariRetrievalAttempt = RetrievalAttempt & { requestedMode: MercariRequestedMode; responseScrapedAt?: MercariObservedField;
+  searchMode?: 'strict_primary' | 'pokemon_identity_fallback' | 'existing_fallback' };
 function mercariReturnedPopulations(listings: readonly AdditionalSoldCompsListing[]): MercariReturnedPopulations {
   const soldListings: AdditionalSoldCompsListing[] = [];
   const activeListings: AdditionalSoldCompsListing[] = [];
@@ -428,10 +429,12 @@ function mercariReturnedPopulations(listings: readonly AdditionalSoldCompsListin
     unknownListings: Object.freeze(unknownListings) });
 }
 function mercariUnavailable(query: string, outcome: 'config_unavailable' | 'input_unsupported', error: string,
-  requestedMode: MercariRequestedMode, reviewOpportunity: MercariReviewOpportunityDiagnostics | null) {
+  requestedMode: MercariRequestedMode, reviewOpportunity: MercariReviewOpportunityDiagnostics | null,
+  plannedFallbackQueries: string[]) {
   const result = unavailable(query, 'mercari', outcome, error);
-  const receipt: MercariRetrievalAttempt = { ...result.retrievalCoverage[0], requestedMode };
-  return { ...result, requestedMode, returnedPopulations: mercariReturnedPopulations(result.listings),
+  const receipt: MercariRetrievalAttempt = { ...result.retrievalCoverage[0], requestedMode, searchMode: 'strict_primary' };
+  return { ...result, requestedMode, plannedFallbackQueries, executedQueries: [] as string[],
+    returnedPopulations: mercariReturnedPopulations(result.listings),
     retrievalCoverage: [receipt], attemptIssues: [receipt], reviewOpportunity };
 }
 
@@ -470,8 +473,11 @@ export async function lookupMercariSoldComps(input: AdditionalSoldCompsInput, fe
   const apiKey = options ? options.apiKey : getApiKey();
   const keywords = queryCandidates(input);
   const keyword = keywords[0] ?? queryKeyword(input);
-  if (!apiKey) return mercariUnavailable(keyword, 'config_unavailable', 'Sold-Comps API key not configured', requestedMode, reviewOpportunity);
-  if (!keyword) return mercariUnavailable(keyword, 'input_unsupported', 'A title is required for Mercari Sold-Comps lookup', requestedMode, reviewOpportunity);
+  const pokemonIdentityQuery = requestedMode === 'sold' ? buildMercariPokemonIdentityFallback(input) : null;
+  const plannedFallbackQueries = pokemonIdentityQuery ? [pokemonIdentityQuery] : keywords.slice(1);
+  let pokemonIdentityActivated = false;
+  if (!apiKey) return mercariUnavailable(keyword, 'config_unavailable', 'Sold-Comps API key not configured', requestedMode, reviewOpportunity, plannedFallbackQueries);
+  if (!keyword) return mercariUnavailable(keyword, 'input_unsupported', 'A title is required for Mercari Sold-Comps lookup', requestedMode, reviewOpportunity, plannedFallbackQueries);
   // Keep both normalized progress and history outside the fallible request boundary.
   const executedQueries: string[] = [];
   const retrievalCoverage: MercariRetrievalAttempt[] = [];
@@ -502,9 +508,19 @@ export async function lookupMercariSoldComps(input: AdditionalSoldCompsInput, fe
     const result = await getMercariItems(`/v1/mercari?${params.toString()}`, apiKey, fetchImpl,
       { query: candidate, stage: 'search', attempt: retrievalCoverage.length + 1 }, timeoutMs,
       (body) => { responseScrapedAt = captureMercariResponseScrapedAt(body); });
-    const receipt: MercariRetrievalAttempt = Object.assign(result.receipt, { requestedMode },
+    const searchMode: MercariRetrievalAttempt['searchMode'] = retrievalCoverage.length === 0 ? 'strict_primary'
+      : pokemonIdentityActivated && candidate === pokemonIdentityQuery ? 'pokemon_identity_fallback' : 'existing_fallback';
+    const receipt: MercariRetrievalAttempt = Object.assign(result.receipt, { requestedMode, searchMode },
       responseScrapedAt === undefined ? {} : { responseScrapedAt });
     retrievalCoverage.push(receipt);
+    // Only an actual empty-success primary may activate this source-local tier.
+    // Failures, rejected rows, normalization losses and later review holds are
+    // not zero-provider-row evidence. Existing other-tier behavior stays intact.
+    if (pokemonIdentityQuery && retrievalCoverage.length === 1 && receipt.status === 'success'
+      && receipt.outcome === 'not_found' && receipt.received === 0 && receipt.accepted === 0 && receipt.rejected === 0) {
+      keywords.splice(1, keywords.length - 1, pokemonIdentityQuery);
+      pokemonIdentityActivated = true;
+    }
     retainNormalizedRows(result.items, result.receipt, retained, (row) => {
       // Capture original own fields before normalization; only this adapter owns object authority.
       const report = captureMercariObservation(row, requestedMode, responseScrapedAt);
@@ -588,7 +604,8 @@ export async function lookupMercariSoldComps(input: AdditionalSoldCompsInput, fe
   const partial = listings.length > 0 && (attemptIssues.length > 0
     || (reviewOpportunity?.processingIssues.length ?? 0) > 0 || reviewOpportunity?.stopReason === 'retrieval_deadline');
   return {
-    query: keyword, listings, requestedMode, returnedPopulations: mercariReturnedPopulations(listings),
+    query: keyword, listings, requestedMode, plannedFallbackQueries, executedQueries,
+    returnedPopulations: mercariReturnedPopulations(listings),
     metrics: { executedQueries, fallbackQueriesUsed: executedQueries.slice(1), retrievalCoverage, attemptIssues, partial, reviewOpportunity, requestedMode },
     error: listings.length > 0 ? null : attemptIssues.at(-1)?.message ?? null,
     provider: 'mercari', received: listings.length, hasNextPage,

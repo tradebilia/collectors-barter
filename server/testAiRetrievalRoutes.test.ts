@@ -427,7 +427,7 @@ describe('Stage 6 actual Mercari adapter -> actual source route handoff', () => 
     expect(boundaries.llm).not.toHaveBeenCalled();
     const html = rendered(result, 'Mercari');
     expect(html).toContain('success_records'); expect(html).toContain('Fallback 1');
-    expect(html).toContain('before metadata ranking, image review or pricing eligibility');
+    expect(html).toContain('native preparation finds an eligible image-review opportunity');
   });
 
   it('actual Pokémon TCG route retains product A when product B fails and renders the product attempt separately', async () => {

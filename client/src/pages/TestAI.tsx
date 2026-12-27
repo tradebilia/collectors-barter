@@ -32,7 +32,7 @@ import { candidateVisualFinalDecision, VISUAL_DECISION_CONTRACT_VERSION, EBAY_VI
 import { numistaRawConditionReference } from '@/lib/numistaRawConditionReference';
 import { toast } from 'sonner';
 import { buildComicsOriginalArtQueries, buildStructuredItemQuery, isComicsOriginalArt, normalizeTestAiGrade, parseTestAiDetails, resolveTestAiGradingCompany, resolveTestAiManufacturer } from '@shared/testAiCriteria';
-import { buildMarketplaceSearchDefinition } from '@shared/marketplaceSearchDefinition';
+import { buildMarketplaceSearchDefinition, buildMercariPokemonIdentityFallback } from '@shared/marketplaceSearchDefinition';
 import { getEligibleTestAiSources, TEST_AI_SOURCE_APPLICABILITY, type TestAiSourceId } from '@shared/testAiSourceApplicability';
 import { TEST_AI_VALUE_UNAVAILABLE_MESSAGE, nullableTestAiPrice, guideAnchorFields, normalizeTestAiEvidence, selectPreferredGuideAnchor, type AnalyzerRecordDetail, type EvidenceSourceObservation, type NormalizedEvidenceSummary } from '@shared/testAiEvidenceNormalization';
 import { bucketPcgsAuctionRows } from '@shared/testAiPcgsAuctionBuckets';
@@ -3098,15 +3098,23 @@ function queryTraceStrings(value: unknown): string[] {
   return [...new Set(value.map((entry) => typeof entry === 'string' ? entry.trim() : String((entry as any)?.query ?? '').trim()).filter(Boolean))];
 }
 
-function QueryTrace({ item, sources }: { item: SelectedItem; sources: QueryTraceSource[] }) {
+export function QueryTrace({ item, sources }: { item: SelectedItem; sources: QueryTraceSource[] }) {
   const rows = sources.map((source) => {
-    const standardDefinition = buildMarketplaceSearchDefinition({ title: item.title, category: item.category, itemType: item.itemType, grade: item.grade, condition: item.condition, certificationCompany: item.certificationCompany ?? item.gradingCompany, itemDetails: item.itemDetails });
+    const searchInput = { title: item.title, category: item.category, itemType: item.itemType, grade: item.grade, condition: item.condition, certificationCompany: item.certificationCompany ?? item.gradingCompany, itemDetails: item.itemDetails };
+    const standardDefinition = buildMarketplaceSearchDefinition(searchInput);
     const definition = standardDefinition;
     const data = source.data;
-    const receipts = sourceRetrievalRows(data).filter((receipt: any) => receipt.executed !== false);
-    const executed = [...new Set([...queryTraceStrings(data?.executedQueries), ...queryTraceStrings(data?.metrics?.executedQueries), ...queryTraceStrings(data?.searchMetrics?.executedQueries), ...receipts.map((receipt: any) => String(receipt.query ?? '').trim()).filter(Boolean), ...(typeof data?.query === 'string' ? [data.query.trim()] : [])].filter(Boolean))];
+    const allReceipts = sourceRetrievalRows(data);
+    const receipts = allReceipts.filter((receipt: any) => receipt.executed !== false);
+    const executed = [...new Set((allReceipts.length
+      ? receipts.map((receipt: any) => String(receipt.query ?? '').trim())
+      : [...queryTraceStrings(data?.executedQueries), ...queryTraceStrings(data?.metrics?.executedQueries), ...queryTraceStrings(data?.searchMetrics?.executedQueries),
+        ...(source.id !== 'mercari_sold_comps' && typeof data?.query === 'string' ? [data.query.trim()] : [])]).filter(Boolean))];
     const suppliedFallbacks = queryTraceStrings(data?.plannedFallbackQueries ?? data?.searchDefinition?.fallbackQueries ?? data?.fallbackQueries);
-    const planned = [...new Set([...(suppliedFallbacks.length ? suppliedFallbacks : definition.fallbackQueries), ...definition.fallbackQueries])].filter((query) => query !== definition.query);
+    const mercariIdentityPlan = source.id === 'mercari_sold_comps' ? buildMercariPokemonIdentityFallback(searchInput) : null;
+    const planned = [...new Set(Array.isArray(data?.plannedFallbackQueries) ? suppliedFallbacks
+      : mercariIdentityPlan ? [mercariIdentityPlan]
+      : [...(suppliedFallbacks.length ? suppliedFallbacks : definition.fallbackQueries), ...definition.fallbackQueries])].filter((query) => query !== definition.query);
     return { ...source, primary: definition.query || data?.query || 'No primary query defined', planned, executed };
   }).filter((row) => row.primary || row.planned.length || row.executed.length);
 
@@ -3116,6 +3124,7 @@ function QueryTrace({ item, sources }: { item: SelectedItem; sources: QueryTrace
       <div className="flex items-center justify-between gap-2"><p className="text-[10px] font-semibold text-white">{row.label}</p><span className={`text-[9px] ${row.loading ? 'text-amber-300' : row.executed.length ? 'text-emerald-300' : 'text-gray-500'}`}>{row.loading ? 'Searching…' : row.executed.length ? `${row.executed.length} executed` : 'No execution receipt reported'}</span></div>
       <p className="mt-1 break-words font-mono text-[9px] text-cyan-100"><span className="font-sans font-semibold text-cyan-300">Primary:</span> {row.primary}</p>
       <p className="mt-1 break-words text-[9px] text-amber-200/90"><span className="font-semibold">Planned fallbacks:</span> {row.planned.length ? row.planned.map((query, index) => <span key={`${query}-${index}`} className="ml-1 inline-block rounded bg-amber-950/50 px-1 py-0.5 font-mono">{index + 1}. {query}</span>) : 'None reported'}</p>
+      {row.id === 'mercari_sold_comps' && buildMercariPokemonIdentityFallback({ ...item, certificationCompany: item.certificationCompany ?? item.gradingCompany }) && <p className="mt-1 text-[9px] text-amber-200/70">Identity fallback is conditional on a successful empty primary; failed requests are not empty searches.</p>}
       <p className="mt-1 break-words text-[9px] text-emerald-200/90"><span className="font-semibold">Actually executed:</span> {row.executed.length ? row.executed.map((query, index) => <span key={`${query}-${index}`} className="ml-1 inline-block rounded bg-emerald-950/50 px-1 py-0.5 font-mono">{index + 1}. {query}</span>) : 'No executed query receipt or returned query was reported.'}</p>
     </div>)}{!rows.length && <p className="text-[10px] text-gray-500">No enabled market source has reported a query yet.</p>}</div>
   </section>;

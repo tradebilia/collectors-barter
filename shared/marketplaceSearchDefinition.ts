@@ -33,6 +33,61 @@ export type MarketplaceSearchDefinition = {
   marketContextOnly: boolean;
 };
 
+export type PokemonSoldCompsIdentityQueryInput = {
+  category: string;
+  itemType?: string;
+  details: Record<string, unknown>;
+  certificationCompany?: string;
+  grade?: string;
+};
+
+const usablePokemonIdentityScalar = (value: unknown): string => {
+  if (typeof value !== 'string' && typeof value !== 'number') return '';
+  if (typeof value === 'number' && !Number.isFinite(value)) return '';
+  const text = String(value).trim().replace(/\s+/g, ' ');
+  return !text || /^(?:unknown|other|n\/?a|none|null|undefined|nan|[-+]?infinity|raw|ungraded|unspecified|not specified|-)$/i.test(text)
+    || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(text) ? '' : text;
+};
+
+/** Original-card discovery only; never matching, visual or sale authority. */
+export function buildPokemonSoldCompsIdentityQuery(input: PokemonSoldCompsIdentityQueryInput): string | null {
+  const itemType = typeof input.itemType === 'string'
+    ? input.itemType.trim().toLowerCase().replace(/[\s-]+/g, '_') : '';
+  if (input.category !== 'pokemon' || !['single_card', 'individual_card'].includes(itemType)
+    || !input.details || typeof input.details !== 'object' || Array.isArray(input.details)) return null;
+  const value = (...keys: string[]): string => {
+    for (const key of keys) {
+      const original = input.details[key];
+      if (typeof original === 'number' && !Number.isFinite(original)) continue;
+      const text = usablePokemonIdentityScalar(resolveTestAiDetailValue(input.details, key));
+      if (text) return text;
+    }
+    return '';
+  };
+  const cardName = value('cardName', 'pokemonName', 'name');
+  const cardNumber = value('cardNumber', 'cardNo', 'number');
+  if (!cardName || !cardNumber) return null;
+  const setName = value('setName', 'set', 'cardSet');
+  const grade = usablePokemonIdentityScalar(input.grade);
+  const company = usablePokemonIdentityScalar(input.certificationCompany);
+  const gradingContext = grade ? [company, grade].filter(Boolean) : [];
+  const query = [cardName, cardNumber, setName, ...gradingContext].filter(Boolean).join(' ');
+  // Refuse oversized identities rather than truncating them into another card.
+  return query.length <= 240 ? query : null;
+}
+
+/** Conditional Mercari Sold plan, separate from the source-neutral token ladder. */
+export function buildMercariPokemonIdentityFallback(input: MarketplaceSearchDefinitionInput): string | null {
+  const category = categoryName(input.category);
+  const details = parseTestAiDetails(input.itemDetails);
+  const certificationCompany = resolveTestAiGradingCompany(details, input.certificationCompany ?? '');
+  const grade = normalizeTestAiGrade(input.grade, certificationCompany, category);
+  const query = buildPokemonSoldCompsIdentityQuery({ category, itemType: input.itemType ?? undefined,
+    details, certificationCompany, grade });
+  const primary = buildMarketplaceSearchDefinition(input).query;
+  return query && query.toLowerCase() !== primary.trim().toLowerCase() ? query : null;
+}
+
 function categoryName(category: string): string {
   return category.trim().toLowerCase().replace(/[- ]+/g, '_');
 }

@@ -5,7 +5,7 @@ export type VisualFinalDecision = 'match' | 'no_match' | 'inconclusive';
 export const VISUAL_DECISION_CONTRACT_VERSION = 'visual-final-v27-pokemon-fields';
 export const EBAY_VISUAL_REVIEW_VERSION = `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v7`;
 export const SOLD_COMPS_VISUAL_REVIEW_VERSION = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba8-pokemon-find-v1`;
-export const MERCARI_VISUAL_REVIEW_VERSION = `mercari-v5-single-coin-mint-${VISUAL_DECISION_CONTRACT_VERSION}`;
+export const MERCARI_VISUAL_REVIEW_VERSION = `mercari-v5-single-coin-mint-${VISUAL_DECISION_CONTRACT_VERSION}-pokemon-find-v1`;
 
 export function normalizeVisualFinalDecision(value: unknown): VisualFinalDecision {
   return value === 'match' || value === 'no_match' ? value : 'inconclusive';
