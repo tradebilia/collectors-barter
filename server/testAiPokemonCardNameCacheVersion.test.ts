@@ -22,18 +22,19 @@ function declaration(name: string): ts.VariableDeclaration {
   return found;
 }
 
-const refreshed = 'visual-final-v27-pokemon-fields';
+const refreshed = 'visual-final-v28-pokemon-finish';
 describe('Pokémon title-field evidence refresh reaches the actual two-side source callers', () => {
   it('changes the shared response discriminator without changing final decision parsing', () => {
     expect(VISUAL_DECISION_CONTRACT_VERSION).toBe(refreshed);
     expect(VISUAL_DECISION_CONTRACT_VERSION).not.toBe('visual-final-v25-pokemon-set');
     expect(VISUAL_DECISION_CONTRACT_VERSION).not.toBe('visual-final-v26-pokemon-name');
+    expect(VISUAL_DECISION_CONTRACT_VERSION).not.toBe('visual-final-v27-pokemon-fields');
   });
   it.each([
     ['shared', VISUAL_DECISION_CONTRACT_VERSION, refreshed],
     ['eBay', EBAY_VISUAL_REVIEW_VERSION, `ebay-${refreshed}-sports-season-v4-bbce-box-v7`],
     ['Sold-Comps', SOLD_COMPS_VISUAL_REVIEW_VERSION, `sold-comps-${refreshed}-sports-season-v4-ba8-pokemon-find-v1`],
-    ['Mercari', MERCARI_VISUAL_REVIEW_VERSION, `mercari-v5-single-coin-mint-${refreshed}`],
+    ['Mercari', MERCARI_VISUAL_REVIEW_VERSION, `mercari-v5-single-coin-mint-${refreshed}-pokemon-find-v1`],
   ])('%s keeps every existing source-specific suffix within the real eighty-character bound', (_name, actual, expected) => {
     expect(actual).toBe(expected);
     expect(actual.length).toBeLessThanOrEqual(80);

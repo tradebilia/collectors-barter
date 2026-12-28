@@ -81,6 +81,12 @@ export function pokemonStandaloneMechanic(value: unknown): string | null {
   return /^(?:v|vmax|vstar|gx|ex)$/.test(text) ? text : null;
 }
 
+/** Whole Finish declarations only; ordinary prose and mixed values are not foil evidence. */
+function pokemonOrdinaryFinish(value: unknown): boolean {
+  return typeof value === 'string' && value.length <= 4096
+    && /^(?:normal|regular)$/i.test(value.normalize('NFKC').trim());
+}
+
 /** Owner-confirmed whole Edition/Era declaration; not historical era equivalence. */
 export function pokemonEditionMechanic(value: unknown): 'ex' | null {
   return typeof value === 'string' && value.length <= 4096
@@ -240,6 +246,9 @@ function dimensions(field: string, value: unknown, path = ''): Fact[] {
     : releaseDimensions(text).length ? releaseDimensions(text) : known;
   else if (resolved === 'cardType' && /^(?:pokemon|pokemon tcg|pokemon card)$/.test(text)) pairs = [['cardClass', 'pokemon']];
   else if (['finish', 'mechanic', 'cardType', 'printing', 'features'].includes(resolved)) pairs = known;
+  // Retain the original spelling/path while exposing its explicitly declared
+  // foil dimension to independent title, description and original-alias checks.
+  if (resolved === 'finish' && pokemonOrdinaryFinish(value)) pairs.push(['foil', 'non holo']);
   return pairs.map(([dimension, parsed]) => ({ dimension, value: parsed, raw: String(value), path }));
 }
 function dimensionComparison(a: Fact, b: Fact): PokemonMetadataComparison {
@@ -450,7 +459,10 @@ export function comparePokemonMetadataField(field: string, left: unknown, right:
     const other = /^(?:the )?holy grail$/.test(a) ? right : left;
     return promotionalCharizardEstablished(other, context) ? 'independent' : 'unknown';
   }
-  if (a === b) return 'match';
+  const ordinaryLeft = resolved === 'finish' && pokemonOrdinaryFinish(left);
+  const ordinaryRight = resolved === 'finish' && pokemonOrdinaryFinish(right);
+  if (ordinaryLeft && ordinaryRight) return 'match';
+  if (a === b && ordinaryLeft === ordinaryRight) return 'match';
   if (resolved === 'cardType' && [a, b].some(value => /^(?:pokemon|pokemon tcg|pokemon card)$/.test(value))) return 'independent';
   if (resolved === 'finish' && Boolean(pokemonStandaloneMechanic(left)) !== Boolean(pokemonStandaloneMechanic(right))) {
     // A pure mechanic cannot oppose a finish scalar. Mixed values still pass
@@ -458,6 +470,9 @@ export function comparePokemonMetadataField(field: string, left: unknown, right:
     const other = pokemonStandaloneMechanic(left) ? right : left;
     if (!dimensions('finish', other).some(f => f.dimension === 'mechanic')) return 'independent';
   }
+  // This equivalence is limited to the two whole ordinary spellings. Preserve
+  // prior scalar conflicts with Full Art-only, unknown spellings and mixed values.
+  if (ordinaryLeft || ordinaryRight) return 'conflict';
   const leftFacts = dimensions(field, left), rightFacts = dimensions(field, right);
   const comparisons: PokemonMetadataComparison[] = [];
   for (const x of leftFacts) for (const y of rightFacts) if (x.dimension === y.dimension) {
