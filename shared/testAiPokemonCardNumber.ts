@@ -1,3 +1,5 @@
+import { readPokemonCompactTitle } from './testAiPokemonCompactTitle';
+
 export type PokemonCardNumberComparison = 'match' | 'partial' | 'different' | 'unknown';
 export type PokemonCardNumberComponent = Readonly<{
   number: string;
@@ -125,6 +127,11 @@ export function readPokemonCardNumbersFromTitle(title: unknown): PokemonCardNumb
     }
     if (observations.length === 32) return { observations: [], ambiguous: true };
     observations.push({ ...parsed, source: 'title', index });
+  }
+  const compact = readPokemonCompactTitle(title);
+  if (compact && !observations.some(o => o.index === compact.cardNumber.start && o.raw === compact.cardNumber.raw)) {
+    const parsed = parsePokemonCardNumber(compact.cardNumber.raw);
+    if (parsed) observations.push({ ...parsed, source: 'title', index: compact.cardNumber.start });
   }
   const ambiguous = malformedDeclaration || observations.some((a, i) => observations.slice(i + 1)
     .some(b => compareParsed(a, b) === 'different'));

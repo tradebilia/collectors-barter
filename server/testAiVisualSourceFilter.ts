@@ -10,7 +10,7 @@ import { candidateImageReferences } from "../shared/testAiCandidateImages";
 import { autographAuthenticationCompaniesEquivalent, findMaterialMetadataConflicts, metadataConflictReviewReason, mexicanCoinOneOnzaEquivalent, sportsCardOriginalYearConflicts, sportsCardSeasonSportContext, sportsCardSeasonYearMatch, usCoinOneDollarEquivalent, videoGamePlatformComparable, videoGamePlatformFromTitle, vintageToyFranchiseConflictIsBenign } from "../shared/testAiMetadataConflict";
 import { AUTOGRAPH_AUTHENTICATORS, findAutographAuthenticatorInText, normalizeAutographAuthenticator } from "../shared/testAiAutographAuthentication";
 import { buildSoldReviewBudget } from "../shared/testAiSalesEvidencePolicy";
-import { pokemonFinishTitleValue, pokemonRarityTitleValue, pokemonFinishTitleIsUnresolved, pokemonRarityTitleIsUnresolved } from '../shared/testAiPokemonTitleFields';
+import { pokemonFinishTitleValue, pokemonRarityTitleValue, pokemonConditionTitleValue, pokemonFinishTitleIsUnresolved, pokemonRarityTitleIsUnresolved } from '../shared/testAiPokemonTitleFields';
 import { withoutPokemonTitleReleaseNames } from '../shared/testAiPokemonReleaseNames';
 import {
   buildMarketplaceTitleEvidence,
@@ -3527,6 +3527,11 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
     }
     if (category === 'pokemon' && /^(?:finish|finishVariant|rarity)$/i.test(key)) {
       const value = /^rarity$/i.test(key) ? pokemonRarityTitleValue(title) : pokemonFinishTitleValue(title);
+      return value ? `${value} (detected in title)` : 'Unknown';
+    }
+    if (category === 'pokemon' && /^condition$/i.test(key)
+      && /^(?:singlecard|individualcard)$/.test(normalizedFieldKey(itemType))) {
+      const value = pokemonConditionTitleValue(title);
       return value ? `${value} (detected in title)` : 'Unknown';
     }
     if (category === "pokemon" && /^(?:finish|finishVariant|rarity|editionEra|edition|era|setType|packaging|originalPackaging|productName|productTitle|productType|productConfiguration)$/i.test(key)) {

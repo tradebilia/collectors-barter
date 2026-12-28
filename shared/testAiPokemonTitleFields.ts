@@ -5,6 +5,7 @@
  */
 import { readPokemonCardNumbersFromTitle } from './testAiPokemonCardNumber';
 import { POKEMON_TITLE_RELEASE_NAMES, withoutPokemonTitleReleaseNames } from './testAiPokemonReleaseNames';
+import { readPokemonCompactTitle } from './testAiPokemonCompactTitle';
 
 type Assessment = { value: string | null; unresolved: boolean };
 type Word = { text: string; start: number; end: number };
@@ -221,6 +222,8 @@ function attachedNegative(text: string, claims: Claim[]): boolean {
 }
 
 function finishAssessment(title: string): Assessment {
+  const compact = readPokemonCompactTitle(title);
+  if (compact) return { value: compact.finish.value, unresolved: false };
   const prepared = prepare(title);
   if (!prepared) return unresolved();
   const { text, original, words, unsafe } = prepared;
@@ -249,6 +252,8 @@ function finishAssessment(title: string): Assessment {
 }
 
 function rarityAssessment(title: string): Assessment {
+  const compact = readPokemonCompactTitle(title);
+  if (compact) return { value: compact.rarity.value, unresolved: false };
   const prepared = prepare(title);
   if (!prepared) return unresolved();
   const { text, original, words, unsafe, terminalClause } = prepared;
@@ -278,6 +283,10 @@ export function pokemonFinishTitleValue(title: string): string | null {
 }
 export function pokemonRarityTitleValue(title: string): string | null {
   return rarityAssessment(title).value;
+}
+/** A complete compact condition witness only; never marketplace state or grade. */
+export function pokemonConditionTitleValue(title: string): string | null {
+  return readPokemonCompactTitle(title)?.condition.value ?? null;
 }
 /** True only for bounded-out reads or unsafe/malformed/opposing actual claims. */
 export function pokemonFinishTitleIsUnresolved(title: string): boolean {

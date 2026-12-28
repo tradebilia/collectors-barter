@@ -22,13 +22,14 @@ function declaration(name: string): ts.VariableDeclaration {
   return found;
 }
 
-const refreshed = 'visual-final-v28-pokemon-finish';
+const refreshed = 'visual-final-v29-pokemon-compact';
 describe('Pokémon title-field evidence refresh reaches the actual two-side source callers', () => {
   it('changes the shared response discriminator without changing final decision parsing', () => {
     expect(VISUAL_DECISION_CONTRACT_VERSION).toBe(refreshed);
     expect(VISUAL_DECISION_CONTRACT_VERSION).not.toBe('visual-final-v25-pokemon-set');
     expect(VISUAL_DECISION_CONTRACT_VERSION).not.toBe('visual-final-v26-pokemon-name');
     expect(VISUAL_DECISION_CONTRACT_VERSION).not.toBe('visual-final-v27-pokemon-fields');
+    expect(VISUAL_DECISION_CONTRACT_VERSION).not.toBe('visual-final-v28-pokemon-finish');
   });
   it.each([
     ['shared', VISUAL_DECISION_CONTRACT_VERSION, refreshed],

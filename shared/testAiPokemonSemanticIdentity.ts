@@ -2,6 +2,8 @@ import { collectOriginalMetadataObservations, meaningfulMetadataText, readMetada
 import { comparePokemonCardNumbers, parsePokemonCardNumber, readPokemonCardNumbersFromTitle } from './testAiPokemonCardNumber';
 import { readTestAiCardGradingCompany } from './testAiCardGradingCompany';
 import { withoutPokemonTitleReleaseNames } from './testAiPokemonReleaseNames';
+import { readPokemonCompactTitle } from './testAiPokemonCompactTitle';
+import { collectPokemonOriginalEvidence } from './testAiPokemonOriginalEvidence';
 
 export type PokemonMetadataComparison = 'match' | 'conflict' | 'independent' | 'unknown';
 export type PokemonSemanticContext = {
@@ -10,7 +12,7 @@ export type PokemonSemanticContext = {
   candidateTitle?: string;
 };
 type RecordValue = Record<string, unknown>;
-type Dimension = 'name' | 'mechanic' | 'artwork' | 'foil' | 'series' | 'expansion' | 'variety' | 'edition' | 'cardClass';
+type Dimension = 'name' | 'gender' | 'mechanic' | 'artwork' | 'foil' | 'series' | 'expansion' | 'variety' | 'edition' | 'cardClass' | 'cardNumber';
 type Fact = { dimension: Dimension; value: string; raw: string; path: string };
 export type PokemonSemanticConflict = { field: string; targetValue: string; candidateValue: string; reason: string };
 export type PokemonSemanticObservation = { field: string; value: string; path: string };
@@ -21,6 +23,13 @@ export function canonicalPokemonText(value: unknown): string {
   if (typeof value === 'number' && !Number.isFinite(value)) return '';
   return String(value).normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase()
     .replace(/[’']/g, '').replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
+}
+
+// Name-local comparison view: symbols must not disappear in generic punctuation
+// normalization. Explicit suffix gender is an independent typed observation;
+// an unspecified gender does not invent one or suppress opposing originals.
+function pokemonNameText(value: unknown): string {
+  return canonicalPokemonText(typeof value === 'string' ? value.replace(/♂/gu, ' male ').replace(/♀/gu, ' female ') : value);
 }
 
 /** Complete physical-card identity only; custom punctuation and services remain distinct. */
@@ -220,9 +229,21 @@ function dimensions(field: string, value: unknown, path = ''): Fact[] {
   const resolved = semanticField(field);
   if (!text || !resolved) return [];
   let presentationDimensions: Array<[Dimension, string]> = [];
+  if (resolved === 'cardName') {
+    const compact = readPokemonCompactTitle(value);
+    if (compact) {
+      // Shorten only the name comparison view. Material declarations belong to
+      // the complete original scalar and retain its raw text and physical path.
+      presentationDimensions.push(...knownDimensions(canonicalPokemonText(titleWithoutConditionLabels(String(value)))),
+        ...dimensions('finish', compact.finish.value, path).map(f => [f.dimension, f.value] as [Dimension, string]),
+        ...dimensions('setName', compact.release.value, path).map(f => [f.dimension, f.value] as [Dimension, string]),
+        ['cardNumber', compact.cardNumber.value]);
+    }
+    text = pokemonNameText(compact?.subject.value ?? value);
+  }
   if (resolved === 'cardName' && /\b(?:pokemon|brilliant stars|team up|base set)\b/.test(text)
     && (/\b(?:19|20)\d{2}\b/.test(text) || readPokemonCardNumbersFromTitle(String(value)).observations.length > 0)) {
-    presentationDimensions = knownDimensions(canonicalPokemonText(titleWithoutConditionLabels(String(value))));
+    presentationDimensions.push(...knownDimensions(canonicalPokemonText(titleWithoutConditionLabels(String(value)))));
     const subject = titleCardName(String(value));
     if (!subject) return presentationDimensions.map(([dimension, parsed]) => ({ dimension, value: parsed, raw: String(value), path }));
     text = canonicalPokemonText(subject);
@@ -232,10 +253,13 @@ function dimensions(field: string, value: unknown, path = ''): Fact[] {
   let pairs: Array<[Dimension, string]> = [];
   if (resolved === 'cardName') {
     if (/^(?:holy grail|the holy grail)$/.test(text)) return [];
-    const subject = text.replace(/\b(?:alternate|alternative|alt) (?:full )?art\b/g, ' ')
+    let subject = text.replace(/\b(?:alternate|alternative|alt) (?:full )?art\b/g, ' ')
       .replace(/^fa(?: |$)/, ' ').replace(/\b(?:full art|rainbow rare|reverse holo(?:graphic|foil)?|non holo(?:graphic|foil)?|holo(?:graphic|foil)?|foil|tag team)\b/g, ' ')
       .replace(/\b(?:vmax|vstar|gx|ex|v)\b/g, ' ').replace(/\s+/g, ' ').trim();
-    pairs = [...known, ...(subject ? [['name', subject] as [Dimension, string]] : [])];
+    const gender = /\s+(male|female)$/u.exec(subject);
+    if (gender) subject = subject.slice(0, gender.index).trim();
+    pairs = [...known, ...(subject ? [['name', subject] as [Dimension, string]] : []),
+      ...(gender ? [['gender', gender[1]] as [Dimension, string]] : [])];
   } else if (resolved === 'setName' || resolved === 'series') {
     const releaseText = resolved === 'setName' ? canonicalPokemonExpansion(value) : text;
     pairs = releaseDimensions(releaseText);
@@ -253,6 +277,10 @@ function dimensions(field: string, value: unknown, path = ''): Fact[] {
 }
 function dimensionComparison(a: Fact, b: Fact): PokemonMetadataComparison {
   if (a.dimension !== b.dimension) return 'independent';
+  if (a.dimension === 'cardNumber') {
+    const comparison = comparePokemonCardNumbers(a.value, b.value);
+    return comparison === 'different' ? 'conflict' : comparison === 'match' ? 'match' : 'unknown';
+  }
   if (a.value === b.value) return 'match';
   // Full Art alone does not identify which Full Art treatment was offered.
   if (a.dimension === 'artwork' && [a.value, b.value].includes('full art')
@@ -308,6 +336,8 @@ export function pokemonMechanicTitleIsUnresolved(title: string): boolean {
 /** Candidate-own name witness; descriptors are comparison-only, never provider facts. */
 export function titleCardName(title: string): string | null {
   if (title.length > 4096 || /\b(?:not|no|without|maybe|possibly|style|inspired|reference|proxy|replica|lot|bundle|choose|pick)\b/i.test(title)) return null;
+  const compact = readPokemonCompactTitle(title);
+  if (compact) return pokemonNameText(compact.subject.value);
   const numbers = readPokemonCardNumbersFromTitle(title);
   if (numbers.ambiguous) return null;
   // A separately quoted terminal annotation is not an independently validated
@@ -330,7 +360,7 @@ export function titleCardName(title: string): string | null {
   // words. Never discard arbitrary post-number prose or consult target identity.
   const segments = parts.map((segment, index) => {
     const withoutHP = segment.replace(/(?<![\p{L}\p{N}.+\-/])(?:[1-9]\d{0,2}\s?HP|HP\s?[1-9]\d{0,2})(?![\p{L}\p{N}.])/giu, ' ');
-    return withoutPokemonTitleReleaseNames(canonicalPokemonText(titleWithoutConditionLabels(withoutHP)), index > 0);
+    return withoutPokemonTitleReleaseNames(pokemonNameText(titleWithoutConditionLabels(withoutHP)), index > 0);
   });
   if (segments.some(segment => segment.unresolved)) return null;
   if (segments[0]?.possibleName) {
@@ -462,7 +492,8 @@ export function comparePokemonMetadataField(field: string, left: unknown, right:
   const ordinaryLeft = resolved === 'finish' && pokemonOrdinaryFinish(left);
   const ordinaryRight = resolved === 'finish' && pokemonOrdinaryFinish(right);
   if (ordinaryLeft && ordinaryRight) return 'match';
-  if (a === b && ordinaryLeft === ordinaryRight) return 'match';
+  if (a === b && ordinaryLeft === ordinaryRight
+    && (resolved !== 'cardName' || pokemonNameText(left) === pokemonNameText(right))) return 'match';
   if (resolved === 'cardType' && [a, b].some(value => /^(?:pokemon|pokemon tcg|pokemon card)$/.test(value))) return 'independent';
   if (resolved === 'finish' && Boolean(pokemonStandaloneMechanic(left)) !== Boolean(pokemonStandaloneMechanic(right))) {
     // A pure mechanic cannot oppose a finish scalar. Mixed values still pass
@@ -498,6 +529,15 @@ function sideFacts(input: RecordValue, observations: PokemonSemanticObservation[
   if (!/\b(?:not|no|without|maybe|possibly|style|inspired|reference|proxy|replica)\b/.test(text)) {
     facts.push(...knownDimensions(text).map(([dimension, value]) => ({ dimension, value, raw: title, path: 'title' })));
   }
+  const compact = readPokemonCompactTitle(title);
+  if (compact) {
+    facts.push(...dimensions('cardName', compact.subject.value, 'title').map(f => ({ ...f, raw: title })),
+      ...dimensions('finish', compact.finish.value, 'title').map(f => ({ ...f, raw: title })),
+      ...dimensions('setName', compact.release.value, 'title').map(f => ({ ...f, raw: title })));
+  } else {
+    const subject = titleCardName(title);
+    if (subject) facts.push(...dimensions('cardName', subject, 'title').filter(f => f.dimension === 'gender').map(f => ({ ...f, raw: title })));
+  }
   // Only explicit named description clauses are admitted, never incidental prose.
   const seen = new WeakSet<object>();
   let remaining = 2048;
@@ -522,8 +562,8 @@ function sideFacts(input: RecordValue, observations: PokemonSemanticObservation[
   visit(input, 0, '');
   return facts;
 }
-const DIMENSION_FIELDS: Record<Dimension, string> = { name: 'cardName', mechanic: 'mechanic', artwork: 'finishVariant', foil: 'finish',
-  series: 'series', expansion: 'setName', variety: 'printing', edition: 'edition', cardClass: 'cardType' };
+const DIMENSION_FIELDS: Record<Dimension, string> = { name: 'cardName', gender: 'cardName', mechanic: 'mechanic', artwork: 'finishVariant', foil: 'finish',
+  series: 'series', expansion: 'setName', variety: 'printing', edition: 'edition', cardClass: 'cardType', cardNumber: 'cardNumber' };
 
 /** Whole-original companion to the scalar comparator. Does not mutate either side. */
 export function pokemonSemanticMetadataConflicts(target: RecordValue, candidate: RecordValue,
@@ -577,6 +617,21 @@ export function pokemonSemanticMetadataConflicts(target: RecordValue, candidate:
   }
   const targetFacts = sideFacts(target, a.observations, String(target.title ?? ''));
   const candidateFacts = sideFacts(candidate, b.observations, candidateTitle);
+  let numberOriginalsTruncated = false;
+  // Only a complete compact original introduces this supplemental number fact.
+  // Other originals/titles keep their exact bounded number owner's grammar;
+  // partial namespaces or an omitted denominator cannot become a contradiction.
+  if ([...targetFacts, ...candidateFacts].some(f => f.dimension === 'cardNumber')) {
+    for (const [input, facts, title] of [[target, targetFacts, String(target.title ?? '')], [candidate, candidateFacts, candidateTitle]] as const) {
+      const ledger = collectPokemonOriginalEvidence(input);
+      numberOriginalsTruncated ||= ledger.truncated;
+      facts.push(...ledger.observations.filter(o => o.field === 'cardNumber' && parsePokemonCardNumber(o.rawScalar))
+        .map(o => ({ dimension: 'cardNumber' as const, value: String(o.rawScalar), raw: String(o.rawScalar), path: o.physicalPath })),
+        ...readPokemonCardNumbersFromTitle(title).observations.map(o => ({
+          dimension: 'cardNumber' as const, value: o.raw, raw: title, path: 'title',
+        })));
+    }
+  }
   const checkDimensions = (x: Fact, y: Fact, sameSide: boolean) => {
     if (x.dimension !== y.dimension) return;
     const comparison = x.dimension === 'name' ? comparePokemonMetadataField('cardName', x.value, y.value, context) : dimensionComparison(x, y);
@@ -585,7 +640,7 @@ export function pokemonSemanticMetadataConflicts(target: RecordValue, candidate:
   };
   for (const facts of [targetFacts, candidateFacts]) facts.forEach((x, i) => facts.slice(i + 1).forEach(y => checkDimensions(x, y, true)));
   targetFacts.forEach(x => candidateFacts.forEach(y => checkDimensions(x, y, false)));
-  if (a.truncated || b.truncated) conflicts.push({ field: 'pokemonMetadataReview', targetValue: a.truncated ? 'Bounded-out originals' : 'Originals retained',
-    candidateValue: b.truncated ? 'Bounded-out originals' : 'Originals retained', reason: 'Pokémon original metadata read was bounded out; independent observations require manual review' });
+  if (a.truncated || b.truncated || numberOriginalsTruncated) conflicts.push({ field: 'pokemonMetadataReview', targetValue: a.truncated ? 'Bounded-out originals' : 'Originals retained',
+    candidateValue: b.truncated || numberOriginalsTruncated ? 'Bounded-out originals' : 'Originals retained', reason: 'Pokémon original metadata read was bounded out; independent observations require manual review' });
   return conflicts;
 }
