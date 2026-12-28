@@ -11523,27 +11523,28 @@ export function pokemonVisualScore(listing: VisualSourceCandidate, targetMetadat
   }
   return final;
 }
-export function pokemonVisualCap(score: number): number {
+export function pokemonVisualCap(score: number, minimumScore = 60): number {
   if (score >= 90) return 8;
   if (score >= 80) return 6;
   if (score >= 70) return 4;
   if (score >= 60) return 4;
+  if (minimumScore === 50 && score >= 50) return 4;
   return 0;
 }
-function selectPokemonVisualCandidates<T extends VisualSourceCandidate>(candidates: Array<{ item: T; candidateIndex: number; imageUrl: string | null; imageUrls: string[] }>, targetMetadata: string) {
+function selectPokemonVisualCandidates<T extends VisualSourceCandidate>(candidates: Array<{ item: T; candidateIndex: number; imageUrl: string | null; imageUrls: string[] }>, targetMetadata: string, minimumScore: 50 | 60 = 60) {
   const ranked = candidates.map((candidate) => {
     const scoring = pokemonVisualScore(candidate.item, targetMetadata);
     return { ...candidate, item: { ...candidate.item, metadataMatchScore: scoring.score, metadataMatchReasons: scoring.matched, metadataUnknownFields: scoring.unknown, metadataScoreAwards: scoring.awards } as T };
   }).sort((a, b) => Number(b.item.metadataMatchScore ?? 0) - Number(a.item.metadataMatchScore ?? 0) || a.candidateIndex - b.candidateIndex);
-  const cap = pokemonVisualCap(Number(ranked[0]?.item.metadataMatchScore ?? 0));
-  const selected = ranked.filter(candidate => candidate.imageUrls.length > 0 && Number(candidate.item.metadataMatchScore ?? 0) >= 60).slice(0, cap);
+  const cap = pokemonVisualCap(Number(ranked[0]?.item.metadataMatchScore ?? 0), minimumScore);
+  const selected = ranked.filter(candidate => candidate.imageUrls.length > 0 && Number(candidate.item.metadataMatchScore ?? 0) >= minimumScore).slice(0, cap);
   const selectedKeys = new Set(selected.map(candidate => candidate.candidateIndex));
   return { ranked, selected, cap, excluded: ranked.filter(candidate => !selectedKeys.has(candidate.candidateIndex)).map(entry => ({
     ...entry.item, evidenceDisposition: 'pre_vision_score_excluded', visualReviewStatus: 'not_reviewed',
     visualReviewRationale: entry.imageUrls.length === 0 ? 'Pokémon candidate image unavailable; retained as context-only.'
-      : Number(entry.item.metadataMatchScore ?? 0) < 60 ? 'Pokémon metadata score below visual-review minimum (60).'
+      : Number(entry.item.metadataMatchScore ?? 0) < minimumScore ? `Pokémon metadata score below visual-review minimum (${minimumScore}).`
       : `Pokémon visual cap reached (${cap}); higher-scoring candidates selected first.`,
-    evidenceReasons: [entry.imageUrls.length === 0 ? 'no candidate image available' : Number(entry.item.metadataMatchScore ?? 0) < 60 ? 'metadata score below minimum (60)' : `visual-review cap reached (${cap})`],
+    evidenceReasons: [entry.imageUrls.length === 0 ? 'no candidate image available' : Number(entry.item.metadataMatchScore ?? 0) < minimumScore ? `metadata score below minimum (${minimumScore})` : `visual-review cap reached (${cap})`],
   } as T)) };
 }
 const VINTAGE_TOY_SCORE_FIELDS = {
@@ -12313,6 +12314,8 @@ export function annotatePreVisualComparableScores<T extends VisualSourceCandidat
 export type VisualSourceReviewOpportunityArguments<T extends VisualSourceCandidate> = {
   listings: T[];
   targetMetadata: string;
+  /** Server-owned route literal, never inferred from candidate or browser facts. */
+  sourceId?: 'mercari_sold_comps';
   ignoreSubjectiveConditionDifferences?: boolean;
 };
 
@@ -12362,6 +12365,7 @@ type PreparedVisualSourceCategorySelection<T extends VisualSourceCandidate> = {
 function prepareVisualSourceReviewSelection<T extends VisualSourceCandidate>(args: {
   targetMetadata: string;
   universalPreparation: UniversalPreparation<T>;
+  sourceId?: 'mercari_sold_comps';
   ignoreSubjectiveConditionDifferences?: boolean;
   reviewAllImageBearingCandidates?: boolean;
 }) {
@@ -12411,8 +12415,9 @@ function prepareVisualSourceReviewSelection<T extends VisualSourceCandidate>(arg
   allCandidates = annotateUniversalScores(allCandidates, targetMetadata);
   const rankedItems = new Map<number, T>(allCandidates.map((candidate) => [candidate.candidateIndex, candidate.item]));
   const pokemonType = pokemonTargetItemType(targetMetadata);
+  const pokemonMinimumScore = args.sourceId === 'mercari_sold_comps' ? 50 : 60;
   const pokemonSelection = pokemonType === 'single_card' || pokemonType === 'set' || pokemonType === 'unopened_product'
-    ? selectPokemonVisualCandidates(allCandidates, targetMetadata)
+    ? selectPokemonVisualCandidates(allCandidates, targetMetadata, pokemonMinimumScore)
     : null;
   const sportsCardSelection = sportsCardUnopenedTarget(targetMetadata)
     ? selectSportsCardUnopenedVisualCandidates(allCandidates, targetMetadata)
@@ -12468,6 +12473,7 @@ function prepareVisualSourceReviewSelection<T extends VisualSourceCandidate>(arg
   const rankedSelection: PreparedVisualSourceCategorySelection<T> | null = pokemonSelection ?? sportsCardSelection ?? comicsSelection ?? stampsSelection ?? coinsSelection ?? coinSetSelection ?? paperMoneySelection ?? videoGameSelection ?? moviesSelection ?? disneyPinsSelection ?? musicSelection ?? vintageToySelection;
   // Reporting/budget minimum comes from the same dispatch, not a second policy.
   const minimumMetadataScore = !rankedSelection ? null
+    : rankedSelection === pokemonSelection ? pokemonMinimumScore
     : rankedSelection === videoGameSelection || rankedSelection === comicsSelection ? 50
     : rankedSelection === sportsCardSelection ? sportsCardUnopenedTarget(targetMetadata) ? 55 : 50
     : rankedSelection === disneyPinsSelection ? 40
@@ -12547,12 +12553,14 @@ export function prepareVisualSourceReviewOpportunity<T extends VisualSourceCandi
 }
 
 type VisualSourceFilterArguments<T extends VisualSourceCandidate> = {
-		  /** Marketplace/eBay candidates only. Grading and reference sources use separate evidence contracts. */
-			  sourceRole: 'marketplace' | 'ebay';
-		  sourceLabel: string;
-	  /** Owned route literal only; do not accept from browser DTOs or infer from labels. */
-	  reviewBudgetRole?: 'sold_source' | 'context';
-	  /** Explicit audit mode; widens visual review only, never valuation admission. */
+			  /** Marketplace/eBay candidates only. Grading and reference sources use separate evidence contracts. */
+				  sourceRole: 'marketplace' | 'ebay';
+			  sourceLabel: string;
+      /** Server-owned route literal, not a browser input or candidate label. */
+      sourceId?: 'mercari_sold_comps';
+		  /** Owned route literal only; do not accept from browser DTOs or infer from labels. */
+		  reviewBudgetRole?: 'sold_source' | 'context';
+		  /** Explicit audit mode; widens visual review only, never valuation admission. */
 	  reviewAllImageBearingCandidates?: boolean;
 		  targetImageUrl?: string | null;
 		  targetMetadata: string;
@@ -12780,8 +12788,9 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
 		      reviews: [],
 			      note: 'Autographs / Signed Item market range only: candidates are ranked as similar market evidence and are not sent to visual analysis.',
 			    });
-			  }
+				  }
   const selectionPreparation = prepareVisualSourceReviewSelection({ targetMetadata, universalPreparation,
+    sourceId: args.sourceId,
     ignoreSubjectiveConditionDifferences: args.ignoreSubjectiveConditionDifferences,
     reviewAllImageBearingCandidates: args.reviewAllImageBearingCandidates });
   const { preVisualUniversalReasons, preVisualLotReasons, declaredReviews, declaredReviewByIndex, preVisualExcludedIndexes,

@@ -201,10 +201,10 @@ function held(result: Result) {
   for (const comparable of result.profile.comparables) expect(comparable.valuationUse?.use.code).not.toBe('CURRENT_SALES_PRIMARY');
   expect(result.html).not.toContain('USED IN VALUATION');
 }
-function valued(result: Result, price: number) {
+function valued(result: Result, price: number, minimum = 60) {
   const row = result.row!; expect(row).toBeDefined();
   const native = pokemonVisualScore(provider, buildVisualTargetMetadata(target as any));
-  expect(native.score).toBeGreaterThanOrEqual(60); expect(native.score).toBeLessThanOrEqual(100);
+  expect(native.score).toBeGreaterThanOrEqual(minimum); expect(native.score).toBeLessThanOrEqual(100);
   expect(native.score).toBe(native.awards.reduce((sum, award) => sum + award.awardedPoints, 0));
   expect(row.metadataMatchScore).toBe(native.score);
   expect(candidateVisualFinalDecision(row)).toBe('match');
@@ -231,6 +231,38 @@ function noIdentityExecution(packet: Row) {
 }
 
 describe('Mercari Sold Pokemon successful-empty single-card protected discovery', () => {
+  function boundaryFixture(score: 45 | 50 | 55) {
+    target = { title: 'Synthetic graded Charizard inventory', category: 'pokemon', itemType: 'single_card',
+      certificationCompany: 'CGC', grade: '9', condition: 'mint', itemDetails: JSON.stringify({
+        cardName: 'Charizard', cardNumber: '4/102', setName: 'Base Set', rarity: 'Common',
+        finish: 'Normal', language: 'English', editionEra: '1st Edition', isGraded: 'yes', quantity: '1' }) };
+    provider = { itemId: 'synthetic-charizard-fifty', title: `Charizard Base Set ${score >= 50 ? 'Common ' : ''}${score === 55 ? '1st Edition ' : ''}CGC 9`,
+      price: '72.25', currency: 'USD', status: 'sold', marketplace: 'mercari',
+      url: 'https://www.mercari.com/us/item/synthetic-charizard-fifty/', imageUrl: IMAGE,
+      itemDetails: { cardName: 'Charizard', setName: 'Base Set', gradingCompany: 'CGC', grade: '9',
+        isGraded: 'yes', quantity: '1', ...(score >= 50 ? { rarity: 'Common' } : {}),
+        ...(score === 55 ? { editionEra: '1st Edition' } : {}) } };
+    fallbackRows = [provider]; primaryMode = 'sale';
+    expect(pokemonVisualScore(provider, buildVisualTargetMetadata(target as any)).score).toBe(score);
+  }
+  it.each([50, 55] as const)('Mercari-only minimum: native %i reaches deciding visual, signed valuation and actual React', async score => {
+    boundaryFixture(score);
+    const acquired = await acquire();
+    expect(requests).toHaveLength(1);
+    const result = await finalAudit(acquired); valued(result, 72.25, 50);
+    expect(result.row?.metadataMatchScore).toBe(score);
+    expect(result.row?.cardNumber).toBeUndefined();
+  });
+  it.each<Decision>(['no_match', 'inconclusive'])('fifty points cannot bypass deciding %s or create valuation', async value => {
+    boundaryFixture(50); decision = value;
+    const result = await finalAudit(await acquire()); held(result);
+    expect(offline.model).toHaveBeenCalled(); expect(result.row?.identityApproval).toBeUndefined();
+  });
+  it('retains a real forty-five-point Mercari row without dispatch or valuation', async () => {
+    boundaryFixture(45); const result = await finalAudit(await acquire()); held(result);
+    expect(result.row?.metadataMatchScore).toBe(45); expect(offline.model).not.toHaveBeenCalled();
+    expect(result.row?.visualReviewRationale).toContain('50');
+  });
   it.each(FIXTURES.flatMap((fixture, index) => (['item_a', 'item_b'] as Side[]).map(side => ({ name: fixture.name, index, side }))))
   ('$name $side: empty strict -> one original identity query -> actual signed undated valuation and React', async ({ index, side }) => {
     useFixture(index); expect(definition().query).toBe(FIXTURES[index].primary); expect(coreQuery()).toBe(FIXTURES[index].core);

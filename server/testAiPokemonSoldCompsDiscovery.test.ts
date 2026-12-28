@@ -245,6 +245,6 @@ describe('Pokémon discovery response-cache scope', () => {
   it('shares the approved title-field evidence version while preserving eBay Active and Mercari source-specific suffixes', () => {
     expect(VISUAL_DECISION_CONTRACT_VERSION).toBe('visual-final-v29-pokemon-compact');
     expect(EBAY_VISUAL_REVIEW_VERSION).toBe('ebay-visual-final-v29-pokemon-compact-sports-season-v4-bbce-box-v7');
-    expect(MERCARI_VISUAL_REVIEW_VERSION).toBe('mercari-v5-single-coin-mint-visual-final-v29-pokemon-compact-pokemon-find-v1');
+    expect(MERCARI_VISUAL_REVIEW_VERSION).toBe('mercari-v6-single-coin-mint-visual-final-v29-pokemon-compact-pokemon-find-v1');
   });
 });

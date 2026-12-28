@@ -4984,7 +4984,7 @@ export const testAIRouter = router({
         requestedMode: 'sold',
         reviewOpportunity: rows => {
           const ingress = prepareMercariSourceIngress(rows, input, targetMetadata);
-          return prepareVisualSourceReviewOpportunity({ targetMetadata, listings: ingress.assessment.eligible,
+          return prepareVisualSourceReviewOpportunity({ targetMetadata, listings: ingress.assessment.eligible, sourceId: 'mercari_sold_comps',
             ignoreSubjectiveConditionDifferences: true });
         },
       });
@@ -5153,6 +5153,7 @@ export const testAIRouter = router({
       visualDispatchStarted = true;
       const visualFilter = await filterVisualSourceCandidates({
               sourceRole: 'marketplace',
+        sourceId: 'mercari_sold_comps',
         sourceLabel: visualSourceLabel,
         targetImageUrl: safeTargetImage,
         targetMetadata,
