@@ -91,7 +91,7 @@ export function pokemonStandaloneMechanic(value: unknown): string | null {
 }
 
 /** Whole Finish declarations only; ordinary prose and mixed values are not foil evidence. */
-function pokemonOrdinaryFinish(value: unknown): boolean {
+export function pokemonOrdinaryFinish(value: unknown): boolean {
   return typeof value === 'string' && value.length <= 4096
     && /^(?:normal|regular)$/i.test(value.normalize('NFKC').trim());
 }

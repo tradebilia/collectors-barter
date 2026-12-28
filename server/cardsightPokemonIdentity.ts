@@ -1,9 +1,9 @@
-import { canonicalPokemonText as canonical, pokemonEditionMechanic, pokemonStandaloneMechanic } from '../shared/testAiPokemonSemanticIdentity';
+import { canonicalPokemonText as canonical, comparePokemonMetadataField, pokemonEditionMechanic, pokemonOrdinaryFinish, pokemonStandaloneMechanic } from '../shared/testAiPokemonSemanticIdentity';
 import { comparePokemonCardNumberComponents, parsePokemonCardNumber } from '../shared/testAiPokemonCardNumber';
 import type { CardsightLookupInput } from './cardsightAi';
 
 type Row = Record<string, unknown>;
-type Dimension = 'subject' | 'mechanic' | 'release' | 'series' | 'card number' | 'year' | 'language' | 'artist' | 'printing/finish' | 'original metadata';
+type Dimension = 'subject' | 'mechanic' | 'release' | 'series' | 'card number' | 'year' | 'language' | 'artist' | 'printing/finish' | 'ordinary finish' | 'original metadata';
 type Fact = { dimension: Dimension; value: string };
 type Facts = { facts: Fact[]; failures: Dimension[] };
 export type PokemonAssessment = { exactIdentity: boolean; matched: string[]; failingDimensions: string[] };
@@ -41,16 +41,21 @@ function subject(v: string): { name: string; mechanic: string | null } {
   const s = canonical(v), suffix = s.match(/\s+(gx|vmax|vstar|ex|v)$/);
   return { name: suffix ? s.slice(0, -suffix[0].length) : s, mechanic: suffix?.[1] ?? null };
 }
+const finishAliases = new Set('finish finishvariant holotype variant parallel parallelvariation'.split(' '));
 
 /** All supported originals participate; malformed values are holds, never silent absence. */
-function targetFacts(input: CardsightLookupInput): Facts {
+function targetFacts(input: CardsightLookupInput, ordinaryEvidence = false): Facts {
   const result: Facts = { facts: [], failures: [] };
   const add = (name: string, value: unknown) => {
-    const dimension = aliases[key(name)];
+    const dimension = aliases[key(name)] ?? (ordinaryEvidence && /^(?:foil|foiltype)$/.test(key(name)) ? 'printing/finish' : undefined);
     if (!dimension || value === undefined || value === null || value === '') return;
     const s = scalar(value);
     if (!s || s.length > 4096) { result.failures.push(dimension); return; }
     if (dimension === 'year' && !cardsightPokemonYear(s)) { result.failures.push('year'); return; }
+    if ((finishAliases.has(key(name)) || ordinaryEvidence && /^(?:foil|foiltype)$/.test(key(name))) && pokemonOrdinaryFinish(value)) {
+      // A non-holo declaration, not a named parallel or a global placeholder.
+      result.facts.push({ dimension: 'ordinary finish', value: s }); return;
+    }
     if (placeholder(s)) return;
     const mechanic = pokemonStandaloneMechanic(s);
     if (dimension === 'subject') {
@@ -89,10 +94,18 @@ function targetFacts(input: CardsightLookupInput): Facts {
     if (entries.length > 512) result.failures.push('original metadata');
     const carrier = entries.find(([k]) => /^(?:name|key|label|propertyname)$/.test(key(k)));
     const values = entries.filter(([k]) => /^(?:value|values|propertyvalue)$/.test(key(k)));
+    if (ordinaryEvidence && carrier && values.length && (!scalar(carrier[1]) || scalar(carrier[1]).length > 4096)) result.failures.push('original metadata');
     if (carrier && values.length) values.forEach(([, v]) => add(scalar(carrier[1]), v));
     for (const [k, v] of entries.slice(0, 512)) {
       if (carrier && values.length && /^(?:name|key|label|propertyname|value|values|propertyvalue)$/.test(key(k))) continue;
-      if (wrappers.has(key(k)) && v !== undefined && v !== null && v !== '') walk(v, depth + 1);
+      if (ordinaryEvidence && /^(?:description|shortdescription)$/.test(key(k)) && v !== undefined && v !== null && v !== '') {
+        if (typeof v !== 'string' || v.length > 200000) { result.failures.push('original metadata'); continue; }
+        // Same finite named-clause grammar as the shared semantic owner; prose
+        // and negated/reference values cannot become affirmative foil evidence.
+        for (const match of v.matchAll(/(?:^|[;\n])\s*(Finish|Printing|Edition|Foil|Foil Type)\s*[:=]\s*([^;\n]+)/gi)) {
+          if (!/\b(?:not|no|without|maybe|possibly|style|inspired|reference|proxy|replica)\b/i.test(match[2])) add(match[1], match[2]);
+        }
+      } else if (wrappers.has(key(k)) && v !== undefined && v !== null && v !== '') walk(v, depth + 1);
       else add(k, v);
     }
   };
@@ -104,6 +117,8 @@ function targetFacts(input: CardsightLookupInput): Facts {
     .replace(/\bEX\s+condition\b|\bcondition\s*[:=]?\s*EX\b/gi, ' ')
     .replace(/\b(?:PSA|BGS|CGC|SGC)\s+(?:EX(?:[- ]MT)?|NM(?:[- ]MT)?)\s*\d+(?:\.\d+)?\b/gi, ' ');
   for (const match of canonical(title).matchAll(/\b(gx|vmax|vstar|v|ex)\b/g)) result.facts.push({ dimension: 'mechanic', value: match[1] });
+  if (ordinaryEvidence && !/\b(?:not|no|without|maybe|possibly|style|inspired|reference|proxy|replica)\b/i.test(title)
+    && opposesOrdinaryFoil(title)) result.failures.push('printing/finish');
   return result;
 }
 
@@ -230,6 +245,8 @@ export function assessCardsightPokemonDetail(input: CardsightLookupInput, select
     if ([...mewCatalog, detail].some(card => mewPrintingConflict(card))
       || catalogPrinting.some(v => !detailPrinting.includes(v))) failures.push('printing/finish');
   }
+  if (targetFacts(input).facts.some(f => f.dimension === 'ordinary finish')
+    && [...mewCatalog, detail].some(ordinaryProviderFinishConflict)) failures.push('printing/finish');
   return unique(failures);
 }
 
@@ -332,13 +349,35 @@ function mewPrintingConflict(card: Row): boolean {
       && !/^(?:pokemon|pokemon tcg|pokemon card)$/.test(canonical(v)));
 }
 
+const opposesOrdinaryFoil = (value: unknown): boolean => !pokemonOrdinaryFinish(value)
+  && /\b(?:holo(?:graphic|foil)?|foil|nonfoil)\b/.test(canonical(value))
+  && comparePokemonMetadataField('finish', 'Non Holo', value) === 'conflict';
+
+/** Reuse the bounded original reader; parallel siblings are separate markets.
+ * Only explicit opposing foil is restrictive here, not rarity or missing foil. */
+function ordinaryProviderFinishConflict(card: Row): boolean {
+  const originals = targetFacts({ title: '', category: 'pokemon',
+    itemDetails: JSON.stringify({ metadata: card, aspects: card.fields }) }, true);
+  const foilClaims = [...originals.facts.filter(f => f.dimension === 'printing/finish').map(f => f.value),
+    card.artwork,
+    ...rows(card.fields).filter(f => /^(?:foil|foiltype|artwork)$/.test(key(scalar(f.key)))).map(f => f.value)];
+  return originals.failures.some(d => d === 'printing/finish' || d === 'original metadata')
+    || foilClaims.some(v => v !== undefined && v !== null && v !== ''
+      && (!scalar(v) || scalar(v).length > 4096 || opposesOrdinaryFoil(v)))
+    || verifiedMewHolofoil(card);
+}
+
 export function selectCardsightPokemonPartition(detail: Row, input: CardsightLookupInput): PokemonParallel {
   const base: PokemonParallel = { id: null, name: null, status: 'base' };
   const held: PokemonParallel = { id: null, name: null, status: 'review_required' };
-  const target = targetFacts(input);
+  const original = targetFacts(input);
+  const ordinaryFinish = original.facts.some(f => f.dimension === 'ordinary finish');
+  const target = ordinaryFinish ? targetFacts(input, true) : original;
   if (target.failures.length) return held;
   const parallelName = foilName;
   const declarations = target.facts.filter(f => f.dimension === 'printing/finish').map(f => parallelName(f.value));
+  if (ordinaryFinish && (declarations.some(opposesOrdinaryFoil)
+    || ordinaryProviderFinishConflict(detail))) return held;
   const mewHolofoil = verifiedMewHolofoil(detail);
   const mewPrinting = isMewPrintingIdentity(detail);
   if (mewPrinting && (!assessCardsightPokemonIdentity(input, detail).exactIdentity
@@ -358,6 +397,7 @@ export function selectCardsightPokemonPartition(detail: Row, input: CardsightLoo
     const ids = unique(candidates.map(p => scalar(p.id)));
     if (ids.length > 1 || candidates.length && !ids[0]) return held;
     if (ids.length === 1) {
+      if (ordinaryFinish && candidates.some(p => ordinaryProviderFinishConflict(p) || opposesOrdinaryFoil(p.name))) return held;
       if (selected.id && selected.id !== ids[0]) return held;
       selected = { id: ids[0], name: scalar(candidates[0].name), status: 'exact' }; continue;
     }

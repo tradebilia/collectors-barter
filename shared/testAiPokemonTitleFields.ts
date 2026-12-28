@@ -165,7 +165,7 @@ function scan(text: string, words: Word[], phrases: Phrase[]): { claims: Claim[]
 const tailWords = new Set(('holo holographic holofoil foil reverse non nonfoil full art alt alternate alternative normal rainbow gold '
   + 'special illustration shiny ultra secret double hyper rare uncommon common promo amazing radiant ace spec classic collection '
   + 'v vmax vstar gx ex lv.x break pokemon pokémon tcg card cards rarity finish variant english japanese french german italian spanish korean chinese '
-  + 'psa bgs cgc sgc tag beckett graded gem mint pristine near nm mt lp mp hp vg condition unlimited shadowless first 1st edition '
+  + 'psa bgs cgc sgc tag beckett graded raw ungraded gem mint pristine near nm mt lp mp hp vg condition unlimited shadowless first 1st edition '
   + 'wotc wizards authentic').split(' '));
 function wrapper(word: string): boolean {
   return tailWords.has(word) || /^\d+(?:\.\d+)?$/u.test(word)
