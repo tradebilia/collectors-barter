@@ -39,7 +39,7 @@ describe("Cardsight printing and graders refresh only affected category response
     "%s refreshes populated and disabled known-card categories while preserving absent and other categories",
     side => {
       for (const [category, version] of [
-        ["pokemon", "cardsight-pokemon-ordinary-finish-v8"],
+        ["pokemon", "cardsight-pokemon-printing-discovery-v9"],
         ["sports_cards", "cardsight-card-graders-v6"],
         ["comics", "cardsight-current-market-context-v5"],
       ]) {
@@ -85,6 +85,7 @@ describe("Cardsight printing and graders refresh only affected category response
       "cardsight-pokemon-series-artwork-v6",
       "cardsight-pokemon-printing-graders-v7",
       "cardsight-pokemon-ordinary-finish-v8",
+      "cardsight-pokemon-printing-discovery-v9",
       "cardsight-card-graders-v6",
     ])
       expect(enumValue).toContain(`'${value}'`);

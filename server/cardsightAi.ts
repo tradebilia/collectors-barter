@@ -2,6 +2,8 @@ import { dedupeCardsightProviderRows } from '../shared/testAiSourceDisplay';
 import { determineExplicitGradingState } from '../shared/testAiExplicitGradingState';
 import { assessCardsightPokemonIdentity, assessCardsightPokemonDetail, assessCardsightPokemonCatalogSiblings, cardsightPokemonYear, selectCardsightPokemonPartition } from './cardsightPokemonIdentity';
 import { cardsightGradingCompanyIdentity, cardsightGradingCompaniesMatch } from './cardsightGradingCompany';
+import { meaningfulMetadataText } from '../shared/testAiMetadataValues';
+import { pokemonOrdinaryFinish } from '../shared/testAiPokemonSemanticIdentity';
 
 export type CardsightLookupInput = {
   title: string;
@@ -315,7 +317,8 @@ function cardsightRawListingGrade(record: JsonRecord): { company: string; compan
 
 /** All already-captured partitions, including held image-review candidates.
  * This does not broaden provider acquisition or authorize other-grade sales. */
-export function flattenCardsightCapturedPricing(payload: JsonRecord | null, input: Pick<CardsightLookupInput, 'grade' | 'certificationCompany'>) {
+export function flattenCardsightCapturedPricing(payload: JsonRecord | null, input: Pick<CardsightLookupInput, 'grade' | 'certificationCompany'>,
+  options: { preserveOriginalGrading?: boolean } = {}) {
   const targetCompany = text(input.certificationCompany);
   const targetGrade = text(input.grade);
   const targetIsGraded = Boolean(targetCompany && targetGrade);
@@ -339,6 +342,10 @@ export function flattenCardsightCapturedPricing(payload: JsonRecord | null, inpu
     const money = cardsightCurrency(record.currency);
     return {
       ...record,
+      // Discovery-only: section projection must not erase independent row facts.
+      ...(options.preserveOriginalGrading ? { structuredMetadata: [record.structuredMetadata,
+        Object.fromEntries(['grade', 'certificationCompany'].filter(key => record[key] !== undefined)
+          .map(key => [key, record[key]]))].filter(value => value !== undefined) } : {}),
       saleId: text(record.saleId ?? record.sale_id) || null,
       sourceId: 'cardsight_ai',
       sourceEndpoint: 'pricing' as const,
@@ -491,6 +498,88 @@ function populationForTarget(payload: JsonRecord | null, parallel: { id: string 
   };
 }
 
+/** A rejected/malformed row is not a successful empty provider population. */
+function cardsightPricingPopulationSize(payload: JsonRecord | null): number | null {
+  if (!payload || !payload.raw || typeof payload.raw !== 'object' || Array.isArray(payload.raw)
+    || !Array.isArray(payload.graded)) return null;
+  const sectionSize = (value: unknown): number | null => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const section = value as JsonRecord;
+    if (!Array.isArray(section.records) || section.records.some(row => !row || typeof row !== 'object' || Array.isArray(row))) return null;
+    const size = section.records.length;
+    if (section.count !== undefined && section.count !== size) return null;
+    return size;
+  };
+  let size = sectionSize(payload.raw);
+  if (size === null) return null;
+  const validScalar = (value: unknown) => (typeof value === 'string'
+    || typeof value === 'number' && Number.isFinite(value)) && Boolean(text(value));
+  for (const value of payload.graded) {
+    if (!value || typeof value !== 'object' || Array.isArray(value) || !Array.isArray(value.grades)
+      || !validScalar(value.company_name)) return null;
+    for (const grade of value.grades) {
+      const count = sectionSize(grade);
+      if (count === null || !validScalar(grade.grade_value)) return null;
+      size += count;
+    }
+  }
+  if (size > PRICING_LIMIT) return null;
+  if (payload.meta !== undefined) {
+    if (!payload.meta || typeof payload.meta !== 'object' || Array.isArray(payload.meta)) return null;
+    const total = (payload.meta as JsonRecord).total_records;
+    if (total !== undefined && total !== size) return null;
+  }
+  return size;
+}
+
+/** Validate each supplied endpoint alias independently; absent context is allowed. */
+function cardsightPricingCardContextFailures(payload: JsonRecord | null, input: CardsightLookupInput,
+  catalog: JsonRecord, detail: JsonRecord): string[] {
+  if (payload?.card === undefined) return [];
+  if (!payload.card || typeof payload.card !== 'object' || Array.isArray(payload.card)) return ['malformed card context'];
+  const card = payload.card as JsonRecord, failures: string[] = [];
+  if (Object.keys(card).length > 64 || !['id', 'card_id'].some(key => Object.hasOwn(card, key))) return ['unbound card context'];
+  for (const key of ['id', 'card_id']) if (Object.hasOwn(card, key)
+    && (typeof card[key] !== 'string' || text(card[key]) !== text(catalog.id))) failures.push(`card context ${key}`);
+  const check = (value: unknown, field: string, path: string) => {
+    if (!(typeof value === 'string' || typeof value === 'number' && Number.isFinite(value))
+      || !text(value) || text(value).length > 4096) { failures.push(`malformed card context ${path}`); return; }
+    if (assessCardsightPokemonDetail(input, catalog, { ...detail, [field]: value }).length) failures.push(`opposing card context ${path}`);
+  };
+  const aliases: Record<string, string> = { name: 'name', cardName: 'name', card_name: 'name', number: 'number',
+    cardNumber: 'number', card_number: 'number', releaseName: 'releaseName', release_name: 'releaseName',
+    releaseYear: 'releaseYear', release_year: 'releaseYear', language: 'language' };
+  for (const [alias, field] of Object.entries(aliases)) if (Object.hasOwn(card, alias)) check(card[alias], field, alias);
+  if (Object.hasOwn(card, 'set')) {
+    if (!card.set || typeof card.set !== 'object' || Array.isArray(card.set) || Object.keys(card.set).length > 64) failures.push('malformed card context set');
+    else for (const [alias, field] of Object.entries({ release: 'releaseName', releaseName: 'releaseName',
+      release_name: 'releaseName', year: 'releaseYear', releaseYear: 'releaseYear', release_year: 'releaseYear' })) {
+      if (Object.hasOwn(card.set, alias)) check((card.set as JsonRecord)[alias], field, `set.${alias}`);
+    }
+  }
+  return failures;
+}
+
+/** Same-ID provider catalog context is provenance, not a target-field fallback. */
+function cardsightDiscoveryMetadata(record: ReturnType<typeof flattenCardsightCapturedPricing>[number],
+  catalog: JsonRecord, detail: JsonRecord) {
+  const language = text(detail.language ?? catalog.language)
+    || text(asRecords(detail.fields).find(field => normalize(field.key) === 'language')?.value);
+  const named = {
+    cardName: text(detail.name), cardNumber: text(detail.number),
+    setName: text(detail.releaseName), year: text(detail.releaseYear),
+    language: language === 'en' ? 'English' : language,
+    // Raw-section membership is explicitly ungraded in the provider schema.
+    // Every original grader/grade/state/title declaration remains independent.
+    ...(record.cardsightGradePartition === 'raw' ? { isGraded: 'No' } : {}),
+    ...(record.parallelName ? { printing: record.parallelName } : {}),
+  };
+  return { ...record, cardsightDiscovery: 'all_printings' as const,
+    cardsightDiscoveryCardId: text(catalog.id),
+    structuredMetadata: [(record as JsonRecord).structuredMetadata, Object.fromEntries(Object.entries(named).filter(([, value]) => value))]
+      .filter(value => value !== undefined) };
+}
+
 /**
  * Read-only, sandbox-only Cardsight.ai adapter. It requests catalog identity first,
  * refuses unresolved parallel data, preserves provider payloads for review, and only
@@ -628,7 +717,54 @@ export async function lookupCardsightAi(input: CardsightLookupInput) {
     apiGet(`/pricing/${encodeURIComponent(cardId)}/timeseries?${timeseriesParams.toString()}`, apiKey),
     apiGet(`/population/card/${encodeURIComponent(cardId)}`, apiKey),
   ]);
-  const capturedPricing = flattenCardsightCapturedPricing(pricing.payload, input);
+  let pricingDiscovery: ApiResult | null = null;
+  let pricingDiscoveryQuery: string | null = null;
+  let pricingDiscoveryValidationStatus: 'valid' | 'invalid' | 'unavailable' | null = null;
+  let pricingDiscoveryValidationFailures: string[] = [];
+  let discoveryRows: ReturnType<typeof flattenCardsightCapturedPricing> = [];
+  const marketSucceeded = (result: ApiResult) => !result.error && result.status >= 200 && result.status < 300
+    && cardsightPricingPopulationSize(result.payload) !== null;
+  const primaryMarketRows = [marketplace.payload, ...(marketplaceExact === marketplace ? [] : [marketplaceExact.payload])]
+    .flatMap(payload => flattenCardsightMarketplace(payload, input));
+  if (isPokemon && parallel.status === 'exact' && !pricing.error && pricing.status >= 200 && pricing.status < 300
+    && cardsightPricingPopulationSize(pricing.payload) === 0
+    && cardsightPricingCardContextFailures(pricing.payload, input, selected.card, detail.payload).length === 0
+    && marketSucceeded(marketplace) && marketSucceeded(marketplaceExact)
+    && !primaryMarketRows.some(row => typeof row.price === 'number' && row.price > 0)) {
+    const discoveryParams = new URLSearchParams(parallelParams);
+    discoveryParams.delete('parallel_id');
+    pricingDiscoveryQuery = `/pricing/${encodeURIComponent(cardId)}?${discoveryParams.toString()}`;
+    pricingDiscovery = await apiGet(pricingDiscoveryQuery, apiKey);
+    if (pricingDiscovery.status < 200 || pricingDiscovery.status >= 300) {
+      pricingDiscoveryValidationStatus = 'unavailable';
+      pricingDiscoveryValidationFailures = [pricingDiscovery.error ?? 'Discovery request unavailable'];
+    } else {
+      pricingDiscoveryValidationFailures = [
+        ...(pricingDiscovery.error || cardsightPricingPopulationSize(pricingDiscovery.payload) === null ? ['Malformed or incomplete discovery population'] : []),
+        ...cardsightPricingCardContextFailures(pricingDiscovery.payload, input, selected.card, detail.payload),
+      ];
+      pricingDiscoveryValidationStatus = pricingDiscoveryValidationFailures.length ? 'invalid' : 'valid';
+    }
+    if (pricingDiscoveryValidationStatus === 'valid') {
+      discoveryRows = flattenCardsightCapturedPricing(pricingDiscovery.payload, input, { preserveOriginalGrading: true }).map(record => {
+        const enriched = cardsightDiscoveryMetadata(record, selected.card, detail.payload!);
+        const printingName = meaningfulMetadataText(record.parallelName);
+        const printingText = (value: unknown) => normalize(value).replace(/^first edition$/, '1st edition');
+        const opposingPrinting = Boolean(record.parallelId && record.parallelId !== parallel.id
+          || printingName && !pokemonOrdinaryFinish(printingName) && printingText(printingName) !== printingText(parallel.name));
+        const heldAuction = record.completed && record.parallelId !== parallel.id;
+        const originalGrading = determineExplicitGradingState(enriched, { category: 'pokemon' });
+        const reasons = [...record.marketUseHoldReasons,
+          ...(originalGrading.truncated || originalGrading.state === 'conflicted'
+            || record.cardsightGradePartition === 'raw' && originalGrading.state === 'graded'
+            ? ['Cardsight discovery record has conflicting original grading evidence; retained for review, not market admission.'] : []),
+          ...(opposingPrinting ? ['Cardsight discovery record declares a different printing from the selected target; retained for review, not market admission.'] : []),
+          ...(heldAuction ? ['Cardsight discovery auction is outside the exact target printing; retained for review, not replacement valuation.'] : [])];
+        return reasons.length ? { ...enriched, valuationEligible: false, marketUseHoldReasons: reasons } : enriched;
+      });
+    }
+  }
+  const capturedPricing = [...flattenCardsightCapturedPricing(pricing.payload, input), ...discoveryRows];
   const selectedPricingPartition = text(input.certificationCompany) && text(input.grade) ? 'exact' : 'raw';
   const sales = capturedPricing.filter((record) => record.cardsightGradePartition === selectedPricingPartition);
   const pricingContext = capturedPricing.filter((record) => record.cardsightGradePartition !== selectedPricingPartition);
@@ -642,6 +778,7 @@ export async function lookupCardsightAi(input: CardsightLookupInput) {
     ...extractProviderMessages(pricingTimeseries.payload),
     ...extractProviderMessages(marketplace.payload),
     ...extractProviderMessages(marketplaceExact.payload),
+    ...extractProviderMessages(pricingDiscovery?.payload ?? null),
   ];
   const messages = [
     'Cardsight.ai pricing endpoint auction records are completed transactions reported as what buyers actually paid; after Tradebilia identity, grade/company, recency, duplicate, currency, financial, and visual safeguards they may support sandbox valuation. Pricing fixed / Buy-It-Now records and marketplace endpoint listings are asking-price context only.',
@@ -655,12 +792,16 @@ export async function lookupCardsightAi(input: CardsightLookupInput) {
     pricingTimeseries.error ? `Pricing time-series request: ${pricingTimeseries.error}` : null,
     marketplace.error ? `Active-market request: ${marketplace.error}` : null,
     marketplaceExact.error ? `Exact active-market grade request: ${marketplaceExact.error}` : null,
+    pricingDiscovery ? pricingDiscoveryValidationStatus !== 'valid'
+      ? `Same-card printing discovery is unresolved: ${pricingDiscoveryValidationFailures.join('; ')}. No successful-empty coverage or matches are claimed.`
+      : `Exact printing pricing was empty. One same-card all-printings request retained ${discoveryRows.length} records for independent identity and visual review; missing edition remains Unknown, and other printings are not substituted.` : null,
     population.error ? `Population request: ${population.error}` : null,
     ...providerMessages,
   ].filter((message): message is string => Boolean(message));
 
   return {
-    status: pricing.error && pricingTimeseries.error && marketplace.error && marketplaceExact.error && population.error ? 'partial' as LookupStatus : 'success' as LookupStatus,
+    status: pricingDiscoveryValidationStatus && pricingDiscoveryValidationStatus !== 'valid'
+      || pricing.error && pricingTimeseries.error && marketplace.error && marketplaceExact.error && population.error ? 'partial' as LookupStatus : 'success' as LookupStatus,
     request: catalogRequest,
     candidates,
     selected,
@@ -676,7 +817,9 @@ export async function lookupCardsightAi(input: CardsightLookupInput) {
     marketplaceExactDetails: marketplaceExact.payload,
     populationDetails: population.payload,
     messages: [...catalogMessages, ...messages],
-    raw: { catalog: catalog.payload, detail: detail.payload, pricing: pricing.payload, pricingTimeseries: pricingTimeseries.payload, marketplace: marketplace.payload, marketplaceExact: marketplaceExact.payload, population: population.payload },
-    diagnostics: { ...(isPokemon ? { acquisitionStage: 'complete', marketDataStatus: 'requested', failingDimensions: [] as string[] } : {}), pricingStatus: pricing.status, pricingTimeseriesStatus: pricingTimeseries.status, marketplaceStatus: marketplace.status, marketplaceExactStatus: marketplaceExact.status, populationStatus: population.status, pricingLimit: PRICING_LIMIT, marketplaceLimit: MARKETPLACE_LIMIT, pricingPeriods: PRICING_PERIODS },
+    raw: { catalog: catalog.payload, detail: detail.payload, pricing: pricing.payload, pricingTimeseries: pricingTimeseries.payload, marketplace: marketplace.payload, marketplaceExact: marketplaceExact.payload, population: population.payload, pricingDiscovery: pricingDiscovery?.payload ?? null },
+    diagnostics: { ...(isPokemon ? { acquisitionStage: 'complete', marketDataStatus: 'requested', failingDimensions: [] as string[] } : {}), pricingStatus: pricing.status, pricingTimeseriesStatus: pricingTimeseries.status, marketplaceStatus: marketplace.status, marketplaceExactStatus: marketplaceExact.status, populationStatus: population.status, pricingLimit: PRICING_LIMIT, marketplaceLimit: MARKETPLACE_LIMIT, pricingPeriods: PRICING_PERIODS,
+      pricingDiscoveryStatus: pricingDiscovery?.status ?? null, pricingDiscoveryQuery, pricingDiscoveryRecords: discoveryRows.length,
+      pricingDiscoveryValidationStatus, pricingDiscoveryValidationFailures },
   };
 }

@@ -3588,7 +3588,8 @@ export const testAIRouter = router({
 
   // Cardsight.ai catalog, population, completed-auction, and active-market context.
   // This is sandbox-only and read-only. Pricing is requested only after exact card and
-  // declared-parallel matching; fixed listings remain context-only, while auction data
+  // declared-parallel matching; a bounded same-card Pokémon discovery can follow empty
+  // exact pricing. Fixed listings remain context-only, while auction data
   // must additionally pass the shared comparable engine before valuation use.
   getCardsightAiData: protectedProcedure
     .input(z.object({
@@ -3602,7 +3603,7 @@ export const testAIRouter = router({
       imageUrl: z.string().url().optional(),
       visualProvider: z.enum(['manus_forge', 'openai']).optional(),
       visualReviewVersion: z.string().max(80).optional(),
-      displayProtocolVersion: z.enum(['cardsight-provider-dedupe-v2', 'cardsight-pokemon-discovery-v3', 'cardsight-pokemon-identity-v4', 'cardsight-current-market-context-v5', 'cardsight-pokemon-series-artwork-v6', 'cardsight-pokemon-printing-graders-v7', 'cardsight-pokemon-ordinary-finish-v8', 'cardsight-card-graders-v6']).optional(),
+      displayProtocolVersion: z.enum(['cardsight-provider-dedupe-v2', 'cardsight-pokemon-discovery-v3', 'cardsight-pokemon-identity-v4', 'cardsight-current-market-context-v5', 'cardsight-pokemon-series-artwork-v6', 'cardsight-pokemon-printing-graders-v7', 'cardsight-pokemon-ordinary-finish-v8', 'cardsight-pokemon-printing-discovery-v9', 'cardsight-card-graders-v6']).optional(),
     }))
     .query(async ({ ctx, input }) => {
       if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
@@ -3611,7 +3612,13 @@ export const testAIRouter = router({
       const result = await lookupCardsightAi(input);
       const pricingContext = result.pricingContext ?? [];
       if (!(result.sales?.length ?? 0) && !(result.activeListings?.length ?? 0) && !pricingContext.length) return { ...result, visualFilter: null };
-      const marketplacePartitions = splitCardsightMarketplacePartitions(result.activeListings ?? [], input);
+      const discoveryCount = result.diagnostics && 'pricingDiscoveryRecords' in result.diagnostics
+        ? result.diagnostics.pricingDiscoveryRecords : 0;
+      // A provider-generated search link is not a fifth listing alongside real
+      // discovery records. The original search response remains in raw.marketplace.
+      const marketplaceRecords = (result.activeListings ?? []).filter(row => !(discoveryCount > 0
+        && row.listingType === 'search' && !(typeof row.price === 'number' && row.price > 0)));
+      const marketplacePartitions = splitCardsightMarketplacePartitions(marketplaceRecords, input);
       const targetMetadata = buildVisualTargetMetadata({ title: input.title, category: input.category, itemType: input.itemType, grade: input.grade, certificationCompany: input.certificationCompany, itemDetails: input.itemDetails });
       const rankingPopulation = sourceMetadataRankingPopulation([...result.sales, ...marketplacePartitions.primary, ...marketplacePartitions.secondary, ...pricingContext], 'cardsight_ai', targetMetadata);
       const secondaryOffset = result.sales.length + marketplacePartitions.primary.length;
@@ -3630,6 +3637,9 @@ export const testAIRouter = router({
       applyOuterMarketHoldsAfterReview(visualFilter, [
         ...secondaryRows.map(row => ({ ...row,
           evidenceDisposition: 'context_only', evidenceReasons: ['Cardsight marketplace row is outside the selected grade/company partition.'] })),
+        ...rankingPopulation.listings.filter(row => row.cardsightDiscovery === 'all_printings'
+          && row.marketUseHoldReasons?.length).map(row => ({ ...row,
+            evidenceDisposition: 'context_only', evidenceReasons: row.marketUseHoldReasons })),
         ...pricingContextRows.map(row => ({ ...row, evidenceDisposition: 'context_only',
           evidenceReasons: row.marketUseHoldReasons?.length ? row.marketUseHoldReasons
             : ['Cardsight pricing row is outside the selected grade/company partition.'] })),
