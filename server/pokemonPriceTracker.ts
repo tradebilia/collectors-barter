@@ -1,6 +1,8 @@
 import { parseComparableGrade, readSourceGradeClaimsFromTitle } from '../shared/testAiGradeComparison';
 import { POKEMON_PRICE_TRACKER_QUERY_VERSION, pokemonPriceTrackerSetMatches } from '../shared/testAiPokemonPriceTracker';
+import { readPokemonSemanticObservations } from '../shared/testAiPokemonSemanticIdentity';
 import { projectPokemonPriceTrackerSales } from './pokemonPriceTrackerSales';
+import { buildPokemonPriceTrackerRawReference } from './pokemonPriceTrackerRawReference';
 import { assessPokemonPriceTrackerIdentity, assessPokemonPriceTrackerDetail, pokemonPriceTrackerCatalogRowsAgree } from './pokemonPriceTrackerIdentity';
 import { lookupPokemonPriceTrackerPublicSearch } from './pokemonPriceTrackerPublicSearch';
 import { fetchPokemonPriceTracker, withPokemonPriceTrackerTransport } from './pokemonPriceTrackerTransport';
@@ -230,6 +232,72 @@ function catalogIncomplete(response: ApiResponse): boolean {
   return metadata.hasMore !== false && !(typeof metadata.total === 'number' && metadata.total === count) && count >= CANDIDATE_LIMIT;
 }
 
+function numericSetId(value: unknown): string {
+  if (typeof value === 'number') return Number.isSafeInteger(value) && value > 0 ? String(value) : '';
+  return typeof value === 'string' && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)) ? value : '';
+}
+
+function namedExpansion(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim() || value.length > 100) return '';
+  const name = normalize(value.replace(/&/g, ' and ')).replace(/^pokemon(?: tcg)? /, '');
+  return /^(?:other|unknown|none|n a|sword and shield|swsh|sun and moon|sm)$/.test(name) ? '' : value.trim();
+}
+
+/** Acquisition binding only; this never supplies missing card/series identity. */
+function namedSetBinding(row: JsonRecord, language: string, setRow = false): { setId: string; setName: string } | null {
+  const nested = asRecord(row.set);
+  if (row.set !== undefined && (!Object.keys(nested).length || nested.id === undefined || nested.name === undefined)) return null;
+  const ids = [row.setId, row.tcgPlayerNumericId, nested.id].filter(value => value !== undefined).map(numericSetId);
+  const names = [setRow ? row.name : row.setName, row.setName, row.expansion, nested.name]
+    .filter(value => value !== undefined).map(namedExpansion);
+  const languages = [row.language, row.cardLanguage, row.printingLanguage].filter(value => value !== undefined);
+  let remaining = 256, malformed = false;
+  const originals = (value: unknown, depth: number): void => {
+    if (--remaining < 0 || depth > 6) { malformed = true; return; }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) { malformed = true; return; }
+    for (const [key, claim] of Object.entries(value)) {
+      if (--remaining < 0) { malformed = true; return; }
+      if (['setId', 'tcgPlayerNumericId'].includes(key)) ids.push(numericSetId(claim));
+      else if (['setName', 'expansion', ...(setRow ? ['name'] : [])].includes(key)) names.push(namedExpansion(claim));
+      else if (['language', 'cardLanguage', 'printingLanguage'].includes(key)) languages.push(claim);
+      else if (['rawMetadata', 'metadata', 'details', 'structuredMetadata', 'normalizedStructuredMetadata'].includes(key)) originals(claim, depth + 1);
+      else if (key === 'set') {
+        const set = asRecord(claim);
+        ids.push(numericSetId(set.id)); names.push(namedExpansion(set.name));
+      }
+    }
+  };
+  for (const key of ['rawMetadata', 'metadata', 'details', 'structuredMetadata', 'normalizedStructuredMetadata']) {
+    if (row[key] !== undefined) originals(row[key], 1);
+  }
+  const semantic = readPokemonSemanticObservations(row);
+  names.push(...semantic.observations.filter(claim => claim.field === 'setName').map(claim => namedExpansion(claim.value)));
+  languages.push(...semantic.observations.filter(claim => claim.field === 'language').map(claim => claim.value));
+  if (malformed || semantic.truncated || !ids.length || ids.some(value => !value || value !== ids[0]) || !names.length
+    || names.some(value => !value || !pokemonPriceTrackerSetMatches(names[0], value))
+    || languages.some(value => typeof value !== 'string' || normalize(value) !== language)) return null;
+  return { setId: ids[0], setName: names[0] };
+}
+
+/** A fresh supplying population must prove completeness, not inherit it. */
+function namedPopulationError(response: ApiResponse, language: string): string | null {
+  if (response.error) return response.error;
+  const data = response.payload?.data;
+  const metadata = responseMetadata(response.payload);
+  if (!Array.isArray(data) || data.length > CANDIDATE_LIMIT || metadata.language !== language
+    || metadata.hasMore !== false || metadata.count !== data.length || metadata.total !== data.length
+    || metadata.offset !== undefined && metadata.offset !== 0
+    || metadata.limit !== undefined && (!Number.isInteger(metadata.limit) || Number(metadata.limit) > CANDIDATE_LIMIT
+      || Number(metadata.limit) < Math.max(1, data.length))) {
+    return 'The named-set-ID population is malformed, incomplete, exceeds the cap, or is not bound to the requested language.';
+  }
+  return null;
+}
+
+function namedReceipt(response: ApiResponse, query: Record<string, string>, error: string | null) {
+  return { query, status: response.status, error, metadata: responseMetadata(response.payload), raw: response.payload, audit: response.audit };
+}
+
 function populationStatus(response: ApiResponse) {
   if (response.status === 200 && !response.error) return { status: 'available' as const, message: null, data: response.payload?.data ?? null, audit: response.audit };
   if (response.status === 403) return { status: 'unavailable_for_plan' as const, message: 'Population data requires the provider’s Business or Enterprise access. No population data was used.', data: null, audit: response.audit };
@@ -395,6 +463,70 @@ async function lookupPokemonPriceTrackerCatalog(input: PokemonPriceTrackerLookup
     } else completeCatalog = false;
   }
 
+  const namedSetFallback: Array<{ setId: string; setName: string; complete: boolean;
+    set: ReturnType<typeof namedReceipt>; cards: ReturnType<typeof namedReceipt> | null }> = [];
+  let usedNamedSetFallback = false;
+  // Preserve complete public membership authority, including complete-empty
+  // and conflicting populations. Only unresolved explicit truncation may retry.
+  if (!fallbackError && explicitlyIncomplete && !completeCatalog && !publicSearch?.complete) {
+    const bindings: Array<{ setId: string; setName: string }> = [];
+    let invalidBinding = asRecords(search.payload?.data).length > CANDIDATE_LIMIT
+      || asRecords(candidateSearch.payload?.data).length > FALLBACK_CANDIDATE_LIMIT
+      || candidateCards.length > CANDIDATE_LIMIT + FALLBACK_CANDIDATE_LIMIT;
+    for (const card of candidateCards.slice(0, CANDIDATE_LIMIT + FALLBACK_CANDIDATE_LIMIT)) {
+      if (!cardNumberMatches(request.identity.cardNumber, card)) continue;
+      const binding = namedSetBinding(card, request.language);
+      if (!binding) { invalidBinding = true; continue; }
+      if (!bindings.some(other => other.setId === binding.setId && pokemonPriceTrackerSetMatches(other.setName, binding.setName))) bindings.push(binding);
+    }
+    // No guessed target series/name, ID paging, or per-card fan-out. One unique
+    // candidate-owned binding permits at most one set request and one card request.
+    if (!invalidBinding && bindings.length === 1) {
+      const binding = bindings[0];
+      const setQuery = { search: binding.setName, language: request.language, limit: String(CANDIDATE_LIMIT) };
+      const setResponse = await apiGet(`/sets?${new URLSearchParams(setQuery)}`, apiKey);
+      const sets = asRecords(setResponse.payload?.data);
+      let setError = namedPopulationError(setResponse, request.language);
+      const verified = sets.length === 1 ? namedSetBinding(sets[0], request.language, true) : null;
+      if (!setError && (!verified || verified.setId !== binding.setId || !pokemonPriceTrackerSetMatches(binding.setName, verified.setName))) {
+        setError = 'The independent named-set-ID lookup did not return one unique matching numeric set ID and named expansion.';
+      }
+      const attempt = { ...binding, complete: false, set: namedReceipt(setResponse, setQuery, setError),
+        cards: null as ReturnType<typeof namedReceipt> | null };
+      namedSetFallback.push(attempt);
+      if (!setError) {
+        const cardQuery = { setId: binding.setId, search: request.identity.searchCardName,
+          language: request.language, limit: String(CANDIDATE_LIMIT) };
+        const cardsResponse = await apiGet(`/cards?${new URLSearchParams(cardQuery)}`, apiKey);
+        const cards = Array.isArray(cardsResponse.payload?.data) ? asRecords(cardsResponse.payload.data) : [];
+        // All returned representations remain diagnostic/restrictive, including
+        // rows from a failed or incomplete supplying population.
+        candidateCards = [...candidateCards, ...cards];
+        let cardsError = namedPopulationError(cardsResponse, request.language);
+        if (!cardsError && cards.some(card => {
+          const returned = namedSetBinding(card, request.language);
+          return !returned || returned.setId !== binding.setId || !pokemonPriceTrackerSetMatches(binding.setName, returned.setName);
+        })) cardsError = 'The named-set-ID card population has missing, malformed or opposing original set/language bindings.';
+        attempt.cards = namedReceipt(cardsResponse, cardQuery, cardsError);
+        attempt.complete = !cardsError;
+        if (!cardsError) {
+          candidateSearch = cardsResponse;
+          selectionPopulation = cards;
+          completeCatalog = true;
+          usedNamedSetFallback = true;
+          // Other is only an acquisition fact, not recognized series evidence.
+          // Recognized independent series facts still enter the existing strict
+          // identity reader, which checks release year and all original aliases.
+          const releaseSeries = normalize(text(sets[0].series).replace(/&/g, ' and ')).replace(/^pokemon(?: tcg)? /, '');
+          if (/^(?:sword and shield|sun and moon|swsh|sm)$/.test(releaseSeries)) setMetadata.push(sets[0]);
+        }
+      }
+    }
+  }
+
+  const namedMessages = namedSetFallback.map(attempt => !attempt.complete
+    ? `Bounded named-set-ID discovery remains incomplete: ${attempt.set.error ?? attempt.cards?.error ?? 'set/card population unavailable'}`
+    : 'A complete bounded named-set-ID card population was independently acquired; original catalog claims and exact identity still control selection.');
   const candidates = rankPokemonPriceTrackerCandidates(input, candidateCards, setMetadata);
   const groups = new Map<string, RankedCandidate[]>();
   for (const candidate of candidates) {
@@ -414,10 +546,10 @@ async function lookupPokemonPriceTrackerCatalog(input: PokemonPriceTrackerLookup
   const discovery = { complete: completeCatalog, apiPopulationIncomplete: explicitlyIncomplete,
     publicSearch: publicSearch ? { complete: publicSearch.complete, error: publicSearch.error, raw: publicSearch.raw } : null,
     setResolution: setResolution.map(({ response, setId, setName }) => ({ setId, setName, status: response.status,
-      error: response.error, metadata: responseMetadata(response.payload), raw: response.payload, audit: response.audit })) };
+      error: response.error, metadata: responseMetadata(response.payload), raw: response.payload, audit: response.audit })), namedSetFallback };
   if (!selected) {
     return {
-      status: fallbackError ? 'error' as const : candidates.length || !completeCatalog ? 'review_required' as const : 'not_found' as const,
+      status: fallbackError ? 'error' as const : candidates.length || !completeCatalog || namedSetFallback.length ? 'review_required' as const : 'not_found' as const,
       request,
       candidates,
       selected: null,
@@ -429,6 +561,7 @@ async function lookupPokemonPriceTrackerCatalog(input: PokemonPriceTrackerLookup
       messages: [fallbackError ? `Catalog fallback failed: ${fallbackError}` : null,
         usedBroadFallback ? 'No exact identity was established by the name-and-number search, so a bounded name-and-set fallback was used.' : null,
         publicSearch ? publicSearch.error ?? 'The bounded public name-and-number search was checked and retained for independent catalog verification.' : null,
+        ...namedMessages,
         !completeCatalog ? 'The catalog population is incomplete; this is not a completed empty lookup or proof of a unique identity.' : null,
         conflictingIds.size ? 'Conflicting independent catalog claims share an ID; no conflicting identity was selected.' : null,
         unconfirmedExactClaim ? 'An API identity-compatible claim is absent from the complete selection population; catalog membership remains unresolved.' : null,
@@ -464,8 +597,12 @@ async function lookupPokemonPriceTrackerCatalog(input: PokemonPriceTrackerLookup
   const messages = [
     'Provider catalog, guide prices, lifetime grade summaries, price history, smart estimates, Cardmarket data and population remain reference context only. Only separately returned individual dated sales may pass the existing visual and valuation safeguards.',
     usedBroadFallback ? 'No exact identity was established by the name-and-number search, so a bounded name-and-set fallback was used.' : null,
-    publicSearch ? detail.error ? 'The complete bounded public name-and-number search supplied a catalog candidate, but independent API card detail verification remains incomplete.'
+    publicSearch?.complete ? detail.error ? 'The complete bounded public name-and-number search supplied a catalog candidate, but independent API card detail verification remains incomplete.'
       : 'The API catalog was truncated. A complete bounded public name-and-number search and independent API set/card identity verification resolved the selected catalog card.' : null,
+    publicSearch && !publicSearch.complete ? `Public discovery remains incomplete: ${publicSearch.error ?? 'No complete public population was established.'}` : null,
+    ...namedMessages,
+    usedNamedSetFallback ? detail.error ? 'The named-set-ID population supplied an exact catalog candidate, but independent API card detail verification remains incomplete.'
+      : 'The bounded named-set-ID population and independent API card detail verification resolved the exact catalog card.' : null,
     detail.error ? `Detail-field request: ${detail.error}` : null,
     population.status === 403 ? 'Population data is unavailable on the current provider plan.' : population.error ? `Population request: ${population.error}` : null,
   ].filter((message): message is string => Boolean(message));
@@ -493,6 +630,8 @@ async function lookupPokemonPriceTrackerCatalog(input: PokemonPriceTrackerLookup
 export async function lookupPokemonPriceTracker(input: PokemonPriceTrackerLookupInput) {
   return withPokemonPriceTrackerTransport(async () => {
     const catalog = await lookupPokemonPriceTrackerCatalog(input);
-    return { ...catalog, ...projectPokemonPriceTrackerSales(catalog) };
+    const rawReference = catalog.status === 'success' && catalog.selected?.exactIdentity === true && catalog.detail
+      ? buildPokemonPriceTrackerRawReference(input, catalog.detail) : null;
+    return { ...catalog, rawReference, ...projectPokemonPriceTrackerSales(catalog) };
   });
 }

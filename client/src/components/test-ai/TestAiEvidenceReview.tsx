@@ -10,7 +10,7 @@ import { TestAiCandidateMasterList } from '../TestAiCandidateMasterList';
 import { TestAiSafeImage } from '../TestAiSafeImage';
 import { useTestAiCandidateDisplay } from '../TestAiCandidateStatus';
 import { TestAiNumistaGuideReference, numistaReferencePrices, type NumistaGuideReferencePacket } from './TestAiNumistaGuideReference';
-import { TestAiPokemonPriceTrackerGuideReference, pokemonPriceTrackerGuideReference, type PokemonPriceTrackerGuidePacket } from './TestAiPokemonPriceTrackerGuideReference';
+import { TestAiPokemonPriceTrackerGuideReference, pokemonPriceTrackerGuideReference, pokemonPriceTrackerRawGuideReference, type PokemonPriceTrackerGuidePacket } from './TestAiPokemonPriceTrackerGuideReference';
 
 export type EvidenceReviewSource = { id: string; label: string; kind?: string; packet?: any; rows?: any[]; status?: string; message?: string | null };
 
@@ -250,7 +250,8 @@ export function TestAiEvidenceReview({ item, side, summary: suppliedSummary, sou
   const currentNumistaGuide = item.category === 'coins' ? numistaGuideData : undefined;
   const hasNumistaPrices = numistaReferencePrices(currentNumistaGuide).length > 0;
   const currentPokemonGuide = item.category === 'pokemon' ? pokemonPriceTrackerGuideData : undefined;
-  const hasPokemonGuide = pokemonPriceTrackerGuideReference(currentPokemonGuide) !== null;
+  const hasPokemonGuide = pokemonPriceTrackerGuideReference(currentPokemonGuide) !== null
+    || pokemonPriceTrackerRawGuideReference(currentPokemonGuide) !== null;
   const guideAnchor = priceChartingGuideData?.guideAnchor ?? priceChartingGuideData?.data?.guideAnchor ?? null;
   return <section className="space-y-4 rounded-xl border border-cyan-800/40 bg-slate-950/40 p-4" aria-label={`${scopeSide === 'item_a' ? 'Item A' : 'Item B'} evidence review`}>
     <header><h2 className="text-base font-semibold text-cyan-200">Evidence Review — candidate decisions</h2><p className="mt-1 text-xs text-slate-400">Each candidate has one outcome and its reason. Metadata and visual differences are available beneath each image pair.</p></header>

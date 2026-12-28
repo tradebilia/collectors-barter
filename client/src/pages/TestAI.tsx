@@ -2590,7 +2590,7 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
       && /Unresolved review or selection/i.test(source.message ?? '')).map((source) => [source.id, source.message]));
     return { ...normalized,
       reviewFlags: normalized.reviewFlags.map((flag) => flag.kind === 'coverage' && flag.sourceId && unresolved.has(flag.sourceId)
-        ? { ...flag, message: `${flag.sourceLabel ?? flag.sourceId}: ${unresolved.get(flag.sourceId)}` } : flag),
+        ? { ...flag, message: `${flag.sourceLabel ?? flag.sourceId}: ${unresolved.get(flag.sourceId)}`.slice(0, 600) } : flag),
       selectedSourceSummaries: normalized.selectedSourceSummaries?.map((text, index) => {
         const source = normalized.sources[index];
         return source && (source.status === 'idle' || unresolved.has(source.id))
