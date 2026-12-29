@@ -8,7 +8,7 @@ import { pokemonPriceTrackerNameMatches, pokemonPriceTrackerSetMatches } from '.
 
 type Row = Record<string, unknown>;
 type Field = 'cardName' | 'mechanic' | 'setName' | 'series' | 'finish' | 'printing' | 'edition' | 'language' | 'year' | 'cardNumber' | 'totalSetNumber';
-type Claims = { values: Partial<Record<Field, string[]>>; failing: string[] };
+type Claims = { values: Partial<Record<Field, string[]>>; failing: string[]; mechanicPresent: boolean; titles: string[] };
 const key = (value: string) => canonicalPokemonText(value).replace(/ /g, '').replace(/^custom/, '');
 const aliases: Record<Field, string[]> = {
   cardName: ['cardname', 'pokemonname', 'name', 'character', 'charactername'],
@@ -30,10 +30,11 @@ const values = (claims: Claims, field: Field): string[] => claims.values[field] 
 /** Supplement the shared physical readers only for provider labels and malformed
  * values. Read every named value sibling; never project a convenient winner. */
 function claimsOf(input: Row, provider: boolean): Claims {
-  const result: Claims = { values: {}, failing: [] };
+  const result: Claims = { values: {}, failing: [], mechanicPresent: false, titles: [] };
   const ancestors = new WeakSet<object>();
   let remaining = 2048;
   const add = (field: Field, raw: unknown): void => {
+    if (field === 'mechanic' && raw != null && raw !== '') result.mechanicPresent = true;
     if (Array.isArray(raw)) {
       if (raw.length > 256) result.failing.push(field);
       raw.slice(0, 256).forEach(member => {
@@ -80,6 +81,14 @@ function claimsOf(input: Row, provider: boolean): Claims {
         if (provider && normalized === 'prices' && child && typeof child === 'object' && !Array.isArray(child)) {
           if (record(child).primaryPrinting != null) add('printing', record(child).primaryPrinting);
           continue;
+        }
+        if (['title', 'itemtitle', 'listingtitle'].includes(normalized) && child != null && child !== '') {
+          const titles = Array.isArray(child) ? child : [child];
+          if (titles.length > 256) result.failing.push('metadata');
+          for (const title of titles.slice(0, 256)) {
+            if (typeof title !== 'string' || title.length > 4096) result.failing.push('mechanic');
+            else if (title.trim()) result.titles.push(title);
+          }
         }
         if (wrappers.has(normalized)) { if (child != null && child !== '') visit(child, depth + 1); continue; }
         const field = fieldFor(label);
@@ -129,7 +138,31 @@ function artwork(raw: string): string | null {
   if (/\brainbow(?: rare)?\b/.test(clean)) return 'rainbow rare';
   return null;
 }
-function mechanics(claims: Claims, names: Name[], title = ''): string[] {
+
+/** Affirmative target-owned class wording, not absence of enhanced mechanics.
+ * Require the entire title envelope and every original name/title to agree. */
+function targetGenericClassFromTitle(claims: Claims, names: Name[], title: string): boolean {
+  if (claims.mechanicPresent || claims.failing.some(field => ['mechanic', 'cardName', 'metadata'].includes(field))
+    || !names.length || names.length !== values(claims, 'cardName').length
+    || names.some(name => name.mechanic) || new Set(names.map(name => name.subject)).size !== 1) return false;
+  const originals = unique([title, ...claims.titles]);
+  return originals.every(original => {
+    if (!original || original.length > 4096) return false;
+    const clean = original.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').trim();
+    if (/[?\r\n]/.test(clean)) return false;
+    const envelope = clean.match(/^(?:(\d{4})\s+)?pokemon(?:\s+(?:tcg|card))?\s+(.+)$/i);
+    if (!envelope || /\b(?:not|no|non|without|maybe|possibly|style|inspired|reference|proxy|replica)\b/i.test(clean)) return false;
+    if (envelope[1] && (!/^(?:18|19|20)\d{2}$/.test(envelope[1])
+      || values(claims, 'year').some(year => year !== envelope[1]))) return false;
+    // Keep legitimate internal name punctuation, but never erase extra wrappers,
+    // uncertainty marks or offer separators to manufacture a complete name.
+    const completeName = (name: string) => name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase().replace(/\s+/g, ' ').trim();
+    return values(claims, 'cardName').every(name => completeName(name) === completeName(envelope[2]));
+  });
+}
+
+function mechanics(claims: Claims, names: Name[], title = '', targetTitleEvidence = false): string[] {
   const typed = values(claims, 'mechanic').flatMap(value => {
     if (canonicalPokemonText(value) === 'regular') return ['regular'];
     const mechanic = pokemonStandaloneMechanic(value);
@@ -141,13 +174,18 @@ function mechanics(claims: Claims, names: Name[], title = ''): string[] {
   // too: GX Holofoil still declares GX, and multiple mechanics remain conflicts.
   const fromFinish = [...values(claims, 'finish'), ...values(claims, 'printing')]
     .flatMap(value => canonicalPokemonText(value).match(/\b(?:vmax|vstar|gx|ex|v)\b/g) ?? []);
-  const fromTitle = pokemonMechanicTitleValue(title);
-  if (pokemonMechanicTitleIsUnresolved(title)) claims.failing.push('mechanic');
+  const originalTitles = unique([title, ...claims.titles]).filter(Boolean);
+  const fromTitles = originalTitles.flatMap(original => {
+    const mechanic = pokemonMechanicTitleValue(original);
+    return mechanic ? [pokemonStandaloneMechanic(mechanic)!] : [];
+  });
+  if (originalTitles.some(original => pokemonMechanicTitleIsUnresolved(original))) claims.failing.push('mechanic');
   const declared = unique([...typed, ...fromFinish, ...names.flatMap(name => name.mechanic ? [name.mechanic] : []),
-    ...(fromTitle ? [pokemonStandaloneMechanic(fromTitle)!] : [])]);
+    ...fromTitles]);
   // An explicit generic card class plus coherent complete names describes base,
   // not an enhanced mechanic. Missing/unknown class and all opposing originals stay held.
-  const genericClass = values(claims, 'mechanic').some(value => /^(?:pokemon|pokemon tcg|pokemon card)$/i.test(value));
+  const genericClass = values(claims, 'mechanic').some(value => /^(?:pokemon|pokemon tcg|pokemon card)$/i.test(value))
+    || targetTitleEvidence && targetGenericClassFromTitle(claims, names, title);
   const completeNames = names.length > 0 && names.length === values(claims, 'cardName').length
     && new Set(names.map(name => name.subject)).size === 1 && !claims.failing.includes('cardName');
   if (!declared.length && genericClass && completeNames && !claims.failing.includes('mechanic')) return ['regular'];
@@ -233,7 +271,7 @@ function targetOf(input: PokemonPriceTrackerLookupInput): Row {
 }
 
 export function assessPokemonPriceTrackerIdentity(input: PokemonPriceTrackerLookupInput, card: Row, setMetadata: Row[] = []):
-  { exactIdentity: boolean; matched: string[]; failingDimensions: string[] } {
+  { exactIdentity: boolean; matched: string[]; failingDimensions: string[]; identityDiagnostics: string[] } {
   const target = targetOf(input), a = claimsOf(target, false), b = claimsOf(card, true);
   const failing: string[] = [];
   const matched: string[] = [];
@@ -248,7 +286,7 @@ export function assessPokemonPriceTrackerIdentity(input: PokemonPriceTrackerLook
   const shinyCandidate = cardNames.length > 0 && cardNames.every(name => name.shiny);
   const targetSubject = (name: Name) => shinyCandidate ? name.subject.replace(/^shiny /, '') : name.subject;
   if (new Set(targetNames.map(targetSubject)).size > 1 || new Set(cardNames.map(name => name.subject)).size > 1) failing.push('cardName');
-  const am = mechanics(a, targetNames, input.title), bm = mechanics(b, cardNames, scalar(card.title));
+  const am = mechanics(a, targetNames, input.title, true), bm = mechanics(b, cardNames, scalar(card.title));
   if (am.length > 1 || bm.length > 1 || bm.length && (!am.length || am[0] !== bm[0]) || am.length && (!bm.length || am[0] !== bm[0])) failing.push('mechanic');
   const ay = years(a, input.title), by = years(b, scalar(card.title));
   if (ay.length && by.some(value => value !== ay[0])) failing.push('year');
@@ -320,7 +358,14 @@ export function assessPokemonPriceTrackerIdentity(input: PokemonPriceTrackerLook
   if (!failingDimensions.some(value => ['setName', 'setMetadata', 'series', 'year'].includes(value))) matched.push('set');
   if (aa.length && !failingDimensions.includes('artwork')) matched.push('artwork');
   if (am.length && !failingDimensions.includes('mechanic')) matched.push('mechanic');
-  return { exactIdentity: !failingDimensions.length, matched, failingDimensions };
+  const labels: Record<string, string> = { cardName: 'Card Name', cardNumber: 'Card Number', setName: 'Set Name',
+    setMetadata: 'Independent set metadata', catalogId: 'Catalog ID', setId: 'Set ID', metadata: 'Original metadata' };
+  const identityDiagnostics = failingDimensions.map(field => field === 'mechanic'
+    ? !am.length ? 'Missing target Card Type: no unambiguous target-owned type evidence was established.'
+      : !bm.length ? 'Missing provider Card Type: no unambiguous provider-owned type evidence was established.'
+      : 'Card Type/mechanic conflicts or has unresolved original claims.'
+    : `${labels[field] ?? field.charAt(0).toUpperCase() + field.slice(1)} does not satisfy the exact identity checks.`);
+  return { exactIdentity: !failingDimensions.length, matched, failingDimensions, identityDiagnostics };
 }
 
 /** Sibling checks compare known claims, not prices, images or scoring flags. */

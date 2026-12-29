@@ -1,7 +1,7 @@
 import { comparePokemonMetadataField } from './testAiPokemonSemanticIdentity';
 
 /** Separate dated-sale contract; query versions never grant market-use approval. */
-export const POKEMON_PRICE_TRACKER_QUERY_VERSION = 'ppt-set-raw-guide-v8';
+export const POKEMON_PRICE_TRACKER_QUERY_VERSION = 'ppt-general-identity-v9';
 
 function catalogText(value: string): string {
   return value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -26,6 +26,8 @@ export function pokemonPriceTrackerSetMatches(targetSet: string, catalogSet: str
     if (/^(?:scarlet and violet )?stellar crown$/.test(normalized)) return 'stellar crown';
     if (/^(?:sword and shield )?shining fates(?: shiny vault)?$/.test(normalized)) return 'shining fates shiny vault';
     if (/^base(?: set)?$/.test(normalized)) return 'base set';
+    // Preserve the printing qualification; never reduce this to ordinary Base Set.
+    if (/^(?:shadowless|base set shadowless)$/.test(normalized)) return 'base set shadowless';
     return normalized;
   };
   const left = expansion(targetSet), right = expansion(catalogSet);

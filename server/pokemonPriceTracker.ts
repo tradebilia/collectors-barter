@@ -36,6 +36,7 @@ type RankedCandidate = {
   exactIdentity: boolean;
   matched: string[];
   failingDimensions: string[];
+  identityDiagnostics: string[];
 };
 
 const API_BASE = 'https://www.pokemonpricetracker.com/api/v2';
@@ -172,7 +173,8 @@ export function rankPokemonPriceTrackerCandidates(input: PokemonPriceTrackerLook
       if (setMatch) { score += 6; matched.push('set'); }
       if (variantMatch) { score += 3; matched.push('printing / variant'); }
       const exactIdentity = assessment.exactIdentity;
-      return { card, score, exactIdentity, matched, failingDimensions: assessment.failingDimensions };
+      return { card, score, exactIdentity, matched, failingDimensions: assessment.failingDimensions,
+        identityDiagnostics: assessment.identityDiagnostics };
     })
     .sort((left, right) => right.score - left.score);
 }
@@ -558,7 +560,8 @@ async function lookupPokemonPriceTrackerCatalog(input: PokemonPriceTrackerLookup
       population: { status: 'not_checked' as const, message: 'Population was not requested because no exact set, card number, and card-name candidate was established.', data: null, audit: null },
       metadata: responseMetadata(candidateSearch.payload),
       audit: { search: searchAudit, detail: null, population: null },
-      messages: [fallbackError ? `Catalog fallback failed: ${fallbackError}` : null,
+      messages: [candidates[0]?.identityDiagnostics.length ? `Best catalog candidate identity checks: ${candidates[0].identityDiagnostics.join(' ')}` : null,
+        fallbackError ? `Catalog fallback failed: ${fallbackError}` : null,
         usedBroadFallback ? 'No exact identity was established by the name-and-number search, so a bounded name-and-set fallback was used.' : null,
         publicSearch ? publicSearch.error ?? 'The bounded public name-and-number search was checked and retained for independent catalog verification.' : null,
         ...namedMessages,
@@ -568,7 +571,7 @@ async function lookupPokemonPriceTrackerCatalog(input: PokemonPriceTrackerLookup
         ...setResolution.filter(({ response }) => response.error || catalogIncomplete(response)).map(({ response }) => `Independent set identity lookup is incomplete: ${response.error ?? 'truncated set population'}`),
         exact.length > 1 ? 'Multiple exact catalog identities were returned; no arbitrary candidate was selected.'
           : exact.length && !completeCatalog ? 'An identity-compatible result was returned, but incomplete catalog coverage prevents unique selection.'
-          : candidates.length ? 'Catalog candidates were returned, but none matched the listing on card name, card number, and set. Review manually before using provider context.'
+          : candidates.length ? 'Catalog candidates were returned, but no unique fully verified identity was selected. Review the candidate and population diagnostics before using provider context.'
           : fallbackError ? 'Catalog coverage is incomplete; this is not a completed empty lookup.' : 'No catalog candidates were returned.'].filter((message): message is string => Boolean(message)),
       raw: { search: rawSearch, detail: null, population: null },
     };
