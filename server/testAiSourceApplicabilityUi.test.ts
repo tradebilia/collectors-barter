@@ -176,6 +176,7 @@ describe('manual Test AI selector boundary', () => {
       'autographs:ebay_active', 'autographs:sold_comps', 'autographs:mercari_sold_comps', 'autographs:goldin',
       'disney pins:ebay_active', 'disney pins:sold_comps', 'disney pins:mercari_sold_comps',
       'music:ebay_active', 'music:sold_comps', 'music:mercari_sold_comps',
+      'pokemon:ebay_active', 'pokemon:sold_comps', 'pokemon:pokemon_price_tracker', 'pokemon:cardsight_ai', 'pokemon:goldin',
     ]));
   });
 
@@ -217,13 +218,13 @@ describe('manual Test AI selector boundary', () => {
   it('executes the current source coverage tracker with isolated fixtures and only Rich confirmations promote matches', () => {
     const runtime = extractCoverageRuntime(source);
     const initialMarkup = renderToStaticMarkup(React.createElement(runtime.SourceCoverageTracker));
-    expect(initialMarkup).toContain('29 matched');
+    expect(initialMarkup).toContain('31 matched');
     expect(initialMarkup).toContain('Movies');
     expect(initialMarkup).toContain('Music');
     expect(initialMarkup).toContain('Autographs');
     expect(initialMarkup).toContain('Disney Pins');
-    expect(initialMarkup).toContain('7 pending');
-    expect((initialMarkup.match(/>Pending<\/span>/g) ?? []).length).toBe(7);
+    expect(initialMarkup).toContain('5 pending');
+    expect((initialMarkup.match(/>Pending<\/span>/g) ?? []).length).toBe(5);
     expect(initialMarkup).toContain('Numista Coin Catalog');
     expect(initialMarkup).toContain('PCGS CoinFacts');
     expect((initialMarkup.match(/eBay Active/g) ?? []).length).toBe(11);
@@ -234,11 +235,11 @@ describe('manual Test AI selector boundary', () => {
 
     runtime.SOURCE_COVERAGE_CONFIRMED_MATCHES.add('music:ebay_active');
     const confirmedMarkup = renderToStaticMarkup(React.createElement(runtime.SourceCoverageTracker));
-    expect(confirmedMarkup).toContain('29 matched');
+    expect(confirmedMarkup).toContain('31 matched');
     expect(confirmedMarkup).toContain('eBay Active');
     expect(confirmedMarkup).toContain('Matched');
-    expect(confirmedMarkup).toContain('7 pending');
-    expect((confirmedMarkup.match(/>Pending<\/span>/g) ?? []).length).toBe(7);
+    expect(confirmedMarkup).toContain('5 pending');
+    expect((confirmedMarkup.match(/>Pending<\/span>/g) ?? []).length).toBe(5);
     expect((confirmedMarkup.match(/eBay Active/g) ?? []).length).toBe(11);
     expect((confirmedMarkup.match(/eBay Sold/g) ?? []).length).toBe(11);
     expect((confirmedMarkup.match(/Mercari Sold/g) ?? []).length).toBe(11);
@@ -267,8 +268,33 @@ describe('manual Test AI selector boundary', () => {
     expect(sportsMatching.match(/>Matched<\/span>/g)).toHaveLength(4);
     expect(sportsPending.match(/>Pending<\/span>/g)).toHaveLength(5);
     expect(sportsMatching).not.toContain('No confirmed matching source yet.');
-    expect(markup).toContain('31 matched');
-    expect(markup).toContain('56 pending');
+    expect(markup).toContain('36 matched');
+    expect(markup).toContain('51 pending');
+  });
+
+  it('moves exactly the five owner-confirmed Pokemon sources into matching with real registries', () => {
+    const runtime = extractCoverageRuntime(source, true);
+    const requested = ['ebay_active', 'sold_comps', 'pokemon_price_tracker', 'cardsight_ai', 'goldin'];
+    const remaining = ['mercari_sold_comps', 'tcgplayer_sold_comps', 'the_card_api', 'tcgdex', 'weiss', 'reef_tcgplayer', 'hakes'];
+    expect([...runtime.SOURCE_COVERAGE_CONFIRMED_MATCHES].filter((key) => key.startsWith('pokemon:')))
+      .toEqual(requested.map((id) => `pokemon:${id}`));
+    for (const id of requested) expect(runtime.SOURCE_TEST_RESULTS[`pokemon:${id}`]).toBe('match');
+    for (const id of remaining) expect(runtime.SOURCE_COVERAGE_CONFIRMED_MATCHES.has(`pokemon:${id}`)).toBe(false);
+    const markup = renderToStaticMarkup(React.createElement(runtime.SourceCoverageTracker));
+    const [matching, pending] = markup.split('Pending sources to check');
+    const pokemon = (html: string) => html.match(/<h4[^>]*>Pokemon<\/h4>([\s\S]*?)(?=<h4\b|$)/)?.[1] ?? '';
+    const pokemonMatching = pokemon(matching);
+    const pokemonPending = pokemon(pending);
+    for (const label of ['eBay Active', 'eBay Sold', 'pokemon_price_tracker', 'cardsight_ai', 'Goldin Auction Results']) {
+      expect(pokemonMatching).toContain(label);
+      expect(pokemonPending).not.toContain(label);
+    }
+    expect(pokemonMatching.match(/>Matched<\/span>/g)).toHaveLength(5);
+    expect(pokemonPending.match(/>Pending<\/span>/g)).toHaveLength(7);
+    expect(pokemonPending).toContain('Mercari Sold');
+    expect(pokemonMatching).not.toContain('No confirmed matching source yet.');
+    expect(markup).toContain('36 matched');
+    expect(markup).toContain('51 pending');
   });
 
   it('gates selector coverage results on the current-run confirmation set so historical matches cannot leak green state', () => {

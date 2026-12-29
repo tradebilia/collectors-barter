@@ -18,7 +18,7 @@ For Pokémon → Unopened Product only, add **Edition** (`edition`) to Required 
 
 ## Manual source coverage status
 
-For Sports Cards, show eBay Active Listings, Sold-Comps (eBay Sold), Sold-Comps (Mercari Sold) and Goldin Auction Results under Current matching sources, not Pending sources to check, as explicitly confirmed by the owner. Leave other Sports Cards sources and every other category's status unchanged. This checklist/selector confirmation does not make individual candidates Match or bypass visual, source, price or valuation safeguards.
+For Sports Cards, show eBay Active Listings, Sold-Comps (eBay Sold), Sold-Comps (Mercari Sold) and Goldin Auction Results under Current matching sources, not Pending sources to check, as explicitly confirmed by the owner. For Pokémon, the owner additionally confirms exactly eBay Active Listings, Sold-Comps (eBay Sold), Pokémon Price Tracker, Cardsight.ai Market Data and Goldin Auction Results for the matching section. Interpret “golden” as the existing Goldin source and “eBay sold” as the pictured Sold-Comps (eBay Sold), not the disabled eBay Sold History placeholder. Leave other Pokémon/Sports Cards sources and other category statuses unchanged. This checklist/selector confirmation does not enable providers, make individual candidates Match, change Price Tracker guide treatment or bypass visual, source, price or valuation safeguards.
 
 ## Visual identity and market use
 

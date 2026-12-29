@@ -428,6 +428,11 @@ const SOURCE_TEST_RESULTS: Record<string, 'match' | 'mismatch'> = {
   'music:ebay_active': 'match',
   'music:sold_comps': 'match',
   'music:mercari_sold_comps': 'match',
+  'pokemon:ebay_active': 'match',
+  'pokemon:sold_comps': 'match',
+  'pokemon:pokemon_price_tracker': 'match',
+  'pokemon:cardsight_ai': 'match',
+  'pokemon:goldin': 'match',
 };
 
 // Current-run confirmations explicitly approved by Rich after testing.
@@ -465,6 +470,11 @@ const SOURCE_COVERAGE_CONFIRMED_MATCHES = new Set<string>([
   'music:ebay_active',
   'music:sold_comps',
   'music:mercari_sold_comps',
+  'pokemon:ebay_active',
+  'pokemon:sold_comps',
+  'pokemon:pokemon_price_tracker',
+  'pokemon:cardsight_ai',
+  'pokemon:goldin',
 ]);
 
 const SOURCE_COVERAGE_CATEGORY_ORDER = ['comics', 'sports cards', 'vintage toys', 'video games', 'stamps', 'coins', 'pokemon', 'movies', 'music', 'autographs', 'disney pins'] as const;
