@@ -8,6 +8,9 @@ import { sportsCardProductFormat } from './testAiSportsCardBoxPolicy';
 import { assessSportsCardCertificationSeal } from './testAiSportsCardCertificationSeal';
 import { canonicalPokemonText, pokemonEditionMechanic, pokemonStandaloneMechanic } from './testAiPokemonSemanticIdentity';
 import { readTestAiCardGradingCompany } from './testAiCardGradingCompany';
+import { isCertificationOnlyUnopenedProduct, isUnopenedProductNumericGradingField } from './testAiUnopenedProductCertification';
+import { collectOriginalMetadataObservations } from './testAiMetadataValues';
+import { collectSportsCardNamedOriginals } from './testAiSportsCardNamedOriginals';
 
 export const IDENTITY_APPROVAL_TARGET_VERSION = 'identity-target-v1' as const;
 export type IdentityApprovalTargetInput = {
@@ -85,8 +88,19 @@ function hardForm(value: unknown): string {
   return '';
 }
 
+/** Bounded physical originals only. The supplemental walker retains sibling
+ * named value/values/propertyValue channels; no Sports-specific policy applies. */
+export function collectIdentityApprovalUnopenedCompanies(input: unknown): { values: unknown[]; truncated: boolean } {
+  const direct = collectOriginalMetadataObservations(input), named = collectSportsCardNamedOriginals(input);
+  const labels = new Set(['certificationcompany', 'authenticationcompany', 'gradingcompany', 'grader',
+    'customgradingcompany', 'customcertificationcompany']);
+  return { values: [...direct.observations, ...named.observations]
+    .filter(observation => labels.has(observation.normalizedLookupLabel)).map(observation => observation.rawScalar),
+    truncated: direct.truncated || named.truncated };
+}
+
 /** Bind declared collectible identity, not price, specimen tracking IDs, or JSON key order. */
-export function canonicalizeIdentityApprovalTarget(input: IdentityApprovalTargetInput): CanonicalIdentityApprovalTarget {
+export function canonicalizeIdentityApprovalTarget(input: IdentityApprovalTargetInput, certificationOnlyScope?: boolean): CanonicalIdentityApprovalTarget {
   const conflicts: string[] = [];
   const details = parseTestAiDetails(input.itemDetails);
   if (typeof input.itemDetails === 'string' && input.itemDetails.trim()) {
@@ -105,6 +119,7 @@ export function canonicalizeIdentityApprovalTarget(input: IdentityApprovalTarget
     return read.identity ?? '';
   };
   const convert = (key: string, value: unknown): string => key === 'grade' ? canonicalIdentityApprovalGrade(value)
+    : key === 'itemType' && isCertificationOnlyUnopenedProduct(value) ? 'unopened product'
     : key === 'certificationCompany' ? cardCategory ? cardCompany(value)
       : canonicalVideoGameGrader(category, known(value))
       : BOOLEAN_FIELDS.has(key) || category === 'stamps' && key === 'stampsAttached' ? booleanState(value) : semantic(value);
@@ -121,6 +136,18 @@ export function canonicalizeIdentityApprovalTarget(input: IdentityApprovalTarget
   if ([input.itemType, details.itemType].some((value) => value !== undefined && value !== null
     && !['string', 'number', 'boolean'].includes(typeof value))) conflicts.push('malformed itemType');
   collect('itemType', [input.itemType, resolveTestAiDetailValue(details, 'itemType')]);
+  // Scope follows the independently bound target type. Candidate canonicalization
+  // explicitly disables this unless the caller supplies the actual target type.
+  const certificationOnly = certificationOnlyScope !== false && isCertificationOnlyUnopenedProduct(fields.itemType);
+  const originalCompanies = certificationOnly ? collectIdentityApprovalUnopenedCompanies({ ...input, itemDetails: details }) : undefined;
+  if (originalCompanies?.truncated) conflicts.push('bounded certificationCompany originals');
+  if (certificationOnly) Object.assign(aliases, {
+    certificationCompany: [...COMMON.certificationCompany, 'authenticationCompany'],
+    productName: ['productName'], productType: ['productType'], productFormat: ['productFormat'],
+    year: [...(aliases.year ?? ['year']), 'releaseYear', 'manufactureYear'],
+    numberOfPacks: ['numberOfPacks', 'packsPerBox'], cardsPerPack: ['cardsPerPack'],
+    totalCards: ['totalCards'], contents: ['contents', 'productContents'], fasc: ['fasc', 'FASC', 'fromASealedCase'],
+  });
   if (category === 'sports_cards' && /unopened|box set|sealed box|bundle|product/.test(fields.itemType ?? '')) {
     aliases.certificationCompany = [...COMMON.certificationCompany, 'authenticationCompany'];
   }
@@ -144,6 +171,7 @@ export function canonicalizeIdentityApprovalTarget(input: IdentityApprovalTarget
     // The established pin workflow ignores stale grading declarations before
     // collecting conflicts, not merely after requiring fabricated slab facts.
     if (category === 'disney_pins' && DISNEY_IRRELEVANT_GRADING_FIELDS.has(key)) continue;
+    if (certificationOnly && isUnopenedProductNumericGradingField(key)) continue;
     if (readers.some((reader) => details[reader] !== undefined && details[reader] !== null
       && !['string', 'number', 'boolean'].includes(typeof details[reader]))) conflicts.push(`malformed ${key}`);
     let values: unknown[] = readers.map((reader) => cardCategory && key === 'certificationCompany'
@@ -171,6 +199,7 @@ export function canonicalizeIdentityApprovalTarget(input: IdentityApprovalTarget
     // Both existing Other companion names are original card-company declarations.
     // Bind them independently so changes or opposing aliases cannot reuse approval.
     if (cardCategory && key === 'certificationCompany') values.push(details.customCertificationCompany);
+    if (key === 'certificationCompany' && originalCompanies) values.push(...originalCompanies.values);
     collect(key, values);
   }
   // Reuse established category field readers for title fallback only. Alias values
@@ -179,6 +208,7 @@ export function canonicalizeIdentityApprovalTarget(input: IdentityApprovalTarget
   for (const field of identity.fields) {
     if (/certificate|certNumber|authentication/i.test(field.key)) continue;
     if (category === 'disney_pins' && DISNEY_IRRELEVANT_GRADING_FIELDS.has(field.key)) continue;
+    if (certificationOnly && isUnopenedProductNumericGradingField(field.key)) continue;
     // Card companies were read from every original scalar above. A projected
     // fallback must not trim away invalid controls or wrappers and restore one.
     if (cardCategory && field.key === 'certificationCompany') continue;
@@ -209,6 +239,9 @@ export function canonicalizeIdentityApprovalTarget(input: IdentityApprovalTarget
   // denomination already supplies the base identity. Bind it in the existing
   // field so a Type 2 receipt cannot replay against a Type 1 target.
   if (category === 'coins' && (!fields.itemType || fields.itemType === 'single coin') && known(input.title)) fields.title = semantic(input.title);
+  // Product titles carry issue/contents identity beyond an individual card's
+  // P0 display fallback. Retain them on every reconstruction, not only at issue.
+  if (certificationOnly && known(input.title)) fields.title = semantic(input.title);
   if (fields.isGraded === 'yes') fields.isGraded = 'graded';
   if (fields.isGraded === 'no') fields.isGraded = 'raw';
   // BBCE authenticates unopened boxes; an explicitly raw box with no grade is
@@ -218,11 +251,11 @@ export function canonicalizeIdentityApprovalTarget(input: IdentityApprovalTarget
     && /^bbce$/i.test(fields.certificationCompany ?? '') && !fields.grade
     && fields.isGraded !== 'graded' && fields.gradedState !== 'graded';
   const rawBbceBox = bbceAuthenticationOnlyBox && (fields.isGraded === 'raw' || fields.gradedState === 'raw');
-  const states = (category === 'disney_pins' ? [] : [fields.gradedState, semantic(input.condition), semantic(details.condition), semantic(input.grade), semantic(input.certificationCompany), semantic(fields.grade), semantic(fields.certificationCompany)])
+  const states = (category === 'disney_pins' || certificationOnly ? [] : [fields.gradedState, semantic(input.condition), semantic(details.condition), semantic(input.grade), semantic(input.certificationCompany), semantic(fields.grade), semantic(fields.certificationCompany)])
     .filter((value) => /^(?:raw|ungraded|graded|slabbed|encapsulated|none|no certification)$/.test(value))
     .map((value) => /^(?:raw|ungraded|none|no certification)$/.test(value) ? 'raw' : 'graded');
   if (fields.isGraded === 'graded' || fields.isGraded === 'raw') states.push(fields.isGraded);
-  if ((fields.grade && !/^(RAW|UNGRADED|NONE)$/.test(fields.grade)) || (!bbceAuthenticationOnlyBox && fields.certificationCompany && !/^(NONE|RAW|UNGRADED)$/.test(fields.certificationCompany))) states.push('graded');
+  if (!certificationOnly && ((fields.grade && !/^(RAW|UNGRADED|NONE)$/.test(fields.grade)) || (!bbceAuthenticationOnlyBox && fields.certificationCompany && !/^(NONE|RAW|UNGRADED)$/.test(fields.certificationCompany)))) states.push('graded');
   if (new Set(states).size > 1) conflicts.push('conflicting raw/graded state');
   if (states.length) fields.gradedState = states[0];
   delete fields.isGraded;
@@ -245,12 +278,19 @@ export function canonicalizeIdentityApprovalTarget(input: IdentityApprovalTarget
 }
 export type CanonicalIdentityApprovalCandidateFields = { fields: Readonly<Record<string, string>>; conflicts: string[] };
 /** Only actual, already parsed provider declarations; never pass a listing or target title. */
-export function canonicalizeIdentityApprovalCandidateFields(categoryValue: string, metadata: Record<string, string>): CanonicalIdentityApprovalCandidateFields {
+export function canonicalizeIdentityApprovalCandidateFields(categoryValue: string, metadata: Record<string, string>, targetItemType?: string): CanonicalIdentityApprovalCandidateFields {
   const category = semantic(categoryValue).replace(/ /g, '_');
   if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata) || Object.keys(metadata).length > 100) {
     return { fields: Object.freeze({}), conflicts: ['malformed candidate identity fields'] };
   }
   const aliases = { ...COMMON, ...(CATEGORY[category] ?? {}) };
+  if (isCertificationOnlyUnopenedProduct(targetItemType)) Object.assign(aliases, {
+    certificationCompany: [...COMMON.certificationCompany, 'authenticationCompany'],
+    productName: ['productName'], productType: ['productType'], productFormat: ['productFormat'],
+    year: [...(aliases.year ?? ['year']), 'releaseYear', 'manufactureYear'],
+    numberOfPacks: ['numberOfPacks', 'packsPerBox'], cardsPerPack: ['cardsPerPack'],
+    totalCards: ['totalCards'], contents: ['contents', 'productContents'], fasc: ['fasc', 'FASC', 'fromASealedCase'],
+  });
   if (category === 'sports_cards' && /unopened|box[ _]set|sealed[ _]box|bundle|product/.test(metadata.itemType ?? '')) {
     aliases.certificationCompany = [...COMMON.certificationCompany, 'authenticationCompany'];
   }
@@ -271,9 +311,13 @@ export function canonicalizeIdentityApprovalCandidateFields(categoryValue: strin
     else if (typeof value !== 'string' || value.length > 300) conflicts.push(`malformed candidate identity field ${key}`);
     else details[key] = value;
   }
-  const canonical = canonicalizeIdentityApprovalTarget({ category, condition: details.hardCondition, itemDetails: details });
+  const canonical = canonicalizeIdentityApprovalTarget({ category, condition: details.hardCondition,
+    itemType: details.itemType || (isCertificationOnlyUnopenedProduct(targetItemType) ? targetItemType : undefined), itemDetails: details },
+    isCertificationOnlyUnopenedProduct(targetItemType));
   const fields: Record<string, string> = { ...canonical.fields };
   delete fields.category;
+  // An absent provider type is neutral, never copied target identity authority.
+  if (!details.itemType) delete fields.itemType;
   if (category === 'movies' && fields.title) { fields.movieTitle = fields.title; delete fields.title; }
   if (JSON.stringify(fields).length > 3_000) conflicts.push('candidate identity fields exceed bound');
   return { fields: Object.freeze(fields), conflicts: [...new Set([...conflicts, ...canonical.conflicts])].sort() };
@@ -285,6 +329,7 @@ export function identityApprovalCandidateFieldsCompatible(target: Readonly<Recor
   if (seal.companyConflict || seal.pairedCertified && seal.negativeConflict) return false;
   if (Object.entries(candidate).some(([key, value]) => {
     const targetValue = target.category === 'movies' && key === 'movieTitle' ? target.title : target[key];
+    if (isCertificationOnlyUnopenedProduct(target.itemType) && isUnopenedProductNumericGradingField(key)) return false;
     if (key === 'sealed' && seal.derived) return false;
     if (target.category === 'sports_cards' && value && targetValue) {
       if (key === 'grade') return compareComparableGrades(targetValue, value, { category: 'sports_cards', allowBareNumeric: true, grader: canonicalSportsCardGradingCompany(target.certificationCompany || candidate.certificationCompany) ?? undefined }) === 'different';

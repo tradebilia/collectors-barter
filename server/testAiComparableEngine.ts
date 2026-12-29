@@ -38,6 +38,8 @@ import { stampCertificateMetadataText } from '../shared/testAiStampCertificateDa
 import { isCoinSetTarget } from '../shared/testAiItemType';
 import { vintageToyCardedCompleteness, vintageToyExplicitCompleteness } from '../shared/testAiVintageToyCompleteness';
 import { readMetadataValue } from '../shared/testAiMetadataValues';
+import { isCertificationOnlyUnopenedProduct } from '../shared/testAiUnopenedProductCertification';
+import { assessSportsCardCertificationSeal } from '../shared/testAiSportsCardCertificationSeal';
 export { getCategoryEvidenceThresholds } from '../shared/testAiSalesEvidencePolicy';
 export type { CategoryEvidenceThresholds } from '../shared/testAiSalesEvidencePolicy';
 export type EvidenceState =
@@ -1953,6 +1955,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   const categoryKey = String(target.category ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
   const title = stampCertificateMetadataText(originalTitle, categoryKey);
   const isDisneyPins = categoryKey === 'disney_pins';
+  const certificationOnly = isCertificationOnlyUnopenedProduct(target.itemType);
   // Recompute the approved Autographs policy from signed canonical title facts
   // against this target. Browser score/awards and a not_required label alone
   // cannot grant admission. The private receipt survives token stripping.
@@ -1996,11 +1999,33 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
     title,
     grade: null,
     certificationCompany: null,
-    itemDetails: JSON.stringify({ ...sale.normalizedStructuredMetadata, saleForm: sale.saleForm, lotQuantity: sale.lotQuantity }),
+    itemDetails: JSON.stringify({ ...(certificationOnly ? {
+      normalizedStructuredMetadata: sale.normalizedStructuredMetadata,
+      certificationCompany: sale.certificationCompany, gradingCompany: sale.gradingCompany,
+    } : sale.normalizedStructuredMetadata),
+      saleForm: sale.saleForm, lotQuantity: sale.lotQuantity }),
   });
+  // Reuse the existing Sports owner: known manufacturers are not authenticators,
+  // and guarded BBCE title witnesses remain independent of numeric grading.
+  const sportsCertification = certificationOnly && categoryKey === 'sports_cards'
+    ? assessSportsCardCertificationSeal(buildVisualTargetMetadata(target), { title,
+      normalizedStructuredMetadata: sale.normalizedStructuredMetadata,
+      certificationCompany: sale.certificationCompany, gradingCompany: sale.gradingCompany }) : null;
+  const certificationState = (state: NonNullable<typeof saleIdentityState>, candidate: boolean) => {
+    if (!sportsCertification) return state;
+    const witness = candidate ? sportsCertification.candidateCompany : sportsCertification.targetCompany;
+    const ignored = candidate ? sportsCertification.ignoredCandidateManufacturers.map(value => value.company) : [];
+    const companies = (state.certificationCompanies ?? []).filter(value => !ignored.includes(value.toLowerCase().replace(/[^a-z0-9]/g, '')));
+    if (witness) companies.push(canonicalSportsCardGradingCompany(witness.company)?.toUpperCase() ?? witness.company.toUpperCase());
+    return { ...state, certificationCompanies: [...new Set(companies)] };
+  };
   const universalIdentityConflicts = targetIdentityState && saleIdentityState
-    ? identityStateConflicts(targetIdentityState, saleIdentityState, categoryKey === 'comics', categoryKey)
+    ? identityStateConflicts(certificationState(targetIdentityState, false), certificationState(saleIdentityState, true), categoryKey === 'comics', categoryKey, target.itemType)
     : [];
+  if (sportsCertification?.companyConflict) universalIdentityConflicts.push('authentication company evidence conflicts');
+  if (sportsCertification?.candidateCompany?.company === 'bbce' && sportsCertification.targetCompany?.company !== 'bbce') {
+    universalIdentityConflicts.push('authentication company differs (BBCE candidate vs target without BBCE authentication)');
+  }
   // The source-neutral signed-object policy already requires the same signer
   // and object. A title need not repeat signed/autographed for market relevance;
   // do not invent candidate authentication or an exact visual identity.
@@ -2190,7 +2215,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   const resolvedTargetCompany = resolveTestAiGradingCompany(details, target.certificationCompany || firstString(details, ['certificationCompany', 'gradingCompany', 'authenticationCompany']) || undefined);
   const sportsTargetGrade = categoryKey === 'sports_cards' ? assessSportsCardGrade({ ...target, itemDetails: details }) : null;
   const sportsSaleGrade = categoryKey === 'sports_cards' ? assessSportsCardGrade({ title, itemDetails: sale.normalizedStructuredMetadata }) : null;
-  const targetCompany = categoryKey === 'sports_cards' ? canonicalSportsCardGradingCompany(resolvedTargetCompany)?.toLowerCase() ?? null : isDisneyPins || /^(?:unknown|other|none|n\/?a|raw|ungraded)$/i.test(resolvedTargetCompany ?? '')
+  const targetCompany = sportsCertification ? sportsCertification.targetCompany?.company ?? null : categoryKey === 'sports_cards' ? canonicalSportsCardGradingCompany(resolvedTargetCompany)?.toLowerCase() ?? null : isDisneyPins || /^(?:unknown|other|none|n\/?a|raw|ungraded)$/i.test(resolvedTargetCompany ?? '')
     ? '' : normalizeCompany(resolvedTargetCompany);
   const structuredSaleCompany = isDisneyPins ? null
     : firstString(sale.normalizedStructuredMetadata ?? {}, ['certificationCompany', 'gradingCompany', 'authenticationCompany'])
@@ -2200,7 +2225,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   // equivalent (for example CGC versus CGC Comics). Prefer structured source
   // evidence when present; a genuinely different company still reaches the
   // existing certification-adjacent conflict path.
-  const saleCompany = categoryKey === 'sports_cards' ? canonicalSportsCardGradingCompany(structuredSaleCompany ?? sportsSaleGrade?.observations.find(observation => observation.subject === 'card')?.grader)?.toLowerCase() ?? null
+  const saleCompany = sportsCertification ? sportsCertification.candidateCompany?.company ?? null : categoryKey === 'sports_cards' ? canonicalSportsCardGradingCompany(structuredSaleCompany ?? sportsSaleGrade?.observations.find(observation => observation.subject === 'card')?.grader)?.toLowerCase() ?? null
     : categoryKey === 'pokemon' ? canonicalPokemonGradingCompany(structuredSaleCompany ?? saleCompanyMatch) || null : normalizeCompany(structuredSaleCompany ?? saleCompanyMatch);
   // This legacy grader check also receives Autographs authentication companies.
   // Use the same aliases as source scoring and display instead of reopening
@@ -2208,15 +2233,18 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   const companiesEquivalent = videoGameGradersEquivalent(categoryKey, targetCompany, saleCompany)
     || (categoryKey === 'pokemon' && canonicalPokemonGradingCompany(resolvedTargetCompany) === canonicalPokemonGradingCompany(saleCompany))
     || (categoryKey === 'autographs' && autographAuthenticationCompaniesEquivalent(targetCompany, saleCompany));
-  const isPcgsCoin = target.category === 'coins' && targetCompany === 'pcgs';
+  const isPcgsCoin = !certificationOnly && target.category === 'coins' && targetCompany === 'pcgs';
   const targetPcgsGrade = isPcgsCoin ? normalizePcgsCoinGrade(target.grade) : null;
   const salePcgsGrade = isPcgsCoin && saleCompany === 'pcgs' ? extractPcgsCoinGrade(title) : null;
-  const targetGrade = categoryKey === 'sports_cards' ? numericGrade(sportsTargetGrade?.comparable?.numeric) : isDisneyPins ? null : numericGrade(target.grade);
-  const saleGrade = categoryKey === 'sports_cards' ? numericGrade(sportsSaleGrade?.comparable?.numeric) : isDisneyPins ? null : numericGrade(title.match(/(?:psa|cgc|bgs|sgc|pcgs|ngc|afa|wata|vga)\s*(?:graded?\s*)?(?:[A-Za-z]{1,8}\s*)?(\d+(?:\.\d+)?)/i)?.[1]);
+  // Grade observations are retained above, but are not score/admission facts
+  // for the actual explicit Unopened Product target. No compensating points.
+  const targetGrade = certificationOnly ? null : categoryKey === 'sports_cards' ? numericGrade(sportsTargetGrade?.comparable?.numeric) : isDisneyPins ? null : numericGrade(target.grade);
+  const saleGrade = certificationOnly ? null : categoryKey === 'sports_cards' ? numericGrade(sportsSaleGrade?.comparable?.numeric) : isDisneyPins ? null : numericGrade(title.match(/(?:psa|cgc|bgs|sgc|pcgs|ngc|afa|wata|vga)\s*(?:graded?\s*)?(?:[A-Za-z]{1,8}\s*)?(\d+(?:\.\d+)?)/i)?.[1]);
   let materialGradeConflict = false;
-  let materialCompanyConflict = false;
-  const hasKnownGradeState = !isDisneyPins && (targetGrade !== null || Boolean(target.grade) || Boolean(targetCompany));
-  const hasObservedGradeState = !isDisneyPins && (saleGrade !== null || Boolean(saleCompany));
+  const certificationCompanyHold = certificationOnly && universalIdentityConflicts.some(reason => reason.startsWith('authentication company'));
+  let materialCompanyConflict = certificationCompanyHold;
+  const hasKnownGradeState = !certificationOnly && !isDisneyPins && (targetGrade !== null || Boolean(target.grade) || Boolean(targetCompany));
+  const hasObservedGradeState = !certificationOnly && !isDisneyPins && (saleGrade !== null || Boolean(saleCompany));
   if (isPcgsCoin && targetPcgsGrade) {
     if (salePcgsGrade === targetPcgsGrade) {
       score += 12;
@@ -2269,7 +2297,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   }
   const universalHardConflict = blockingUniversalConflicts.some((reason) =>
     /raw\/graded state differs|single item versus lot\/bundle differs|negative listing signal|offered sports-card product form differs|parallel\/variant differs|sale declares an autograph|signature name(?: set)? differs|signature name is not stated/.test(reason),
-  );
+  ) || certificationCompanyHold;
   const universalNeedsReview = blockingUniversalConflicts.some((reason) => reason.includes('not stated'));
   const categoryNeedsReview = categoryIdentity.status === 'needs_review';
   const categoryDirectConfirmed = categoryIdentity.status === 'direct_confirmed' || categoryIdentity.status === 'not_applicable';
@@ -2294,6 +2322,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   // security/economic guards that still make the record incomparable: missing
   // approval, unusable price, explicit lot/bundle, or visual mismatch.
   const approvedIdentity = Boolean(identityApproval || specialistVisualApproval)
+    && !certificationCompanyHold
     && !(categoryKey === 'sports_cards' && signedFormConflicts.length) && !transactionLotConflict && !visualMismatch && !visualInconclusive && !comicSignatureConflict;
   const highScoreAdmission = highScoreVisualAdmission({
     metadataMatchScore: sale.metadataMatchScore,

@@ -82,24 +82,83 @@ describe('Sports Card box policy and original evidence', () => {
   it.each(['BBCE tape', 'Not BBCE Authentic', 'BBCE Authentic style', 'BBCE Authenticated possible'])('does not turn packaging, negation or uncertainty into company evidence: %s', title => {
     expect(titleCertificationCompany(title)).toBe('');
   });
-  it('keeps explicit BBCE authentication bound to an ungraded box and canonical replay idempotent', () => {
+  it('keeps explicit BBCE authentication bound without canonical numeric/raw state and replay idempotent', () => {
     const input = { ...target, certificationCompany: 'BBCE', itemDetails: JSON.stringify(itemDetails) };
+    const original = structuredClone(input);
     const canonical = canonicalizeIdentityApprovalTarget(input);
-    expect(canonical.conflicts).toEqual([]); expect(canonical.fields).toMatchObject({ gradedState: 'raw', certificationCompany: 'BBCE' });
+    expect(canonical.conflicts).toEqual([]);
+    expect(canonical.fields).toMatchObject({ itemType: 'unopened product', certificationCompany: 'BBCE' });
+    expect(canonical.fields).not.toHaveProperty('gradedState');
+    expect(canonical.fields).not.toHaveProperty('isGraded');
+    expect(canonical.fields).not.toHaveProperty('grade');
     const fields = canonical.fields;
     expect(canonicalizeIdentityApprovalTarget({ title: fields.title, category: fields.category, itemType: fields.itemType,
       certificationCompany: fields.certificationCompany, itemDetails: fields }).serialized).toBe(canonical.serialized);
     expect(determineExplicitGradingState({ certificationCompany: 'BBCE', isGraded: 'No' }, {
       category: 'sports_cards', itemType: 'unopened_product', productFormat: 'Box' }).state).toBe('raw');
+    expect(input).toEqual(original);
   });
   it.each([
     { itemType: 'single_card', certificationCompany: 'BBCE' },
     { itemType: 'unopened_product', certificationCompany: 'PSA' },
     { itemType: 'unopened_product', certificationCompany: 'BBCE', grade: '10' },
-  ])('does not erase independent numeric grade or other grading conflicts: %j', patch => {
-    const canonical = canonicalizeIdentityApprovalTarget({ ...target, ...patch, itemDetails });
-    expect(canonical.conflicts).toContain('conflicting raw/graded state');
+  ])('preserves original numeric conflict observations while applying the actual target policy: %j', patch => {
+    const input = { ...target, ...patch, itemDetails };
+    const original = structuredClone(input);
+    const canonical = canonicalizeIdentityApprovalTarget(input);
     const observed = determineExplicitGradingState({ isGraded: 'No', ...patch }, { category: 'sports_cards', itemType: patch.itemType, productFormat: 'Box' });
     expect(observed.state).toBe('conflicted');
+    expect(observed.observations).toEqual(expect.arrayContaining([
+      expect.objectContaining({ field: 'isGraded', state: 'raw', value: 'No' }),
+      expect.objectContaining({ state: 'graded' }),
+    ]));
+    if (patch.itemType === 'single_card') {
+      expect(canonical.conflicts).toContain('conflicting raw/graded state');
+    } else {
+      expect(canonical.conflicts).toEqual([]);
+      expect(canonical.fields.certificationCompany).toBe(patch.certificationCompany);
+      expect(canonical.fields).not.toHaveProperty('gradedState');
+      expect(canonical.fields).not.toHaveProperty('isGraded');
+      expect(canonical.fields).not.toHaveProperty('grade');
+      const fields = canonical.fields;
+      expect(canonicalizeIdentityApprovalTarget({ title: fields.title, category: fields.category, itemType: fields.itemType,
+        certificationCompany: fields.certificationCompany, itemDetails: fields }).serialized).toBe(canonical.serialized);
+    }
+    expect(input).toEqual(original);
+  });
+  it.each(['single_card', 'set', undefined])('keeps independent top-level numeric contradictions blocked for non-unopened target %s', itemType => {
+    const input = { ...target, itemType, grade: '10', itemDetails: { ...itemDetails, grade: '9' } };
+    const original = structuredClone(input);
+    const canonical = canonicalizeIdentityApprovalTarget(input);
+    expect(canonical.conflicts).toContain('conflicting grade');
+    expect(canonical.conflicts).toContain('conflicting raw/graded state');
+    const observed = determineExplicitGradingState(input, { category: 'sports_cards', itemType, productFormat: 'Box' });
+    expect(observed.state).toBe('conflicted');
+    expect(observed.observations).toEqual(expect.arrayContaining([
+      expect.objectContaining({ field: 'grade', value: '10', state: 'graded' }),
+      expect.objectContaining({ field: 'itemDetails.grade', value: '9', state: 'graded' }),
+      expect.objectContaining({ field: 'itemDetails.isGraded', value: 'No', state: 'raw' }),
+    ]));
+    expect(input).toEqual(original);
+  });
+  it.each(['unopened_product', 'Unopened Product', 'unopened-product'])('omits numerical fields for actual %s without changing opposed originals', itemType => {
+    const input = { ...target, itemType, grade: '10', certificationCompany: 'BBCE',
+      itemDetails: { ...itemDetails, grade: '9', gradedState: 'raw', isGraded: 'No' } };
+    const original = structuredClone(input);
+    const canonical = canonicalizeIdentityApprovalTarget(input);
+    expect(canonical.conflicts).toEqual([]);
+    expect(canonical.fields).toMatchObject({ itemType: 'unopened product', certificationCompany: 'BBCE' });
+    for (const field of ['grade', 'gradedState', 'isGraded']) expect(canonical.fields).not.toHaveProperty(field);
+    expect(determineExplicitGradingState(input, { category: 'sports_cards', itemType, productFormat: 'Box' }).state).toBe('conflicted');
+    const fields = canonical.fields;
+    expect(canonicalizeIdentityApprovalTarget({ title: fields.title, category: fields.category, itemType: fields.itemType,
+      certificationCompany: fields.certificationCompany, itemDetails: fields }).serialized).toBe(canonical.serialized);
+    expect(input).toEqual(original);
+  });
+  it('retains independent opposing authentication companies in an unopened canonical target', () => {
+    const input = { ...target, certificationCompany: 'BBCE', itemDetails: { ...itemDetails, authenticationCompany: 'PSA' } };
+    const original = structuredClone(input);
+    expect(canonicalizeIdentityApprovalTarget(input).conflicts).toContain('conflicting certificationCompany');
+    expect(input).toEqual(original);
   });
 });

@@ -9,6 +9,7 @@ import { isComicsOriginalArt } from './testAiCriteria';
 import { candidateVisualFinalDecision } from './testAiVisualDecision';
 import { determineExplicitGradingState } from './testAiExplicitGradingState';
 import { isSportsCardBoxProduct, sportsCardBoxGradingFormat } from './testAiSportsCardBoxPolicy';
+import { isCertificationOnlyUnopenedProduct } from './testAiUnopenedProductCertification';
 
 export function isCurrentMarketContextSource(input: {
   sourceId?: string | null;
@@ -80,6 +81,16 @@ type GradingContextHold = { kind: 'conflict' | 'review'; reason: string };
 const fieldKey = (value: unknown) => String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const bareValue = (value: unknown) => String(value ?? '').replace(/\s*\((?:detected|inferred)\s+(?:in|from)\s+title\)\s*$/i, '').trim();
 
+/** Only mutually coherent actual target declarations select this policy. */
+function isCertificationOnlyContextRow(row: CandidateDisplayRow): boolean {
+  const rows = Array.isArray(row.metadataFieldComparisons) ? row.metadataFieldComparisons : [];
+  const targetTypes = [readMetadataValue(row.identityApproval?.targetFields, ['itemType']), ...rows
+    .filter(comparison => comparison && typeof comparison === 'object'
+      && fieldKey(comparison.fieldKey ?? comparison.targetField) === 'itemtype')
+    .map(comparison => bareValue(comparison.targetValue))].map(meaningfulMetadataText).filter(Boolean);
+  return targetTypes.length > 0 && targetTypes.every(isCertificationOnlyUnopenedProduct);
+}
+
 /** A retained initial response cannot stand in for a failed or pending deciding pass. */
 export function hasCompletedUsableVisualResponse(row: CandidateDisplayRow): boolean {
   const receipt = candidateExecutionReceipt(row);
@@ -119,6 +130,36 @@ export function currentMarketContextGradingHold(row: CandidateDisplayRow): Gradi
   const targetContextValue = (aliases: string[]) => rows.filter(comparison => aliases.includes(key(comparison)))
     .map(comparison => meaningfulMetadataText(bareValue(comparison.targetValue))).find(Boolean)
     || readMetadataValue(targetFields, aliases);
+  // Only actual, mutually compatible target declarations select this policy.
+  // Never use row.itemType (a candidate fact), its Box title or factory sealing.
+  if (isCertificationOnlyContextRow(row)) {
+    const authenticationRows = rows.filter(comparison => /^(?:authenticationcompany|authenticator|certificationcompany|gradingcompany|grader|authenticated|authentication|authenticationincluded|authenticationstatus|isauthenticated)$/.test(key(comparison)));
+    const recorded = [...list(row.preVisionExclusionReasons), ...list(row.evidenceReasons),
+      ...list(row.valuationUse?.sourceAdmission?.reasonDetails), ...list(row.valuationUse?.identityAdmission?.reasonDetails)]
+      .find(reason => typeof reason === 'string' && /(?:authentication|certification|grading) company differs|authentication (?:state|status) differs/i.test(reason));
+    if (recorded) return { kind: 'conflict', reason: recorded };
+    const conflicting = authenticationRows.find(comparison => comparison.status === 'different'
+      || comparison.titleDerivedStatus === 'different');
+    if (conflicting) return { kind: 'conflict', reason: `Authentication ${/company|grader|authenticator/.test(key(conflicting)) ? 'company' : 'status'} differs: target “${conflicting.targetValue}”; candidate “${meaningfulMetadataText(bareValue(conflicting.candidateValue)) || conflicting.titleDerivedValue}”.` };
+    const unresolved = authenticationRows.find(comparison => {
+      const target = meaningfulMetadataText(bareValue(comparison.targetValue));
+      const company = /company|grader|authenticator/.test(key(comparison));
+      const required = company ? Boolean(target) : metadataBooleanState(target) === 'yes';
+      // Title evidence can fill missing facts, never erase malformed,
+      // conflicting, bounded-out or otherwise unresolved original evidence.
+      const resolution = comparison.candidateResolution;
+      const unresolvedOriginal = resolution && !['resolved', 'missing'].includes(resolution.state);
+      const missingOriginal = !meaningfulMetadataText(bareValue(comparison.candidateValue));
+      const titleFillsMissing = comparison.titleDerivedStatus === 'match' && missingOriginal;
+      return [comparison.targetValue, comparison.candidateValue, comparison.titleDerivedValue]
+        .some(value => /^conflicted\b/i.test(bareValue(value)))
+        || unresolvedOriginal || required && comparison.status !== 'match' && !titleFillsMissing;
+    });
+    if (unresolved) return { kind: 'review', reason: 'Required unopened-product authentication/certification is not confirmed. Verify the authenticator and any required certification before including this listing in Current Market Context.' };
+    // Product, seal, quantity, deciding visual, signed-source and financial
+    // gates remain owned by the surrounding final-admission flow.
+    return null;
+  }
   const targetTitle = meaningfulMetadataText(row.comparisonTargetTitle) || readMetadataValue(targetFields, ['title']);
   const boxTarget = isSportsCardBoxProduct(category, targetContextValue(['itemtype']),
     targetContextValue(['productformat', 'format']), targetTitle);
@@ -311,7 +352,7 @@ function requiresCompletedExactVisualMatch(row: CandidateDisplayRow): boolean {
   // Missing pixels mean review is unavailable, never that Sports Cards review
   // is optional. This closes both high-score and missing-image compatibility
   // paths, including legacy rows with no required flag or dispatch receipt.
-  if (isSportsCardContextRow(row)) return true;
+  if (isSportsCardContextRow(row) || isCertificationOnlyContextRow(row)) return true;
   if (isOriginalArtContextRow(row) || isSignedItemNonVisualContextRow(row)) return false;
   const receipt = candidateExecutionReceipt(row);
   return row.visualRequirement === 'required' || hasCandidateImageReference(row)

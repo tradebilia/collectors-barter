@@ -87,6 +87,7 @@ import { determineExplicitGradingState } from '../shared/testAiExplicitGradingSt
 import { isSportsCardBoxProduct, sportsCardBoxGradingFormat } from '../shared/testAiSportsCardBoxPolicy';
 import { ENV } from './_core/env';
 import { itemDescriptionEvidenceView } from '../shared/testAiItemDescription';
+import { isCertificationOnlyUnopenedProduct } from '../shared/testAiUnopenedProductCertification';
 
 /** Outer source restrictions affect market use, never whether pixels are compared.
  * Join only this invocation's occurrence, retaining its actual deciding evidence. */
@@ -624,6 +625,9 @@ export function filterListingsByTargetGradingState(
   targetIsGraded: boolean,
   context: EbayTargetGradingContext = {},
 ): any[] {
+  // Certification is not numerical grading. Later native product/identity,
+  // authenticator and seal checks still assess every retained candidate.
+  if (isCertificationOnlyUnopenedProduct(context.itemType)) return summaries;
   if (targetIsGraded) return summaries;
   const sports = context.category === 'sports_cards';
   // An explicit typed Unknown target is not the legacy two-argument raw Boolean.
@@ -1827,7 +1831,8 @@ export function hasExplicitSoldCompLot(title: string): boolean {
     || /\b(?:multi[- ]?pack|multipack|bundle|collection)\b/i.test(normalized);
 }
 
-function targetRequiresGradedEvidence(context: { targetGrade: ExtractedGrade | null; certificationCompany: string; category?: string; targetMetadata?: string }): boolean {
+function targetRequiresGradedEvidence(context: { targetGrade: ExtractedGrade | null; certificationCompany: string; category?: string; targetMetadata?: string; targetItemType?: string }): boolean {
+  if (isCertificationOnlyUnopenedProduct(context.targetItemType)) return false;
   if (context.targetMetadata && hasExplicitlyUngradedTarget(context.targetMetadata)) return false;
   if (String(context.category ?? '').toLowerCase().replace(/[\s-]+/g, '_') === 'disney_pins') return false;
   if (context.category === 'sports_cards' && context.targetMetadata) {
@@ -1936,7 +1941,7 @@ export function annotateSoldComparableCandidate(
   }
 
   if (targetProvider && !observedProvider) reasons.push('grading or authentication company is not stated in the marketplace title');
-  if (context.targetGrade && !observedGrade) reasons.push('grade is not stated or cannot be normalized from the marketplace title');
+  if (!isCertificationOnlyUnopenedProduct(context.targetItemType) && context.targetGrade && !observedGrade) reasons.push('grade is not stated or cannot be normalized from the marketplace title');
   // An exposed Stamp is not proof that its separate certificate is absent.
   // Explicit grading/identity conflicts remain in the deciding visual verdict.
   const separateStampCertificate = isStampNumericCertificateMetadata(context.targetMetadata ?? '');
@@ -2815,7 +2820,7 @@ export const testAIRouter = router({
       console.log(`[Query Builder] category="${input.category}", title="${input.title}"`);
       let cert = resolveTestAiGradingCompany(details, input.certificationCompany || details.certificationCompany || '');
       cert = cert.replace(/\s*(Comics|Cards|Grading)$/i, '').trim();
-      const grade = normalizeSearchGrade(input.grade, input.category, cert);
+      const grade = isCertificationOnlyUnopenedProduct(input.itemType) ? '' : normalizeSearchGrade(input.grade, input.category, cert);
       
       let query = input.title;
       
@@ -2933,7 +2938,8 @@ export const testAIRouter = router({
         // differently, so one broad query can miss valid fixed-price listings.
         // Fetch the exact tier first, then add relaxed tiers only until the
         // cumulative deterministic eligible-match target is reached.
-        const targetGrade = input.category === 'sports_cards' ? extractGradeFromTitle(query, input.category) : extractGradeFromQuery(query);
+        const targetGrade = isCertificationOnlyUnopenedProduct(input.itemType) ? null
+          : input.category === 'sports_cards' ? extractGradeFromTitle(query, input.category) : extractGradeFromQuery(query);
         const searchQueries = input.category === 'sports_cards'
           ? buildSportsCardTestAiQueries(details, input.title, cert, grade ? String(grade) : '', input.itemType || '')
           : buildSoldCompsQueryCandidates(query, {
@@ -2957,7 +2963,8 @@ export const testAIRouter = router({
         const targetOriginalGrading = input.category === 'sports_cards'
           ? determineExplicitGradingState({ fullItemDetails: details, grade: input.grade, certificationCompany: cert }, gradingContext)
           : null;
-        const targetIsGraded = targetOriginalGrading ? targetOriginalGrading.state === 'graded' || targetOriginalGrading.state === 'conflicted' : Boolean(
+        const targetIsGraded = isCertificationOnlyUnopenedProduct(input.itemType) ? false
+          : targetOriginalGrading ? targetOriginalGrading.state === 'graded' || targetOriginalGrading.state === 'conflicted' : Boolean(
           (cert && !/^(?:raw|ungraded|none|n\/a)$/i.test(cert.trim())) || grade,
         );
         const filterEbayCandidates = (summaries: any[]) => {
@@ -4138,7 +4145,7 @@ export const testAIRouter = router({
       const details = parseTestAiDetails(input.itemDetails);
       let cert = resolveTestAiGradingCompany(details, input.certificationCompany || details.certificationCompany || '');
       cert = cert.replace(/\s*(Comics|Cards|Grading)$/i, '').trim();
-      const grade = normalizeSearchGrade(input.grade, input.category, cert);
+      const grade = isCertificationOnlyUnopenedProduct(input.itemType) ? '' : normalizeSearchGrade(input.grade, input.category, cert);
 
       let query = input.title;
 
@@ -4274,7 +4281,8 @@ export const testAIRouter = router({
         // Use a small, bounded query set: one targeted query plus broader
         // identity queries. The provider can return only one result for an
         // overly specific title, so do not treat that first page as complete.
-        const targetGrade = input.category === 'sports_cards' ? extractGradeFromTitle(query, input.category) : extractGradeFromQuery(query);
+        const targetGrade = isCertificationOnlyUnopenedProduct(input.itemType) ? null
+          : input.category === 'sports_cards' ? extractGradeFromTitle(query, input.category) : extractGradeFromQuery(query);
         const queryCandidates = isComicsOriginalArt(input.itemType)
           ? buildComicsOriginalArtQueries(input.itemDetails, input.title)
           : buildSoldCompsQueryCandidates(query, {

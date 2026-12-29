@@ -10,6 +10,9 @@ import { normalizeNumericGrade } from '../shared/publicGradeValues';
 import { videoGameGradersEquivalent } from '../shared/videoGameGraderEquivalence';
 import { withoutMarketplaceLotIdentifiers } from '../shared/testAiLotIdentifier';
 import { itemDescriptionEvidenceView } from '../shared/testAiItemDescription';
+import { isCertificationOnlyUnopenedProduct, isUnopenedProductNumericGradingField } from '../shared/testAiUnopenedProductCertification';
+import { collectIdentityApprovalUnopenedCompanies } from '../shared/testAiIdentityApprovalTarget';
+import { readTestAiCardGradingCompany } from '../shared/testAiCardGradingCompany';
 
 export type IdentityState = 'raw' | 'graded' | 'unknown';
 
@@ -24,6 +27,11 @@ export type IdentityStateSnapshot = {
   negativeSignals: string[];
   offeredForm?: string;
   transactionQuantity?: number | null;
+  /** Original company observations, independent of numerical grading state. */
+  certificationCompanies?: string[];
+  certificationEvidenceUnresolved?: boolean;
+  /** Retained observations whose only source is a numerical grading field. */
+  numericGradingOnlyNegativeSignals?: string[];
 };
 
 const GRADERS = ['psa', 'cgc', 'cbcs', 'bgs', 'sgc', 'pgs', 'csg', 'hga', 'pcgs', 'ngc', 'wata', 'vga', 'afa', 'amg'];
@@ -36,6 +44,17 @@ const NEGATIVE_PATTERNS: Array<[RegExp, string]> = [
 
 function normalized(value: unknown): string {
   return String(value ?? '').toLowerCase().replace(/[^a-z0-9.+#/-]+/g, ' ').trim();
+}
+
+/** Comparison view only; original grade/state observations remain intact. */
+function withoutNumericGradingFields(value: unknown, depth = 0): unknown {
+  if (!value || typeof value !== 'object' || depth > 6) return value;
+  if (Array.isArray(value)) return value.map(entry => withoutNumericGradingFields(entry, depth + 1));
+  const record = value as Record<string, unknown>;
+  const label = record.name ?? record.label ?? record.key;
+  if (isUnopenedProductNumericGradingField(label)) return {};
+  return Object.fromEntries(Object.entries(record).filter(([key]) => !isUnopenedProductNumericGradingField(key))
+    .map(([key, entry]) => [key, withoutNumericGradingFields(entry, depth + 1)]));
 }
 
 function findGrader(text: string): string | null {
@@ -212,6 +231,14 @@ export function extractIdentityState(input: { actualCategory?: string | null; it
   const lotText = normalized([withoutMarketplaceLotIdentifiers(input.title), input.grade, input.certificationCompany, input.condition, ...lotDetails].join(' '));
   const lot = offer ? offer.multiItem || offer.conflicted || Boolean(pokemonOffer?.restrictedProduct) : /\b(?:lot|bundle|collection)\b|\b(?:near\s+)?complete\s+(?:set|collection)\b|\b\d+\s*(?:cards|comics|pins|games|records)\b/i.test(lotText);
   const negativeSignals = NEGATIVE_PATTERNS.filter(([pattern, label]) => label === 'lot/bundle' && offer ? lot : pattern.test(label === 'lot/bundle' ? lotText : text)).map(([, label]) => label);
+  const nonNumericText = normalized([input.title, input.certificationCompany, input.condition,
+    ...Object.values(withoutNumericGradingFields(evidenceDetails) as Record<string, unknown>)].join(' '));
+  const numericGradingOnlyNegativeSignals = NEGATIVE_PATTERNS.filter(([pattern, label]) => label !== 'lot/bundle'
+    && negativeSignals.includes(label) && !pattern.test(nonNumericText)).map(([, label]) => label);
+  const companyOriginals = collectIdentityApprovalUnopenedCompanies(original);
+  const companyReads = companyOriginals.values.map(readTestAiCardGradingCompany);
+  const certificationCompanies = [...new Set([...companyReads.map(read => read.identity).filter((value): value is string => Boolean(value)),
+    ...(grader ? [readTestAiCardGradingCompany(grader).identity ?? grader.toUpperCase()] : [])])];
   return {
     state: sportsGrading ? sportsGrading.state === 'graded' || sportsGrading.state === 'raw' ? sportsGrading.state : 'unknown' : gradedSignal && !rawSignal ? 'graded' : rawSignal && !gradedSignal ? 'raw' : 'unknown',
     grade: grade ? grade.replace(/\s+/g, '').toUpperCase() : null,
@@ -221,21 +248,31 @@ export function extractIdentityState(input: { actualCategory?: string | null; it
     signatureNames,
     lot,
     negativeSignals: [...negativeSignals, ...(pokemonGraders.length > 1 ? ['conflicting Pokémon grading companies'] : []), ...(sportsGrade?.state === 'conflicted' ? ['conflicting physical card grades'] : []), ...(sportsGrading?.state === 'conflicted' ? ['conflicting raw/graded declarations'] : []), ...(sportsAutograph?.state === 'conflicted' ? ['conflicting autograph declarations'] : [])],
+    certificationCompanies,
+    certificationEvidenceUnresolved: companyOriginals.truncated || companyReads.some(read => read.status === 'invalid'),
+    numericGradingOnlyNegativeSignals: [...numericGradingOnlyNegativeSignals, 'conflicting physical card grades', 'conflicting raw/graded declarations'],
     ...(offer ? { offeredForm: offer.form, transactionQuantity: offer.transactionQuantity } : {}),
   };
 }
 
-export function identityStateConflicts(target: IdentityStateSnapshot, sale: IdentityStateSnapshot, compareSignatureNames = false, category?: string): string[] {
+export function identityStateConflicts(target: IdentityStateSnapshot, sale: IdentityStateSnapshot, compareSignatureNames = false, category?: string, actualTargetItemType?: string): string[] {
   const conflicts: string[] = [];
-  if (target.state !== 'unknown' && sale.state !== 'unknown' && target.state !== sale.state) conflicts.push(`raw/graded state differs (${sale.state} vs ${target.state})`);
+  const certificationOnly = isCertificationOnlyUnopenedProduct(actualTargetItemType);
+  if (!certificationOnly && target.state !== 'unknown' && sale.state !== 'unknown' && target.state !== sale.state) conflicts.push(`raw/graded state differs (${sale.state} vs ${target.state})`);
   const sports = normalized(category).replace(/ /g, '_') === 'sports_cards';
   const companiesAgree = sports ? canonicalSportsCardGradingCompany(target.grader) === canonicalSportsCardGradingCompany(sale.grader)
     : normalized(category) === 'pokemon' ? canonicalPokemonGradingCompany(target.grader) === canonicalPokemonGradingCompany(sale.grader) : videoGameGradersEquivalent(category, target.grader, sale.grader);
-  if (target.grader && sale.grader && !companiesAgree) conflicts.push(`grading company differs (${sale.grader.toUpperCase()} vs ${target.grader.toUpperCase()})`);
+  if (certificationOnly) {
+    const expected = target.certificationCompanies ?? (target.grader ? [target.grader.toUpperCase()] : []);
+    const observed = sale.certificationCompanies ?? (sale.grader ? [sale.grader.toUpperCase()] : []);
+    if (target.certificationEvidenceUnresolved || sale.certificationEvidenceUnresolved || expected.length > 1 || observed.length > 1) conflicts.push('authentication company evidence conflicts or is unresolved');
+    if (expected.length && !observed.length) conflicts.push('authentication company is not stated');
+    else if (expected.length && observed.some(company => !expected.includes(company))) conflicts.push(`authentication company differs (${observed.join(', ')} vs ${expected.join(', ')})`);
+  } else if (target.grader && sale.grader && !companiesAgree) conflicts.push(`grading company differs (${sale.grader.toUpperCase()} vs ${target.grader.toUpperCase()})`);
   const targetNumericGrade = normalizeNumericGrade(target.grade);
   const saleNumericGrade = normalizeNumericGrade(sale.grade);
   const numericGradesMatch = sports ? compareComparableGrades(target.grade, sale.grade, { category: 'sports_cards', allowBareNumeric: true }) === 'match' : targetNumericGrade !== null && targetNumericGrade === saleNumericGrade;
-  if (target.grade && sale.grade && (sports ? compareComparableGrades(target.grade, sale.grade, { category: 'sports_cards', allowBareNumeric: true }) === 'different' : target.grade !== sale.grade && !numericGradesMatch)) conflicts.push(`grade differs (${sale.grade} vs ${target.grade})`);
+  if (!certificationOnly && target.grade && sale.grade && (sports ? compareComparableGrades(target.grade, sale.grade, { category: 'sports_cards', allowBareNumeric: true }) === 'different' : target.grade !== sale.grade && !numericGradesMatch)) conflicts.push(`grade differs (${sale.grade} vs ${target.grade})`);
   if (target.parallel && sale.parallel && target.parallel !== sale.parallel) conflicts.push(`parallel/variant differs (${sale.parallel} vs ${target.parallel})`);
   if (target.autograph === 'auto' && sale.autograph === 'unknown') conflicts.push('autograph status is not stated');
   if (target.autograph === 'unknown' && sale.autograph === 'auto') conflicts.push('sale declares an autograph/signature not declared by target');
@@ -247,6 +284,7 @@ export function identityStateConflicts(target: IdentityStateSnapshot, sale: Iden
   }
   if (sports && target.offeredForm && sale.offeredForm && target.offeredForm !== 'unknown' && sale.offeredForm !== 'unknown' && target.offeredForm !== sale.offeredForm) conflicts.push('offered sports-card product form differs');
   if (target.lot !== sale.lot && (target.lot || sale.lot)) conflicts.push('single item versus lot/bundle differs');
-  conflicts.push(...sale.negativeSignals.map((signal) => `negative listing signal: ${signal}`));
+  conflicts.push(...sale.negativeSignals.filter(signal => !certificationOnly || !sale.numericGradingOnlyNegativeSignals?.includes(signal))
+    .map((signal) => `negative listing signal: ${signal}`));
   return conflicts;
 }

@@ -4,7 +4,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { ENV } from './_core/env';
 import type { MarketSale } from './testAiComparableEngine';
 import { hasVerifiedHistoricSaleEconomics } from './testAiHistoricMarketContext';
-import { canonicalizeIdentityApprovalTarget, canonicalizeIdentityApprovalCandidateFields, identityApprovalCandidateFieldsCompatible, canonicalIdentityApprovalGrade, identityApprovalTargetsEquivalent, IDENTITY_APPROVAL_TARGET_VERSION, type IdentityApprovalTargetInput } from '../shared/testAiIdentityApprovalTarget';
+import { canonicalizeIdentityApprovalTarget, canonicalizeIdentityApprovalCandidateFields, collectIdentityApprovalUnopenedCompanies, identityApprovalCandidateFieldsCompatible, canonicalIdentityApprovalGrade, identityApprovalTargetsEquivalent, IDENTITY_APPROVAL_TARGET_VERSION, type IdentityApprovalTargetInput } from '../shared/testAiIdentityApprovalTarget';
 import { videoGameGradersEquivalent } from '../shared/videoGameGraderEquivalence';
 import { hasMeaningfulTransactionIdentity, transactionIdentity } from './testAiEconomicIntegrity';
 import {
@@ -24,6 +24,8 @@ import {
   isSportsCardAutographVisualScope, normalizeSportsCardAutographVisualAssessment,
   sportsCardAutographVisualStatus,
 } from '../shared/testAiSportsCardAutographVisual';
+import { isCertificationOnlyUnopenedProduct, isUnopenedProductNumericGradingField } from '../shared/testAiUnopenedProductCertification';
+import { assessSportsCardCertificationSeal } from '../shared/testAiSportsCardCertificationSeal';
 
 /**
  * Server-owned observation contract for the Test AI sandbox.
@@ -666,6 +668,9 @@ function metadataTarget(metadata: string): IdentityApprovalTargetInput | null {
 function hardDecidingDifference(difference: NonNullable<VisualSourceReview['visualDifferences']>[number], category: string, targetFields?: Record<string, string>, candidateTitle = '', candidateMintYear = ''): boolean {
   if (!/hard|material|conflict|mismatch/i.test(difference.impact)
     || /serial|tracking|qr|barcode|(?:certification|certificate|cert)[ _-]*(?:id|number)/i.test(difference.field)) return false;
+  if (isCertificationOnlyUnopenedProduct(targetFields?.itemType)
+    && (isUnopenedProductNumericGradingField(difference.field)
+      || /^(?:slab(?:visible)?|gradinglabel(?:visible)?|raw(?:or|versus|vs)graded)$/.test(difference.field.toLowerCase().replace(/[^a-z]/g, '')))) return false;
   // Vehicle Type is descriptive marketplace metadata for Vintage Toys, not a
   // final identity gate. Keep the difference available for comparison while
   // allowing the visual identity review to decide whether the toy matches.
@@ -725,6 +730,51 @@ function validAutographAssessment(value: unknown): boolean {
   });
 }
 
+/** Final visual acceptance never authorizes general candidate metadata. Preserve
+ * only independently material original unopened-company declarations. */
+function unopenedCandidateCompanyFields(target: Readonly<Record<string, string>>, inputs: unknown[]) {
+  const companies = new Set<string>();
+  const conflicts: string[] = [];
+  const targetMetadata = `category=${target.category}; itemType=${target.itemType}; certificationCompany=${target.certificationCompany ?? ''}; fullItemDetails=${JSON.stringify(target)}`;
+  for (const input of inputs) {
+    if (input === undefined || input === null) continue;
+    if (typeof input !== 'object' || Array.isArray(input)) {
+      conflicts.push('malformed candidate certification fields'); continue;
+    }
+    const originals = collectIdentityApprovalUnopenedCompanies(input);
+    if (originals.truncated) conflicts.push('bounded candidate certification originals');
+    for (const value of originals.values) {
+      if (value === null || value === undefined) continue;
+      // Existing Sports policy rejects exact manufacturers as authenticator
+      // evidence. Preserve the original and every independent real company.
+      if (target.category === 'sports_cards' && assessSportsCardCertificationSeal(targetMetadata,
+        { authenticationCompany: value }).ignoredCandidateManufacturers.length) continue;
+      const canonical = canonicalizeIdentityApprovalCandidateFields(target.category,
+        { certificationCompany: value } as unknown as Record<string, string>, target.itemType);
+      conflicts.push(...canonical.conflicts);
+      if (canonical.fields.certificationCompany) companies.add(canonical.fields.certificationCompany);
+    }
+  }
+  if (companies.size > 1) conflicts.push('conflicting certificationCompany');
+  const companyFields: Record<string, string> = {};
+  if (companies.size) companyFields.certificationCompany = [...companies][0];
+  const fields = Object.freeze(companyFields);
+  if (!identityApprovalCandidateFieldsCompatible(target, fields)) conflicts.push('authentication company differs');
+  return { fields, conflicts };
+}
+function unopenedCompanyDifference(difference: NonNullable<VisualSourceReview['visualDifferences']>[number]): boolean {
+  return /^(?:authentication|certification|grading)company$|^grader$/i.test(difference.field.replace(/[^a-z]/gi, ''));
+}
+function completedUnopenedVisualReceipt(facts: CanonicalObservationFacts, decidingPass: string): boolean {
+  const execution = facts.finalVisualExecution, last = execution?.attempts.at(-1);
+  return facts.visualReviewFinalDecision === 'match' && execution?.state === 'completed'
+    && execution.selectedForReview === true && execution.hardExclusion === false
+    && execution.identity.origin === 'visual' && execution.identity.result === 'match'
+    && execution.identity.reviewVerdict === 'match' && execution.identity.finalDecision === 'match'
+    && last?.outcome === 'usable_review' && execution.identity.decidingAttemptOrdinal === last.ordinal
+    && last.stage === decidingPass;
+}
+
 export type ServerFinalIdentityApprovalOptions = {
   sale: MarketSale;
   purpose?: 'current_market_context';
@@ -778,8 +828,12 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
   const actualMetadataTarget = metadataTarget(targetMetadata);
   if (!actualMetadataTarget || !identityApprovalTargetsEquivalent(reviewedTarget, actualMetadataTarget)
     || canonicalApprovalTarget(actualMetadataTarget, explicitFinalDecision).serialized !== canonical.serialized) return reject('APPROVAL_REVIEW_METADATA_BINDING_INVALID: the metadata supplied to image review does not bind to this target.');
+  const certificationOnly = isCertificationOnlyUnopenedProduct(canonical.fields.itemType);
+  const certification = certificationOnly ? unopenedCandidateCompanyFields(canonical.fields,
+    [options.candidateIdentityFields, sale]) : undefined;
+  if (certification?.conflicts.length) return reject('APPROVAL_CANDIDATE_CERTIFICATION_CONFLICT: original authentication/certification company fields conflict with the target or each other.');
   const candidate = visualIsFinal || options.candidateIdentityFields === undefined ? undefined
-    : canonicalizeIdentityApprovalCandidateFields(canonical.fields.category, options.candidateIdentityFields);
+    : canonicalizeIdentityApprovalCandidateFields(canonical.fields.category, options.candidateIdentityFields, canonical.fields.itemType);
   if (candidate && (candidate.conflicts.length || !identityApprovalCandidateFieldsCompatible(canonical.fields, candidate.fields))) return reject('APPROVAL_CANDIDATE_FIELDS_CONFLICT: parsed candidate identity or grading fields conflict with the target.');
   if (canonical.fields.category === 'autographs' || /original art|signed item|reference/.test(canonical.fields.itemType ?? '')) return reject('APPROVAL_CONTEXT_ONLY_ITEM_TYPE: this item type is not eligible for direct completed-sale approval.');
   const picture = imageFingerprint(options.targetImageReference);
@@ -817,6 +871,7 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
   const audit = review.visualAudit;
   const isRetry = audit.finalPass === 'high_resolution_retry';
   if (currentMarketContext && facts.finalVisualExecution?.attempts.at(-1)?.stage !== audit.finalPass) return reject('APPROVAL_CONTEXT_DECIDING_RECEIPT_INVALID: the usable receipt does not bind to the deciding visual pass.');
+  if (certificationOnly && !completedUnopenedVisualReceipt(facts, audit.finalPass)) return reject('APPROVAL_UNOPENED_DECIDING_RECEIPT_INVALID: explicit unopened products require an eligible completed deciding Match receipt.');
   const confidence = isRetry ? audit.retryConfidence : audit.initialConfidence;
   const decidingVerdict = isRetry ? audit.retryVerdict : audit.initialVerdict;
   if (!Number.isInteger(audit.imageCount) || audit.imageCount < 1) return reject('APPROVAL_IMAGE_COUNT_MISSING: no submitted image count is recorded in the visual audit.');
@@ -848,18 +903,18 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
   const mintYear = isSingleCoinMintMetadata(targetMetadata) && isUsCoinMintContext(canonical.fields.country)
     && hasCandidateDObservation(review.visualDifferences) ? coinCandidateMintYear(sale as any) : '';
   const candidateMintYear = mintYear && mintYear !== coinCandidateMintYear({ title: facts.title }) ? mintYear : '';
-  const graded = canonical.fields.category !== 'disney_pins' && canonical.fields.gradedState === 'graded';
+  const graded = !certificationOnly && canonical.fields.category !== 'disney_pins' && canonical.fields.gradedState === 'graded';
   if ((!visualIsFinal || currentMarketContext || review.finalDecision !== undefined && canonical.fields.category === 'sports_cards')
     && graded && !gradedVisualEvidenceIsConfirmed(evidence)) return reject('APPROVAL_GRADED_EVIDENCE_INCOMPLETE: slab, label, grader, numeric grade and grade match were not all confirmed.');
-  if ((!visualIsFinal || currentMarketContext) && canonical.fields.category !== 'disney_pins' && canonical.fields.gradedState === 'raw' && (evidence.rawOrLooseVisible !== true || evidence.slabVisible === true)) return reject('APPROVAL_UNGRADED_STATE_UNCONFIRMED: the target is ungraded, but deciding evidence did not confirm rawOrLooseVisible=true with no visible slab.');
-  if ((!visualIsFinal || currentMarketContext) && canonical.fields.category !== 'disney_pins' && evidence.identityMatches !== true) return reject('APPROVAL_IDENTITY_NOT_CONFIRMED: deciding visual evidence did not confirm identityMatches=true.');
+  if (!certificationOnly && (!visualIsFinal || currentMarketContext) && canonical.fields.category !== 'disney_pins' && canonical.fields.gradedState === 'raw' && (evidence.rawOrLooseVisible !== true || evidence.slabVisible === true)) return reject('APPROVAL_UNGRADED_STATE_UNCONFIRMED: the target is ungraded, but deciding evidence did not confirm rawOrLooseVisible=true with no visible slab.');
+  if ((!visualIsFinal || currentMarketContext || certificationOnly) && canonical.fields.category !== 'disney_pins' && evidence.identityMatches !== true) return reject('APPROVAL_IDENTITY_NOT_CONFIRMED: deciding visual evidence did not confirm identityMatches=true.');
   if (!visualIsFinal && canonical.fields.category === 'disney_pins' && !disneyPinsEvidenceIsExact(evidence, targetMetadata)) return reject('APPROVAL_PIN_IDENTITY_INCOMPLETE: required exact pin identity evidence was not confirmed.');
   const visualIdentityConflicts = conflictingVisualIdentityFields(canonical.fields.category, evidence);
   if ((!visualIsFinal || review.finalDecision !== undefined) && visualIdentityConflicts.length) {
     return reject(`APPROVAL_VISUAL_IDENTITY_CONFLICT: deciding evidence reports false for ${visualIdentityConflicts.join(', ')}.`);
   }
   const decidingRationale = audit.decidingRationale ?? (isRetry ? audit.retryRationale : audit.initialRationale) ?? review.rationale;
-  if (!visualIsFinal) {
+  if (!visualIsFinal && !certificationOnly) {
     const reconciled = conservativeGradedVisualReviews([{ ...review, rationale: decidingRationale, candidateIndex: 0, visualEvidence: evidence }],
       [{ title: facts.title, ...(candidate ? { normalizedStructuredMetadata: candidate.fields } : {}) }], targetMetadata)[0];
     if (reconciled?.verdict !== 'match') return reject('APPROVAL_CONSERVATIVE_REVIEW_NOT_MATCH: grading/identity reconciliation did not retain a match.');
@@ -871,6 +926,8 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
     field: clip(difference.field, 80) ?? '', targetObservation: clip(difference.targetObservation, 300) ?? '',
     candidateObservation: clip(difference.candidateObservation, 300) ?? '', impact: clip(difference.impact, 120) ?? '',
   }));
+  if (certificationOnly && differences.some(difference => unopenedCompanyDifference(difference)
+    && hardDecidingDifference(difference, canonical.fields.category, canonical.fields))) return reject('APPROVAL_MATERIAL_CERTIFICATION_DIFFERENCE: deciding authentication company evidence conflicts with the target.');
   if (!visualIsFinal && differences.some((difference) => hardDecidingDifference(difference, canonical.fields.category, canonical.fields, facts.title ?? '', candidateMintYear))) return reject(`APPROVAL_MATERIAL_VISUAL_DIFFERENCE: ${differences.filter(difference => hardDecidingDifference(difference, canonical.fields.category, canonical.fields, facts.title ?? '', candidateMintYear)).map(difference => difference.field).join(', ')} conflicts with the target.`);
   const rationale = clip(decidingRationale, 600) ?? '';
   const approvalOriginMarketplace: IdentityApprovalV1['originMarketplace'] = adapterId === 'cardsight_ai' || adapterId === 'pokemon_price_tracker'
@@ -890,6 +947,7 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
     sourceRecordId: facts.sourceRecordId, canonicalTransactionId: transactionId(adapterId, facts)!,
     sourceFactsHash: sourceFactsHash(facts), acquiredAt, decidingEvidence: evidence, decidingRationale: rationale, visualDifferences: differences,
     ...(candidate ? { candidateIdentityFields: candidate.fields } : {}),
+    ...(!candidate && certification && Object.keys(certification.fields).length ? { candidateIdentityFields: certification.fields } : {}),
     ...(visualIsFinal && isSingleCoinMintMetadata(targetMetadata) ? { candidateMintMark: mint.candidateMintMark } : {}),
     ...(candidateMintYear ? { candidateMintYear } : {}),
   });
@@ -947,14 +1005,18 @@ function validApproval(approval: IdentityApprovalV1, facts: CanonicalObservation
     title: fields.title, category: fields.category, itemType: fields.itemType, grade: fields.grade,
     certificationCompany: fields.certificationCompany, condition: fields.hardCondition, itemDetails: fields,
   }, facts.visualReviewFinalDecision !== undefined);
+  const certificationOnly = isCertificationOnlyUnopenedProduct(fields.itemType);
   if (reconstructedTarget.conflicts.length || sha256(reconstructedTarget.serialized) !== approval.targetFingerprint) return false;
   if (!(currentMarketContext ? currentMarketContextFactsAreEligible(facts, provenance.acquiredAt, approval.adapterId, fields)
     : approvalFactsAreEligible(facts, provenance.acquiredAt, approval.adapterId, fields))) return false;
   if (currentMarketContext && facts.finalVisualExecution?.attempts.at(-1)?.stage !== approval.decidingPass) return false;
+  if (certificationOnly && !completedUnopenedVisualReceipt(facts, approval.decidingPass)) return false;
   if (fields.category === 'autographs' || /original art|signed item|reference/.test(fields.itemType ?? '')) return false;
   if (Object.prototype.hasOwnProperty.call(approval, 'candidateIdentityFields')) {
-    if (visualIsFinal) return false; // Final-visual tokens deliberately carry no metadata authorization.
-    const candidate = canonicalizeIdentityApprovalCandidateFields(fields.category, approval.candidateIdentityFields!);
+    // Final-visual approvals retain no general metadata authority. The actual
+    // unopened authenticator subset alone remains independently bound.
+    if (visualIsFinal && (!certificationOnly || Object.keys(approval.candidateIdentityFields!).some(key => key !== 'certificationCompany'))) return false;
+    const candidate = canonicalizeIdentityApprovalCandidateFields(fields.category, approval.candidateIdentityFields!, fields.itemType);
     if (candidate.conflicts.length || JSON.stringify(candidate.fields) !== JSON.stringify(approval.candidateIdentityFields)
       || !identityApprovalCandidateFieldsCompatible(fields, candidate.fields)
       || approvalTransactionFormConflict(fields, Number(candidate.fields.lotQuantity), candidate.fields.saleForm ?? candidate.fields.productForm ?? null)) return false;
@@ -994,21 +1056,22 @@ function validApproval(approval: IdentityApprovalV1, facts: CanonicalObservation
     { title: facts.title, ...(approval.candidateMintMark ? { mintMark: approval.candidateMintMark } : {}),
       ...(approval.candidateMintYear ? { year: approval.candidateMintYear } : {}) }, evidence, approval.visualDifferences);
   if (mint.state === 'conflict' || mint.state === 'unresolved') return false;
-  if ((!visualIsFinal || currentMarketContext) && fields.category !== 'disney_pins' && (fields.gradedState === 'graded' && !gradedVisualEvidenceIsConfirmed(evidence)
+  if (!certificationOnly && (!visualIsFinal || currentMarketContext) && fields.category !== 'disney_pins' && (fields.gradedState === 'graded' && !gradedVisualEvidenceIsConfirmed(evidence)
     || fields.gradedState === 'raw' && (evidence.rawOrLooseVisible !== true || evidence.slabVisible === true))) return false;
-  if ((!visualIsFinal || currentMarketContext) && (fields.category !== 'disney_pins' && evidence.identityMatches !== true
+  if ((!visualIsFinal || currentMarketContext || certificationOnly) && (fields.category !== 'disney_pins' && evidence.identityMatches !== true
     || fields.category === 'disney_pins' && !disneyPinsEvidenceIsExact(evidence))) return false;
   if ((!visualIsFinal || facts.visualReviewFinalDecision !== undefined)
     && conflictingVisualIdentityFields(fields.category, evidence).length) return false;
   if (facts.visualReviewFinalDecision !== undefined && facts.visualReviewFinalDecision !== 'match') return false;
   if (facts.visualReviewFinalDecision === 'match' && fields.category === 'sports_cards'
-    && fields.gradedState === 'graded' && !gradedVisualEvidenceIsConfirmed(evidence)) return false;
+    && !certificationOnly && fields.gradedState === 'graded' && !gradedVisualEvidenceIsConfirmed(evidence)) return false;
   if (typeof approval.decidingRationale !== 'string' || approval.decidingRationale.length > 600
     || !Array.isArray(approval.visualDifferences) || approval.visualDifferences.length > 30) return false;
   return approval.visualDifferences.every((difference) => difference && typeof difference === 'object'
     && Object.keys(difference).length === 4 && ['field', 'targetObservation', 'candidateObservation', 'impact']
       .every((key) => typeof difference[key as keyof typeof difference] === 'string'
         && difference[key as keyof typeof difference].length <= (key === 'field' ? 80 : key === 'impact' ? 120 : 300))
+    && (!(certificationOnly && unopenedCompanyDifference(difference)) || !hardDecidingDifference(difference, fields.category, fields))
     && (visualIsFinal || !hardDecidingDifference(difference, fields.category, fields, facts.title ?? '', approval.candidateMintYear)));
 }
 
@@ -1057,10 +1120,13 @@ function authorityStillBound(sale: MarketSale, authority: VerifiedApproval): boo
   }
   const structured = (sale as MarketSale & { normalizedStructuredMetadata?: unknown }).normalizedStructuredMetadata;
   if (authority.approval.candidateIdentityFields !== undefined) {
-    const candidate = canonicalizeIdentityApprovalCandidateFields(authority.approval.targetFields.category, structured as Record<string, string>);
+    const candidate = authority.approval.policyVersion === FINAL_VISUAL_ACCEPTANCE_POLICY
+      && isCertificationOnlyUnopenedProduct(authority.approval.targetFields.itemType)
+      ? unopenedCandidateCompanyFields(authority.approval.targetFields, [structured])
+      : canonicalizeIdentityApprovalCandidateFields(authority.approval.targetFields.category, structured as Record<string, string>, authority.approval.targetFields.itemType);
     if (candidate.conflicts.length || JSON.stringify(candidate.fields) !== JSON.stringify(authority.approval.candidateIdentityFields)) return false;
   } else if (structured !== undefined && authority.approval.policyVersion !== FINAL_VISUAL_ACCEPTANCE_POLICY) {
-    const candidate = canonicalizeIdentityApprovalCandidateFields(authority.approval.targetFields.category, structured as Record<string, string>);
+    const candidate = canonicalizeIdentityApprovalCandidateFields(authority.approval.targetFields.category, structured as Record<string, string>, authority.approval.targetFields.itemType);
     if (candidate.conflicts.length || !identityApprovalCandidateFieldsCompatible(authority.approval.targetFields, candidate.fields)) return false;
   }
   // Normalization may append economic diagnostics, but cannot change signed
@@ -1223,7 +1289,9 @@ export function sealCanonicalObservation(
   const acquiredAt = (options?.acquiredAt ?? (mint ? new Date(mint.approval.acquiredAt) : new Date())).toISOString();
   const structured = (sale as MarketSale & { normalizedStructuredMetadata?: unknown }).normalizedStructuredMetadata;
   const currentCandidate = mint?.approval.candidateIdentityFields !== undefined && structured !== undefined
-    ? canonicalizeIdentityApprovalCandidateFields(mint.approval.targetFields.category, structured as Record<string, string>) : undefined;
+    ? mint.approval.policyVersion === FINAL_VISUAL_ACCEPTANCE_POLICY && isCertificationOnlyUnopenedProduct(mint.approval.targetFields.itemType)
+      ? unopenedCandidateCompanyFields(mint.approval.targetFields, [structured, sale])
+      : canonicalizeIdentityApprovalCandidateFields(mint.approval.targetFields.category, structured as Record<string, string>, mint.approval.targetFields.itemType) : undefined;
   const candidateStillBound = !currentCandidate || currentCandidate.conflicts.length === 0
     && JSON.stringify(currentCandidate.fields) === JSON.stringify(mint?.approval.candidateIdentityFields);
   const mintStillBound = !mint || mint.approval.policyVersion !== FINAL_VISUAL_ACCEPTANCE_POLICY

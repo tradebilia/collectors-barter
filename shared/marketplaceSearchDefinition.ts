@@ -11,6 +11,7 @@ import {
   resolveTestAiGradingCompany,
   resolveTestAiYear,
 } from './testAiCriteria';
+import { isCertificationOnlyUnopenedProduct } from './testAiUnopenedProductCertification';
 
 export type MarketplaceSearchDefinitionInput = {
   title: string;
@@ -173,11 +174,12 @@ function ensureIdentityAnchor(baseQuery: string, title: string): string {
 function appendSearchContext(baseQuery: string, input: MarketplaceSearchDefinitionInput, details: Record<string, any>): string {
   const cert = resolveTestAiGradingCompany(details, input.certificationCompany ?? '');
   const category = categoryName(input.category);
-  const grade = normalizeTestAiGrade(input.grade, cert, category);
+  const certificationOnly = isCertificationOnlyUnopenedProduct(input.itemType);
+  const grade = certificationOnly ? '' : normalizeTestAiGrade(input.grade, cert, category);
   // Cosmetic condition is never a marketplace search term. Keep it available
   // to downstream candidate matching and valuation, but do not use it to
-  // narrow retrieval. Grading company and grade remain valid search anchors.
-  const context = cert && grade ? [cert, grade] : grade ? [grade] : [];
+  // narrow retrieval. Unopened products retain certification, not numeric grade.
+  const context = certificationOnly ? [cert] : cert && grade ? [cert, grade] : grade ? [grade] : [];
   return unique([baseQuery, ...context]).join(' ').slice(0, 240).trim();
 }
 
@@ -192,7 +194,7 @@ export function buildMarketplaceSearchDefinition(input: MarketplaceSearchDefinit
   const details = parseTestAiDetails(input.itemDetails);
   const value = (...keys: string[]) => keys.map((key) => resolveTestAiDetailValue(details, key)).find(Boolean) ?? '';
   const cert = resolveTestAiGradingCompany(details, input.certificationCompany ?? '');
-  const grade = text(input.grade);
+  const grade = isCertificationOnlyUnopenedProduct(input.itemType) ? '' : text(input.grade);
   const fieldsUsed: string[] = [];
   let designation: string | null = null;
   let marketContextOnly = false;
