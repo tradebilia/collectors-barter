@@ -18,7 +18,6 @@ export const pokemonUnopenedproductLayout: ItemTypeLayoutConfig = {
         tradeValue: { colSpan: 'half', position: 2 },
         condition: { colSpan: 'half', position: 3 },
         productName: { colSpan: 'half', position: 4 },
-        year: { colSpan: 'half', position: 5 },
         setName: { colSpan: 'half', position: 6 },
         productType: { colSpan: 'half', position: 7 },
         era: { colSpan: 'half', position: 8 },
@@ -26,12 +25,15 @@ export const pokemonUnopenedproductLayout: ItemTypeLayoutConfig = {
         authenticated: { colSpan: 'half', position: 10 },
         authenticationCompany: { colSpan: 'half', position: 11 },
         fromASealedCase: { colSpan: 'half', position: 12 },
+        releaseYear: { colSpan: 'half', position: 13 },
+        edition: { colSpan: 'half', position: 14 },
       },
     },
     recommended: {
       columns: 2,
       fieldLayout: {
         quantity: { colSpan: 'half', position: 1 },
+        language: { colSpan: 'half', position: 2 },
       },
     },
     optional: {

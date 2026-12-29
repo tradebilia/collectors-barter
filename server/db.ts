@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TRPCError } from "@trpc/server";
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, like, lte, ne, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import { alias } from "drizzle-orm/mysql-core";
@@ -43,6 +44,7 @@ import { buildPayPalComparisonProfile, type PayPalComparisonProfile, type PayPal
 import { selectSimilarListings } from "../shared/similarListings";
 import { normalizePcgsCoinGrade, recoverPcgsCoinGradeFromTitle } from "../shared/publicGradeValues";
 import { isAlphanumericCoinGrade } from "../shared/gradingCompanyConfig";
+import { getPokemonUnopenedInventoryFieldErrors } from "../shared/pokemonUnopenedInventoryFields";
 import {
   buildTradebiliaDatabaseUrl,
   resolveTradebiliaDatabaseConnection,
@@ -2929,13 +2931,21 @@ export async function updateListing(
 
   // Verify ownership
   const listing = await db
-    .select({ ownerId: listings.ownerId })
+    .select({ ownerId: listings.ownerId, itemType: listings.itemType })
     .from(listings)
     .where(eq(listings.id, input.listingId))
     .limit(1);
 
   if (!listing[0] || listing[0].ownerId !== user.id) {
     throw new Error("Unauthorized: You can only edit your own listings");
+  }
+
+  // itemType is not changed by this edit path; validate the stored type, not a client claim.
+  const inventoryFieldErrors = getPokemonUnopenedInventoryFieldErrors({
+    category: input.category, itemType: listing[0].itemType ?? undefined, itemDetails: input.itemDetails,
+  });
+  if (Object.keys(inventoryFieldErrors).length > 0) {
+    throw new TRPCError({ code: 'BAD_REQUEST', message: Object.values(inventoryFieldErrors).join('. ') });
   }
 
   // Get user role

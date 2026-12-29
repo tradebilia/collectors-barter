@@ -4,6 +4,10 @@
 
 Preserve the existing React, Express, tRPC, database, marketplace adapters, trade flow, categories, design, and repository history. This document records the requirements affected by the current repair; it is not a replacement specification for unrelated features.
 
+## Pokémon unopened-product inventory fields
+
+For Pokémon → Unopened Product only, add **Edition** (`edition`) to Required Fields as a dropdown with these exact options in order: 1st Edition; Unlimited; Standard / Unmarked; Unknown / Unverified; Not Applicable. Add **Language** (`language`) to Recommended Fields as a dropdown with these exact options in order: English; Japanese; Chinese; Korean; French; German; Italian; Spanish; Portuguese; Other; Unknown. Both start blank for user selection; do not infer an edition or language from a title, preselect a value, or require custom text for Other. Edition must be selected before a complete listing can be submitted; Language stays optional. Preserve entered choices through the existing item-details and draft/edit paths, keep Quantity defaulting to editable 1, and do not rewrite existing inventory or change other category/item-type fields, AI matching/scoring, market-source behavior, or database schema. Verify without shared-database writes, then save an unpublished checkpoint and synchronize the identical commit to the existing GitHub repository.
+
 ## Manual source coverage status
 
 For Sports Cards, show eBay Active Listings, Sold-Comps (eBay Sold), Sold-Comps (Mercari Sold) and Goldin Auction Results under Current matching sources, not Pending sources to check, as explicitly confirmed by the owner. Leave other Sports Cards sources and every other category's status unchanged. This checklist/selector confirmation does not make individual candidates Match or bypass visual, source, price or valuation safeguards.

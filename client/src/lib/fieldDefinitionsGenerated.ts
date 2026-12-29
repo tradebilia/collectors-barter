@@ -4,6 +4,7 @@
 import type { FieldDefinition } from './formFieldDefinitions';
 import { COUNTRIES_LIST } from './countries';
 import { AUTOGRAPH_AUTHENTICATION_OPTIONS } from '@shared/testAiAutographAuthentication';
+import { POKEMON_UNOPENED_PRODUCT_EDITIONS, POKEMON_UNOPENED_PRODUCT_LANGUAGES } from '@shared/pokemonUnopenedInventoryFields';
 
 // Autographs - Collection/Lot
 export const AUTOGRAPHS_COLLECTION_LOT_FIELDS: FieldDefinition[] = [
@@ -1500,6 +1501,20 @@ export const POKEMON_SET_FIELDS: FieldDefinition[] = [
 
 // Pokemon - Unopened Product
 export const POKEMON_UNOPENED_PRODUCT_FIELDS: FieldDefinition[] = [
+  {
+    name: 'edition',
+    label: 'Edition',
+    inputType: 'dropdown',
+    requirement: 'required',
+    dropdownOptions: [...POKEMON_UNOPENED_PRODUCT_EDITIONS],
+  },
+  {
+    name: 'language',
+    label: 'Language',
+    inputType: 'dropdown',
+    requirement: 'recommended',
+    dropdownOptions: [...POKEMON_UNOPENED_PRODUCT_LANGUAGES],
+  },
   {
     name: 'listingTitle',
     label: 'Listing Title',

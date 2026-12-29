@@ -10,6 +10,7 @@ import { REMAINING_FIELD_DEFINITIONS } from '@/lib/fieldDefinitionsRemaining';
 import { normalizeVideoGameMetadata } from '../../../shared/videoGameMetadata';
 import { isAlphanumericCoinGrade } from '@shared/gradingCompanyConfig';
 import { isSingleStampForm, normalizeStampAttachmentForm, stampAttachmentFieldVisibility, stampFormQuantity } from '@/lib/stampAttachmentFields';
+import { getPokemonUnopenedInventoryFieldErrors } from '@shared/pokemonUnopenedInventoryFields';
 
 const ALL_DEFINITIONS: Record<string, Record<string, FieldDefinition[]>> = {
   ...ALL_FIELD_DEFINITIONS,
@@ -36,7 +37,7 @@ interface UseAddInventoryFormReturn {
   setCategory: (category: CollectibleCategory) => void;
   setItemType: (itemType: string) => void;
   resetForm: () => void;
-  validateForm: () => boolean;
+  validateForm: (options?: { allowMissingEdition?: boolean }) => boolean;
   getRequiredFieldsCount: () => number;
   getCompletedRequiredFieldsCount: () => number;
   getFieldsByRequirement: (requirement: string) => FieldDefinition[];
@@ -266,6 +267,9 @@ export const useAddInventoryForm = (photos: any[] = []): UseAddInventoryFormRetu
 
       const value = formData[field.name];
       if (field.requiredWhenVisible && field.dropdownOptions && !field.dropdownOptions.includes(value)) return false;
+      if (field.name === 'edition' && getPokemonUnopenedInventoryFieldErrors({
+        category: formData.category, itemType: formData.itemType, itemDetails: formData,
+      }).edition) return false;
       
       // Check if field has a value
       if (field.inputType === 'image-upload') {
@@ -411,11 +415,14 @@ export const useAddInventoryForm = (photos: any[] = []): UseAddInventoryFormRetu
   }, []);
 
   // Validate form
-  const validateForm = useCallback((): boolean => {
+  const validateForm = useCallback((options: { allowMissingEdition?: boolean } = {}): boolean => {
     const newErrors: FormErrors = {};
 
     // Check required and conditional fields
     currentFields.forEach((field: FieldDefinition) => {
+      // Draft updates may omit the new Edition choice; other requirements stay intact.
+      if (options.allowMissingEdition && field.name === 'edition'
+          && formData.category === 'pokemon' && formData.itemType === 'unopened_product') return;
       if ((field.requirement === 'required' || field.requirement === 'conditional' || field.requiredWhenVisible) && shouldShowField(field)) {
         const value = formData[field.name];
         if (value === undefined || value === null || value === '') {
@@ -450,6 +457,10 @@ export const useAddInventoryForm = (photos: any[] = []): UseAddInventoryFormRetu
         }
       }
     });
+
+    Object.assign(newErrors, getPokemonUnopenedInventoryFieldErrors({
+      category: formData.category, itemType: formData.itemType, itemDetails: formData,
+    }, options));
 
     if (isSingleStampForm(formData) && formData.quantity !== undefined && formData.quantity !== '' && stampFormQuantity(formData.quantity) === null) {
       newErrors.quantity = 'Quantity must be a whole number of stamps, at least 1';

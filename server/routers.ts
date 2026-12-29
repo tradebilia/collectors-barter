@@ -9,6 +9,7 @@ import { getTestedComicWorldScenePrompt, isProviderSceneSafetyRejection } from "
 import { collectibleCategories, itemConditions, mysqlNow, toMysqlDateTime } from "./db";
 import { isValidGradeForCompany, getGradingCompanyByName } from "@shared/gradingCompanyConfig";
 import { getMissingComicsOriginalArtCoverSketchFields } from "@shared/comicsOriginalArtValidation";
+import { getPokemonUnopenedInventoryFieldErrors } from "@shared/pokemonUnopenedInventoryFields";
 import {
   createListing,
   getCommunicationDisplayName,
@@ -1714,6 +1715,10 @@ export const appRouter = router({
 	        }),
 	      )
 	      .mutation(async ({ ctx, input }) => {
+        const inventoryFieldErrors = getPokemonUnopenedInventoryFieldErrors(input);
+        if (Object.keys(inventoryFieldErrors).length > 0) {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: Object.values(inventoryFieldErrors).join('. ') });
+        }
         const missingCoverSketchFields = getMissingComicsOriginalArtCoverSketchFields(input);
         if (missingCoverSketchFields.length > 0) {
           throw new TRPCError({ code: 'BAD_REQUEST', message: `${missingCoverSketchFields.join(' and ')} ${missingCoverSketchFields.length === 1 ? 'is' : 'are'} required for Comic Book Cover Sketch / Remark artwork.` });
@@ -2163,6 +2168,10 @@ export const appRouter = router({
         grade: z.string().optional(),
       }))
       .mutation(({ ctx, input }) => {
+        const inventoryFieldErrors = getPokemonUnopenedInventoryFieldErrors(input);
+        if (Object.keys(inventoryFieldErrors).length > 0) {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: Object.values(inventoryFieldErrors).join('. ') });
+        }
         const missingCoverSketchFields = getMissingComicsOriginalArtCoverSketchFields(input);
         if (missingCoverSketchFields.length > 0) {
           throw new TRPCError({ code: 'BAD_REQUEST', message: `${missingCoverSketchFields.join(' and ')} ${missingCoverSketchFields.length === 1 ? 'is' : 'are'} required for Comic Book Cover Sketch / Remark artwork.` });

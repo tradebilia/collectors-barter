@@ -334,7 +334,7 @@ export default function AddInventory() {
     try {
       // Validate required fields
       console.log('Validating form...');
-      const isValid = validateForm();
+      const isValid = validateForm({ allowMissingEdition: Boolean(isDraftMode && action === 'update') });
       console.log('Form validation result:', isValid);
       if (!isValid) {
         console.log('Form validation failed');
