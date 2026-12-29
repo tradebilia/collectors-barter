@@ -5,6 +5,7 @@ import { comparePokemonMetadataField, canonicalPokemonText, pokemonMechanicTitle
 import { collectPokemonOriginalEvidence, pokemonOriginalNumberGradeConflicts } from '../shared/testAiPokemonOriginalEvidence';
 import { comparePokemonCardNumbers, parsePokemonCardNumber, readPokemonCardNumbersFromTitle } from '../shared/testAiPokemonCardNumber';
 import { pokemonPriceTrackerNameMatches, pokemonPriceTrackerSetMatches } from '../shared/testAiPokemonPriceTracker';
+import { itemDescriptionForParsing } from '../shared/testAiItemDescription';
 
 type Row = Record<string, unknown>;
 type Field = 'cardName' | 'mechanic' | 'setName' | 'series' | 'finish' | 'printing' | 'edition' | 'language' | 'year' | 'cardNumber' | 'totalSetNumber';
@@ -94,8 +95,9 @@ function claimsOf(input: Row, provider: boolean): Claims {
         const field = fieldFor(label);
         if (field && (provider || normalized !== 'name' || depth > 0)) add(field, child);
         if (['description', 'shortdescription'].includes(normalized) && typeof child === 'string') {
-          if (child.length > 200000) { result.failing.push('metadata'); continue; }
-          for (const match of child.matchAll(/(?:^|[;\n])\s*(Card Name|Mechanic|Finish|Set Name|Series|Edition|Printing|Language|Year|Card Number)\s*[:=]\s*([^;\n]+)/gi)) {
+          const description = itemDescriptionForParsing(child);
+          if (description.length > 200000) { result.failing.push('metadata'); continue; }
+          for (const match of description.matchAll(/(?:^|[;\n])\s*(Card Name|Mechanic|Finish|Set Name|Series|Edition|Printing|Language|Year|Card Number)\s*[:=]\s*([^;\n]+)/gi)) {
             add(fieldFor(match[1])!, match[2]);
           }
         }

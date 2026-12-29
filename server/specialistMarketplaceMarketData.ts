@@ -21,6 +21,7 @@ import { lookupPcgsCertification } from './pcgsMarketData';
 import { autographReplicaReasonFromText } from '../shared/testAiAutographEvidence';
 import { autographMarketExclusionReason, buildVisualTargetMetadata } from './testAiVisualSourceFilter';
 import { extractDescriptionMetadata, extractDescriptionMetadataWithSources } from './specialistDescriptionMetadata';
+import { itemDescriptionEvidenceView, itemDescriptionForParsing } from '../shared/testAiItemDescription';
 
 export type SpecialistMarketplaceLookupInput = {
   sourceId: SandboxSpecialistSourceId;
@@ -474,7 +475,7 @@ export function resolveSpecialistCandidateGrade(input: SpecialistMarketplaceLook
   if (category === 'sports cards') {
     return assessGoldinSportsCardCandidate(input, title, description, { grade: structuredGrade }).grade;
   }
-  const titleText = `${title} ${description}`.trim();
+  const titleText = `${title} ${descriptionForEvidence(description)}`.trim();
   const titleClaim = category === 'vintage toys'
     ? parseSourceGradeFromTitle(titleText, { category: 'vintage_toys' })?.grade ?? null
     : extractGrade(titleText);
@@ -495,13 +496,13 @@ export function assessGoldinSportsCardCandidate(
   priorOriginal?: Record<string, unknown>,
 ) {
   const category = 'sports_cards';
-  const originals = { details: original, rawMetadata: priorOriginal };
+  const originals = itemDescriptionEvidenceView({ details: original, rawMetadata: priorOriginal });
   const titleGrade = assessSportsCardGrade({ title, ...originals });
   // Description is a separate original channel, never JSON itemDetails or target metadata.
-  const descriptionGrade = assessSportsCardGrade({ title: description ?? '' });
+  const descriptionGrade = assessSportsCardGrade({ title: itemDescriptionForParsing(description ?? '') });
   const originalTextGrades = [original, priorOriginal].flatMap(record => record
     ? ['title', 'description'].flatMap(key => typeof record[key] === 'string'
-      ? [assessSportsCardGrade({ title: record[key] })] : []) : []);
+      ? [assessSportsCardGrade({ title: key === 'description' ? itemDescriptionForParsing(record[key]) : record[key] })] : []) : []);
   const assessments = [titleGrade, descriptionGrade, ...originalTextGrades];
   const comparable = assessments.find(assessment => assessment.comparable)?.comparable ?? null;
   const comparisons = comparable ? assessments.flatMap(assessment => assessment.comparable
@@ -518,7 +519,7 @@ export function assessGoldinSportsCardCandidate(
   for (const observation of titleGrade.observations) {
     if (observation.subject === 'card' && observation.grader) graders.add(canonicalSportsCardGradingCompany(observation.grader));
   }
-  const product = assessSportsCardOfferedProduct({ title, description, originalProviderMetadata: [original, priorOriginal], category });
+  const product = assessSportsCardOfferedProduct({ title, description: itemDescriptionForParsing(description ?? ''), originalProviderMetadata: itemDescriptionEvidenceView([original, priorOriginal]), category });
   return {
     grade,
     gradeState: conflicted ? 'conflicted' as const : grade ? 'known' as const : 'unknown' as const,
@@ -675,7 +676,7 @@ function theriaultsSearchTokens(input: SpecialistMarketplaceLookupInput): string
 }
 
 function theriaultsEventMatches(event: TheriaultsEvent, tokens: string[]): boolean {
-  const haystack = normalize(`${text(event.title)} ${plainHtml(event.description)}`);
+  const haystack = normalize(`${text(event.title)} ${descriptionForEvidence(event.description)}`);
   return tokens.length === 0 || tokens.some((token) => haystack.includes(token));
 }
 
@@ -711,14 +712,16 @@ function parseTheriaultsEventHtml(
   const records = (listings as TheriaultsListing[]).slice(0, THERIAULTS_EVENT_LISTING_SCAN_CAP).map((listing) => {
     const title = text(listing.title) || 'Untitled Theriault’s lot';
     const description = plainHtml(listing.description_html ?? listing.description);
-    const descriptionMetadata = extractDescriptionMetadataWithSources({ title, description, provider: listing });
+    const parsingDescription = descriptionForEvidence(listing.description_html ?? listing.description);
+    const descriptionMetadata = extractDescriptionMetadataWithSources({ title, description: parsingDescription, provider: listing });
     const itemDetails = descriptionMetadata.metadata;
     const soldPrice = numberValue(listing.sold_price);
     const highestBid = numberValue(listing.highest_bid_amount);
     const amount = soldPrice != null && soldPrice > 0 ? soldPrice : highestBid != null && highestBid > 0 ? highestBid : null;
     const completed = (listing.is_sold === true || /^sold$/i.test(text(listing.status))) && amount != null;
-    const grade = resolveSpecialistCandidateGrade(input, title, description, null);
-    const identity = identityReview(input, title, description, grade, extractCertificationCompany(`${title} ${description}`));
+    const grade = resolveSpecialistCandidateGrade(input, title, parsingDescription, null);
+    const certificationCompany = extractCertificationCompany(`${title} ${parsingDescription}`);
+    const identity = identityReview(input, title, parsingDescription, grade, certificationCompany);
     const url = text(listing.url) ? canonicalUrl(new URL(text(listing.url), requestUrl).toString()) : null;
     const imageCandidate = text(listing.hero) || text(listing.hero_md) || text(listing.thumbnail);
     const date = text(listing.end_time) && Number.isFinite(Date.parse(text(listing.end_time)))
@@ -729,6 +732,7 @@ function parseTheriaultsEventHtml(
       provider: source.label,
       title,
       description: description.slice(0, 2_000) || null,
+      rawMetadata: { ...listing },
       ...(Object.keys(itemDetails).length ? { itemDetails } : {}),
       descriptionMetadataFields: descriptionMetadata.descriptionMetadataFields,
       lotId: text(listing.lot_number) || (listing.id != null ? String(listing.id) : null),
@@ -741,7 +745,7 @@ function parseTheriaultsEventHtml(
       currency: completed ? 'USD' as const : null,
       date,
       grade,
-      certificationCompany: extractCertificationCompany(`${title} ${description}`),
+      certificationCompany,
       // The archived sold amount is the provider's realized auction amount.
       // No buyer-premium arithmetic is performed here.
       priceBasis: completed ? 'realized' as const : 'unknown' as const,
@@ -790,9 +794,10 @@ function limitTheriaultsRecords(results: SpecialistMarketplaceLookupResult[], re
 export function identityReview(input: SpecialistMarketplaceLookupInput, title: string, description: string, grade: string | null, certificationCompany: string | null, original?: Record<string, unknown>, priorOriginal?: Record<string, unknown>) {
   const details = parseDetails(input.itemDetails);
   const targetTokens = significantTokens([normalizePreservingSpelling(input.title), details.year, details.catalogNumber, details.cardNumber, details.issueNumber, details.model, details.edition].map(text).filter(Boolean).join(' '));
-  const candidate = normalize(`${title} ${description}`);
+  const parsingDescription = descriptionForEvidence(description);
+  const candidate = normalize(`${title} ${parsingDescription}`);
   const autographReplicaReason = normalize(input.category).replace(/_/g, ' ') === 'autographs'
-    ? autographReplicaReasonFromText(`${title} ${description}`)
+    ? autographReplicaReasonFromText(`${title} ${parsingDescription}`)
     : null;
   if (autographReplicaReason) {
     return { matched: false, matchedTokens: [], reason: autographReplicaReason };
@@ -813,7 +818,7 @@ export function identityReview(input: SpecialistMarketplaceLookupInput, title: s
   const targetSportsVariation = normalizedCategory === 'sports cards'
     ? sportsCardVariation([input.title, firstDetail(details, ['setName', 'set', 'cardSet']), firstDetail(details, ['variant', 'variation', 'parallel', 'insert', 'edition', 'productFormat'])].filter(Boolean).join(' '))
     : null;
-  const candidateSportsVariation = normalizedCategory === 'sports cards' ? sportsCardVariation(`${title} ${description}`) : null;
+  const candidateSportsVariation = normalizedCategory === 'sports cards' ? sportsCardVariation(`${title} ${parsingDescription}`) : null;
   const variationConflict = normalizedCategory === 'sports cards' && targetSportsVariation !== candidateSportsVariation
     ? `Card variation conflicts with the selected item (${candidateSportsVariation ?? 'regular/base issue'} vs ${targetSportsVariation ?? 'regular/base issue'}).`
     : null;
@@ -842,7 +847,7 @@ export function identityReview(input: SpecialistMarketplaceLookupInput, title: s
   const gradeMatch = sportsAssessment ? !input.grade || gradeComparison === 'match' : !input.grade
     || (grade != null && (numericGradesEquivalent(input.grade, grade) || normalize(`${certificationCompany ?? ''} ${grade}`).includes(normalize(input.grade))));
   const targetState = extractIdentityState(input);
-  const candidateState = extractIdentityState({ title, grade, certificationCompany, condition: null, itemDetails: original ? JSON.stringify(original) : null });
+  const candidateState = extractIdentityState({ title, grade, certificationCompany, condition: null, itemDetails: original ? JSON.stringify(itemDescriptionEvidenceView(original)) : null });
   const targetProduct = sportsAssessment
     ? assessSportsCardOfferedProduct({ title: input.title, details, category: input.category, itemType: input.itemType }) : null;
   if (sportsAssessment) {
@@ -1136,17 +1141,20 @@ export function parseSpecialistMarketplaceHtml(sourceId: SandboxSpecialistSource
   const records = collectCandidateBlocks(sourceId, document).map(({ block, url, anchorText }) => {
     const body = text(block.textContent);
     const title = pickTitle(anchorText, body, pageTitle);
-    const descriptionMetadata = extractDescriptionMetadataWithSources({ title, description: body });
+    const parsingDescription = descriptionForEvidence(block.innerHTML);
+    const descriptionMetadata = extractDescriptionMetadataWithSources({ title, description: parsingDescription });
     const itemDetails = descriptionMetadata.metadata;
     const amount = extractRealizedAmount(body);
     const completed = Boolean(amount && hasExplicitCompletedStatus(body));
-    const grade = resolveSpecialistCandidateGrade(input, title, body, null);
-    const identity = identityReview(input, title, body, grade, extractCertificationCompany(body));
+    const grade = resolveSpecialistCandidateGrade(input, title, parsingDescription, null);
+    const certificationCompany = extractCertificationCompany(parsingDescription);
+    const identity = identityReview(input, title, parsingDescription, grade, certificationCompany);
     const record: SpecialistMarketplaceRecord = {
       sourceId,
       provider: source.label,
       title,
       description: body.slice(0, 2_000) || null,
+      rawMetadata: { description: block.innerHTML },
       ...(Object.keys(itemDetails).length ? { itemDetails } : {}),
       descriptionMetadataFields: descriptionMetadata.descriptionMetadataFields,
       lotId: extractLotId(body, url),
@@ -1162,7 +1170,7 @@ export function parseSpecialistMarketplaceHtml(sourceId: SandboxSpecialistSource
       currency: completed && /\$/i.test(body) ? 'USD' : null,
       date: extractDate(body) ?? pageDate,
       grade,
-      certificationCompany: extractCertificationCompany(body),
+      certificationCompany,
       priceBasis: pricePolicy.priceBasis,
       buyerPremiumIncluded: pricePolicy.buyerPremiumIncluded,
       winningBid: null,
@@ -1277,6 +1285,11 @@ function plainHtml(value: unknown): string {
   return decodeHtml(text(value).replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
 }
 
+/** Only parsing views are clipped; provider and display descriptions remain full. */
+function descriptionForEvidence(value: unknown): string {
+  return plainHtml(itemDescriptionForParsing(typeof value === 'string' ? value : ''));
+}
+
 function publicWeissLotUrl(auctionId: unknown, lotId: unknown): string | null {
   const auction = numberValue(auctionId);
   const lot = numberValue(lotId);
@@ -1320,7 +1333,8 @@ function parseWeissPublicSearchResponse(input: SpecialistMarketplaceLookupInput,
     const auction = lot.auction;
     const title = text(lot.name);
     const description = plainHtml(lot.description_html);
-    const descriptionMetadata = extractDescriptionMetadataWithSources({ title, description, provider: lot });
+    const parsingDescription = descriptionForEvidence(lot.description_html);
+    const descriptionMetadata = extractDescriptionMetadataWithSources({ title, description: parsingDescription, provider: lot });
     const itemDetails = descriptionMetadata.metadata;
     const date = epochSecondsToIso(auction?.completes_at);
     const winningBidCents = numberValue(lot.leading_bid_amount_cents);
@@ -1335,11 +1349,11 @@ function parseWeissPublicSearchResponse(input: SpecialistMarketplaceLookupInput,
       && currency === 'USD'
       && winningBid != null
       && winningBid > 0;
-    const grade = resolveSpecialistCandidateGrade(input, title, description, null);
-    const certificationCompany = extractCertificationCompany(`${title} ${description}`);
-    const identity = identityReview(input, title, description, grade, certificationCompany);
+    const grade = resolveSpecialistCandidateGrade(input, title, parsingDescription, null);
+    const certificationCompany = extractCertificationCompany(`${title} ${parsingDescription}`);
+    const identity = identityReview(input, title, parsingDescription, grade, certificationCompany);
     const sharedAutographExclusion = normalize(input.category).replace(/_/g, ' ') === 'autographs'
-      ? autographMarketExclusionReason(autographTargetMetadata(input), { title, description })
+      ? autographMarketExclusionReason(autographTargetMetadata(input), { title, description: parsingDescription })
       : null;
     const admittedIdentity = sharedAutographExclusion
       ? { matched: false, matchedTokens: [], reason: sharedAutographExclusion }
@@ -1349,6 +1363,7 @@ function parseWeissPublicSearchResponse(input: SpecialistMarketplaceLookupInput,
       provider: source.label,
       title: title || 'Untitled public Weiss lot',
       description: description || null,
+      rawMetadata: { ...lot },
       ...(Object.keys(itemDetails).length ? { itemDetails } : {}),
       descriptionMetadataFields: descriptionMetadata.descriptionMetadataFields,
       lotId: text(lot.number) || (lot.id != null ? String(lot.id) : null),
@@ -1466,7 +1481,7 @@ async function enrichGoldinSearchRecords(input: SpecialistMarketplaceLookupInput
     const detail = await fetchGoldinPublicLotDetail(record.url);
     if (!detail) return record;
     detailCount += 1;
-    const combined = `${detail.title} ${detail.description}`.trim();
+    const combined = `${detail.title} ${descriptionForEvidence(detail.description)}`.trim();
     const company = extractCertificationCompany(combined);
     const certNumber = extractCertificationNumber(combined, company);
     const gradeSource = combined.replace(/\b(?:cert(?:ification)?(?:\s*(?:number|no\.?|#))?|cert\.?)\s*[:#-]*\d{6,12}(?:-\d{1,4})?\b/gi, '');
@@ -1494,7 +1509,7 @@ async function enrichGoldinSearchRecords(input: SpecialistMarketplaceLookupInput
       || (coinGrade ? `${coinGrade[1].toUpperCase()}${coinGrade[2]}` : null)
       || resolveSpecialistCandidateGrade(input, title, description ?? '', record.grade ?? undefined);
     const certificationCompany = meaningfulMetadataText(detail.original.grading_company) || company || record.certificationCompany;
-    const identity = identityReview(input, title, verifiedName ? `${description || ''} ${verifiedName}` : description ?? '', grade, certificationCompany, detail.original, record.rawMetadata);
+    const identity = identityReview(input, title, verifiedName ? `${descriptionForEvidence(description)} ${verifiedName}` : description ?? '', grade, certificationCompany, detail.original, record.rawMetadata);
     const normalizedInputGrade = normalize(input.grade ?? '').replace(/\s+/g, '');
     const normalizedCandidateGrade = normalize(grade ?? '').replace(/\s+/g, '');
     const gradeCompatible = sportsAssessment ? compareComparableGrades(input.grade, grade, { category: input.category, allowBareNumeric: true }) !== 'different' : Boolean(input.grade && grade && (
@@ -1636,7 +1651,7 @@ function parseGoldinPublicLotResponse(input: SpecialistMarketplaceLookupInput, s
   const date = dateText && Number.isFinite(Date.parse(dateText)) ? new Date(dateText).toISOString() : null;
   const sportsAssessment = normalize(input.category) === 'sports cards' ? assessGoldinSportsCardCandidate(input, title, description, original) : null;
   const grade = sportsAssessment ? sportsAssessment.grade : resolveSpecialistCandidateGrade(input, title, description ?? '', null);
-  const certificationCompany = meaningfulMetadataText(lot.grading_company) || extractCertificationCompany(`${title} ${description ?? ''}`);
+  const certificationCompany = meaningfulMetadataText(lot.grading_company) || extractCertificationCompany(`${title} ${descriptionForEvidence(description)}`);
   const identity = identityReview(input, title, description ?? '', grade, certificationCompany, original);
   const lotId = text(lot.lot_id) || (lot.lot_number != null ? String(lot.lot_number) : null);
   const valuationEligible = Boolean(completed && date && allInPrice != null && allInPrice > 0 && identity.matched);

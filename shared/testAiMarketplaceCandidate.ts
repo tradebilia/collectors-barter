@@ -6,6 +6,7 @@ import { hasMultipleSportsCardBoxes, hasSeparateSportsCardBoxItems, isSportsCard
 import { collectOriginalMetadataObservations } from './testAiMetadataValues';
 import { assessSportsCardOfferedProduct } from './testAiSportsCardOfferedProduct';
 import { assessPokemonOfferedProduct } from './testAiPokemonOfferedProduct';
+import { itemDescriptionForParsing } from './testAiItemDescription';
 
 /**
  * Extract an explicit multi-item quantity from marketplace title text.
@@ -451,7 +452,7 @@ function arrayOfText(value: unknown): string[] {
 function buildConditionEvidence(input: CandidateInput): MarketplaceConditionEvidence {
   const marketplaceLabel = nullableText(input.marketplaceCondition ?? input.condition);
   const title = text(input.title ?? input.itemTitle ?? input.listingTitle ?? input.productName ?? input.name);
-  const description = text(input.description);
+  const description = itemDescriptionForParsing(text(input.description));
   const evidenceText = `${title} ${description}`;
   const damaged = /\b(?:damaged|broken|cracked|defective)\b/i.test(evidenceText);
   const incomplete = /\b(?:incomplete|missing\s+(?:disc|discs|case|manual|contents|parts)|no\s+(?:disc|discs|case|manual))\b/i.test(evidenceText);

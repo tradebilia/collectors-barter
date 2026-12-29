@@ -9,6 +9,7 @@ import { readMetadataValue } from '../shared/testAiMetadataValues';
 import { normalizeNumericGrade } from '../shared/publicGradeValues';
 import { videoGameGradersEquivalent } from '../shared/videoGameGraderEquivalence';
 import { withoutMarketplaceLotIdentifiers } from '../shared/testAiLotIdentifier';
+import { itemDescriptionEvidenceView } from '../shared/testAiItemDescription';
 
 export type IdentityState = 'raw' | 'graded' | 'unknown';
 
@@ -170,7 +171,8 @@ export function extractIdentityState(input: { actualCategory?: string | null; it
   const offer = sports ? assessSportsCardOfferedProduct({ title: input.title, description: input.description, raw: original, category: 'sports_cards', itemType: input.itemType }) : pokemonOffer;
   const sportsGrading = sports ? determineExplicitGradingState(original, { category: 'sports_cards', title: input.title, itemType: (input.itemType ?? readMetadataValue(details, ['itemType'])) || (offer?.form === 'unopened_product' ? 'unopened_product' : undefined), productFormat: readMetadataValue(details, ['productFormat', 'format']) }) : null;
   const sportsAutograph = sports ? assessSportsCardAutograph({ title: input.title, description: input.description, raw: original, category: 'sports_cards', itemType: input.itemType }) : null;
-  const text = normalized([input.title, input.grade, input.certificationCompany, input.condition, ...Object.values(details)].join(' '));
+  const evidenceDetails = itemDescriptionEvidenceView(details);
+  const text = normalized([input.title, input.grade, input.certificationCompany, input.condition, ...Object.values(evidenceDetails)].join(' '));
   const pokemonObservations = pokemon ? readPokemonSemanticObservations(original).observations : [];
   // Rarity labels such as Holo Rare and Hyper Rare (Gold) are descriptive,
   // not independent finish/parallel declarations. Keep their original values
@@ -205,7 +207,7 @@ export function extractIdentityState(input: { actualCategory?: string | null; it
       : 'unknown';
   const signatureNames = extractSignatureNames(input);
   const titleAliases = new Set(['title', 'itemtitle', 'listingtitle', 'productname', 'name', 'canonicaltitle', 'normalizedlistingtitle', 'normalizedlistingtitlecandidates', 'titlecandidates']);
-  const lotDetails = Object.entries(details).map(([key, value]) => titleAliases.has(key.toLowerCase().replace(/[^a-z0-9]/g, ''))
+  const lotDetails = Object.entries(evidenceDetails).map(([key, value]) => titleAliases.has(key.toLowerCase().replace(/[^a-z0-9]/g, ''))
     ? withoutMarketplaceLotIdentifiers(value) : value);
   const lotText = normalized([withoutMarketplaceLotIdentifiers(input.title), input.grade, input.certificationCompany, input.condition, ...lotDetails].join(' '));
   const lot = offer ? offer.multiItem || offer.conflicted || Boolean(pokemonOffer?.restrictedProduct) : /\b(?:lot|bundle|collection)\b|\b(?:near\s+)?complete\s+(?:set|collection)\b|\b\d+\s*(?:cards|comics|pins|games|records)\b/i.test(lotText);

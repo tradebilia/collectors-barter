@@ -1,6 +1,7 @@
 import { canonicalPokemonText as canonical, comparePokemonMetadataField, pokemonEditionMechanic, pokemonOrdinaryFinish, pokemonStandaloneMechanic } from '../shared/testAiPokemonSemanticIdentity';
 import { comparePokemonCardNumberComponents, parsePokemonCardNumber } from '../shared/testAiPokemonCardNumber';
 import type { CardsightLookupInput } from './cardsightAi';
+import { itemDescriptionEvidenceView, itemDescriptionForParsing } from '../shared/testAiItemDescription';
 
 type Row = Record<string, unknown>;
 type Dimension = 'subject' | 'mechanic' | 'release' | 'series' | 'card number' | 'year' | 'language' | 'artist' | 'printing/finish' | 'ordinary finish' | 'original metadata';
@@ -99,10 +100,12 @@ function targetFacts(input: CardsightLookupInput, ordinaryEvidence = false): Fac
     for (const [k, v] of entries.slice(0, 512)) {
       if (carrier && values.length && /^(?:name|key|label|propertyname|value|values|propertyvalue)$/.test(key(k))) continue;
       if (ordinaryEvidence && /^(?:description|shortdescription)$/.test(key(k)) && v !== undefined && v !== null && v !== '') {
-        if (typeof v !== 'string' || v.length > 200000) { result.failures.push('original metadata'); continue; }
+        if (typeof v !== 'string') { result.failures.push('original metadata'); continue; }
+        const description = itemDescriptionForParsing(v);
+        if (description.length > 200000) { result.failures.push('original metadata'); continue; }
         // Same finite named-clause grammar as the shared semantic owner; prose
         // and negated/reference values cannot become affirmative foil evidence.
-        for (const match of v.matchAll(/(?:^|[;\n])\s*(Finish|Printing|Edition|Foil|Foil Type)\s*[:=]\s*([^;\n]+)/gi)) {
+        for (const match of description.matchAll(/(?:^|[;\n])\s*(Finish|Printing|Edition|Foil|Foil Type)\s*[:=]\s*([^;\n]+)/gi)) {
           if (!/\b(?:not|no|without|maybe|possibly|style|inspired|reference|proxy|replica)\b/i.test(match[2])) add(match[1], match[2]);
         }
       } else if (wrappers.has(key(k)) && v !== undefined && v !== null && v !== '') walk(v, depth + 1);
@@ -357,7 +360,7 @@ const opposesOrdinaryFoil = (value: unknown): boolean => !pokemonOrdinaryFinish(
  * Only explicit opposing foil is restrictive here, not rarity or missing foil. */
 function ordinaryProviderFinishConflict(card: Row): boolean {
   const originals = targetFacts({ title: '', category: 'pokemon',
-    itemDetails: JSON.stringify({ metadata: card, aspects: card.fields }) }, true);
+    itemDetails: JSON.stringify(itemDescriptionEvidenceView({ metadata: card, aspects: card.fields })) }, true);
   const foilClaims = [...originals.facts.filter(f => f.dimension === 'printing/finish').map(f => f.value),
     card.artwork,
     ...rows(card.fields).filter(f => /^(?:foil|foiltype|artwork)$/.test(key(scalar(f.key)))).map(f => f.value)];

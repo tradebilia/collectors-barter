@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { buildMarketplaceSearchDefinition } from '../shared/marketplaceSearchDefinition';
 import { extractDescriptionMetadataWithSources } from './specialistDescriptionMetadata';
+import { itemDescriptionForParsing } from '../shared/testAiItemDescription';
 
 export type ComicConnectLookupInput = {
   title: string;
@@ -339,6 +340,7 @@ export type ComicConnectSale = {
   imageUrl: string | null;
   description: string | null;
   itemDetails?: Record<string, string>;
+  rawMetadata?: JsonRecord;
   saleStatus: 'completed' | 'unknown';
   completed: boolean;
   price: number | null;
@@ -383,6 +385,8 @@ export function parseComicConnectSoldHtml(html: string, input: ComicConnectLooku
     const title = extract(/class=["']titleline[^"']*["'][^>]*>([\s\S]*?)<\/div>/i, block) ?? '';
     const grade = extract(/class=["']grade[^"']*["'][^>]*>([\s\S]*?)<\/div>/i, block);
     const description = extract(/class=["']comments\s+wrap[^"']*["'][^>]*>([\s\S]*?)<\/div>/i, block);
+    const originalDescription = block.match(/class=["']comments\s+wrap[^"']*["'][^>]*>([\s\S]*?)<\/div>/i)?.[1] ?? '';
+    const parsingDescription = stripTags(itemDescriptionForParsing(originalDescription));
     const ended = extract(/class=["']endednotice["'][^>]*>([\s\S]*?)<\/div>/i, block);
     const priceText = extract(/class=["']val\s+prc["'][^>]*>([\s\S]*?)<\/span>/i, block);
     const imagePath = block.match(/<img\s+[^>]*src=["']([^"']+)["'][^>]*>/i)?.[1] ?? null;
@@ -392,13 +396,14 @@ export function parseComicConnectSoldHtml(html: string, input: ComicConnectLooku
     const targetPublicationYear = comicIdentity(input).year;
     const publicationYears = candidateComicIdentity(title).years;
     const date = ended?.match(/Sold on\s+(.+)/i)?.[1] ?? null;
-    const descriptionMetadata = extractDescriptionMetadataWithSources({ title, description: description ?? '', allowedFields: ['year', 'publisher', 'issueNumber', 'condition'] });
+    const descriptionMetadata = extractDescriptionMetadataWithSources({ title, description: parsingDescription, allowedFields: ['year', 'publisher', 'issueNumber', 'condition'] });
     const itemDetails = descriptionMetadata.metadata;
     return {
       sourceId: 'comicconnect', provider: 'ComicConnect Sold Archive', title,
       grade: grade ?? null, lotId, url: href ? new URL(href, COMICCONNECT_BASE_URL).toString() : null,
       imageUrl: imagePath ? new URL(imagePath, COMICCONNECT_BASE_URL).toString() : null,
       description: description ?? null, saleStatus: completed ? 'completed' : 'unknown', completed,
+      rawMetadata: { description: originalDescription },
       ...(Object.keys(itemDetails).length ? { itemDetails } : {}),
       descriptionMetadataFields: descriptionMetadata.descriptionMetadataFields,
       price: completed ? parsePrice(priceText) : null, currency: completed ? 'USD' : null,

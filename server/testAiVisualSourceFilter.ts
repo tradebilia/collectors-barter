@@ -65,6 +65,7 @@ import { assessSportsCardRookie, assessSportsCardRookieFromTitle } from '../shar
 import { assessSportsCardOriginalNamedField, compareSportsCardNamedValues, sportsCardPlayerComparisonScoped, type SportsCardNamedField } from '../shared/testAiMetadataConflict';
 import { assessSportsCardGrade, hasExcludedSourceTitleGradeClaim } from '../shared/testAiGradeComparison';
 import { createSportsCardComparisonResolver, type SportsCardComparisonResolution } from '../shared/testAiSportsCardResolvedMetadata';
+import { itemDescriptionForParsing, itemDescriptionEvidenceView } from '../shared/testAiItemDescription';
 
 /** Candidate-owned observations only. category is comparison scope, never a candidate identity fact. */
 function sportsCardSourceInput(listing: VisualSourceCandidate) {
@@ -152,7 +153,7 @@ function sportsCardSerialAssessment(listing: VisualSourceCandidate) {
 }
 export function sportsCardAdmissionInstruction(metadata: string, listing?: VisualSourceCandidate): string {
   if(normalizedChoice(metadataValue(metadata,'category'))!=='sports_cards')return '';
-  const facts=listing?{title:canonicalCandidateTitle(listing),description:listing.description??listing.shortDescription??null,
+  const facts=listing?{title:canonicalCandidateTitle(listing),description:itemDescriptionForParsing(meaningfulMetadataText(listing.description??listing.shortDescription))||null,
     offered:assessSportsCardOfferedProduct(sportsCardSourceInput(listing)),autograph:assessSportsCardAutograph(sportsCardSourceInput(listing)),
     seal:assessSportsCardSeal(sportsCardSourceInput(listing)),number:assessSportsCardNumber({...listing,title:canonicalCandidateTitle(listing)}),serial:sportsCardSerialAssessment(listing),
     rookie:assessSportsCardRookie({...listing,title:canonicalCandidateTitle(listing)})}:undefined;
@@ -1927,7 +1928,7 @@ export function buildVisualTargetMetadata(input: VisualTargetMetadataInput): str
     `grade=${grade}`,
     `certificationCompany=${certificationCompany}`,
     `isGraded=${isGraded}`,
-    `fullItemDetails=${JSON.stringify(details)}`,
+    `fullItemDetails=${JSON.stringify(itemDescriptionEvidenceView(details))}`,
   ].join("; ");
 }
 
@@ -4261,7 +4262,7 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
   const result=rows.map(row=>{
     if (category==='disney_pins' && row.fieldKey==='missingPins') {
       const award=listing.metadataScoreAwards?.find(item=>item.field==='missingPins' && item.awardedPoints>0);
-      const none=award?.evidence?.some(evidence=>/^none$/i.test(String(evidence.value))) || /missingpins/i.test(JSON.stringify(listing)) && /none/i.test(JSON.stringify(listing));
+      const none=award?.evidence?.some(evidence=>/^none$/i.test(String(evidence.value))) || /missingpins/i.test(JSON.stringify(itemDescriptionEvidenceView(listing))) && /none/i.test(JSON.stringify(itemDescriptionEvidenceView(listing)));
       if (none) return {...row,targetValue:'None',candidateValue:'None',status:'match' as const,titleDerivedStatus:'unknown' as const,rankingContribution:row.rankingContribution ? {...row.rankingContribution,structured:true} : row.rankingContribution};
     }
     if(category==='vintage_toys' && row.fieldKey==='soundOrLights') {
@@ -4397,14 +4398,14 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
       if (evidence?.source==='structured' && meaningfulMetadataText(evidence.value)) candidate=String(evidence.value);
       const rawCandidateMissing=readMetadataValue(listing as unknown as Record<string,unknown>,['missingPins','missing']);
       if (rawCandidateMissing !== undefined && rawCandidateMissing !== null && rawCandidateMissing !== '') candidate=String(rawCandidateMissing);
-      else if (/missingPins[\s\S]{0,80}None/i.test(JSON.stringify(listing))) candidate='None';
+      else if (/missingPins[\s\S]{0,80}None/i.test(JSON.stringify(itemDescriptionEvidenceView(listing)))) candidate='None';
       if (candidate==='Unknown' && evidence?.source==='structured' && /^none$/i.test(String(evidence.value))) candidate='None';
       if (candidate==='None' && target==='Unknown') target='None';
     }
     if (category==='disney_pins' && component==='missingPins') {
       const noneWitness=awards.flatMap(award=>award.evidence ?? []).find(evidence=>evidence.source==='structured' && /^none$/i.test(String(evidence.value)));
       if (noneWitness) { target='None'; candidate='None'; }
-      else if (/missingpins/i.test(JSON.stringify(listing)) && /none/i.test(JSON.stringify(listing)) && awards.length) { target='None'; candidate='None'; }
+      else if (/missingpins/i.test(JSON.stringify(itemDescriptionEvidenceView(listing))) && /none/i.test(JSON.stringify(itemDescriptionEvidenceView(listing))) && awards.length) { target='None'; candidate='None'; }
     }
     if (observations[0] && /^(?:other|custom)$/i.test(observations[0].value)) candidate=readMetadataValue(details,owner.candidateAliases) || comparisonCandidateFieldValue(listing,details,owner.fieldKey,category);
     if (toysAssessment && observations.length > 1 && new Set(observations.map(observation => observation.value)).size > 1) {
@@ -10024,7 +10025,7 @@ function candidateDescriptionText(listing: VisualSourceCandidate): string {
     }
     for (const [key, child] of Object.entries(value)) {
       if (DESCRIPTION_KEYS.test(key)) {
-        const text = meaningfulMetadataText(child);
+        const text = itemDescriptionForParsing(meaningfulMetadataText(child));
         if (text) descriptions.push(text);
       } else if (depth < 4 && /^(?:itemDetails|fullItemDetails|details|metadata|rawMetadata|structuredMetadata|normalizedStructuredMetadata)$/i.test(key)) {
         visit(child, depth + 1);
@@ -11421,7 +11422,7 @@ export function pokemonVisualScore(listing: VisualSourceCandidate, targetMetadat
         const productNameValues = ['productName', 'productTitle', 'name', 'itemName']
           .map(alias => (listing as Record<string, unknown>)[alias] ?? candidateRawRecord[alias])
           .filter(value => meaningfulMetadataText(value));
-        const serializedProductNames = [...JSON.stringify(listing).matchAll(/"productName"\s*:\s*"([^"]+)"/gi)].map(match => match[1]);
+        const serializedProductNames = [...JSON.stringify(itemDescriptionEvidenceView(listing)).matchAll(/"productName"\s*:\s*"([^"]+)"/gi)].map(match => match[1]);
         const allProductNameValues = [...productNameValues, ...serializedProductNames];
         const productNameConflict = allProductNameValues.length > 1 && allProductNameValues.some((value, index) => allProductNameValues.slice(index + 1).some(other =>
           pokemonComparableValue(meaningfulMetadataText(value)) !== pokemonComparableValue(meaningfulMetadataText(other)),
@@ -11442,7 +11443,7 @@ export function pokemonVisualScore(listing: VisualSourceCandidate, targetMetadat
         const sealedCaseValues = ['fromASealedCase', 'fromSealedCase']
           .map(alias => (listing as Record<string, unknown>)[alias] ?? candidateRawRecord[alias])
           .filter(value => meaningfulMetadataText(value));
-        const serializedSealedCaseValues = [...JSON.stringify(listing).matchAll(/"(?:fromASealedCase|fromSealedCase)"\s*:\s*"([^"]+)"/gi)].map(match => match[1]);
+        const serializedSealedCaseValues = [...JSON.stringify(itemDescriptionEvidenceView(listing)).matchAll(/"(?:fromASealedCase|fromSealedCase)"\s*:\s*"([^"]+)"/gi)].map(match => match[1]);
         const allSealedCaseValues = [...sealedCaseValues, ...serializedSealedCaseValues];
         const sealedCaseConflict = allSealedCaseValues.length > 1 && allSealedCaseValues.some((value, index) => allSealedCaseValues.slice(index + 1).some(other =>
           pokemonBoolean(value) !== pokemonBoolean(other),

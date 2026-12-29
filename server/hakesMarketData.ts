@@ -7,6 +7,7 @@ import type {
 import { videoGameGradersEquivalent } from '../shared/videoGameGraderEquivalence';
 import { buildMarketplaceSearchDefinition } from '../shared/marketplaceSearchDefinition';
 import { extractDescriptionMetadataWithSources } from './specialistDescriptionMetadata';
+import { itemDescriptionForParsing } from '../shared/testAiItemDescription';
 
 const HAKES_BASE = 'https://www.hakes.com';
 const HAKES_PAST_AUCTIONS = `${HAKES_BASE}/auctions/past`;
@@ -262,6 +263,7 @@ export async function lookupHakes(input: SpecialistMarketplaceLookupInput): Prom
       const completed = explicitCompleted(body);
       const price = completed ? extractPrice(body) : null;
       let detailBody = body;
+      let originalDescription = card.innerHTML;
       let detailCompleted = completed;
       let detailPrice = price;
       let detailPremium: number | null = null;
@@ -274,6 +276,7 @@ export async function lookupHakes(input: SpecialistMarketplaceLookupInput): Prom
         if (!('error' in lot)) {
           const lotDocument = new JSDOM(lot.html, { url: lot.finalUrl }).window.document;
           detailBody = text(lotDocument.body?.textContent) || body;
+          originalDescription = lotDocument.body?.innerHTML || originalDescription;
           detailCompleted = explicitCompleted(detailBody);
           detailPrice = detailCompleted ? extractPrice(detailBody) : null;
           detailWinningBid = detailPrice;
@@ -298,10 +301,11 @@ export async function lookupHakes(input: SpecialistMarketplaceLookupInput): Prom
       }
       const priceHidden = hiddenPrice(detailBody) && detailPrice === null;
       const description = detailBody.slice(0, 2_000) || '';
-      const descriptionMetadata = extractDescriptionMetadataWithSources({ title, description });
+      const parsingDescription = text(new JSDOM(itemDescriptionForParsing(originalDescription).replace(/<[^>]*>/g, ' ')).window.document.body.textContent);
+      const descriptionMetadata = extractDescriptionMetadataWithSources({ title, description: parsingDescription });
       const itemDetails = descriptionMetadata.metadata;
       const identityHold = !review.matched ? 'Hake’s title identity or grading compatibility could not be confirmed; retained for independent image review, not market use.' : null;
-      records.push({ sourceId: 'hakes', provider: "Hake's Auction Results", title, description: description || null, ...(Object.keys(itemDetails).length ? { itemDetails } : {}), descriptionMetadataFields: descriptionMetadata.descriptionMetadataFields, lotId: extractLotId(card, lotUrl, detailBody), auctionName: text(document.querySelector('h1')?.textContent || document.title) || null, url: lotUrl ?? catalog.finalUrl, imageUrl, saleStatus: detailCompleted && detailPrice ? 'completed' : 'unknown', completed: Boolean(detailCompleted && detailPrice), price: detailPrice, currency: detailCurrency, date: extractDate(detailBody) ?? extractDate(body) ?? eventDate, grade: null, certificationCompany: review.certificationCompany, priceBasis: detailPrice ? 'closed' : 'unknown', buyerPremiumIncluded: detailPremium !== null ? true : null, winningBid: detailWinningBid, buyerPremiumPercentage: detailPremium, identityMatched: review.matched, matchedTokens: review.tokens, marketUseHoldReasons: identityHold ? [identityHold] : [], exclusionReason: identityHold || (!detailCompleted || !detailPrice ? (priceHidden ? 'The matching Hake’s lot is closed, but its realized price is hidden behind Login for Price.' : 'The matching Hake’s lot did not expose an explicit completed-sale status and realized price.') : 'Context-only pending source activation and category-specific admission review.'), valuationEligible: false });
+      records.push({ sourceId: 'hakes', provider: "Hake's Auction Results", title, description: description || null, rawMetadata: { description: originalDescription }, ...(Object.keys(itemDetails).length ? { itemDetails } : {}), descriptionMetadataFields: descriptionMetadata.descriptionMetadataFields, lotId: extractLotId(card, lotUrl, detailBody), auctionName: text(document.querySelector('h1')?.textContent || document.title) || null, url: lotUrl ?? catalog.finalUrl, imageUrl, saleStatus: detailCompleted && detailPrice ? 'completed' : 'unknown', completed: Boolean(detailCompleted && detailPrice), price: detailPrice, currency: detailCurrency, date: extractDate(detailBody) ?? extractDate(body) ?? eventDate, grade: null, certificationCompany: review.certificationCompany, priceBasis: detailPrice ? 'closed' : 'unknown', buyerPremiumIncluded: detailPremium !== null ? true : null, winningBid: detailWinningBid, buyerPremiumPercentage: detailPremium, identityMatched: review.matched, matchedTokens: review.tokens, marketUseHoldReasons: identityHold ? [identityHold] : [], exclusionReason: identityHold || (!detailCompleted || !detailPrice ? (priceHidden ? 'The matching Hake’s lot is closed, but its realized price is hidden behind Login for Price.' : 'The matching Hake’s lot did not expose an explicit completed-sale status and realized price.') : 'Context-only pending source activation and category-specific admission review.'), valuationEligible: false });
     }
   }
   const sales = records.filter((record) => record.completed && record.identityMatched);

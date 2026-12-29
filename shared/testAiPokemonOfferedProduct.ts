@@ -1,4 +1,5 @@
 import { meaningfulMetadataText, metadataBooleanState } from './testAiMetadataValues';
+import { itemDescriptionForParsing, isItemDescriptionField } from './testAiItemDescription';
 
 export type PokemonOfferedForm = 'single_card' | 'card_set' | 'booster_box' | 'pack' | 'case' | 'multi_item' | 'unknown';
 export type PokemonOfferWitness = {
@@ -198,8 +199,9 @@ export function assessPokemonOfferedProduct(input: PokemonOfferedProductInput): 
     if (depth > 7 || budget-- <= 0) { truncated = true; return; }
     if (typeof value === 'string') {
       if (channel) {
-        if (value.length > 20000 || channels.length >= 64) { truncated = true; return; }
-        if (meaningfulMetadataText(value)) channels.push({ text: value, path, channel });
+        const text = channel === 'description' ? itemDescriptionForParsing(value) : value;
+        if (text.length > 20000 || channels.length >= 64) { truncated = true; return; }
+        if (meaningfulMetadataText(text)) channels.push({ text, path, channel });
       } else if (/^\s*[\[{]/.test(value)) {
         if (value.length > 200000) { truncated = true; return; }
         try { visit(JSON.parse(value), path, depth + 1); } catch { malformed = true; }
@@ -230,7 +232,7 @@ export function assessPokemonOfferedProduct(input: PokemonOfferedProductInput): 
         if (namedCarrier && /^(?:name|key|label|propertyname)$/.test(normalized)) continue;
         if (COUNTS.test(normalized) || CONTENTS.test(normalized) || FORMS.test(normalized) || FLAGS.test(normalized)) scalar(normalized, child, next);
         else if (/^(?:title|itemtitle|listingtitle|productname|canonicaltitle|name)$/.test(normalized)) visit(child, next, depth + 1, 'title');
-        else if (/^(?:description|shortdescription)$/.test(normalized)) visit(child, next, depth + 1, 'description');
+        else if (isItemDescriptionField(key)) visit(child, next, depth + 1, 'description');
         else if (normalized === 'items' && Array.isArray(child) && child.length > 1) {
           multiItem = true; add({ channel: 'structured', path: next, raw: child.length, role: 'transaction_quantity', quantity: child.length, unit: 'items' });
         } else if (WRAPPERS.has(normalized)) visit(child, next, depth + 1);

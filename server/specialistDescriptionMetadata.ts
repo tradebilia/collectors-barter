@@ -1,4 +1,5 @@
 import { meaningfulMetadataText } from '../shared/testAiMetadataValues';
+import { itemDescriptionForParsing } from '../shared/testAiItemDescription';
 
 type MetadataSource = Record<string, unknown>;
 
@@ -53,7 +54,7 @@ export function extractDescriptionMetadataWithSources(options: DescriptionMetada
   const result: Record<string, string> = {};
   const descriptionMetadataFields = new Set<string>();
   const title = options.title.replace(/\s+/g, ' ').trim();
-  const description = options.description.replace(/\s+/g, ' ').trim();
+  const description = itemDescriptionForParsing(options.description).replace(/\s+/g, ' ').trim();
   const body = `${title} ${description}`.trim();
   const put = (field: string, value: unknown, source: 'provider' | 'title' | 'description' = 'description') => {
     if (!allowed.has(field)) return;

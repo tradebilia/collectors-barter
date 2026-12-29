@@ -1,4 +1,5 @@
 import { meaningfulMetadataText, metadataBooleanState } from './testAiMetadataValues';
+import { itemDescriptionForParsing, isItemDescriptionField } from './testAiItemDescription';
 
 export type SportsCardSubjectState = 'yes' | 'no' | 'unknown' | 'conflicted';
 export type SportsCardSubjectInput = {
@@ -106,6 +107,7 @@ function assess(input: SportsCardSubjectInput, kind: Kind): SportsCardSubjectAss
     else witnesses.push(witness);
   };
   function text(value: string, path: string, field: string, channel: SportsCardSubjectWitness['sourceChannel'], typed = false): void {
+    if (channel === 'description') value = itemDescriptionForParsing(value);
     const length = Math.min(value.length, 20000, textRemaining);
     if (length < value.length) truncated = true;
     textRemaining -= length;
@@ -189,7 +191,7 @@ function assess(input: SportsCardSubjectInput, kind: Kind): SportsCardSubjectAss
       return;
     }
     const label = key(field);
-    const channel = textFields.get(label);
+    const channel = isItemDescriptionField(field) ? 'description' : textFields.get(label);
     // `raw.signature` is still a transport signature. Only a named aspect or an
     // explicitly typed details field can declare collectible Signature presence.
     const typedSignature = named || /(?:^|\.)(?:itemDetails|fullItemDetails|details|itemSpecifics|specifics|aspects)\./i.test(path);

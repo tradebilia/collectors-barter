@@ -2,6 +2,7 @@ import { collectOriginalMetadataObservations, meaningfulMetadataText, metadataBo
 import { sportsCardTitleOffersUnopenedProduct } from './testAiSportsCardBoxPolicy';
 import { assessSportsCardNumber } from './testAiSportsCardTitleEvidence';
 import { withoutMarketplaceLotIdentifiers } from './testAiLotIdentifier';
+import { itemDescriptionForParsing, isItemDescriptionField } from './testAiItemDescription';
 
 export type SportsCardOfferedForm = 'single_card' | 'card_set' | 'unopened_product' | 'multi_item' | 'unknown';
 export type SportsCardOfferedProductInput = {
@@ -257,9 +258,10 @@ export function assessSportsCardOfferedProduct(input: SportsCardOfferedProductIn
     if (depth > 6 || budget-- <= 0) { truncated = true; return; }
     if (typeof value === 'string') {
       if (channel) {
-        if (!meaningfulMetadataText(value)) return;
-        if (value.length > 20000 || channels.length >= 64) { truncated = true; return; }
-        channels.push({ text: value, channel, path });
+        const text = channel === 'description' ? itemDescriptionForParsing(value) : value;
+        if (!meaningfulMetadataText(text)) return;
+        if (text.length > 20000 || channels.length >= 64) { truncated = true; return; }
+        channels.push({ text, channel, path });
       } else if (/^\s*[\[{]/.test(value)) {
         if (value.length > 200000) { truncated = true; return; }
         try { visit(JSON.parse(value), path, depth + 1); } catch { malformed = true; }
@@ -279,8 +281,7 @@ export function assessSportsCardOfferedProduct(input: SportsCardOfferedProductIn
       for (const [key, child] of entries.slice(0, 512)) {
         const normalized = keyOf(key), childPath = `${path}.${key}`;
         if (/^(?:title|itemtitle|listingtitle|productname|canonicaltitle)$/.test(normalized)) visit(child, childPath, depth + 1, 'title');
-        else if (normalized === 'description') visit(child, childPath, depth + 1, 'description');
-        else if (normalized === 'shortdescription') visit(child, childPath, depth + 1, 'description');
+        else if (isItemDescriptionField(key)) visit(child, childPath, depth + 1, 'description');
         else if (normalized === 'items' && Array.isArray(child) && child.length > 1) {
           explicitMulti = true;
           add({ channel: 'structured', path: childPath, raw: child.length, role: 'transaction_quantity', quantity: child.length, unit: 'items' });

@@ -3,6 +3,7 @@ import { numericGradesEquivalent } from '../shared/publicGradeValues';
 import { getSandboxSpecialistSource } from '../shared/sandboxSpecialistSources';
 import type { SpecialistMarketplaceLookupInput, SpecialistMarketplaceLookupResult, SpecialistMarketplaceRecord } from './specialistMarketplaceMarketData';
 import { extractDescriptionMetadataWithSources } from './specialistDescriptionMetadata';
+import { itemDescriptionForParsing } from '../shared/testAiItemDescription';
 
 export const LCG_GALLERY_URL = 'https://auction.lcgauctions.com/Lots/Gallery';
 export const LCG_MAX_RECORDS = 100;
@@ -56,9 +57,13 @@ function recordFromAnchor(anchor: Element, input: SpecialistMarketplaceLookupInp
   if (!title) return null;
   let node: Element | null = anchor;
   let rowText = title;
+  let originalDescription = anchor.innerHTML;
   for (let depth = 0; depth < 6 && node; depth += 1) {
     const candidate = text(node.textContent);
-    if (candidate.length > rowText.length) rowText = candidate;
+    if (candidate.length > rowText.length) {
+      rowText = candidate;
+      originalDescription = node.innerHTML;
+    }
     if (/sold\s+for\s+\$/i.test(candidate)) break;
     node = node.parentElement;
   }
@@ -75,10 +80,12 @@ function recordFromAnchor(anchor: Element, input: SpecialistMarketplaceLookupInp
   const imageElement = node?.querySelector('img');
   const imageUrl = imageElement?.getAttribute('src') ? new URL(imageElement.getAttribute('src')!, requestUrl).toString() : null;
   const detailUrl = new URL(href, requestUrl).toString();
-  const descriptionMetadata = extractDescriptionMetadataWithSources({ title, description: rowText });
+  const parsingDescription = text(new JSDOM(itemDescriptionForParsing(originalDescription).replace(/<[^>]*>/g, ' ')).window.document.body.textContent);
+  const descriptionMetadata = extractDescriptionMetadataWithSources({ title, description: parsingDescription });
   const itemDetails = descriptionMetadata.metadata;
   return {
     sourceId: 'lcg', provider: 'LCG Auctions', title, description: rowText.slice(0, 1200), ...(Object.keys(itemDetails).length ? { itemDetails } : {}), descriptionMetadataFields: descriptionMetadata.descriptionMetadataFields, lotId,
+    rawMetadata: { description: originalDescription },
     auctionName: 'LCG Auctions public gallery', url: detailUrl, imageUrl,
     saleStatus: completed ? 'completed' : 'unknown', completed, price, currency: price != null ? 'USD' : null, date,
     grade: candidateGrade, certificationCompany: title.match(/\b(AFA|MGA|CAS|CGA|WATA|VGA)\b/i)?.[1]?.toUpperCase() ?? null,
@@ -102,11 +109,14 @@ function applyDetailPage(record: SpecialistMarketplaceRecord, detailHtml: string
   const imageUrl = detailImageSrc && record.url ? new URL(detailImageSrc, record.url).toString() : record.imageUrl;
   const grade = extractGrade(record.title);
   const description = detailText.slice(0, 2400) || record.description || '';
-  const descriptionMetadata = extractDescriptionMetadataWithSources({ title: record.title, description, existing: record.itemDetails });
+  const originalDescription = document.body?.innerHTML ?? '';
+  const parsingDescription = text(new JSDOM(itemDescriptionForParsing(originalDescription).replace(/<[^>]*>/g, ' ')).window.document.body.textContent);
+  const descriptionMetadata = extractDescriptionMetadataWithSources({ title: record.title, description: parsingDescription, existing: record.itemDetails });
   const itemDetails = descriptionMetadata.metadata;
   return {
     ...record,
     description: description || null,
+    rawMetadata: { ...record.rawMetadata, gallery: record.rawMetadata, description: originalDescription },
     ...(Object.keys(itemDetails).length ? { itemDetails } : {}),
     descriptionMetadataFields: [...new Set([...(record.descriptionMetadataFields ?? []), ...descriptionMetadata.descriptionMetadataFields])],
     imageUrl,

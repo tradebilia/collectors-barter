@@ -1,5 +1,6 @@
 import { JSDOM } from "jsdom";
 import { numericGradesEquivalent } from "../shared/publicGradeValues";
+import { itemDescriptionForParsing } from "../shared/testAiItemDescription";
 
 export type SiriusSportsAuctionLookupInput = {
   title: string;
@@ -111,7 +112,7 @@ function identityMatch(
     .filter(Boolean)
     .join(" ");
   const targetTokens = significantTokens(targetIdentity);
-  const candidate = normalize(`${candidateTitle} ${description}`);
+  const candidate = normalize(`${candidateTitle} ${itemDescriptionForParsing(description)}`);
   const matchedTokens = targetTokens.filter(token => candidate.includes(token));
   const score = targetTokens.length
     ? matchedTokens.length / targetTokens.length
@@ -254,6 +255,7 @@ export function parseSiriusLotHtml(html: string): JsonRecord {
   return {
     title,
     description,
+    descriptionHtml: document.querySelector("#Description")?.innerHTML ?? null,
     lotId,
     finalPrice: parseMoney(finalPriceText),
     date: endedText,
@@ -271,7 +273,10 @@ export function normalizeSiriusSale(
 ): JsonRecord {
   const title = text(detail.title || summary.title);
   const description = text(detail.description || title);
-  const identity = identityMatch(target, title, description);
+  // HTML keeps heading boundaries that textContent otherwise joins together.
+  const descriptionPrefix = itemDescriptionForParsing(typeof detail.descriptionHtml === "string" ? detail.descriptionHtml : description);
+  const parsingDescription = new JSDOM(descriptionPrefix.replace(/<[^>]*>/g, " ")).window.document.body.textContent ?? "";
+  const identity = identityMatch(target, title, parsingDescription);
   const price = parseMoney(detail.finalPrice ?? summary.finalPrice);
   const date = text(detail.date);
   const closed =
@@ -282,7 +287,7 @@ export function normalizeSiriusSale(
     price !== null &&
     Boolean(date) &&
     Number.isFinite(Date.parse(date));
-  const gradeCompatible = gradeMatches(target, `${title} ${description}`);
+  const gradeCompatible = gradeMatches(target, `${title} ${parsingDescription}`);
   const identityMatched = identity.matched && gradeCompatible;
   const exclusionReason = sold && identityMatched
     ? null

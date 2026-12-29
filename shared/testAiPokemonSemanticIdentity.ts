@@ -4,6 +4,7 @@ import { readTestAiCardGradingCompany } from './testAiCardGradingCompany';
 import { withoutPokemonTitleReleaseNames } from './testAiPokemonReleaseNames';
 import { readPokemonCompactTitle } from './testAiPokemonCompactTitle';
 import { collectPokemonOriginalEvidence } from './testAiPokemonOriginalEvidence';
+import { itemDescriptionForParsing, isItemDescriptionField } from './testAiItemDescription';
 
 export type PokemonMetadataComparison = 'match' | 'conflict' | 'independent' | 'unknown';
 export type PokemonSemanticContext = {
@@ -552,8 +553,10 @@ function sideFacts(input: RecordValue, observations: PokemonSemanticObservation[
     if (Array.isArray(value)) { value.slice(0, 256).forEach((child, i) => visit(child, depth + 1, `${path}[${i}]`)); return; }
     for (const [key, child] of Object.entries(value).slice(0, 512)) {
       const childPath = path ? `${path}.${key}` : key;
-      if (['description', 'shortdescription'].includes(label(key)) && typeof child === 'string' && child.length <= 200000) {
-        for (const match of child.matchAll(/(?:^|[;\n])\s*(Card Name|Mechanic|Finish|Set Name|Series|Edition|Printing)\s*[:=]\s*([^;\n]+)/gi)) {
+      if (isItemDescriptionField(key) && typeof child === 'string') {
+        const description = itemDescriptionForParsing(child);
+        if (description.length > 200000) continue;
+        for (const match of description.matchAll(/(?:^|[;\n])\s*(Card Name|Mechanic|Finish|Set Name|Series|Edition|Printing)\s*[:=]\s*([^;\n]+)/gi)) {
           facts.push(...dimensions(match[1], match[2], `${childPath}:${match.index}`));
         }
       } else if (/^(?:normalizedstructuredmetadata|structuredmetadata|soldcompsmetadata|fullitemdetails|itemdetails|details|itemspecifics|localizedaspects|specifics|aspects|metadata|rawmetadata)$/.test(label(key))) visit(child, depth + 1, childPath);

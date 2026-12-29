@@ -11,6 +11,7 @@ import { assessSportsCardCertificationSeal } from './testAiSportsCardCertificati
 import { withoutSportsCardCenteringNotation } from './testAiMarketplaceCandidate';
 import { readSportsCardGradeObservationsFromTitle } from './testAiGradeComparison';
 import { collectSportsCardNamedOriginals } from './testAiSportsCardNamedOriginals';
+import { itemDescriptionForParsing, isItemDescriptionField } from './testAiItemDescription';
 
 /** Comparison DTO only. Never write these values back into provider or signed facts. */
 export type SportsCardResolutionSource = 'metadata' | 'description' | 'title' | 'policy';
@@ -95,10 +96,11 @@ function descriptionChannels(input: unknown) {
       if (entries.length > 512) truncated = true;
       for (const [name,child] of entries.slice(0,512)) {
         const childPath = path ? `${path}.${name}` : name;
-        if (/^(?:description|shortdescription)$/.test(key(name)) && typeof child === 'string' && child.trim()) {
-          if (child.length > 20000 || child.length > textRemaining) { truncated = true; continue; }
-          textRemaining -= child.length;
-          channels.push({text:child,path:childPath});
+        if (isItemDescriptionField(name) && typeof child === 'string' && child.trim()) {
+          const text = itemDescriptionForParsing(child);
+          if (text.length > 20000 || text.length > textRemaining) { truncated = true; continue; }
+          textRemaining -= text.length;
+          channels.push({text,path:childPath});
         } else if (WRAPPERS.has(key(name))) visit(child,childPath,depth+1);
       }
     } finally { ancestors.delete(value); }

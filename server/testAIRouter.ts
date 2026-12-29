@@ -86,6 +86,7 @@ import { applyAutographSoldCompsOfferPricePolicy } from './testAiSoldCompsOfferP
 import { determineExplicitGradingState } from '../shared/testAiExplicitGradingState';
 import { isSportsCardBoxProduct, sportsCardBoxGradingFormat } from '../shared/testAiSportsCardBoxPolicy';
 import { ENV } from './_core/env';
+import { itemDescriptionEvidenceView } from '../shared/testAiItemDescription';
 
 /** Outer source restrictions affect market use, never whether pixels are compared.
  * Join only this invocation's occurrence, retaining its actual deciding evidence. */
@@ -4561,9 +4562,9 @@ export const testAIRouter = router({
           const originalArtPositiveEvidence = /\b(?:orig(?:inal)?\.?\s+(?:comic\s+)?art(?:work)?|original\s+(?:cover(?:\s+art)?|drawing|page)|original\s+published\s+page|sketch\s+cover|comic\s+book\s+cover\s+sketch|remark|hand[-\s]?drawn|artist[-\s]?drawn|one[-\s]?of[-\s]?one|1\s+of\s+1|(?:pencil|inked|painted)\s+original)\b/i;
           const originalArtNonOriginalEvidence = /\bproduction\s+art\b|\blicensed\s+reproduction\b|\breproduction\b|\b(?:copy|print|poster|lithograph|facsimile|reprint|replica|gicl[ée]e)\b/i;
           const positivelyEvidencedOriginalArt = (item: any) => {
-            const text = JSON.stringify({ title: item.title, itemDetails: item.itemDetails, fullItemDetails: item.fullItemDetails,
+            const text = JSON.stringify(itemDescriptionEvidenceView({ title: item.title, itemDetails: item.itemDetails, fullItemDetails: item.fullItemDetails,
               details: item.details, description: item.description, itemDescription: item.itemDescription, rawMetadata: item.rawMetadata,
-              providerMetadata: item.providerMetadata, normalizedStructuredMetadata: item.normalizedStructuredMetadata });
+              providerMetadata: item.providerMetadata, normalizedStructuredMetadata: item.normalizedStructuredMetadata }));
             return originalArtPositiveEvidence.test(text) && !originalArtNonOriginalEvidence.test(text);
           };
           const rankedOriginalArtItems = rawItems.map((item: any) => ({
@@ -5701,7 +5702,7 @@ export const testAIRouter = router({
         const visualContent: Array<TextContent | ImageContent> = [
           {
             type: 'text',
-            text: `Review the collectible listing images for identity consistency only. Do not appraise or estimate value. For each image, compare visible evidence with the supplied metadata. Report only visible or reasonably legible observations, mark uncertain fields as unknown, and flag conflicts. For graded coins, certificate IDs/numbers are unique to each individually graded coin and must be ignored completely for visual matching: never flag a mismatch because the visible certificate ID differs and never require certificate IDs to match. Compare the coin's visible design, date, mint mark, denomination, variety, holder/grading company, and grade instead. Return JSON only with this shape: {"items":[{"label":"ITEM A","visibleIdentifiers":[],"metadataMatches":[],"potentialConflicts":[],"conditionObservations":[],"confidence":"high|medium|low"}]}. Supplied metadata follows:\n${visualItems.map(({ label, item }) => `${label}: title=${item.title}; category=${item.category}; grade=${item.grade ?? 'unknown'}; certificationCompany=${item.certificationCompany ?? 'unknown'}; itemDetails=${item.itemDetails ?? '{}'}\n`).join('')}`,
+            text: `Review the collectible listing images for identity consistency only. Do not appraise or estimate value. For each image, compare visible evidence with the supplied metadata. Report only visible or reasonably legible observations, mark uncertain fields as unknown, and flag conflicts. For graded coins, certificate IDs/numbers are unique to each individually graded coin and must be ignored completely for visual matching: never flag a mismatch because the visible certificate ID differs and never require certificate IDs to match. Compare the coin's visible design, date, mint mark, denomination, variety, holder/grading company, and grade instead. Return JSON only with this shape: {"items":[{"label":"ITEM A","visibleIdentifiers":[],"metadataMatches":[],"potentialConflicts":[],"conditionObservations":[],"confidence":"high|medium|low"}]}. Supplied metadata follows:\n${visualItems.map(({ label, item }) => `${label}: title=${item.title}; category=${item.category}; grade=${item.grade ?? 'unknown'}; certificationCompany=${item.certificationCompany ?? 'unknown'}; itemDetails=${itemDescriptionEvidenceView(item).itemDetails ?? '{}'}\n`).join('')}`,
           },
         ];
         for (const { label, item } of visualItems) {
