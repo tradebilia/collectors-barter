@@ -22,7 +22,7 @@ function declaration(name: string): ts.VariableDeclaration {
   return found;
 }
 
-const refreshed = 'visual-final-v32-comics';
+const refreshed = 'visual-final-v33-comics';
 describe('Pokémon title-field evidence refresh reaches the actual two-side source callers', () => {
   it('changes the shared response discriminator without changing final decision parsing', () => {
     expect(VISUAL_DECISION_CONTRACT_VERSION).toBe(refreshed);
@@ -33,6 +33,7 @@ describe('Pokémon title-field evidence refresh reaches the actual two-side sour
     expect(VISUAL_DECISION_CONTRACT_VERSION).not.toBe('visual-final-v29-pokemon-compact');
     expect(VISUAL_DECISION_CONTRACT_VERSION).not.toBe('visual-final-v30-item-desc');
     expect(VISUAL_DECISION_CONTRACT_VERSION).not.toBe('visual-final-v31-unopened');
+    expect(VISUAL_DECISION_CONTRACT_VERSION).not.toBe('visual-final-v32-comics');
   });
   it.each([
     ['shared', VISUAL_DECISION_CONTRACT_VERSION, refreshed],

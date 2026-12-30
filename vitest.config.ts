@@ -26,6 +26,7 @@ export default defineConfig({
       "server/testAiEvidenceReview.test.tsx", "server/testAiWorkStatus.test.tsx",
       "server/testAiMercariUndatedTransport.test.tsx", "server/testAiCurrentMarketVisualAdmission.test.tsx",
       "server/testAiStructuredVisualUi.test.tsx",
+      "server/testAiComicDistributionVisual.test.tsx",
       "server/testAiPokemonAuditRoutes.test.tsx",
       "server/testAiPokemonApprovalSoldRoute.test.tsx",
       "server/testAiPokemonCompactSoldRoutes.test.tsx",

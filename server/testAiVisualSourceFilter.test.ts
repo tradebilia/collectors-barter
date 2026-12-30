@@ -2709,7 +2709,7 @@ describe("visual source filter", () => {
     expect(reconciled).toMatchObject({ verdict: "match", confidence: "high" });
 
     const source = readFileSync(resolve(import.meta.dirname, "./testAiVisualSourceFilter.ts"), "utf8");
-    expect(source).toContain("const reconciledPrimaryReviews = primaryReviews.map");
+    expect(source).toContain("const reconciledPrimaryReviews = comicPrimaryReviews.map");
     expect(source).toContain("const needsCoinAdjudication = !primaryAccepted && isCoinMetadata(targetMetadata);");
   });
 

@@ -232,10 +232,10 @@ describe('Mercari-only boundary and independent safeguards', () => {
     }
   });
 
-  it('refreshes only Mercari responses within input bounds, preserving the prior fallback discriminator', () => {
-    expect(VISUAL_DECISION_CONTRACT_VERSION).toBe('visual-final-v32-comics');
-    expect(EBAY_VISUAL_REVIEW_VERSION).toBe('ebay-visual-final-v32-comics-sports-season-v4-bbce-box-v7');
-    expect(SOLD_COMPS_VISUAL_REVIEW_VERSION).toBe('sold-comps-visual-final-v32-comics-sports-season-v4-ba8-pokemon-find-v1');
+  it('retains Mercari title and fallback suffixes through the later general Comics visual contract refresh', () => {
+    expect(VISUAL_DECISION_CONTRACT_VERSION).toBe('visual-final-v33-comics');
+    expect(EBAY_VISUAL_REVIEW_VERSION).toBe('ebay-visual-final-v33-comics-sports-season-v4-bbce-box-v7');
+    expect(SOLD_COMPS_VISUAL_REVIEW_VERSION).toBe('sold-comps-visual-final-v33-comics-sports-season-v4-ba8-pokemon-find-v1');
     expect(MERCARI_VISUAL_REVIEW_VERSION).toContain('comics-q2-t1');
     expect(MERCARI_VISUAL_REVIEW_VERSION.length).toBeLessThanOrEqual(80);
   });

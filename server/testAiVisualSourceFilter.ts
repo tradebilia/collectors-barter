@@ -28,6 +28,7 @@ import { extractMarketplaceLotQuantity, isExplicitMultiItemListing, isSportsCard
 import { withoutMarketplaceLotIdentifiers } from "../shared/testAiLotIdentifier";
 import { extractComicIssueFromTitle, parseComicIssueNumber, withoutComicIssueNumberForLotParsing } from '../shared/testAiComicIssueNumber';
 import { compareMercariComicSeries, extractMercariComicSeriesFromTitle } from '../shared/testAiMercariComicTitle';
+import { normalizeComicDistributionVisualAssessment, comicDistributionVisualStatus, COMIC_DISTRIBUTION_VISUAL_SCHEMA, COMIC_DISTRIBUTION_VISUAL_INSTRUCTION, type ComicDistributionVisualAssessment } from '../shared/testAiComicDistributionVisual';
 import { vintageToyAccessoriesIncludedState, vintageToyCardedCompleteness, vintageToyExplicitCompleteness, vintageToyTitleCompletenessState } from "../shared/testAiVintageToyCompleteness";
 import { assessVintageToyFieldEvidence, compareVintageToyFieldValues, isVintageToyEvidenceField, VINTAGE_TOY_FIELD_ALIASES, vintageToyVehicleTypeComparable, type VintageToyEvidenceField } from "../shared/testAiVintageToyFieldEvidence";
 import { isComicsOriginalArt, parseTestAiDetails, resolveTestAiDetailValue } from "../shared/testAiCriteria";
@@ -307,6 +308,8 @@ export type VisualEvidence = {
   boxIdentityAssessment?: SportsCardBoxIdentityAssessment;
   /** Independent per-image added-ink/label observations, never title-derived presence. */
   autographAssessment?: SportsCardAutographVisualAssessment;
+  /** Independent comic-cover distribution boxes; grading-holder barcodes are not edition evidence. */
+  comicDistributionAssessment?: ComicDistributionVisualAssessment;
   identityMatches?: boolean;
   dateMatches?: boolean;
   varietyMatches?: boolean;
@@ -362,10 +365,12 @@ function normalizeVisualEvidence(value: unknown): VisualEvidence | undefined {
   ];
   const boxIdentityAssessment = normalizeSportsCardBoxIdentityAssessment(observed.boxIdentityAssessment);
   const autographAssessment = normalizeSportsCardAutographVisualAssessment(observed.autographAssessment);
+  const comicDistributionAssessment = normalizeComicDistributionVisualAssessment(observed.comicDistributionAssessment);
   return { ...Object.fromEntries(keys.filter((key) => typeof observed[key] === "boolean")
     .map((key) => [key, observed[key]])),
     ...(boxIdentityAssessment ? { boxIdentityAssessment } : {}),
-    ...(autographAssessment ? { autographAssessment } : {}) } as VisualEvidence;
+    ...(autographAssessment ? { autographAssessment } : {}),
+    ...(comicDistributionAssessment ? { comicDistributionAssessment } : {}) } as VisualEvidence;
 }
 
 /** A later deciding pass must never borrow positive evidence from an older pass. */
@@ -2442,12 +2447,42 @@ function sportsCardAutographEvidenceConfirmed(metadata: string, evidence: Visual
     assessSportsCardAutograph(sportsCardTargetInput(metadata)).state) === "match";
 }
 
+function requiresStructuredVisualDecision(metadata: string): boolean {
+  return normalizedChoice(metadataValue(metadata, 'category')) === 'sports_cards' || isSingleComicTarget(metadata);
+}
+
+function decidingComicDistributionAssessment(review: VisualSourceReview) {
+  const evidence = review.visualAudit?.finalPass === 'high_resolution_retry'
+    ? review.visualAudit.finalEvidence : decidingVisualEvidence(review);
+  return normalizeComicDistributionVisualAssessment(evidence?.comicDistributionAssessment);
+}
+
+/** Only current, independently observed cover evidence can establish an edition conflict. */
+function comicDistributionReviewStatus(review: VisualSourceReview, metadata: string) {
+  if (!isSingleComicTarget(metadata)) return undefined;
+  if (review.confidence === 'low' || review.visualAudit?.retryStatus === 'failed') return 'unknown' as const;
+  return comicDistributionVisualStatus(decidingComicDistributionAssessment(review));
+}
+
 /** Preserve the model's final enum; contradictory structured evidence fails closed.
  * Never attempt to decide a new-contract review by parsing its explanation. */
 export function reconcileStructuredVisualReview(review: VisualSourceReview, targetMetadata: string): VisualSourceReview {
   if (review.finalDecision === undefined) return review;
   let decision = normalizeVisualFinalDecision(review.finalDecision);
   const evidence = decidingVisualEvidence(review);
+  const distributionStatus = comicDistributionReviewStatus(review, targetMetadata);
+  if (distributionStatus === 'different') {
+    const pair = decidingComicDistributionAssessment(review)!;
+    const label = (distribution: string) => distribution === 'direct' ? 'Direct Edition' : 'Newsstand';
+    const reason = `Comic distribution type differs: target is ${label(pair.target.distribution)}, but candidate is ${label(pair.candidate.distribution)}. Independently observed cover distribution boxes establish a material edition conflict.`;
+    const difference: VisualDifference = { field: 'comic_distribution_edition',
+      targetObservation: `${label(pair.target.distribution)}: ${pair.target.observation}`,
+      candidateObservation: `${label(pair.candidate.distribution)}: ${pair.candidate.observation}`,
+      impact: 'Material distribution-edition identity conflict; hard exclusion.' };
+    return { ...review, finalDecision: 'no_match', verdict: 'mismatch',
+      rationale: review.rationale.includes(reason) ? review.rationale : `${review.rationale} ${reason}`,
+      visualDifferences: [difference, ...(review.visualDifferences ?? []).filter(row => row.field !== difference.field)].slice(0, 20) };
+  }
   const sports = normalizedChoice(metadataValue(targetMetadata, "category")) === "sports_cards";
   const sportsCardSet = sports && sportsCardSetTarget(targetMetadata);
   const graded = sports && !certificationOnlyTarget(targetMetadata) && !hasExplicitlyUngradedTarget(targetMetadata) && !sportsCardBoxAuthenticationOnlyTarget(targetMetadata)
@@ -2476,6 +2511,25 @@ export function reconcileStructuredVisualReview(review: VisualSourceReview, targ
   const missingBoxIdentity = box && boxBasis !== "same_product";
   const missingAutographIdentity = !sportsCardAutographEvidenceConfirmed(targetMetadata, evidence);
   const failedDecidingPass = review.visualAudit?.retryStatus === "failed";
+  const comicGraded = isSingleComicTarget(targetMetadata) && !hasExplicitlyUngradedTarget(targetMetadata)
+    && Boolean(meaningfulMetadataText(metadataValue(targetMetadata, 'grade')) || meaningfulMetadataText(metadataValue(targetMetadata, 'certificationCompany')));
+  const independentComicConflict = conflictingFacts || evidence?.dateMatches === false || evidence?.varietyMatches === false
+    || (comicGraded && (evidence?.gradeMatches === false || evidence?.rawOrLooseVisible === true))
+    || (isSingleComicTarget(targetMetadata) && hasExplicitlyUngradedTarget(targetMetadata)
+      && (evidence?.slabVisible === true || evidence?.gradingLabelVisible === true));
+  const differences = review.visualDifferences ?? [];
+  // A declared distribution-only negative still needs independently usable
+  // distribution evidence. Do not derive another identity conflict from prose.
+  const unsupportedDistributionOnlyNegative = decision === 'no_match' && distributionStatus === 'unknown'
+    && !independentComicConflict && differences.some(row => row.field === 'comic_distribution_edition')
+    && differences.every(row => row.field === 'comic_distribution_edition' || isNonMaterialGradedHolderPresentationDifference([row]));
+  if (distributionStatus === 'unknown' && (decision === 'match' || unsupportedDistributionOnlyNegative)) {
+    const reason = 'Final visual decision is inconclusive: independent target and candidate comic-cover distribution evidence is missing, unreadable, ambiguous, contradictory, or the deciding pass failed.';
+    return { ...review, finalDecision: 'inconclusive', verdict: 'unreadable',
+      ...(unsupportedDistributionOnlyNegative ? { visualDifferences: differences.map(row => row.field === 'comic_distribution_edition'
+        ? { ...row, impact: 'Unconfirmed distribution-edition evidence; review required, not a confirmed material conflict.' } : row) } : {}),
+      rationale: review.rationale.includes(reason) ? review.rationale : `${review.rationale} ${reason}` };
+  }
   if (decision === "match" && (review.confidence === "low" || conflictingFacts || missingRequiredFacts || missingBoxIdentity || missingAutographIdentity || failedDecidingPass)) {
     decision = "inconclusive";
     return { ...review, finalDecision: decision, verdict: "unreadable",
@@ -2520,7 +2574,7 @@ export function applyVisualSourceReviews<T extends VisualSourceCandidate>(
       const suppliedReview = reviewsByIndex.get(index);
       if (!suppliedReview) return { ...listing,
         ...(options?.visualAcceptanceIsFinal && options.targetMetadata
-          && normalizedChoice(metadataValue(options.targetMetadata, "category")) === "sports_cards"
+          && requiresStructuredVisualDecision(options.targetMetadata)
           && listing.visualRequirement === "required" ? { visualReviewFinalDecision: "inconclusive" } : {}),
         visualExecution: options?.executionReceipts?.get(index)
           ?? { ...undispatchedVisualExecution("legacy_unknown"), state: "unknown" as const } } as T;
@@ -2616,7 +2670,9 @@ export function applyVisualSourceReviews<T extends VisualSourceCandidate>(
                 hardException: true,
                 valuationEligible: false,
                 visualAdmissionReason: hardVisualConflict
-                  ? "Visual review found a material identity conflict, including a graded/raw or packaging-state difference."
+                  ? comicDistributionReviewStatus(decidingReview, options?.targetMetadata ?? '') === 'different'
+                    ? review.rationale
+                    : "Visual review found a material identity conflict, including a graded/raw or packaging-state difference."
                   : mintAssessment?.reason ?? "Visual review found an objective identity conflict.",
               } : {}),
               ...(unresolvedCoinMintMark ? { valuationEligible: false, visualAdmissionReason: mintAssessment.reason } : {}),
@@ -13209,6 +13265,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
                       setIdentityMatches: { type: "boolean" },
                       boxIdentityAssessment: { type: "string", enum: ["same_product", "form_or_presentation_only", "unresolved", "different_identity_or_contents"] },
                       autographAssessment: SPORTS_CARD_AUTOGRAPH_VISUAL_SCHEMA,
+                      comicDistributionAssessment: COMIC_DISTRIBUTION_VISUAL_SCHEMA,
                       identityMatches: { type: "boolean" },
                       dateMatches: { type: "boolean" },
                       varietyMatches: { type: "boolean" },
@@ -13219,6 +13276,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
                       ...(sportsCardSetTarget(targetMetadata) ? ["setIdentityMatches"] : []),
                       ...(sportsCardBoxTarget(targetMetadata) ? ["boxIdentityAssessment"] : []),
                       ...(sportsCardAutographTarget(targetMetadata) ? ["autographAssessment"] : []),
+                      ...(isSingleComicTarget(targetMetadata) ? ["comicDistributionAssessment"] : []),
                       ...(isCoinMetadata(targetMetadata) && (!targetItemTypeValue(targetMetadata) || targetItemTypeValue(targetMetadata) === "single_coin") ? [] : ["mintMarkMatches"]), "denominationMatches"],
                     additionalProperties: false,
                   },
@@ -13290,6 +13348,8 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
       if (pokemonRarityInstruction) content.push({ type: "text", text: pokemonRarityInstruction });
       const autographInstruction = sportsCardAutographTarget(targetMetadata) ? SPORTS_CARD_AUTOGRAPH_VISUAL_INSTRUCTION : "";
       if (autographInstruction) content.push({ type: "text", text: autographInstruction });
+      const comicDistributionInstruction = isSingleComicTarget(targetMetadata) ? COMIC_DISTRIBUTION_VISUAL_INSTRUCTION : '';
+      if (comicDistributionInstruction) content.push({ type: 'text', text: comicDistributionInstruction });
       const sportsAdmissionInstruction=sportsCardAdmissionInstruction(targetMetadata,candidate.item);
       if(sportsAdmissionInstruction)content.push({type:"text",text:sportsAdmissionInstruction});
       const boxInstruction = sportsCardBoxInstruction(targetMetadata);
@@ -13333,7 +13393,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
       const primaryPayload = text.trim() ? parseAnalyzerResponse(text) : {};
       const primaryReviews = text.trim()
         ? normalizeSingleCandidateVisualReview(primaryPayload, preparedListings.length, candidate.candidateIndex,
-          normalizedChoice(metadataValue(targetMetadata, "category")) === "sports_cards")
+          requiresStructuredVisualDecision(targetMetadata))
         : [];
       if (initialResponseAttempt) {
         initialResponseAttempt.outcome = primaryReviews.length ? "usable_review" : "no_decision";
@@ -13352,10 +13412,16 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
       const sportsCardAutographNeedsStructuredRetry = sportsCardAutographTarget(targetMetadata) && Boolean(boxPrimaryReview)
         && boxPrimaryReview!.finalDecision !== "no_match"
         && !sportsCardAutographEvidenceConfirmed(targetMetadata, boxPrimaryReview!.visualEvidence);
-      const primaryAccepted = primaryReviews.some(review => review.candidateIndex === candidate.candidateIndex
+      const comicPrimaryReviews = isSingleComicTarget(targetMetadata)
+        ? primaryReviews.map(review => reconcileStructuredVisualReview(review, targetMetadata)) : primaryReviews;
+      const comicPrimaryReview = comicPrimaryReviews.find(review => review.candidateIndex === candidate.candidateIndex);
+      const comicDistributionConflict = Boolean(comicPrimaryReview && comicDistributionReviewStatus(comicPrimaryReview, targetMetadata) === 'different');
+      const comicDistributionNeedsStructuredRetry = isSingleComicTarget(targetMetadata)
+        && (!comicPrimaryReview || comicPrimaryReview.finalDecision === 'inconclusive');
+      const primaryAccepted = comicPrimaryReviews.some(review => review.candidateIndex === candidate.candidateIndex
         && review.verdict === 'match' && (review.confidence === 'high' || review.confidence === 'medium')
-        && !sportsCardSetNeedsStructuredRetry && !sportsCardBoxNeedsStructuredRetry && !sportsCardAutographNeedsStructuredRetry);
-      const reconciledPrimaryReviews = primaryReviews.map((review) => !primaryAccepted && review.candidateIndex === candidate.candidateIndex
+        && !sportsCardSetNeedsStructuredRetry && !sportsCardBoxNeedsStructuredRetry && !sportsCardAutographNeedsStructuredRetry && !comicDistributionNeedsStructuredRetry);
+      const reconciledPrimaryReviews = comicPrimaryReviews.map((review) => !primaryAccepted && review.candidateIndex === candidate.candidateIndex
         ? reconcileCoinPrimaryReviewForAdjudication(review, targetMetadata, String(candidate.item.title ?? ""))
         : review);
       const primaryReview = reconciledPrimaryReviews.find((review) => review.candidateIndex === candidate.candidateIndex);
@@ -13367,18 +13433,18 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
       // high-resolution identity pass. The first pass is preliminary evidence
       // only; its normalized verdict must never be able to skip adjudication.
       const needsCoinAdjudication = !primaryAccepted && isCoinMetadata(targetMetadata);
-      const needsGalleryReview = !primaryAccepted && (shouldReviewAdditionalVisualImages({
+      const needsGalleryReview = !primaryAccepted && !comicDistributionConflict && (shouldReviewAdditionalVisualImages({
         imageCount: candidate.imageUrls.length,
         review: primaryReview,
         title: String(candidate.item.title ?? ""),
         targetMetadata: targetMetadata,
-      }) || needsDisneyAdjudication || needsCoinAdjudication || sportsCardSetNeedsStructuredRetry || sportsCardBoxNeedsStructuredRetry || sportsCardAutographNeedsStructuredRetry || initialProviderFailure);
+      }) || needsDisneyAdjudication || needsCoinAdjudication || sportsCardSetNeedsStructuredRetry || sportsCardBoxNeedsStructuredRetry || sportsCardAutographNeedsStructuredRetry || comicDistributionNeedsStructuredRetry || initialProviderFailure);
       const needsFocusedGradeEscalation = hasTitleDeclaredGradeVisualRawConflict({
         review: primaryReview,
         title: String(candidate.item.title ?? ""),
         targetMetadata: targetMetadata,
       });
-      const embeddedFocusedCandidateImage = needsFocusedGradeEscalation
+      const embeddedFocusedCandidateImage = needsGalleryReview && needsFocusedGradeEscalation
         ? await embedPromotedEbayImageForReview(candidate.imageUrl)
         : null;
       const focusedCandidateImage = embeddedFocusedCandidateImage ?? promoteEbayImageUrl(candidate.imageUrl) ?? candidate.imageUrl;
@@ -13390,7 +13456,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
         initialVerdict: primaryReviews[0]?.verdict ?? "no_decision" as const,
         initialConfidence: primaryReviews[0]?.confidence ?? "no_decision" as const,
         initialRationale: primaryReviews[0]?.rationale,
-        decidingRationale: primaryReviews[0]?.rationale,
+        decidingRationale: primaryReview?.rationale,
         normalizations: primaryReview?.visualAudit?.normalizations,
         retryStatus: needsGalleryReview ? "performed" as const : "not_needed" as const,
         retryReason: needsGalleryReview
@@ -13398,6 +13464,8 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
             ? "Disney Pins require an independent second visual adjudication for every apparent match before analyzer admission."
             : needsCoinAdjudication
             ? "Coins require an independent second visual adjudication of date, variety, identity, and raw/graded state before analyzer admission."
+            : comicDistributionNeedsStructuredRetry
+            ? 'The preliminary Comics response did not independently confirm both cover distribution editions; a bounded high-resolution identity retry is required.'
             : sportsCardAutographNeedsStructuredRetry
             ? "The preliminary Sports Card response did not independently confirm compatible added autograph and label observations for both cards; an independent visual retry is required."
             : sportsCardBoxNeedsStructuredRetry
@@ -13465,6 +13533,11 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
       galleryContent.push({ type: "text", text: certificationOnlyTarget(targetMetadata) ? unopenedProductCertificationInstruction(targetMetadata,candidate.item) : FINAL_VISUAL_DECISION_INSTRUCTION });
       if (certificationInstruction) galleryContent.push({type:"text",text:certificationInstruction});
       if (pokemonRarityInstruction) galleryContent.push({ type: "text", text: pokemonRarityInstruction });
+      if (comicDistributionInstruction) {
+        galleryContent.push({ type: 'text', text: `INDEPENDENT COMICS DISTRIBUTION ADJUDICATION: Ignore any preliminary decision and independently inspect both actual comic covers. ${comicDistributionInstruction}` });
+        galleryContent.push({ type: 'text', text: gradedIdentifierInstruction() });
+        galleryContent.push({ type: 'text', text: candidateTitleInstruction });
+      }
       if (autographInstruction) {
         galleryContent.push({ type: "text", text: `INDEPENDENT SPORTS CARD AUTOGRAPH ADJUDICATION: Ignore any preliminary verdict. Independently inspect the target and candidate actual card surfaces and labels. ${autographInstruction}` });
         galleryContent.push({ type: "text", text: candidateTitleInstruction });
@@ -13505,7 +13578,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
             galleryPayload,
             preparedListings.length,
             candidate.candidateIndex,
-            normalizedChoice(metadataValue(targetMetadata, "category")) === "sports_cards",
+            requiresStructuredVisualDecision(targetMetadata),
           );
           if (!galleryReviews.length && needsCoinAdjudication) {
             galleryReviews = normalizeCompactCoinAdjudicationReview(
@@ -13581,7 +13654,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
           reviews: reconciledPrimaryReviews.map((review) => review.candidateIndex === candidate.candidateIndex
             ? {
                 ...enforceCoinExactEvidence(review, targetMetadata, String(candidate.item.title ?? "")),
-                ...(review.finalDecision !== undefined || normalizedChoice(metadataValue(targetMetadata, "category")) === "sports_cards"
+                ...(review.finalDecision !== undefined || requiresStructuredVisualDecision(targetMetadata)
                   ? { finalDecision: "inconclusive" as const, verdict: "unreadable" as const,
                     rationale: "The deciding high-resolution comparison failed; no final identity match was established." } : {}),
                 visualAudit: {
@@ -13666,7 +13739,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
       if (!reviewByIndex.has(candidate.candidateIndex)) {
         const fallback: VisualSourceReview = {
           candidateIndex: candidate.candidateIndex,
-          ...(normalizedChoice(metadataValue(targetMetadata, "category")) === "sports_cards"
+          ...(requiresStructuredVisualDecision(targetMetadata)
             ? { finalDecision: "inconclusive" as const } : {}),
           verdict: "unreadable",
           confidence: "low",
