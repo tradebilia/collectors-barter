@@ -388,6 +388,7 @@ function getItemManufacturer(item: SelectedItem): string {
 // keep keys normalized as category:sourceId. Never infer manual approval from AI results.
 const SOURCE_TEST_RESULTS: Record<string, 'match' | 'mismatch'> = {
   'comics:ebay_active': 'match',
+  'comics:mercari_sold_comps': 'match',
   'sports cards:ebay_active': 'match',
   'sports cards:sold_comps': 'match',
   'sports cards:mercari_sold_comps': 'match',
@@ -441,6 +442,7 @@ const SOURCE_TEST_RESULTS: Record<string, 'match' | 'mismatch'> = {
 const SOURCE_COVERAGE_CONFIRMED_MATCHES = new Set<string>([
   'comics:ebay_active',
   'comics:sold_comps',
+  'comics:mercari_sold_comps',
   'comics:goldin',
   'sports cards:ebay_active',
   'sports cards:sold_comps',
