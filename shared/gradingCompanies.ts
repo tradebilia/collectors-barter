@@ -8,7 +8,7 @@ export interface GradingCompany {
 
 export const gradingCompanies: GradingCompany[] = [
   // Comics
-  { name: "CGC Comics", categories: ["comics"], gradeScale: "0.5–10" },
+  { name: "CGC", categories: ["comics"], gradeScale: "0.5–10" },
   { name: "CBCS", categories: ["comics"], gradeScale: "0.5–10" },
   { name: "PGX Comics", categories: ["comics"], gradeScale: "0.5–10" },
 

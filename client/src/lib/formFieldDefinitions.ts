@@ -182,7 +182,7 @@ export const GRADING_COMPANIES_BY_CATEGORY: Record<CollectibleCategory, string[]
     'OnlyGraded', 'Diamond Service Grading', 'CGA Card Grading', 'TRCG', 'Pokegrade',
     'Tree Frog', 'AP', 'PRO', 'GEM', 'GAI', 'PCI', 'WCG'
   ],
-  comics: ['CGC Comics', 'CBCS', 'PGX Comics'],
+  comics: ['CGC', 'CBCS', 'PGX Comics'],
   coins: ['PCGS', 'NGC', 'ANACS', 'ICG', 'SEGS', 'SGS'],
   stamps: ['PSE', 'ASG', 'PSAG'],
   video_games: ['WATA', 'PSA', 'CGC Video Games', 'VGA', 'CGC Home Video', 'IGS'],
