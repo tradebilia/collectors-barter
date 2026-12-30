@@ -1,5 +1,7 @@
-import { buildMarketplaceSearchDefinition, buildMercariPokemonIdentityFallback, filterMonotonicSearchFallbacks } from '../shared/marketplaceSearchDefinition';
-import { isComicsOriginalArt, parseTestAiDetails, resolveTestAiDetailValue } from '../shared/testAiCriteria';
+import { buildMarketplaceSearchDefinition, buildMercariPokemonIdentityFallback, filterMonotonicSearchFallbacks, type MarketplaceSearchDefinition } from '../shared/marketplaceSearchDefinition';
+import { isComicsOriginalArt, normalizeTestAiGrade, parseTestAiDetails, resolveTestAiDetailValue, resolveTestAiGradingCompany } from '../shared/testAiCriteria';
+import { isCollectionLotItemType } from '../shared/testAiItemType';
+import { meaningfulMetadataText } from '../shared/testAiMetadataValues';
 import { normalizeMarketplaceCandidate, type MarketplaceCandidate, type MarketplaceConditionEvidence } from '../shared/testAiMarketplaceCandidate';
 import { retrieveItemsAttempt, retrievalIssue, unavailableRetrievalAttempt, validateRetrievalRow,
   type RetrievalAttempt, type RetrievalAttemptContext, type RetrievalIssue, type RetrievalRowContract } from '../shared/testAiRetrievalAttempt';
@@ -175,8 +177,32 @@ function stampMercariFallbacks(input: AdditionalSoldCompsInput): string[] {
   return year && country ? [`${year} ${country}`] : [];
 }
 
-function queryCandidates(input: AdditionalSoldCompsInput): string[] {
+/** Mercari Comics tiers are original fields, not promotional-title token subsets. */
+function mercariComicsQueries(input: AdditionalSoldCompsInput, definition: MarketplaceSearchDefinition): string[] | null {
+  if (definition.category !== 'comics' || isComicsOriginalArt(input.itemType) || isCollectionLotItemType(input.itemType)) return null;
+  const details = parseTestAiDetails(input.itemDetails);
+  const scalar = (value: string) => /[\u0000-\u001f]/.test(value) ? '' : meaningfulMetadataText(value);
+  const comicTitle = scalar(resolveTestAiDetailValue(details, 'comicTitle'));
+  const issueNumber = ['issueNumber', 'issueNo', 'issue']
+    .map((key) => scalar(resolveTestAiDetailValue(details, key))).find(Boolean)?.replace(/^#/, '') ?? '';
+  const originalCompany = scalar(resolveTestAiGradingCompany(details, input.certificationCompany ?? ''));
+  const company = /^(?:raw|ungraded)$/i.test(originalCompany) ? '' : originalCompany;
+  const normalizedGrade = normalizeTestAiGrade(input.grade, company, definition.category);
+  const grade = Number.isFinite(Number(normalizedGrade)) && Number(normalizedGrade) > 0 ? normalizedGrade : '';
+  const identity = comicTitle ? [comicTitle, issueNumber].filter(Boolean).join(' ') : '';
+  const secondFallback = identity ? [identity, company, grade].filter(Boolean).join(' ') : '';
+  // Preserve primary/fallback 1 exactly. Refuse oversized identities rather
+  // than truncating original fields or borrowing the full listing title.
+  const fieldFallbacks = [secondFallback, identity].filter((candidate) => candidate && candidate.length <= 240);
+  return [definition.query, ...definition.fallbackQueries.slice(0, 1), ...fieldFallbacks]
+    .filter((candidate, index, all) => candidate && all.indexOf(candidate) === index)
+    .slice(0, MAX_FALLBACK_QUERIES + 1);
+}
+
+function queryCandidates(input: AdditionalSoldCompsInput, mercari = false): string[] {
   const definition = buildMarketplaceSearchDefinition(input);
+  const comicsQueries = mercari ? mercariComicsQueries(input, definition) : null;
+  if (comicsQueries) return comicsQueries;
   if (isComicsOriginalArt(input.itemType) && input.category.trim().toLowerCase().replace(/[- ]+/g, '_') === 'comics') {
     return [definition.query, ...definition.fallbackQueries]
       .filter((candidate, index, allCandidates) => candidate && allCandidates.indexOf(candidate) === index)
@@ -471,7 +497,7 @@ export async function lookupMercariSoldComps(input: AdditionalSoldCompsInput, fe
     }
   }
   const apiKey = options ? options.apiKey : getApiKey();
-  const keywords = queryCandidates(input);
+  const keywords = queryCandidates(input, true);
   const keyword = keywords[0] ?? queryKeyword(input);
   const pokemonIdentityQuery = requestedMode === 'sold' ? buildMercariPokemonIdentityFallback(input) : null;
   const plannedFallbackQueries = pokemonIdentityQuery ? [pokemonIdentityQuery] : keywords.slice(1);
