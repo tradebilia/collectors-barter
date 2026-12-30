@@ -4,6 +4,10 @@
 
 The application uses React 19 and Vite in `client`, Express and tRPC in `server`, TypeScript domain helpers in `shared`, Vitest regression tests, and the existing Drizzle database integration. Preserve framework, dependencies, design, serving, and storage behavior. The isolated development project serves the current working tree; publication uses a saved canonical-main checkpoint and is a separate user action.
 
+## Comics inventory dropdown presentation
+
+`COMICS_SINGLE_COMIC_FIELDS` in `client/src/lib/fieldDefinitionsGenerated.ts` supplies the effective `gradingCompany` field through `ALL_FIELD_DEFINITIONS` to AddInventory and DynamicFieldRenderer. Add only the existing `displayLabels` mapping from stored `CGC Comics` to visible `CGC`; DynamicFieldRenderer already applies this label to each SelectItem while retaining its original value. Keep shared grading-company registries, validation, draft/edit serialization, certificate workflows, marketplace queries and matching owners unchanged. Verify the effective field and actual dropdown; no database writes or provider calls are required.
+
 ## Unopened-product certification and native product evidence
 
 A pure shared target-item-type predicate owns certification-only scope for explicit Unopened Product, with formatting normalization but no inference from factory sealing, candidate title or missing types. Native target grading/prompt/reconciliation, canonical target reconstruction and approval verification, and shared active-context grading admission must consume that same rule. Original fields remain untouched; numerical grade/state do not become mandatory or receive compensating points. Authentication/certification remains its own material company evidence, including existing Sports Cards BBCE/paired-seal policy and meaningful opposing originals. Ordinary individual-card/game numeric grading and product-form safeguards are not disabled.

@@ -862,6 +862,7 @@ export const COMICS_SINGLE_COMIC_FIELDS: FieldDefinition[] = [
     inputType: 'dropdown',
     requirement: 'required',
     dropdownOptions: ['CBCS', 'CGC Comics', 'PGX Comics', 'Other'],
+    displayLabels: { 'CGC Comics': 'CGC' },
     supportsOther: true,
     inlineCustomField: true,
     otherFieldName: 'Custom Grading Company',
