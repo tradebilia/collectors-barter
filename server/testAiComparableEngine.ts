@@ -2075,7 +2075,8 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
     return receipt?.sourceAdmission.verification === 'verified'
       && receipt.sourceAdmission.verifiedSourceId === sale.sourceId
       && receipt.sourceAdmission.verifiedSourceDisposition === 'valuation_eligible'
-      && receipt.sourceAdmission.normalizationEligible === true;
+      // Age changes pricing destination, not the signed visual receipt's validity.
+      && (receipt.sourceAdmission.normalizationEligible === true || verifiedHistoricFacts);
   })();
   const nonVisualMarketWorkflow = originalArtTarget && sale.visualRequirement === 'not_required_original_art'
     || autographTarget && sale.visualRequirement === 'not_required';
