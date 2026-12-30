@@ -190,11 +190,12 @@ function mercariComicsQueries(input: AdditionalSoldCompsInput, definition: Marke
   const normalizedGrade = normalizeTestAiGrade(input.grade, company, definition.category);
   const grade = Number.isFinite(Number(normalizedGrade)) && Number(normalizedGrade) > 0 ? normalizedGrade : '';
   const identity = comicTitle ? [comicTitle, issueNumber].filter(Boolean).join(' ') : '';
-  const secondFallback = identity ? [identity, company, grade].filter(Boolean).join(' ') : '';
-  // Preserve primary/fallback 1 exactly. Refuse oversized identities rather
+  const firstFallback = identity ? [identity, company, grade].filter(Boolean).join(' ') : '';
+  // Preserve the primary exactly and use only the two field-based fallbacks.
+  // Refuse oversized identities rather
   // than truncating original fields or borrowing the full listing title.
-  const fieldFallbacks = [secondFallback, identity].filter((candidate) => candidate && candidate.length <= 240);
-  return [definition.query, ...definition.fallbackQueries.slice(0, 1), ...fieldFallbacks]
+  const fieldFallbacks = [firstFallback, identity].filter((candidate) => candidate && candidate.length <= 240);
+  return [definition.query, ...fieldFallbacks]
     .filter((candidate, index, all) => candidate && all.indexOf(candidate) === index)
     .slice(0, MAX_FALLBACK_QUERIES + 1);
 }
