@@ -38,7 +38,7 @@ describe('Pokémon title-field evidence refresh reaches the actual two-side sour
     ['shared', VISUAL_DECISION_CONTRACT_VERSION, refreshed],
     ['eBay', EBAY_VISUAL_REVIEW_VERSION, `ebay-${refreshed}-sports-season-v4-bbce-box-v7`],
     ['Sold-Comps', SOLD_COMPS_VISUAL_REVIEW_VERSION, `sold-comps-${refreshed}-sports-season-v4-ba8-pokemon-find-v1`],
-    ['Mercari', MERCARI_VISUAL_REVIEW_VERSION, `mercari-v6-single-coin-mint-${refreshed}-pokemon-find-v1-comics-q2`],
+    ['Mercari', MERCARI_VISUAL_REVIEW_VERSION, `mercari-v6-single-coin-mint-${refreshed}-pokemon-find-v1-comics-q2-t1`],
   ])('%s keeps every existing source-specific suffix within the real eighty-character bound', (_name, actual, expected) => {
     expect(actual).toBe(expected);
     expect(actual.length).toBeLessThanOrEqual(80);

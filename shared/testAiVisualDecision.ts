@@ -5,7 +5,8 @@ export type VisualFinalDecision = 'match' | 'no_match' | 'inconclusive';
 export const VISUAL_DECISION_CONTRACT_VERSION = 'visual-final-v32-comics';
 export const EBAY_VISUAL_REVIEW_VERSION = `ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v7`;
 export const SOLD_COMPS_VISUAL_REVIEW_VERSION = `sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba8-pokemon-find-v1`;
-export const MERCARI_VISUAL_REVIEW_VERSION = `mercari-v6-single-coin-mint-${VISUAL_DECISION_CONTRACT_VERSION}-pokemon-find-v1-comics-q2`;
+// Mercari-only Comics title formatting; keep the completed q2 acquisition policy.
+export const MERCARI_VISUAL_REVIEW_VERSION = `mercari-v6-single-coin-mint-${VISUAL_DECISION_CONTRACT_VERSION}-pokemon-find-v1-comics-q2-t1`;
 
 export function normalizeVisualFinalDecision(value: unknown): VisualFinalDecision {
   return value === 'match' || value === 'no_match' ? value : 'inconclusive';

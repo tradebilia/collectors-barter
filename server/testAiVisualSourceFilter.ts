@@ -27,6 +27,7 @@ import { autographReplicaReasonFromText } from "../shared/testAiAutographEvidenc
 import { extractMarketplaceLotQuantity, isExplicitMultiItemListing, isSportsCardSerialOrParallelNotation, withoutSportsCardCenteringNotation } from "../shared/testAiMarketplaceCandidate";
 import { withoutMarketplaceLotIdentifiers } from "../shared/testAiLotIdentifier";
 import { extractComicIssueFromTitle, parseComicIssueNumber, withoutComicIssueNumberForLotParsing } from '../shared/testAiComicIssueNumber';
+import { compareMercariComicSeries, extractMercariComicSeriesFromTitle } from '../shared/testAiMercariComicTitle';
 import { vintageToyAccessoriesIncludedState, vintageToyCardedCompleteness, vintageToyExplicitCompleteness, vintageToyTitleCompletenessState } from "../shared/testAiVintageToyCompleteness";
 import { assessVintageToyFieldEvidence, compareVintageToyFieldValues, isVintageToyEvidenceField, VINTAGE_TOY_FIELD_ALIASES, vintageToyVehicleTypeComparable, type VintageToyEvidenceField } from "../shared/testAiVintageToyFieldEvidence";
 import { isComicsOriginalArt, parseTestAiDetails, resolveTestAiDetailValue } from "../shared/testAiCriteria";
@@ -107,7 +108,11 @@ function unopenedCompanyAssessment(metadata: string, listing: VisualSourceCandid
 }
 /** Native material gate preserves all independent facts but excludes numeric grading for this target type. */
 function findMaterialMetadataConflicts(metadata: string, listing: VisualSourceCandidate, options: {ignoreSubjectiveConditionDifferences?: boolean} = {}) {
-  const conflicts = sharedMaterialMetadataConflicts(metadata, listing, options);
+  const originalConflicts = sharedMaterialMetadataConflicts(metadata, listing, options);
+  const mercariTitle = usesMercariComicTitlePolicy(listing, metadata)
+    ? comicsOriginalIdentityAssessment(listing, metadata, 'comicTitle') : null;
+  const conflicts = mercariTitle ? originalConflicts.filter(conflict =>
+    !['comictitle', 'series'].includes(normalizedFieldKey(conflict.field)) || mercariTitle.status === 'different') : originalConflicts;
   if (!certificationOnlyTarget(metadata)) return conflicts;
   const retained = conflicts.filter(conflict => !isUnopenedProductNumericGradingField(conflict.field)
     && !(pokemonTargetItemType(metadata)==='unopened_product' && POKEMON_PRODUCT_TYPE_ALIASES.some(alias=>normalizedFieldKey(alias)===normalizedFieldKey(conflict.field))
@@ -4462,6 +4467,31 @@ function alignMetadataOwnerRows(rows: MetadataFieldComparison[], targetMetadata:
     }
     const awards=(listing.metadataScoreAwards??[]).filter(award=>award.awardedPoints>0 && (award.field===component || component==='toyName' && award.field==='toyNameCharacter' || component==='gradingCompany' && award.field==='certificationCompany' || component==='authenticated' && award.field==='authenticationIncluded'));
     awards.forEach(award=>ownedAwards.add(award));
+    if (component === 'comicTitle' && comicsAssessment && usesMercariComicTitlePolicy(listing, targetMetadata)) {
+      const { status, titleValue, titleStatus, predicate } = comicsAssessment;
+      const expectedEvidence = predicate !== null && typeof predicate === 'object' ? predicate.evidence ?? [] : [];
+      // A rendered Match or transported award is not original series evidence.
+      const selectedAwards = status === 'match' && expectedEvidence.length === 1 ? awards.filter(award =>
+        award.field === component && award.awardedPoints === 20 && award.evidence?.length === expectedEvidence.length
+        && award.evidence.every((evidence, index) => {
+          const expected = expectedEvidence[index];
+          return award.source === expected.source && evidence.source === expected.source && evidence.field === expected.field
+            && evidence.value === expected.value && evidence.path === expected.path;
+        })).slice(0, 1) : [];
+      const provenance = `Original observations: ${[...targetObservations.map(o => `target:${o.path}=${o.value}`),
+        ...observations.map(o => `candidate:${o.path}=${o.value}`)].join('; ')}; Mercari candidate series independently parsed from title: ${titleValue || 'Unknown'}; provider originals unchanged${comicsAssessment.originalsTruncated ? '; original metadata exceeded parser bounds; series identity remains unresolved unless an observed conflict is established' : ''}`;
+      return { ...row, scoreComponent: component, targetValue: comparisonValue(target),
+        candidateValue: comparisonValue(observations[0]?.value || 'Unknown'), status,
+        titleDerivedValue: titleValue ? `${titleValue} (detected in title)` : 'Unknown', titleDerivedStatus: titleStatus ?? 'unknown',
+        scoreExplanation: [row.scoreExplanation, provenance].filter(Boolean).join(' '),
+        rankingContribution: { matched: selectedAwards.length > 0,
+          structured: selectedAwards.some(award => award.source === 'structured'), titleDerived: selectedAwards.some(award => award.source === 'title'),
+          potentialPoints: 20, awardedPoints: selectedAwards.reduce((sum, award) => sum + award.awardedPoints, 0),
+          awards: selectedAwards, sources: [...new Set(selectedAwards.map(award => award.source))],
+          scoringEvidence: selectedAwards.map(award => ({ awardField: award.field, source: award.source,
+            awardedPoints: award.awardedPoints, shared: false, evidence: (award.evidence ?? []).map(evidence => ({ ...evidence })) })),
+          reasons: selectedAwards.map(award => `${award.field}: ${award.awardedPoints} points (${award.source})`) } };
+    }
     if (category === 'pokemon' && ['cardName','finish','rarity'].includes(component) && pokemonTargetItemType(targetMetadata) === 'single_card' && pokemonAssessment) {
       const { status, titleValue, titleStatus, witness } = pokemonAssessment;
       // Display-token matches and transported awards are not independently parsed facts.
@@ -8004,6 +8034,11 @@ function comicSingleIdentityConflict(targetMetadata: string, listing: VisualSour
     return `Comic issue number differs: target is #${targetIssue}, but the candidate explicitly declares #${candidateIssue}.`;
   }
 
+  if (usesMercariComicTitlePolicy(listing, targetMetadata)
+    && comicsOriginalIdentityAssessment(listing, targetMetadata, 'comicTitle').status === 'different') {
+    return 'Comic title differs: independent Mercari series evidence conflicts with the target comic title.';
+  }
+
   const targetPublisher = comicPublisherComparableValue(targetDetails.publisher);
   const candidatePublisher = comicPublisherComparableValue(candidateDetails.publisher);
   if (targetPublisher && candidatePublisher && targetPublisher !== candidatePublisher) {
@@ -9983,7 +10018,49 @@ function comicStructuredTitleContradicts(targetValue: unknown, title: string): b
 }
 type ComicsOriginalAssessment = SportsOriginalScalarAssessment & {
   compare: (left: string, right: string) => MetadataFieldComparison['status'];
+  /** Present only for the native Mercari single-comic series-title owner. */
+  titleValue?: string;
+  titleStatus?: MetadataFieldComparison['status'];
+  originalsTruncated?: boolean;
 };
+function usesMercariComicTitlePolicy(listing: VisualSourceCandidate, targetMetadata: string): boolean {
+  return listing.sourceId === 'mercari_sold_comps' && comicsSingleTarget(targetMetadata);
+}
+/** Complete candidate-owned series evidence; never a target-substring search. */
+function mercariComicTitleAssessment(listing: VisualSourceCandidate, targetMetadata: string,
+  targetObservations: OriginalMetadataObservation[], candidateObservations: OriginalMetadataObservation[], originalsTruncated: boolean): ComicsOriginalAssessment {
+  const scalar = (o: OriginalMetadataObservation) => meaningfulMetadataText(o.rawScalar);
+  // Target canonicalization may already have bounded an array before this
+  // collector runs. At that boundary, completeness cannot establish a Match.
+  originalsTruncated ||= [...targetObservations, ...candidateObservations].some(o => o.arrayIndex === 255);
+  const details = extractTargetItemDetails(targetMetadata);
+  const target = targetObservations[0] ? scalar(targetObservations[0])
+    : meaningfulMetadataText(firstMeaningfulValue(details.comicTitle, details.series, details.title, extractTargetTitle(targetMetadata)));
+  const title = canonicalCandidateTitle(listing);
+  const extracted = extractMercariComicSeriesFromTitle(title);
+  const targetIssue = comicIssueNumber(firstMeaningfulValue(details.issueNumber, details.issueNo, details.issue, details.number));
+  // Spacing joins cannot establish identity on their own. The issue must be
+  // independently parsed from this candidate and agree with the supplied target.
+  const allowCompact = Boolean(extracted?.issue && targetIssue && extracted.issue === targetIssue);
+  const compare = (left: string, right: string): MetadataFieldComparison['status'] => {
+    if (!meaningfulMetadataText(left) || !meaningfulMetadataText(right)) return 'unknown';
+    if (right === title) return extracted ? compareMercariComicSeries(left, extracted.value, allowCompact) : 'unknown';
+    return compareMercariComicSeries(left, right, allowCompact);
+  };
+  const selected = candidateObservations[0];
+  const structuredStatus = selected ? compare(target, scalar(selected)) : 'unknown';
+  const titleStatus = extracted ? compareMercariComicSeries(target, extracted.value, allowCompact) : 'unknown';
+  const opposed = [...targetObservations, ...candidateObservations].some(o => compare(target, scalar(o)) === 'different')
+    || Boolean(selected && extracted?.issue && titleStatus === 'different');
+  const unresolvedOriginal = [...targetObservations, ...candidateObservations].some(o => compare(target, scalar(o)) === 'unknown');
+  const status = opposed ? 'different' : originalsTruncated || unresolvedOriginal ? 'unknown' : structuredStatus === 'match' || titleStatus === 'match' ? 'match'
+    : selected ? structuredStatus : 'unknown';
+  const witness: ScoreEvidence | null = selected && structuredStatus === 'match'
+    ? { field: selected.originalField, value: scalar(selected), source: 'structured' }
+    : extracted && titleStatus === 'match' ? { field: 'comicTitle', value: extracted.value, source: 'title' } : null;
+  return { predicate: scoreMatch(status === 'unknown' ? null : status === 'match', witness), status,
+    targetObservations, candidateObservations, compare, titleValue: extracted?.value ?? '', titleStatus, originalsTruncated };
+}
 /** Comics numeric grade: independent structured originals, native qualifier tri-state and structured-before-title. */
 function comicsOriginalGradeAssessment(listing: VisualSourceCandidate, targetMetadata: string): ComicsOriginalAssessment {
   const aliases = ['grade', 'numericGrade', 'finalGrade', 'professionalGrade'];
@@ -10023,16 +10100,23 @@ function comicsOriginalCompanyAssessment(listing: VisualSourceCandidate, targetM
 /** Literal Comics title/publisher only; no character, arbitrary sourceText or general title-token veto. */
 function comicsOriginalIdentityAssessment(listing: VisualSourceCandidate, targetMetadata: string, component: 'comicTitle' | 'publisher'): ComicsOriginalAssessment {
   const aliases = component === 'comicTitle' ? ['comicTitle', 'series'] : ['publisher'];
-  const targetObservations = originalTargetComponentObservations(targetMetadata, aliases).observations;
-  const candidateObservations = originalComponentObservations(listing, aliases, 'candidate').observations;
+  const targetRead = originalTargetComponentObservations(targetMetadata, aliases);
+  const candidateRead = originalComponentObservations(listing, aliases, 'candidate');
+  const targetObservations = targetRead.observations, candidateObservations = candidateRead.observations;
+  let originalsTruncated = targetRead.truncated || candidateRead.truncated;
   // The Comics component's existing scoreCandidateEvidence explicitly accepts
   // root comicTitle although the generic projection's KNOWN_FIELDS omits it.
   // Transport only those existing root aliases; do not broaden the collector.
   if (component === 'comicTitle') {
     const roots = Object.fromEntries(Object.entries(listing).filter(([field]) => ['comictitle','customcomictitle'].includes(normalizedFieldKey(field))));
-    const rootObservations = originalComponentObservations({ details: roots }, ['comicTitle'], 'candidate').observations
+    const rootRead = originalComponentObservations({ details: roots }, ['comicTitle'], 'candidate');
+    originalsTruncated ||= rootRead.truncated;
+    const rootObservations = rootRead.observations
       .map(o => ({ ...o, physicalPath: o.physicalPath.replace(/^details\./,''), wrapperPriority: 0 }));
     candidateObservations.unshift(...rootObservations);
+  }
+  if (component === 'comicTitle' && usesMercariComicTitlePolicy(listing, targetMetadata)) {
+    return mercariComicTitleAssessment(listing, targetMetadata, targetObservations, candidateObservations, originalsTruncated);
   }
   const compare = (left: string, right: string): MetadataFieldComparison['status'] => {
     if (!meaningfulMetadataText(left) || !meaningfulMetadataText(right)) return 'unknown';

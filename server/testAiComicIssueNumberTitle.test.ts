@@ -144,5 +144,5 @@ it('refreshes stale issue/lot response caches without losing the Mercari fallbac
     expect(version).toContain(VISUAL_DECISION_CONTRACT_VERSION);
     expect(version.length).toBeLessThanOrEqual(80);
   }
-  expect(MERCARI_VISUAL_REVIEW_VERSION).toMatch(/pokemon-find-v1-comics-q2$/);
+  expect(MERCARI_VISUAL_REVIEW_VERSION).toMatch(/pokemon-find-v1-comics-q2-t1$/);
 });

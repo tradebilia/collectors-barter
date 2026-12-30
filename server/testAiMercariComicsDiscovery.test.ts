@@ -267,7 +267,7 @@ describe('Mercari-only Comics field fallback acquisition', () => {
     expect(fetcher).not.toHaveBeenCalled(); expect(result.retrievalCoverage[0]).toMatchObject({ executed: false, outcome: 'input_unsupported' });
   });
   it('refreshes only Mercari with a bounded Comics suffix while both TestAI sides retain the existing shared owner', () => {
-    expect(MERCARI_VISUAL_REVIEW_VERSION).toBe(`mercari-v6-single-coin-mint-${VISUAL_DECISION_CONTRACT_VERSION}-pokemon-find-v1-comics-q2`);
+    expect(MERCARI_VISUAL_REVIEW_VERSION).toBe(`mercari-v6-single-coin-mint-${VISUAL_DECISION_CONTRACT_VERSION}-pokemon-find-v1-comics-q2-t1`);
     expect(MERCARI_VISUAL_REVIEW_VERSION.length).toBeLessThanOrEqual(80);
     expect(EBAY_VISUAL_REVIEW_VERSION).toBe(`ebay-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-bbce-box-v7`);
     expect(SOLD_COMPS_VISUAL_REVIEW_VERSION).toBe(`sold-comps-${VISUAL_DECISION_CONTRACT_VERSION}-sports-season-v4-ba8-pokemon-find-v1`);
