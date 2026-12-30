@@ -8,6 +8,7 @@ import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { createHash, randomUUID } from 'node:crypto';
 import { currentMarketContextAdmission } from '../shared/testAiMarketContext';
+import { normalizeComicDistributionVisualAssessment, type ComicDistributionVisualAssessment } from '../shared/testAiComicDistributionVisual';
 import { candidateVisualFinalDecision, visualDecisionLegacyStatus } from '../shared/testAiVisualDecision';
 import { protectedProcedure, router } from "./_core/trpc";
 import { stampCertificateMetadataText } from '../shared/testAiStampCertificateDate';
@@ -2235,6 +2236,10 @@ export const analysisMarketSaleTransportSchema = z.object({
   visualExecution: z.unknown().optional(),
   identityApproval: z.unknown().optional(),
   visualEvidence: z.object({
+    comicDistributionAssessment: z.custom<ComicDistributionVisualAssessment>(
+      value => normalizeComicDistributionVisualAssessment(value) !== undefined,
+      { message: 'Invalid complete bounded Comics distribution assessment' },
+    ).transform(value => normalizeComicDistributionVisualAssessment(value)!).optional(),
     boxIdentityAssessment: z.enum(['same_product', 'form_or_presentation_only', 'unresolved', 'different_identity_or_contents']).optional(),
     autographAssessment: z.object({
       target: z.object({

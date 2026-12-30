@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ llm: vi.fn(() => { throw new Error('No model may run in an Item A audit'); }) }));
 vi.mock('./_core/env', () => ({ ENV: { jwtSecret: 'synthetic-item-a-audit-signing-key', appId: 'synthetic-test' } }));
 vi.mock('./_core/llm', () => ({ invokeLLM: mocks.llm }));
+vi.mock('./db', () => ({ requireDb: vi.fn(() => { throw new Error('No database access may run in an Item A audit'); }) }));
 import { analysisMarketSaleTransportSchema, testAIRouter } from './testAIRouter';
 import { normalizeTestAiEvidence } from '../shared/testAiEvidenceNormalization';
 import { stampCandidateDisplayIntake } from '../shared/testAiCandidateLedger';
@@ -12,6 +13,18 @@ const item = { title: 'Batman LaserDisc', category: 'movies', itemType: 'individ
 const caller = (role: 'admin' | 'user' | null = 'admin') => testAIRouter.createCaller({ user: role ? { id: 1, role } as any : null, req: { headers: {} } as any, res: {} as any });
 afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });
 describe('Item A-only final valuation audit', () => {
+  it('preserves a valid paired Comics assessment instead of rejecting it as Boolean evidence', () => {
+    const comicDistributionAssessment = {
+      target: { distribution: 'newsstand', indicator: 'uncrossed_upc', observation: 'Target cover has an independently visible uncrossed UPC.' },
+      candidate: { distribution: 'newsstand', indicator: 'uncrossed_upc', observation: 'Candidate cover has an independently visible uncrossed UPC.' },
+    };
+    const parsed = analysisMarketSaleTransportSchema.parse({
+      title: 'CGC 9.8 UNCANNY X-MEN #221 NEWSSTAND Marvel 1987', visualReviewFinalDecision: 'match',
+      visualEvidence: { identityMatches: true, comicDistributionAssessment },
+    });
+    expect(parsed.visualEvidence?.comicDistributionAssessment).toEqual(comicDistributionAssessment);
+    expect(parsed.visualEvidence?.identityMatches).toBe(true);
+  });
   it('accepts and preserves provider-specific nested diagnostic fields in final-audit sale transport', () => {
     const parsed = analysisMarketSaleTransportSchema.parse({
       title: 'Scratch the Cat',
