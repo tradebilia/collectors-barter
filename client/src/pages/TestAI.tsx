@@ -389,6 +389,7 @@ function getItemManufacturer(item: SelectedItem): string {
 const SOURCE_TEST_RESULTS: Record<string, 'match' | 'mismatch'> = {
   'comics:ebay_active': 'match',
   'comics:mercari_sold_comps': 'match',
+  'comics:hakes': 'match',
   'sports cards:ebay_active': 'match',
   'sports cards:sold_comps': 'match',
   'sports cards:mercari_sold_comps': 'match',
@@ -444,6 +445,7 @@ const SOURCE_COVERAGE_CONFIRMED_MATCHES = new Set<string>([
   'comics:sold_comps',
   'comics:mercari_sold_comps',
   'comics:goldin',
+  'comics:hakes',
   'sports cards:ebay_active',
   'sports cards:sold_comps',
   'sports cards:mercari_sold_comps',

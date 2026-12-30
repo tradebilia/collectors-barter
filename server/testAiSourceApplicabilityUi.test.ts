@@ -166,7 +166,7 @@ describe('manual Test AI selector boundary', () => {
     const runtime = extractCoverageRuntime(source);
     expect(Object.keys(runtime.SOURCE_TEST_RESULTS).length).toBeGreaterThan(0);
     expect(runtime.SOURCE_COVERAGE_CONFIRMED_MATCHES).toEqual(new Set([
-      'comics:ebay_active', 'comics:sold_comps', 'comics:mercari_sold_comps', 'comics:goldin',
+      'comics:ebay_active', 'comics:sold_comps', 'comics:mercari_sold_comps', 'comics:goldin', 'comics:hakes',
       'sports cards:ebay_active', 'sports cards:sold_comps', 'sports cards:mercari_sold_comps', 'sports cards:goldin',
       'coins:ebay_active', 'coins:sold_comps', 'coins:numista', 'coins:pcgs',
       'vintage toys:ebay_active', 'vintage toys:sold_comps',
@@ -247,13 +247,13 @@ describe('manual Test AI selector boundary', () => {
     expect(runtime.SOURCE_TEST_RESULTS['music:ebay_active']).toBe('match');
   });
 
-  it('moves only Comics Mercari into matching and keeps other pending source/category pairs unchanged', () => {
+  it('keeps Comics Goldin matching and moves only Comics Hakes out of pending', () => {
     const runtime = extractCoverageRuntime(source, true);
-    const requested = ['ebay_active', 'sold_comps', 'mercari_sold_comps', 'goldin'];
+    const requested = ['ebay_active', 'sold_comps', 'mercari_sold_comps', 'goldin', 'hakes'];
     expect([...runtime.SOURCE_COVERAGE_CONFIRMED_MATCHES].filter((key) => key.startsWith('comics:')))
       .toEqual(requested.map((id) => `comics:${id}`));
     for (const id of requested) expect(runtime.SOURCE_TEST_RESULTS[`comics:${id}`]).toBe('match');
-    for (const key of ['comics:comicconnect', 'comics:comic_book_realm', 'comics:weiss', 'comics:hakes', 'pokemon:mercari_sold_comps', 'vintage toys:mercari_sold_comps']) {
+    for (const key of ['comics:comicconnect', 'comics:comic_book_realm', 'comics:weiss', 'sports cards:hakes', 'pokemon:hakes', 'pokemon:mercari_sold_comps', 'vintage toys:mercari_sold_comps']) {
       expect(runtime.SOURCE_COVERAGE_CONFIRMED_MATCHES.has(key)).toBe(false);
     }
     const markup = renderToStaticMarkup(React.createElement(runtime.SourceCoverageTracker));
@@ -261,16 +261,16 @@ describe('manual Test AI selector boundary', () => {
     const comics = (html: string) => html.match(/<h4[^>]*>Comics<\/h4>([\s\S]*?)(?=<h4\b|$)/)?.[1] ?? '';
     const comicsMatching = comics(matching);
     const comicsPending = comics(pending);
-    for (const label of ['eBay Active', 'eBay Sold', 'Mercari Sold', 'Goldin Auction Results']) {
+    for (const label of ['eBay Active', 'eBay Sold', 'Mercari Sold', 'Goldin Auction Results', "Hake&#x27;s Auction Results"]) {
       expect(comicsMatching).toContain(label);
       expect(comicsPending).not.toContain(label);
     }
-    expect(comicsMatching.match(/>Matched<\/span>/g)).toHaveLength(4);
-    expect(comicsPending.match(/>Pending<\/span>/g)).toHaveLength(4);
-    expect(comicsMatching).not.toContain("Hake&#x27;s Auction Results");
-    expect(comicsPending).toContain("Hake&#x27;s Auction Results");
-    expect(markup).toContain('37 matched');
-    expect(markup).toContain('50 pending');
+    expect(comicsMatching.match(/>Matched<\/span>/g)).toHaveLength(5);
+    expect(comicsPending.match(/>Pending<\/span>/g)).toHaveLength(3);
+    expect(comicsMatching.match(/Goldin Auction Results/g)).toHaveLength(1);
+    expect(comicsMatching.match(/Hake&#x27;s Auction Results/g)).toHaveLength(1);
+    expect(markup).toContain('38 matched');
+    expect(markup).toContain('49 pending');
   });
 
   it('moves exactly the four owner-confirmed Sports Cards sources into matching with real registries', () => {
@@ -294,8 +294,8 @@ describe('manual Test AI selector boundary', () => {
     expect(sportsMatching.match(/>Matched<\/span>/g)).toHaveLength(4);
     expect(sportsPending.match(/>Pending<\/span>/g)).toHaveLength(5);
     expect(sportsMatching).not.toContain('No confirmed matching source yet.');
-    expect(markup).toContain('37 matched');
-    expect(markup).toContain('50 pending');
+    expect(markup).toContain('38 matched');
+    expect(markup).toContain('49 pending');
   });
 
   it('moves exactly the five owner-confirmed Pokemon sources into matching with real registries', () => {
@@ -319,8 +319,8 @@ describe('manual Test AI selector boundary', () => {
     expect(pokemonPending.match(/>Pending<\/span>/g)).toHaveLength(7);
     expect(pokemonPending).toContain('Mercari Sold');
     expect(pokemonMatching).not.toContain('No confirmed matching source yet.');
-    expect(markup).toContain('37 matched');
-    expect(markup).toContain('50 pending');
+    expect(markup).toContain('38 matched');
+    expect(markup).toContain('49 pending');
   });
 
   it('gates selector coverage results on the current-run confirmation set so historical matches cannot leak green state', () => {
