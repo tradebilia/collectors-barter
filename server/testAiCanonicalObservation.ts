@@ -11,7 +11,8 @@ import {
   decidingVisualEvidence, gradedVisualEvidenceIsConfirmed, conservativeGradedVisualReviews,
   hasCompletedCoinAdjudication, disneyPinsEvidenceIsExact,
   buildVisualTargetMetadata, sportsCardBoxTarget, coinCandidateMintMark, coinCandidateMintYear, coinMintMarkVisualAssessment, isSingleCoinMintMetadata,
-  type VisualEvidence, type VisualSourceReview,
+  normalizeVisualSourceCandidate,
+  type VisualEvidence, type VisualSourceReview, type VisualSourceCandidate,
 } from './testAiVisualSourceFilter';
 import { readServerNormalizationReport, boundedDiagnosticVisualExecution } from '../shared/testAiValuationUse';
 import type { VisualExecution } from '../shared/testAiVisualExecution';
@@ -26,6 +27,7 @@ import {
 } from '../shared/testAiSportsCardAutographVisual';
 import { isCertificationOnlyUnopenedProduct, isUnopenedProductNumericGradingField } from '../shared/testAiUnopenedProductCertification';
 import { assessSportsCardCertificationSeal } from '../shared/testAiSportsCardCertificationSeal';
+import { hasCandidateImageReference } from '../shared/testAiCandidateImages';
 
 /**
  * Server-owned observation contract for the Test AI sandbox.
@@ -42,7 +44,7 @@ export const OBSERVATION_TOKEN_MAX_AGE_MS = 20 * 60 * 1_000;
 
 export const MERCARI_UNDATED_SALE_POLICY = 'mercari_undated_sold_v1' as const;
 export const MERCARI_REPORTED_SOLD_PRICE_BASIS = 'Sold-Comps Mercari sold=true reported sold price' as const;
-type FinalIdentityAdapterId = 'sold_comps' | 'goldin' | 'mercari_sold_comps' | 'the_card_api' | 'cardsight_ai' | 'pokemon_price_tracker';
+type FinalIdentityAdapterId = 'sold_comps' | 'goldin' | 'mercari_sold_comps' | 'the_card_api' | 'cardsight_ai' | 'pokemon_price_tracker' | 'comicconnect';
 type AdapterId =
   | 'sold_comps'
   | 'mercari_sold_comps'
@@ -201,6 +203,8 @@ export type CanonicalObservationFacts = {
   visualReviewFinalDecision?: VisualFinalDecision;
   /** Actual bounded executor receipt, signed only for the new decision contract. */
   finalVisualExecution?: VisualExecution;
+  /** ComicConnect-only offered-lot photos; absent from every legacy source hash. */
+  candidateImageUrls?: string[];
   /** Hake's server-owned completed visual receipt state, when present. */
   visualExecutionState?: 'completed';
   visualReviewRationale: string | null;
@@ -502,6 +506,51 @@ function normalizedFacts(
       if (facts.originMarketplace === 'ebay' && upstream.bestOfferAccepted === true) facts.priceBasis = 'unknown';
     }
   }
+  if (adapter.id === 'comicconnect') {
+    facts.candidateImageUrls = normalizeVisualSourceCandidate(sale as unknown as VisualSourceCandidate).imageUrls;
+    facts.visualReviewFinalDecision = sale.visualReviewFinalDecision === 'match' ? 'match'
+      : sale.visualReviewFinalDecision === 'no_match' ? 'no_match' : 'inconclusive';
+    if (sale.visualReviewFinalDecision !== 'match' || finalDecision !== 'match') {
+      facts.validationErrors.push('ComicConnect explicit row and deciding receipt must both report Match');
+    }
+    const execution = sale.visualExecution as Partial<VisualExecution> | undefined;
+    const lastAttempt = Array.isArray(execution?.attempts) ? execution.attempts.at(-1) : undefined;
+    if (execution?.version !== 1 || execution.selectedForReview !== true || execution.hardExclusion !== false
+      || execution.state !== 'completed' || execution.identity?.origin !== 'visual'
+      || execution.identity.result !== 'match' || execution.identity.reviewVerdict !== 'match'
+      || execution.identity.finalDecision !== 'match' || !lastAttempt || execution.attempts!.length > 12
+      || lastAttempt.outcome !== 'usable_review' || execution.identity.decidingAttemptOrdinal !== lastAttempt.ordinal) {
+      facts.validationErrors.push('ComicConnect requires an actual completed selected native Match receipt without a hard hold');
+    }
+    if (sale.completedStatusBasis !== adapter.completedStatusBasis) facts.validationErrors.push('ComicConnect completed-sale basis must be explicit');
+    const actual = transactionIdentity(sale).providerRecordId;
+    const lot = (sale as MarketSale & { lotId?: unknown }).lotId;
+    const explicitLot = lot === undefined || lot === null ? actual : transactionIdentity({ saleId: lot as string }).providerRecordId;
+    if (sale.sourceId !== adapter.id || sale.sourceAdapter !== adapter.id || sale.originMarketplace !== adapter.id
+      || sale.marketplace != null && sale.marketplace !== adapter.id) {
+      facts.validationErrors.push('ComicConnect source, adapter and actual origin must agree explicitly');
+    }
+    if (!actual || !/^\d+$/.test(actual) || actual !== facts.sourceRecordId || explicitLot !== actual
+      || comicConnectLotUrl(sale.url, false) !== actual) {
+      facts.validationErrors.push('ComicConnect requires an explicit exact provider lot ID and safe same-source lot URL');
+    }
+    if ((typeof sale.price !== 'number' && typeof sale.price !== 'string')
+      || normalizePrice(sale.price) === null) facts.validationErrors.push('ComicConnect requires a positive finite observed sold amount');
+    const rawDate = typeof sale.date === 'string' ? sale.date.trim() : '';
+    const calendar = rawDate.match(/^\d{4}-\d{2}-\d{2}/)?.[0];
+    const calendarMs = calendar ? Date.parse(`${calendar}T00:00:00.000Z`) : NaN;
+    if (calendar && (!Number.isFinite(calendarMs) || new Date(calendarMs).toISOString().slice(0, 10) !== calendar)) {
+      facts.validationErrors.push('ComicConnect sale calendar date is invalid');
+    }
+    if (sale.lotQuantity != null && (typeof sale.lotQuantity !== 'number'
+      || !Number.isInteger(sale.lotQuantity) || sale.lotQuantity < 1)) {
+      facts.validationErrors.push('ComicConnect transaction quantity must be an actual positive integer');
+    }
+    if (comicConnectHasIndependentHold(sale)) {
+      facts.evidenceDisposition = 'context_only';
+      facts.evidenceReasons = normalizedReasons([...facts.evidenceReasons, 'ComicConnect independent source or identity hold remains authoritative']);
+    }
+  }
   return facts;
 }
 
@@ -574,6 +623,41 @@ function pokemonPriceTrackerRecordIsUsable(facts: CanonicalObservationFacts): bo
     && hasMeaningfulTransactionIdentity({ saleId: id.slice('fanatics:'.length) });
   return facts.originMarketplace === 'ebay' && !/^fanatics:/i.test(id);
 }
+/** Exact archive lot, not a search link, foreign venue or unsafe original URL. */
+function comicConnectLotUrl(value: unknown, canonical: boolean): string | null {
+  if (typeof value !== 'string' || !value || value.length > 1_500 || /[\s\\]/.test(value)) return null;
+  const url = canonical ? `https://${value}` : value;
+  if (!/^https?:\/\//i.test(url) || !transactionIdentity({ url }).listingUrl) return null;
+  try {
+    const parsed = new URL(url);
+    if (!/^(?:www\.)?comicconnect\.com$/i.test(parsed.hostname) || parsed.username || parsed.password || parsed.port
+      || [...parsed.searchParams.keys()].some(key => /token|auth|secret|password|credential|signature|api[-_]?key/i.test(key))) return null;
+    return parsed.pathname.match(/^\/item\/(\d+)(?:\/[^/]+)?\/?$/)?.[1] ?? null;
+  } catch { return null; }
+}
+function comicConnectPhotosAreUsable(facts: CanonicalObservationFacts): boolean {
+  return Array.isArray(facts.candidateImageUrls) && facts.candidateImageUrls.length > 0
+    && facts.candidateImageUrls.length <= 8 && facts.candidateImageUrls.every(url => typeof url === 'string'
+      && url.length <= 2_000 && /^https:\/\//i.test(url) && Boolean(transactionIdentity({ url }).listingUrl)
+      && !/(?:^|[\/_.-])(?:loader|loading|placeholder|spinner|logo|banner|spacer|icon|catalog|stock[-_]?photo|no[-_]?(?:image|photo|picture)|image[-_]?not[-_]?available|missing[-_]?(?:image|photo)|default[-_]?(?:image|photo))(?:[\/_.-]|$)/i.test(url)
+      && comicConnectPhotoUrlIsPublic(url));
+}
+function comicConnectPhotoUrlIsPublic(value: string): boolean {
+  try {
+    const url = new URL(value), host = url.hostname.toLowerCase().replace(/\.$/, '');
+    return !url.hash && !url.port && !/(?:^|\.)(?:localhost|local|internal|lan|home|invalid)$/.test(host)
+      && !/[\[\]:]/.test(host) && !/^\d+(?:\.\d+){3}$/.test(host)
+      && !/\.(?:svg|html?|js|css)$/i.test(url.pathname)
+      && ![...url.searchParams.keys()].some(key => /token|auth|secret|password|credential|signature|api[-_]?key|session|cookie/i.test(key));
+  } catch { return false; }
+}
+function comicConnectHasIndependentHold(sale: MarketSale): boolean {
+  const row = sale as MarketSale & { valuationEligible?: boolean; completed?: boolean; identityMatched?: boolean;
+    exclusionReason?: unknown; sourceRelevance?: { identityMatched?: boolean; exclusionReason?: unknown } };
+  return currentMarketContextHasIndependentHold(sale) || row.valuationEligible === false || row.completed === false
+    || row.identityMatched === false || Boolean(clip(row.exclusionReason, 600))
+    || row.sourceRelevance?.identityMatched === false || Boolean(clip(row.sourceRelevance?.exclusionReason, 600));
+}
 function approvalTransactionFormConflict(target: Pick<IdentityApprovalTargetInput, 'category' | 'itemType'>, quantity: number | null, form: string | null): boolean {
   if (/\b(?:components?|accessory[- ]only|manual[- ]only|box[- ]only)\b/i.test(form ?? '')) return true;
   return !isCoinSetTarget(target.category, target.itemType)
@@ -583,9 +667,12 @@ function approvalFactsAreEligible(facts: CanonicalObservationFacts, acquiredAt: 
   const date = facts.date ? Date.parse(facts.date) : NaN, acquisition = Date.parse(acquiredAt);
   const mercari = adapterId === 'mercari_sold_comps';
   const pokemonPriceTracker = adapterId === 'pokemon_price_tracker';
-  const expectedOrigin = mercari ? 'mercari' : adapterId === 'goldin' ? 'goldin'
+  const comicConnect = adapterId === 'comicconnect';
+  const expectedOrigin = comicConnect ? 'comicconnect' : mercari ? 'mercari' : adapterId === 'goldin' ? 'goldin'
     : adapterId === 'the_card_api' || adapterId === 'cardsight_ai' || pokemonPriceTracker ? facts.originMarketplace : 'ebay';
-  const transactionUsable = mercari ? hasMeaningfulTransactionIdentity({ title: facts.title, price: facts.price, saleId: facts.sourceRecordId })
+  const transactionUsable = comicConnect ? Boolean(facts.sourceRecordId && /^\d+$/.test(facts.sourceRecordId)
+    && comicConnectLotUrl(facts.canonicalUrl, true) === facts.sourceRecordId)
+    : mercari ? hasMeaningfulTransactionIdentity({ title: facts.title, price: facts.price, saleId: facts.sourceRecordId })
     || Boolean(facts.canonicalUrl && /^mercari\.com\/us\/item\/m\d+(?:\?|$)/i.test(facts.canonicalUrl))
     : pokemonPriceTracker ? pokemonPriceTrackerRecordIsUsable(facts)
       : adapterId === 'cardsight_ai' ? usableCardsightTransaction(facts) : usableTransaction(facts);
@@ -609,10 +696,14 @@ function approvalFactsAreEligible(facts: CanonicalObservationFacts, acquiredAt: 
     && facts.finalVisualExecution?.state === 'completed' && facts.finalVisualExecution.hardExclusion === false
     && facts.finalVisualExecution.identity.origin === 'visual' && facts.finalVisualExecution.identity.result === 'match'
     && facts.finalVisualExecution.attempts.at(-1)?.outcome === 'usable_review');
+  const comicScopeEligible = !comicConnect || (target.category === 'comics' && target.itemType === 'single comic'
+    && facts.completedStatusBasis === CANONICAL_ADAPTER_REGISTRY.comicconnect.completedStatusBasis
+    && comicConnectPhotosAreUsable(facts)
+    && completedUnopenedVisualReceipt(facts, facts.finalVisualExecution?.attempts.at(-1)?.stage ?? ''));
   return facts.validationErrors.length === 0 && facts.originMarketplace === expectedOrigin
     && transactionUsable && facts.currency === 'USD' && facts.price !== null && facts.price > 0
     && dateEligible && Number.isFinite(acquisition)
-    && facts.saleStatus === 'completed' && priceBasisEligible && cardsightEndpointEligible && pokemonScopeEligible
+    && facts.saleStatus === 'completed' && priceBasisEligible && cardsightEndpointEligible && pokemonScopeEligible && comicScopeEligible
     && facts.visualRequirement === 'required' && facts.visualReviewStatus === 'match'
     && (facts.visualReviewFinalDecision === undefined || facts.visualReviewFinalDecision === 'match')
     && facts.evidenceDisposition === 'valuation_eligible'
@@ -705,8 +796,23 @@ function hasCandidateDObservation(differences: VisualSourceReview['visualDiffere
 }
 
 /** Bind original autograph state only for the new single-card decision contract. */
-function canonicalApprovalTarget(target: IdentityApprovalTargetInput, explicitFinalDecision: boolean) {
+function canonicalApprovalTarget(target: IdentityApprovalTargetInput, explicitFinalDecision: boolean, comicConnect = false) {
   const canonical = canonicalizeIdentityApprovalTarget(target);
+  if (comicConnect && canonical.fields.category === 'comics') {
+    const details = parseTestAiDetails(target.itemDetails);
+    const years = [details.year, details.publicationYear, details.originalReleaseYear, details.releaseYear].filter(value => value !== undefined && value !== null && value !== '')
+      .map(value => typeof value === 'string' || typeof value === 'number' ? String(value).trim() : 'invalid');
+    if (!years.length) years.push(...(target.title?.match(/\b(?:18|19|20)\d{2}\b/g) ?? []));
+    const distinct = [...new Set(years)];
+    if (distinct.some(year => !/^(?:18|19|20)\d{2}$/.test(year)) || distinct.length > 1) {
+      return { ...canonical, conflicts: [...canonical.conflicts, 'conflicting ComicConnect publication year'] };
+    }
+    if (distinct.length) {
+      const fields = Object.freeze(Object.fromEntries(Object.entries({ ...canonical.fields, publicationYear: distinct[0] })
+        .sort(([left], [right]) => left.localeCompare(right))));
+      return { ...canonical, fields, serialized: JSON.stringify({ version: canonical.version, fields }) };
+    }
+  }
   if (!explicitFinalDecision || !isSportsCardAutographVisualScope(canonical.fields.category, canonical.fields.itemType)) return canonical;
   const state = assessSportsCardAutograph({ title: target.title, category: target.category,
     itemType: target.itemType, details: target.itemDetails }).state;
@@ -800,7 +906,7 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
   const visualIsFinal = options.visualAcceptanceIsFinal === true;
   const currentMarketContext = options.purpose === 'current_market_context';
   const reject = (reason: string): null => { options.onRejected?.(reason); return null; };
-  if (sale.sourceId !== 'sold_comps' && sale.sourceId !== 'goldin' && sale.sourceId !== 'mercari_sold_comps' && sale.sourceId !== 'the_card_api' && sale.sourceId !== 'cardsight_ai' && sale.sourceId !== 'pokemon_price_tracker') return reject('APPROVAL_SOURCE_UNSUPPORTED: source adapter cannot issue this visual approval.');
+  if (sale.sourceId !== 'sold_comps' && sale.sourceId !== 'goldin' && sale.sourceId !== 'mercari_sold_comps' && sale.sourceId !== 'the_card_api' && sale.sourceId !== 'cardsight_ai' && sale.sourceId !== 'pokemon_price_tracker' && sale.sourceId !== 'comicconnect') return reject('APPROVAL_SOURCE_UNSUPPORTED: source adapter cannot issue this visual approval.');
   const adapterId = sale.sourceId;
   if (options.purpose !== undefined && (!currentMarketContext || adapterId !== 'cardsight_ai')) return reject('APPROVAL_CONTEXT_SOURCE_UNSUPPORTED: current-market context approval is restricted to Cardsight.');
   if (currentMarketContext && (currentMarketContextHasIndependentHold(sale)
@@ -822,12 +928,12 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
     }
   }
   const explicitFinalDecision = review.finalDecision !== undefined;
-  const canonical = canonicalApprovalTarget(target, explicitFinalDecision);
+  const canonical = canonicalApprovalTarget(target, explicitFinalDecision, adapterId === 'comicconnect');
   if (canonical.conflicts.length || canonical.serialized.length > 3_000 || !identityApprovalTargetsEquivalent(reviewedTarget, target)
-    || canonicalApprovalTarget(reviewedTarget, explicitFinalDecision).serialized !== canonical.serialized) return reject('APPROVAL_TARGET_BINDING_INVALID: reviewed target differs from the valuation target, has conflicting fields or exceeds the identity limit.');
+    || canonicalApprovalTarget(reviewedTarget, explicitFinalDecision, adapterId === 'comicconnect').serialized !== canonical.serialized) return reject('APPROVAL_TARGET_BINDING_INVALID: reviewed target differs from the valuation target, has conflicting fields or exceeds the identity limit.');
   const actualMetadataTarget = metadataTarget(targetMetadata);
   if (!actualMetadataTarget || !identityApprovalTargetsEquivalent(reviewedTarget, actualMetadataTarget)
-    || canonicalApprovalTarget(actualMetadataTarget, explicitFinalDecision).serialized !== canonical.serialized) return reject('APPROVAL_REVIEW_METADATA_BINDING_INVALID: the metadata supplied to image review does not bind to this target.');
+    || canonicalApprovalTarget(actualMetadataTarget, explicitFinalDecision, adapterId === 'comicconnect').serialized !== canonical.serialized) return reject('APPROVAL_REVIEW_METADATA_BINDING_INVALID: the metadata supplied to image review does not bind to this target.');
   const certificationOnly = isCertificationOnlyUnopenedProduct(canonical.fields.itemType);
   const certification = certificationOnly ? unopenedCandidateCompanyFields(canonical.fields,
     [options.candidateIdentityFields, sale]) : undefined;
@@ -842,6 +948,9 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
   const facts = normalizedFacts(CANONICAL_ADAPTER_REGISTRY[adapterId], sale, {
     serverOwnedIdentity: adapterId === 'mercari_sold_comps' || options.serverOwnedIdentity === true,
   });
+  if (adapterId === 'comicconnect' && facts.candidateImageUrls?.some(url => imageFingerprint(url) === picture)) {
+    return reject('COMICCONNECT_CANDIDATE_IMAGE_INVALID: offered-lot photos cannot be the target photograph.');
+  }
   if (canonical.fields.category === 'coins' && (!canonical.fields.itemType || canonical.fields.itemType === 'single coin')) {
     // Preserve every original provider declaration independently of the preferred
     // projection. This is only an explicit core/subtype contradiction guard;
@@ -871,6 +980,8 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
   const audit = review.visualAudit;
   const isRetry = audit.finalPass === 'high_resolution_retry';
   if (currentMarketContext && facts.finalVisualExecution?.attempts.at(-1)?.stage !== audit.finalPass) return reject('APPROVAL_CONTEXT_DECIDING_RECEIPT_INVALID: the usable receipt does not bind to the deciding visual pass.');
+  if (adapterId === 'comicconnect' && (review.finalDecision !== 'match' || !completedUnopenedVisualReceipt(facts, audit.finalPass)
+    || audit.imageCount !== facts.candidateImageUrls?.length)) return reject('COMICCONNECT_DECIDING_RECEIPT_INVALID: an actual completed selected deciding Match receipt must agree with the review pass and offered image count.');
   if (certificationOnly && !completedUnopenedVisualReceipt(facts, audit.finalPass)) return reject('APPROVAL_UNOPENED_DECIDING_RECEIPT_INVALID: explicit unopened products require an eligible completed deciding Match receipt.');
   const confidence = isRetry ? audit.retryConfidence : audit.initialConfidence;
   const decidingVerdict = isRetry ? audit.retryVerdict : audit.initialVerdict;
@@ -928,10 +1039,11 @@ export function createServerFinalIdentityApproval(options: ServerFinalIdentityAp
   }));
   if (certificationOnly && differences.some(difference => unopenedCompanyDifference(difference)
     && hardDecidingDifference(difference, canonical.fields.category, canonical.fields))) return reject('APPROVAL_MATERIAL_CERTIFICATION_DIFFERENCE: deciding authentication company evidence conflicts with the target.');
-  if (!visualIsFinal && differences.some((difference) => hardDecidingDifference(difference, canonical.fields.category, canonical.fields, facts.title ?? '', candidateMintYear))) return reject(`APPROVAL_MATERIAL_VISUAL_DIFFERENCE: ${differences.filter(difference => hardDecidingDifference(difference, canonical.fields.category, canonical.fields, facts.title ?? '', candidateMintYear)).map(difference => difference.field).join(', ')} conflicts with the target.`);
+  if ((!visualIsFinal || adapterId === 'comicconnect') && differences.some((difference) => hardDecidingDifference(difference, canonical.fields.category, canonical.fields, facts.title ?? '', candidateMintYear))) return reject(`APPROVAL_MATERIAL_VISUAL_DIFFERENCE: ${differences.filter(difference => hardDecidingDifference(difference, canonical.fields.category, canonical.fields, facts.title ?? '', candidateMintYear)).map(difference => difference.field).join(', ')} conflicts with the target.`);
   const rationale = clip(decidingRationale, 600) ?? '';
   const approvalOriginMarketplace: IdentityApprovalV1['originMarketplace'] = adapterId === 'cardsight_ai' || adapterId === 'pokemon_price_tracker'
     ? facts.originMarketplace
+    : adapterId === 'comicconnect' ? 'comicconnect'
     : facts.originMarketplace === 'goldin' ? 'goldin'
       : facts.originMarketplace === 'mercari' ? 'mercari' : 'ebay';
   const approval: IdentityApprovalV1 = immutableCopy({
@@ -988,8 +1100,8 @@ function validApproval(approval: IdentityApprovalV1, facts: CanonicalObservation
     || !['high', 'medium'].includes(approval.confidence) || !['initial', 'high_resolution_retry'].includes(approval.decidingPass)
     || typeof approval.requiredAdjudication !== 'boolean' || approval.adjudicationCompleted !== true
     || approval.targetVersion !== IDENTITY_APPROVAL_TARGET_VERSION) return false;
-  if (!['sold_comps', 'goldin', 'mercari_sold_comps', 'the_card_api', 'cardsight_ai', 'pokemon_price_tracker'].includes(provenance.adapterId) || approval.adapterId !== provenance.adapterId
-    || approval.adapterVersion !== provenance.adapterVersion || (provenance.adapterId !== 'the_card_api' && provenance.adapterId !== 'cardsight_ai' && provenance.adapterId !== 'pokemon_price_tracker' && approval.originMarketplace !== (provenance.adapterId === 'mercari_sold_comps' ? 'mercari' : provenance.adapterId === 'goldin' ? 'goldin' : 'ebay'))
+  if (!['sold_comps', 'goldin', 'mercari_sold_comps', 'the_card_api', 'cardsight_ai', 'pokemon_price_tracker', 'comicconnect'].includes(provenance.adapterId) || approval.adapterId !== provenance.adapterId
+    || approval.adapterVersion !== provenance.adapterVersion || (provenance.adapterId !== 'the_card_api' && provenance.adapterId !== 'cardsight_ai' && provenance.adapterId !== 'pokemon_price_tracker' && approval.originMarketplace !== (provenance.adapterId === 'comicconnect' ? 'comicconnect' : provenance.adapterId === 'mercari_sold_comps' ? 'mercari' : provenance.adapterId === 'goldin' ? 'goldin' : 'ebay'))
     || provenance.originMarketplace !== facts.originMarketplace || approval.originMarketplace !== facts.originMarketplace
     || approval.sourceRecordId !== facts.sourceRecordId || approval.acquiredAt !== provenance.acquiredAt
     || approval.canonicalTransactionId !== transactionId(provenance.adapterId, facts)
@@ -1004,12 +1116,14 @@ function validApproval(approval: IdentityApprovalV1, facts: CanonicalObservation
   const reconstructedTarget = canonicalApprovalTarget({
     title: fields.title, category: fields.category, itemType: fields.itemType, grade: fields.grade,
     certificationCompany: fields.certificationCompany, condition: fields.hardCondition, itemDetails: fields,
-  }, facts.visualReviewFinalDecision !== undefined);
+  }, facts.visualReviewFinalDecision !== undefined, approval.adapterId === 'comicconnect');
   const certificationOnly = isCertificationOnlyUnopenedProduct(fields.itemType);
   if (reconstructedTarget.conflicts.length || sha256(reconstructedTarget.serialized) !== approval.targetFingerprint) return false;
   if (!(currentMarketContext ? currentMarketContextFactsAreEligible(facts, provenance.acquiredAt, approval.adapterId, fields)
     : approvalFactsAreEligible(facts, provenance.acquiredAt, approval.adapterId, fields))) return false;
   if (currentMarketContext && facts.finalVisualExecution?.attempts.at(-1)?.stage !== approval.decidingPass) return false;
+  if (approval.adapterId === 'comicconnect' && (!completedUnopenedVisualReceipt(facts, approval.decidingPass)
+    || facts.candidateImageUrls?.some(url => imageFingerprint(url) === approval.targetImageReferenceFingerprint))) return false;
   if (certificationOnly && !completedUnopenedVisualReceipt(facts, approval.decidingPass)) return false;
   if (fields.category === 'autographs' || /original art|signed item|reference/.test(fields.itemType ?? '')) return false;
   if (Object.prototype.hasOwnProperty.call(approval, 'candidateIdentityFields')) {
@@ -1072,7 +1186,7 @@ function validApproval(approval: IdentityApprovalV1, facts: CanonicalObservation
       .every((key) => typeof difference[key as keyof typeof difference] === 'string'
         && difference[key as keyof typeof difference].length <= (key === 'field' ? 80 : key === 'impact' ? 120 : 300))
     && (!(certificationOnly && unopenedCompanyDifference(difference)) || !hardDecidingDifference(difference, fields.category, fields))
-    && (visualIsFinal || !hardDecidingDifference(difference, fields.category, fields, facts.title ?? '', approval.candidateMintYear)));
+    && (visualIsFinal && approval.adapterId !== 'comicconnect' || !hardDecidingDifference(difference, fields.category, fields, facts.title ?? '', approval.candidateMintYear)));
 }
 
 function authorityStillBound(sale: MarketSale, authority: VerifiedApproval): boolean {
@@ -1083,6 +1197,11 @@ function authorityStillBound(sale: MarketSale, authority: VerifiedApproval): boo
   if (currentMarketContext && (currentMarketContextHasIndependentHold(sale)
     || !currentMarketContextFactsAreEligible(authority.facts, authority.provenance.acquiredAt,
       adapterId, authority.approval.targetFields))) return false;
+  const actualLot = (sale as MarketSale & { lotId?: unknown }).lotId;
+  if (adapterId === 'comicconnect' && (comicConnectHasIndependentHold(sale)
+    || actualLot != null && transactionIdentity({ saleId: actualLot as string }).providerRecordId !== authority.facts.sourceRecordId
+    || sale.marketplace != null && sale.marketplace !== 'comicconnect'
+    || sale.url !== authority.facts.canonicalUrl && comicConnectLotUrl(sale.url, false) !== authority.facts.sourceRecordId)) return false;
   const receipt = readServerNormalizationReport(sale);
   const historicalDateOnlyDowngrade = hasVerifiedHistoricSaleEconomics(sale)
     && authority.facts.evidenceDisposition === 'valuation_eligible' && sale.evidenceDisposition === 'context_only'
@@ -1100,10 +1219,13 @@ function authorityStillBound(sale: MarketSale, authority: VerifiedApproval): boo
   // sealing. Reconstruct the same trusted fact set during approval binding;
   // otherwise normalizedFacts strips that reference as browser-supplied and
   // incorrectly invalidates an otherwise valid signed approval.
-  const current = normalizedFacts(CANONICAL_ADAPTER_REGISTRY[adapterId], sale, {
+  const observedSale = adapterId === 'comicconnect' && sale.url === authority.facts.canonicalUrl
+    ? { ...sale, url: `https://${sale.url}` } : sale;
+  const current = normalizedFacts(CANONICAL_ADAPTER_REGISTRY[adapterId], observedSale, {
     serverOwnedIdentity: (adapterId === 'mercari_sold_comps' || adapterId === 'sold_comps')
       && typeof sale.saleId === 'string' && sale.saleId.startsWith('server-row:'),
   });
+  if (adapterId === 'comicconnect' && current.validationErrors.length) return false;
   // Compare every original signed fact unchanged except this privately verified
   // age-only destination change. This never admits history to current pricing.
   if (historicalDateOnlyDowngrade) current.evidenceDisposition = authority.facts.evidenceDisposition;
@@ -1140,7 +1262,7 @@ export function getVerifiedIdentityApproval(
 ): IdentityApprovalV1 | null {
   const authority = verifiedIdentityApprovals.get(sale);
   if (!authority || authority.approval.purpose !== undefined || !authorityStillBound(sale, authority)) return null;
-  const canonical = canonicalApprovalTarget(target, authority.facts.visualReviewFinalDecision !== undefined);
+  const canonical = canonicalApprovalTarget(target, authority.facts.visualReviewFinalDecision !== undefined, authority.approval.adapterId === 'comicconnect');
   if (canonical.conflicts.length || sha256(canonical.serialized) !== authority.approval.targetFingerprint
     || imageFingerprint(imageReference ?? target.approvalTargetImageReference) !== authority.approval.targetImageReferenceFingerprint) return null;
   return authority.approval;
@@ -1148,7 +1270,26 @@ export function getVerifiedIdentityApproval(
 /** Only an already verified object can deliberately authorize its normalized successor. */
 export function transferVerifiedIdentityApproval(from: MarketSale, to: MarketSale): boolean {
   const authority = verifiedIdentityApprovals.get(from);
-  if (!authority || authority.approval.purpose !== undefined || !authorityStillBound(from, authority) || !authorityStillBound(to, authority)) return false;
+  if (!authority || authority.approval.purpose !== undefined || !authorityStillBound(from, authority)) return false;
+  // The real normalizer deliberately omits display photographs. Only its private
+  // receipt for this exact signed record can carry those signed photos forward.
+  // A public clone or an explicitly changed image must never gain this transfer.
+  const receipt = readServerNormalizationReport(to);
+  const restorePhotos = authority.approval.adapterId === 'comicconnect'
+    && !hasCandidateImageReference(to as unknown as VisualSourceCandidate)
+    && receipt?.sourceAdmission.verification === 'verified' && receipt.sourceAdmission.verifiedSourceId === 'comicconnect'
+    && receipt.auditRef.verifiedObservationId === authority.provenance.payloadHash
+    && receipt.auditRef.verifiedCanonicalTransactionId === authority.provenance.canonicalTransactionId;
+  const photographed = to as MarketSale & { imageUrls?: string[] };
+  const originalPhotos = photographed.imageUrls;
+  if (restorePhotos) photographed.imageUrls = [...authority.facts.candidateImageUrls!];
+  if (!authorityStillBound(to, authority)) {
+    if (restorePhotos) {
+      if (originalPhotos === undefined) delete photographed.imageUrls;
+      else photographed.imageUrls = originalPhotos;
+    }
+    return false;
+  }
   verifiedIdentityApprovals.set(to, authority);
   return true;
 }
@@ -1253,6 +1394,7 @@ function asMarketSale(facts: CanonicalObservationFacts, provenance: CanonicalObs
       },
     } : {}),
     ...(facts.finalVisualExecution ? { visualExecution: immutableCopy(facts.finalVisualExecution) } : {}),
+    ...(facts.candidateImageUrls ? { imageUrls: [...facts.candidateImageUrls] } : {}),
     visualReviewRationale: facts.visualReviewRationale,
     evidenceDisposition: facts.evidenceDisposition,
     evidenceReasons: reasons,
@@ -1299,6 +1441,7 @@ export function sealCanonicalObservation(
     || coinCandidateMintMark(sale as any) === mint.approval.candidateMintMark;
   const mintYearStillBound = !mint?.approval.candidateMintYear || coinCandidateMintYear(sale as any) === mint.approval.candidateMintYear;
   const identityApproval = mint && adapterId === mint.approval.adapterId && mint.sale === sale
+    && (adapterId !== 'comicconnect' || sale.sourceId === adapterId && sale.sourceAdapter === adapterId && !comicConnectHasIndependentHold(sale))
     && mint.approval.acquiredAt === acquiredAt && sourceFactsHash(facts) === mint.approval.sourceFactsHash
     && candidateStillBound && mintStillBound && mintYearStillBound && canonicalTransactionId === mint.approval.canonicalTransactionId ? mint.approval : undefined;
   const provenance: CanonicalObservationProvenance = {

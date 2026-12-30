@@ -247,6 +247,8 @@ export function mapNamedSourceEconomics<T extends SourceRow>(
       break;
     }
     case 'comicconnect':
+      mapped.originMarketplace = 'comicconnect';
+      mapped.sourceAdapter = row.sourceAdapter ?? 'comicconnect';
       mapped.saleStatus = observedCompleted ? 'completed' : row.saleStatus ?? 'unknown';
       mapped.completedStatusBasis = 'ComicConnect sold archive record with explicit sold amount and date';
       mapped.priceBasis = row.priceBasis ?? 'unknown'; mapped.buyerPremium = inclusion(row.buyerPremiumIncluded);
@@ -396,11 +398,21 @@ export function mapNamedSourceEconomics<T extends SourceRow>(
     && mapped.priceBasis !== 'unknown' && row.visualReviewStatus === 'match'
     && row.visualReviewFinalDecision === 'match' && row.visualExecution?.state === 'completed'
     && row.visualExecution?.hardExclusion === false;
-  if (mapped.visualRequirement === 'required' && !hakesVisualApproval && !goldinVisualApproval && !cardApiFinalVisualApproval && !cardsightFinalVisualApproval && !pokemonFinalVisualApproval) {
+  // This only preserves native review eligibility. The ComicConnect route must
+  // still mint and seal the exact target/source/image-bound canonical approval.
+  const comicConnectFinalVisualApproval = adapterId === 'comicconnect'
+    && row.sourceId === 'comicconnect' && row.completed === true && row.identityMatched === true
+    && mapped.saleStatus === 'completed' && mapped.priceBasis === 'sold'
+    && row.evidenceDisposition === 'valuation_eligible' && row.visualReviewStatus === 'match'
+    && row.visualReviewFinalDecision === 'match' && row.visualExecution?.state === 'completed'
+    && row.visualExecution?.selectedForReview === true && row.visualExecution?.hardExclusion === false
+    && row.visualExecution?.identity?.result === 'match'
+    && row.visualExecution?.attempts?.at(-1)?.outcome === 'usable_review';
+  if (mapped.visualRequirement === 'required' && !hakesVisualApproval && !goldinVisualApproval && !cardApiFinalVisualApproval && !cardsightFinalVisualApproval && !pokemonFinalVisualApproval && !comicConnectFinalVisualApproval) {
     hold = true;
     caveats.push('Required final image approval is not issued by this source mapping.');
   }
-  if (!hold && (goldinAutographGateApproved || adapterId === 'hakes' || goldinVisualApproval || cardApiFinalVisualApproval || cardsightFinalVisualApproval || pokemonFinalVisualApproval)) {
+  if (!hold && (goldinAutographGateApproved || adapterId === 'hakes' || goldinVisualApproval || cardApiFinalVisualApproval || cardsightFinalVisualApproval || pokemonFinalVisualApproval || comicConnectFinalVisualApproval)) {
     mapped.valuationEligible = true;
     mapped.exclusionReason = null;
   }

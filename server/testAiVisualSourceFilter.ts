@@ -12827,9 +12827,11 @@ type VisualSourceFilterArguments<T extends VisualSourceCandidate> = {
 		  targetMetadata: string;
 		  visualProvider?: LlmProvider;
 		  listings: T[];
-		  ignoreSubjectiveConditionDifferences?: boolean;
-		  reviewDeadlineAt?: number;
+			  ignoreSubjectiveConditionDifferences?: boolean;
+			  reviewDeadlineAt?: number;
 
+  /** Server-owned adapter completed bounded exact-lot image recovery. Never a browser option. */
+  listingImagesPrepared?: boolean;
   /** Server-internal display snapshot, never accepted as browser authority. */
   rankingPopulation?: MetadataRankingPopulation;
 };
@@ -12843,7 +12845,7 @@ export async function filterVisualSourceCandidates<T extends VisualSourceCandida
     && !/collection|lot/.test(targetItemTypeValue(targetMetadata));
   // Context-only workflows deliberately skip visual analysis; do not spend
   // provider requests trying to recover images they will never use.
-  const enrichedListings = !visualComparableWorkflow
+  const enrichedListings = !visualComparableWorkflow || args.listingImagesPrepared === true
     ? args.listings
     : await enrichListingPageImages(args.listings);
   let population = args.rankingPopulation;

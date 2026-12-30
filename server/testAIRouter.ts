@@ -73,6 +73,7 @@ import { buildPokemonSoldCompsIdentityQuery } from './testAiPokemonSoldCompsDisc
 import { toEbayActiveVisualFilterResponse } from './ebayActiveResponseDto';
 import { lookupSiriusSportsAuctions } from './siriusSportsAuctionMarketData';
 import { lookupComicConnectSold } from './comicConnectMarketData';
+import { reviewComicConnectCandidates } from './testAiComicConnect';
 import { lookupSpecialistMarketplace } from './specialistMarketplaceMarketData';
 import { consumePayPalComparisonInspection } from './paypalInspection';
 import { buildPayPalAuthorizationUrl, createPayPalOauthState, getPayPalIdentityRedirectUri } from './paypalIdentity';
@@ -3721,23 +3722,25 @@ export const testAIRouter = router({
       })), { query: input.title }), visualFilter };
     }),
 
-  // ComicConnect sold archive — bounded, read-only, context-only until source economics are resolved.
+  // ComicConnect sold archive — bounded native review and record-bound approval.
   getComicConnectData: protectedProcedure
     .input(z.object({
       title: z.string(), category: z.string(), grade: z.string().nullish(), condition: z.string().nullish(),
       certificationCompany: z.string().nullish(), itemDetails: z.string().nullish(), itemType: z.string().nullish(),
+      imageUrl: z.string().url().optional(), visualProvider: z.enum(['manus_forge', 'openai']).optional(),
+      comicConnectQueryVersion: z.literal('comicconnect-native-v1').optional(),
     }))
     .query(async ({ ctx, input }) => {
       if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
       const collectionLotBlock = collectionLotGuard(input);
       if (collectionLotBlock) return collectionLotBlock;
       const result = await lookupComicConnectSold(input);
-      const sealedSales = attachCanonicalProvenance('comicconnect', result.sales.map((sale) => mapNamedSourceEconomics('comicconnect', sale, { partition: 'sales' })), { query: result.query });
-      const sealedContext = attachCanonicalProvenance('comicconnect', result.context.map((sale) => mapNamedSourceEconomics('comicconnect', sale, { partition: 'context' })), { query: result.query });
-      return { ...result, sales: sealedSales, context: sealedContext };
+      return reviewComicConnectCandidates(result, { ...input, itemType: input.itemType ?? undefined,
+        grade: input.grade ?? undefined, condition: input.condition ?? undefined,
+        certificationCompany: input.certificationCompany ?? undefined, itemDetails: input.itemDetails ?? undefined });
     }),
 
-  // New specialist marketplaces are deliberately separate from ComicConnect. Every
+    // New specialist marketplaces are deliberately separate from ComicConnect. Every
   // supported request is one bounded, same-origin public page and the output remains
   // context-only until source-specific price-basis and signed-admission work is complete.
   getSpecialistMarketplaceData: protectedProcedure

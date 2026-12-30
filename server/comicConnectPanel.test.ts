@@ -8,7 +8,9 @@ describe('ComicConnect identity review panel', () => {
     expect(source).toContain('Identity review — what would be eligible for further analyzer review');
     expect(source).toContain('identity match');
     expect(source).toContain('mismatch');
-    expect(source).toContain('dated current/extended matches are sent to the analyzer');
+    expect(source).toContain('completed visual Match and signed approval are required');
+    expect(source).toContain('current use ends at 365 days');
+    expect(source).toContain('older eligible sales remain historic-only');
   });
 
   it('shows explicit per-record match and mismatch verdicts with reasons', () => {

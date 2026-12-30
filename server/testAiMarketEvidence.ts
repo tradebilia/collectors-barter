@@ -144,10 +144,13 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
   // value merely because no newer sale is available.
   const isPcgsAuctionResult = sourceId === 'pcgs_auction_results';
   const isPokemonPriceTracker = sourceId === 'pokemon_price_tracker';
+  const isComicConnect = sourceId === 'comicconnect';
   const dateInfo = normalizedDate(trustedInput.date, nowMs, {
     ...options,
-    strict365Days: isPokemonPriceTracker,
-    allowIlliquidExtension: Boolean(options?.allowIlliquidExtension && !isPcgsAuctionResult && !isPokemonPriceTracker),
+    // ComicConnect's archive search windows are not current-value authority.
+    // Its newly signed older Matches stay historic, including bulk fallback.
+    strict365Days: isPokemonPriceTracker || isComicConnect,
+    allowIlliquidExtension: Boolean(options?.allowIlliquidExtension && !isPcgsAuctionResult && !isPokemonPriceTracker && !isComicConnect),
   });
   const price = nullableTestAiPrice(trustedInput.price);
   const currency = knownCurrency(trustedInput.currency);

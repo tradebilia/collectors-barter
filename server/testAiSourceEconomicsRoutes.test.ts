@@ -438,26 +438,34 @@ describe('Stage 6 ACTUAL named source routes and restrictive source-fact sealing
     expect(source.listings[0].evidenceDisposition).toBe('valuation_eligible');
     expect(boundaries.llm).not.toHaveBeenCalled();
   });
-  it('signs ComicConnect context partition restrictively and preserves nonvisual sales policy', async () => {
+  it('signs ComicConnect missing-image context without preserving obsolete nonvisual valuation authority', async () => {
     boundaries.comic.mockResolvedValue(result([row('comic-sale', { title: COMIC.title, buyerPremiumIncluded: null })],
       [row('comic-context', { title: COMIC.title, valuationEligible: true, identityMatched: true })]));
     const source = await caller().getComicConnectData(COMIC) as Row;
-    expect(source.sales).toHaveLength(1); expect(source.context).toHaveLength(1);
-    expect(verify(source.sales[0])).toMatchObject({ priceBasis: 'sold', buyerPremium: 'unknown' });
-    expect(normalizeAnalysisMarketSale(wire(source.sales[0]), NOW, { signingKey: SIGNING_KEY, target: COMIC }).valuationEligible).toBe(true);
-    expect(verify(source.context[0]).evidenceDisposition).toBe('context_only');
+    expect(source.sales).toHaveLength(0); expect(source.context).toHaveLength(2);
+    for (const candidate of source.context) {
+      expect(verify(candidate).evidenceDisposition).toBe('context_only');
+      expect(candidate.visualRequirement).toBe('required');
+      expect(candidate.identityApproval).toBeUndefined();
+      expect(normalizeAnalysisMarketSale(wire(candidate), NOW, { signingKey: SIGNING_KEY, target: COMIC }).valuationEligible).toBe(false);
+    }
     const promoted = { ...source.context[0], evidenceDisposition: 'valuation_eligible', valuationEligible: true, identityMatched: true };
     expect(normalizeAnalysisMarketSale(wire(promoted), NOW, { signingKey: SIGNING_KEY, target: COMIC }).valuationEligible).toBe(false);
     expect(boundaries.llm).not.toHaveBeenCalled();
   });
-  it.each([365, 366, 730, 731])('does not broaden ComicConnect recency at day %s by signing', async (ageDays) => {
+  it.each([365, 366, 730, 731])('does not authorize unreviewed ComicConnect at day %s by signing or extending recency', async (ageDays) => {
     boundaries.comic.mockResolvedValue(result([row('comic-date', { title: COMIC.title,
       date: new Date(NOW.getTime() - ageDays * 86400000).toISOString(), timeWindow: 'extended_12_to_36_months' })]));
     const source = await caller().getComicConnectData(COMIC) as Row;
-    const normal = normalizeAnalysisMarketSale(source.sales[0], NOW, { signingKey: SIGNING_KEY, target: COMIC, category: 'comics' });
-    expect(normal.valuationEligible).toBe(ageDays <= 365);
-    const extended = normalizeAnalysisMarketSale(source.sales[0], NOW, { signingKey: SIGNING_KEY, target: COMIC, category: 'comics', allowIlliquidExtension: true });
-    expect(extended.valuationEligible).toBe(ageDays <= 730);
+    expect(source.sales).toHaveLength(0); expect(source.context).toHaveLength(1);
+    const candidate = source.context[0]; verify(candidate);
+    expect(candidate.identityApproval).toBeUndefined();
+    const normal = normalizeAnalysisMarketSale(candidate, NOW, { signingKey: SIGNING_KEY, target: COMIC, category: 'comics' });
+    expect(normal.valuationEligible).toBe(false);
+    const extended = normalizeAnalysisMarketSale(candidate, NOW, { signingKey: SIGNING_KEY, target: COMIC, category: 'comics', allowIlliquidExtension: true });
+    expect(extended.valuationEligible).toBe(false);
+    expect(extended.sale.recency).toBe(ageDays <= 365 ? 'recent' : 'historical');
+    expect(boundaries.llm).not.toHaveBeenCalled();
   });
   it('seals only registered Weiss context facts and leaves other specialist registry sources untouched', async () => {
     boundaries.specialist.mockResolvedValueOnce(result([row('weiss-sale', { sourceId: 'weiss', priceBasis: 'closed', buyerPremiumIncluded: false, winningBid: 120 })],
