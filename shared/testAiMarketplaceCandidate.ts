@@ -7,6 +7,7 @@ import { collectOriginalMetadataObservations } from './testAiMetadataValues';
 import { assessSportsCardOfferedProduct } from './testAiSportsCardOfferedProduct';
 import { assessPokemonOfferedProduct } from './testAiPokemonOfferedProduct';
 import { itemDescriptionForParsing } from './testAiItemDescription';
+import { titleHasMultipleComicIssues, withoutComicIssueNumberForLotParsing } from './testAiComicIssueNumber';
 
 /**
  * Extract an explicit multi-item quantity from marketplace title text.
@@ -24,7 +25,21 @@ export function extractMarketplaceLotQuantity(title: unknown, targetMetadata = '
   }
   // Only a proved box-product context distinguishes enclosed contents. The
   // context-free parser and every original provider transaction count stay conservative.
-  const normalized = sportsCardBoxContentsTitle(original, targetMetadata) ?? original;
+  const normalized = parseTargetMetadata(targetMetadata).category === 'comics'
+    ? withoutComicIssueNumberForLotParsing(original)
+    : sportsCardBoxContentsTitle(original, targetMetadata) ?? original;
+  if (parseTargetMetadata(targetMetadata).category === 'comics') {
+    // Inspect every independent offered count, not only the first (Qty1/Qty2).
+    const counts = /\b(?:lot|bundle|collection)\s+of\s+(\d+)\b|\b(?:qty|quantity)\s*[:=]?\s*(\d+)\b|\b(\d+)\s+(copies|comics|comic[\s-]*books)\b/gi;
+    for (const match of normalized.matchAll(counts)) {
+      const raw = match[1] ?? match[2] ?? match[3];
+      const quantity = Number(raw);
+      const yearDescriptor = Boolean(match[3] && !/^copies$/i.test(match[4]) && raw.length === 4 && quantity >= 1700 && quantity <= 2099);
+      if (!yearDescriptor && Number.isInteger(quantity) && quantity > 1) return quantity;
+    }
+    const leadingCount = Number(normalized.match(/^\s*\(\s*(\d+)\s*\)\s*\S/)?.[1]);
+    if (Number.isInteger(leadingCount) && leadingCount > 1 && !(leadingCount >= 1700 && leadingCount <= 2099)) return leadingCount;
+  }
   const explicitLot = normalized.match(/\b(?:lot|bundle|collection)\s+of\s+(\d+)\b/i);
   if (explicitLot) {
     const quantity = Number(explicitLot[1]);
@@ -107,6 +122,9 @@ export function isExplicitMultiItemListing(listing: unknown, targetMetadata = ""
   if (stampPair.conflict) return true;
   const title = withoutMarketplaceLotIdentifiers(record.title ?? record.itemTitle ?? record.listingTitle ?? record.productName ?? record.name ?? "").trim();
   const context = parseTargetMetadata(targetMetadata);
+  // Two expressly named issues are a multi-item offer too; the older generic
+  // list grammar below requires three and must not rely on a false issue count.
+  if (context.category === 'comics' && titleHasMultipleComicIssues(title)) return true;
   if (context.category === 'sports_cards') {
     const offered = assessSportsCardOfferedProduct({ title, description: record.description ?? record.shortDescription, raw: record, category: context.category });
     if (offered.multiItem || offered.conflicted || offered.packagingOnly || offered.selector) return true;

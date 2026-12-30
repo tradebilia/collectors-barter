@@ -26,6 +26,7 @@ import { attachedStampPairAssessment, isAttachedStampPairTarget, stampPairTitleE
 import { autographReplicaReasonFromText } from "../shared/testAiAutographEvidence";
 import { extractMarketplaceLotQuantity, isExplicitMultiItemListing, isSportsCardSerialOrParallelNotation, withoutSportsCardCenteringNotation } from "../shared/testAiMarketplaceCandidate";
 import { withoutMarketplaceLotIdentifiers } from "../shared/testAiLotIdentifier";
+import { extractComicIssueFromTitle, parseComicIssueNumber, withoutComicIssueNumberForLotParsing } from '../shared/testAiComicIssueNumber';
 import { vintageToyAccessoriesIncludedState, vintageToyCardedCompleteness, vintageToyExplicitCompleteness, vintageToyTitleCompletenessState } from "../shared/testAiVintageToyCompleteness";
 import { assessVintageToyFieldEvidence, compareVintageToyFieldValues, isVintageToyEvidenceField, VINTAGE_TOY_FIELD_ALIASES, vintageToyVehicleTypeComparable, type VintageToyEvidenceField } from "../shared/testAiVintageToyFieldEvidence";
 import { isComicsOriginalArt, parseTestAiDetails, resolveTestAiDetailValue } from "../shared/testAiCriteria";
@@ -7211,17 +7212,7 @@ function comicPublisherComparableValue(value: unknown): string {
   return aliases.find(([pattern]) => pattern.test(normalized))?.[1] ?? normalized;
 }
 function comicIssueNumber(value: unknown): string | null {
-  const text = candidateText(value).trim();
-  if (!text) return null;
-  // Comic titles commonly contain both a four-digit publication year and an
-  // issue marker, e.g. "1983 Marvel Amazing Spider-Man #238". Prefer the
-  // explicit issue marker so the year can never become the issue number.
-  const marked = text.match(/(?:#|\bissue(?:\s*(?:no\.?|number))?\s*)(\d{1,6}[a-z]?)(?:\b|$)/i);
-  if (marked?.[1]) return marked[1].toLowerCase();
-  // Structured issue-number values are often passed as a bare scalar. Only
-  // accept a short bare value here; a four-digit bare value is a year.
-  const bare = text.match(/^\d{1,3}[a-z]?$/i);
-  return bare?.[0]?.toLowerCase() ?? null;
+  return parseComicIssueNumber(candidateText(value));
 }
 function comicDistribution(value: unknown): "direct" | "newsstand" | null {
   const normalized = comicComparableValue(value);
@@ -8007,8 +7998,8 @@ function comicSingleIdentityConflict(targetMetadata: string, listing: VisualSour
   const targetTitle = extractTargetTitle(targetMetadata);
   const candidateTitle = canonicalCandidateTitle(listing);
 
-  const targetIssue = comicIssueNumber(targetDetails.issueNumber ?? targetDetails.issue ?? targetTitle);
-  const candidateIssue = comicIssueNumber(candidateDetails.issueNumber ?? candidateDetails.issue ?? candidateTitle);
+  const targetIssue = comicIssueNumber(firstMeaningfulValue(targetDetails.issueNumber, targetDetails.issueNo, targetDetails.issue, targetDetails.number, targetTitle));
+  const candidateIssue = comicIssueNumber(firstMeaningfulValue(candidateDetails.issueNumber, candidateDetails.issueNo, candidateDetails.issue, candidateDetails.number, candidateTitle));
   if (targetIssue && candidateIssue && targetIssue !== candidateIssue) {
     return `Comic issue number differs: target is #${targetIssue}, but the candidate explicitly declares #${candidateIssue}.`;
   }
@@ -8222,7 +8213,9 @@ const MULTI_ITEM_TITLE_PATTERNS = [
 ];
 
 function targetDescribesMultipleItems(targetMetadata: string): boolean {
-  const title = withoutMarketplaceLotIdentifiers(extractTargetTitle(targetMetadata));
+  const originalTitle = withoutMarketplaceLotIdentifiers(extractTargetTitle(targetMetadata));
+  const title = normalizedChoice(metadataValue(targetMetadata, 'category')) === 'comics'
+    ? withoutComicIssueNumberForLotParsing(originalTitle) : originalTitle;
   const details = extractTargetItemDetails(targetMetadata);
   // Internal cards in the target's box must not disable candidate lot checks.
   if (isSportsCardBoxContentsTarget(targetMetadata)) return isExplicitMultiItemListing({ ...details, title }, targetMetadata);
@@ -10221,17 +10214,16 @@ function comicIssueMatches(targetValue: unknown, candidateText: string): boolean
   return new RegExp(`(?:^|[^0-9])(?:#|issue\\s*)?${escaped}(?:[a-z])?(?:[^0-9]|$)`, 'i').test(candidateText);
 }
 function comicIssueTitleEvidence(targetValue: unknown, title: string): ScorePredicate {
-  const target = meaningfulMetadataText(targetValue);
+  const target = comicIssueNumber(meaningfulMetadataText(targetValue)) ?? comicScoreText(meaningfulMetadataText(targetValue));
   if (!target) return null;
-  const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  if (new RegExp(`(?:ends?\\s+|sold\\s+on\\s+|price\\s*[$€£]|cert(?:ification)?\\s*(?:no|number)|\\bpages?\\b|\\bcgc\\b|\\bpgs?\\b)[^\\n]{0,24}${escaped}\\b|\\b${escaped}\\s+pages?\\b`, 'i').test(title)) return false;
-  return scoreMatch(new RegExp(`(?:^|\\s)(?:#|issue\\s*)?${escaped}(?:[a-z])?(?:\\s|$)`, 'i').test(title), { value: title, source: 'title', field: 'issueNumber' });
+  const candidateIssue = extractComicIssueFromTitle(title);
+  return candidateIssue ? scoreMatch(candidateIssue.value === target, { value: candidateIssue.value, source: 'title', field: 'issueNumber' }) : null;
 }
 function comicStructuredOrIssue(targetValue: unknown, candidate: NormalizedVisualSourceCandidate, aliases: string[]): ScorePredicate {
-  const target = comicScoreText(meaningfulMetadataText(targetValue));
+  const target = comicIssueNumber(meaningfulMetadataText(targetValue)) ?? comicScoreText(meaningfulMetadataText(targetValue));
   if (!target) return null;
   const explicit = aliases.map(alias => candidate.details[alias]).find(value => meaningfulMetadataText(value));
-  if (explicit !== undefined) return scoreMatch(comicScoreText(explicit) === target, { value: String(explicit), source: 'structured', field: aliases[0] });
+  if (explicit !== undefined) return scoreMatch((comicIssueNumber(explicit) ?? comicScoreText(explicit)) === target, { value: String(explicit), source: 'structured', field: aliases[0] });
   return comicIssueTitleEvidence(target, candidate.title);
 }
 function comicBoolean(value: unknown, candidateText: string, positive: RegExp, negative: RegExp): boolean | null {
@@ -10795,7 +10787,7 @@ export function comicsSingleVisualScore(listing: VisualSourceCandidate, targetMe
   };
   const comicTitleTarget=firstMeaningfulValue(targetDetails.comicTitle,targetDetails.series,targetDetails.title,extractTargetTitle(targetMetadata));
   add('comicTitle',20,comicsOriginalIdentityAssessment(listing,targetMetadata,'comicTitle').predicate);
-  add('issueNumber', 20, comicStructuredOrIssue(firstMeaningfulValue(targetDetails.issueNumber, targetDetails.issueNo, targetDetails.number), candidate, ['issueNumber','issueNo','number']));
+  add('issueNumber', 20, comicStructuredOrIssue(firstMeaningfulValue(targetDetails.issueNumber, targetDetails.issueNo, targetDetails.issue, targetDetails.number), candidate, ['issueNumber','issueNo','issue','number']));
   add('grade', 15, comicsOriginalGradeAssessment(listing,targetMetadata).predicate);
   add('gradingCompany', 10, comicsOriginalCompanyAssessment(listing,targetMetadata).predicate);
   add('variant', 5, comicStructuredOrTitleValue(firstMeaningfulValue(targetDetails.variantDescription, targetDetails.variantCover, targetDetails.variant), candidate, ['variantDescription','variantCover','variant'], candidateText));
