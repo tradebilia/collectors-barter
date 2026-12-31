@@ -1485,6 +1485,7 @@ export function assessComparableCategoryIdentity(
   details: Record<string, unknown>,
   title: string,
   observedNumber: string | null,
+  sourceId?: string,
 ): ComparableCategoryIdentity {
   const category = String(target.category ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
   title = stampCertificateMetadataText(title, category);
@@ -1502,6 +1503,7 @@ export function assessComparableCategoryIdentity(
   };
   const yearStatus = () => {
     if (!targetYear) return { matches: false, conflict: null as string | null };
+    if (category === 'comics' && sourceId === 'comicconnect') return { matches: false, conflict: null as string | null };
     const years = titleYears(title);
     return { matches: years.includes(targetYear), conflict: years.length && !years.includes(targetYear) ? years.join(', ') : null };
   };
@@ -1954,6 +1956,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   const details = parseDetails(target);
   const categoryKey = String(target.category ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
   const title = stampCertificateMetadataText(originalTitle, categoryKey);
+  const allowTitleYear = !(categoryKey === 'comics' && sale.sourceId === 'comicconnect');
   const isDisneyPins = categoryKey === 'disney_pins';
   const certificationOnly = isCertificationOnlyUnopenedProduct(target.itemType);
   // Recompute the approved Autographs policy from signed canonical title facts
@@ -2039,8 +2042,9 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   const comicSignatureConflict = categoryKey === 'comics' && blockingUniversalConflicts.some((reason) =>
     /^signature name(?: set)? differs|^signature name is not stated/.test(reason));
   const identity = buildTestAiP0Identity(target);
-  const targetTokens = new Set(textTokens(target.title));
-  const saleTokens = new Set(textTokens(title));
+  const overlapTokens = (value: string) => textTokens(value).filter(token => allowTitleYear || !/^(?:17|18|19|20)\d{2}$/.test(token));
+  const targetTokens = new Set(overlapTokens(target.title));
+  const saleTokens = new Set(overlapTokens(title));
   const overlap = [...targetTokens].filter((token) => saleTokens.has(token)).length;
   const tokenScore = targetTokens.size ? overlap / targetTokens.size : 0;
   const reasons: string[] = [];
@@ -2053,10 +2057,10 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
   else reasons.push('weak title identity overlap');
 
   const targetYear = firstString(details, ['year', 'releaseYear', 'publicationYear', 'originalReleaseYear']);
-  if (targetYear && title.includes(targetYear)) {
+  if (allowTitleYear && targetYear && title.includes(targetYear)) {
     score += 15;
     reasons.push(`year ${targetYear} matches`);
-  } else if (targetYear && /\b(19|20)\d{2}\b/.test(title)) {
+  } else if (allowTitleYear && targetYear && /\b(19|20)\d{2}\b/.test(title)) {
     score -= 12;
     reasons.push('sale title contains a different year');
   }
@@ -2090,7 +2094,7 @@ export function scoreComparable(target: ComparableTarget, sale: MarketSale): Com
     ...pokemonStructuredNumbers(identityApproval?.candidateIdentityFields),
   ]) : null;
   const observedNumber = pokemonNumber ? pokemonNumber.observedNumber : extractComparableNumber(title, categoryKey);
-  const titleCategoryIdentity = assessComparableCategoryIdentity(target, details, title, observedNumber);
+  const titleCategoryIdentity = assessComparableCategoryIdentity(target, details, title, observedNumber, sale.sourceId ?? undefined);
   const categoryIdentity = (() => {
     const assessed = pokemonNumber?.conflicts.length ? {
       ...titleCategoryIdentity,

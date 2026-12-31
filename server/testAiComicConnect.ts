@@ -6,7 +6,7 @@ import { createServerFinalIdentityApproval, sealCanonicalObservation } from './t
 import { candidateVisualFinalDecision } from '../shared/testAiVisualDecision';
 import { prepareComicConnectDescriptionEvidence } from './comicConnectDescriptionEvidence';
 
-export const COMICCONNECT_QUERY_VERSION = 'comicconnect-native-v1';
+export const COMICCONNECT_QUERY_VERSION = 'comicconnect-native-v2-no-title-year';
 
 /** The archive's combined grade label is not a scalar numerical grade. Keep it
  * intact for audit, and resolve only a complete recognized ordinary label. */

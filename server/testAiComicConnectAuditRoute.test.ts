@@ -27,12 +27,13 @@ import { TestAiCandidateMasterList } from '../client/src/components/TestAiCandid
 type Row = Record<string, any>;
 type Decision = 'match' | 'no_match' | 'inconclusive';
 type Spec = { id: string; title: string; grade: string; description: string; price: number; date: string;
-  image: boolean; decision: Decision; opposition?: boolean; lazy?: boolean };
+  image: boolean; decision: Decision; opposition?: boolean; lazy?: boolean; gallery?: boolean };
 const KEY = 'comicconnect-native-offline-test-key';
 const NOW = new Date('2026-12-30T22:00:00.000Z');
 const TARGET_IMAGE = 'https://www.comicconnect.com/images/target-uncanny-221.jpg';
 const OTHER_IMAGE = 'https://www.comicconnect.com/images/target-spiderverse-2.jpg';
 const IMAGE = (id: string) => `https://www.comicconnect.com/images/lot-${id}.jpg`;
+const LARGE_IMAGE = (id: string) => `https://www.comicconnect.com/coverimages/gallery800/lot-${id}.jpg`;
 const URL_FOR = (id: string) => `https://www.comicconnect.com/item/${id}`;
 const TITLE = 'The Uncanny X-Men #221 1987 CGC 9.8';
 const ITEM = { title: TITLE, category: 'comics', itemType: 'single_comic', grade: '9.8', certificationCompany: 'CGC', estimatedValue: 100,
@@ -57,6 +58,7 @@ const escape = (value: string) => value.replace(/&/g, '&amp;').replace(/"/g, '&q
 function archiveHtml(rows: Spec[]) {
   return `<html><body>${rows.map(row => `<div class="itempreview"><a href="/item/${row.id}">View lot</a>
     ${row.image ? `<img ${row.lazy ? 'data-src' : 'src'}="${IMAGE(row.id)}" alt="Actual lot photo" />` : ''}
+    ${row.image && row.gallery ? `<div class="preview"><img src="${LARGE_IMAGE(row.id)}" alt="Actual larger same-lot photo" /></div>` : ''}
     <div class="titleline">${escape(row.title)}</div><div class="grade">${escape(row.grade)}</div>
     <div class="comments wrap">${escape(row.description)}</div><div class="endednotice">Sold on ${row.date}</div>
     <div class="pricing"><span class="val prc">$${row.price}</span></div></div>`).join('\n')}</body></html>`;
@@ -92,14 +94,15 @@ beforeEach(() => {
     const parts = request.messages.flatMap((message: Row) => Array.isArray(message.content) ? message.content : []);
     const images = parts.filter((part: Row) => part.type === 'image_url').map((part: Row) => part.image_url.url);
     const text = parts.filter((part: Row) => part.type === 'text').map((part: Row) => part.text).join('\n');
-    const row = specs.find(row => images.includes(IMAGE(row.id)));
+    const row = specs.find(row => images.includes(row.gallery ? LARGE_IMAGE(row.id) : IMAGE(row.id)));
     const index = text.match(/CANDIDATE (\d+): title=/)?.[1];
     if (!row || index === undefined || !text.includes('strict visual identity reviewer')) {
       offline.denied.push('unexpected native model request'); throw new Error('Only configured paired native reviews are allowed');
     }
     expect(request.provider ?? 'manus_forge').toBe('manus_forge');
-    expect(images).toEqual([targetImage, IMAGE(row.id)]);
+    expect(images).toEqual([targetImage, row.gallery ? LARGE_IMAGE(row.id) : IMAGE(row.id)]);
     expect(text).toContain('comicDistributionAssessment');
+    expect(text).toContain('COMICCONNECT TITLE-YEAR POLICY');
     const candidate = row.opposition || row.decision === 'no_match'
       ? { distribution: 'newsstand', indicator: 'uncrossed_upc', observation: 'Controlled candidate cover independently shows an uncrossed newsstand UPC, unlike the Direct target.' }
       : row.decision === 'inconclusive'
@@ -123,7 +126,7 @@ afterEach(() => {
 
 async function acquire(imageUrl: string | null = targetImage) {
   const packet = wire(await caller().getComicConnectData({ ...target, imageUrl: imageUrl ?? undefined, visualProvider: 'manus_forge',
-    comicConnectQueryVersion: 'comicconnect-native-v1' } as any)) as Row;
+    comicConnectQueryVersion: 'comicconnect-native-v2-no-title-year' } as any)) as Row;
   expect(packet.status).toBe('success');
   expect(packet.visualFilter, 'ComicConnect must execute its real native visual source pipeline').toBeDefined();
   const rows = [...packet.sales, ...packet.context] as Row[];
@@ -204,6 +207,57 @@ describe('ComicConnect native source -> JSON -> protected Item A final audit -> 
     expect(rows.map(row => row.imageUrl).sort()).toEqual(specs.map(row => IMAGE(row.id)).sort());
     expect(offline.model).toHaveBeenCalledTimes(2);
     expect(offline.requests.every(url => new URL(url).pathname === '/browse/')).toBe(true);
+  });
+
+  it('uses the captured larger gallery photo for deciding review and retains alternatives through signed final audit', async () => {
+    specs.forEach(row => { row.gallery = true; });
+    const { packet, rows } = await acquire();
+    expect(offline.model).toHaveBeenCalledTimes(2);
+    for (const row of rows) {
+      expect(row.imageUrl).toBe(LARGE_IMAGE(row.lotId));
+      expect(row.imageUrls).toEqual([LARGE_IMAGE(row.lotId), IMAGE(row.lotId)]);
+      expect(row.visualReviewFinalDecision).toBe('match');
+      expect(verifyCanonicalObservation(wire(row), { now: NOW, signingKey: KEY }).verified).toBe(true);
+    }
+    const { result, reconciled, html, intake } = await finalAudit(packet);
+    for (const row of rows) {
+      expect(intake.submitted.find(candidate => candidate.lotId === row.lotId)?.imageUrls).toEqual(row.imageUrls);
+      expect(reconciled.find(candidate => candidate.lotId === row.lotId)?.imageUrls).toEqual(row.imageUrls);
+      expect(html).toContain(`src="${LARGE_IMAGE(row.lotId)}"`);
+    }
+    expect(html).not.toContain('Candidate image unavailable');
+    expect(result.snapshot.profile.primaryValue).toBe(100);
+    expect(reconciled.find(row => row.lotId === '900002')?.valuationUse?.use.code).toBe('HISTORIC_MARKET_CONTEXT');
+    expect(offline.requests.every(url => new URL(url).pathname === '/browse/')).toBe(true);
+  });
+
+  it.each(['THE UNCANNY X-MEN (1963-2011) #221', 'THE UNCANNY X-MEN (2016-17) #221', 'THE UNCANNY X-MEN 2016 #221'])('ignores only title years and keeps actual candidate photos through review, signed final audit and SSR: %s', async title => {
+    target = { ...ITEM, itemDetails: JSON.stringify({ ...JSON.parse(ITEM.itemDetails), distributionType: 'Direct' }) };
+    specs.forEach(row => { row.title = title; row.description = 'Marvel. Issue Number: 221. 1st Printing. Single comic.'; });
+    const { packet, rows } = await acquire();
+    expect(offline.model, JSON.stringify(rows.map(row => ({ lot: row.lotId, reason: row.exclusionReason, reasons: row.evidenceReasons, score: row.metadataMatchScore, fields: row.metadataFieldComparisons, execution: row.visualExecution })))).toHaveBeenCalledTimes(2);
+    for (const row of rows) {
+      expect(row.title).toBe(title);
+      expect(row.itemDetails?.year).toBeUndefined();
+      expect(row.publicationYears).toEqual([]);
+      expect(row.metadataFieldComparisons).toEqual(expect.arrayContaining([
+        expect.objectContaining({ fieldKey: 'publicationYear', candidateValue: 'Unknown', titleDerivedValue: 'Unknown', status: 'unknown' }),
+      ]));
+      expect(row.visualReviewFinalDecision).toBe('match');
+      expect(row.identityApproval?.adapterId).toBe('comicconnect');
+    }
+    const { result, reconciled, html, intake } = await finalAudit(packet);
+    for (const row of rows) {
+      const retained = reconciled.find(candidate => candidate.lotId === row.lotId)!;
+      expect(retained.imageUrl).toBe(IMAGE(row.lotId));
+      expect(intake.submitted.find(candidate => candidate.lotId === row.lotId)?.imageUrl).toBe(IMAGE(row.lotId));
+      expect(html).toContain(`src="${IMAGE(row.lotId)}"`);
+    }
+    expect(html).not.toContain('Candidate image unavailable');
+    expect(reconciled.find(row => row.lotId === '900001')?.valuationUse?.use.code).toBe('CURRENT_SALES_PRIMARY');
+    expect(reconciled.find(row => row.lotId === '900002')?.valuationUse?.use.code).toBe('HISTORIC_MARKET_CONTEXT');
+    expect(result.snapshot.profile.primaryValue).toBe(100);
+    expect(JSON.stringify(result.snapshot.profile.comparables)).not.toContain('sale title contains a different year');
   });
 
   it.each(['no_match', 'inconclusive'] as const)('retains old actual %s without false historic approval', async decision => {
@@ -349,7 +403,7 @@ describe('ComicConnect native source -> JSON -> protected Item A final audit -> 
 
   it('rejects an undeclared visual provider before HTTP or model work', async () => {
     await expect(caller().getComicConnectData({ ...target, imageUrl: targetImage, visualProvider: 'unapproved-provider',
-      comicConnectQueryVersion: 'comicconnect-native-v1' } as any)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+      comicConnectQueryVersion: 'comicconnect-native-v2-no-title-year' } as any)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
     expect(offline.fetch).not.toHaveBeenCalled(); expect(offline.model).not.toHaveBeenCalled();
   });
 });

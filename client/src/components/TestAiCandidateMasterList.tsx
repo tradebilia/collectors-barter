@@ -1,17 +1,20 @@
 import React from 'react';
-import { mergeCandidateDisplayGroups, reconcileCandidateFinalUse, candidateDisplayKey, type CandidateDisplayRow, type CandidateDisplayScope } from '../../../shared/testAiCandidateLedger';
+import { mergeCandidateDisplayGroups, reconcileCandidateFinalUse, candidateDisplayIdentity, candidateDisplayKey, type CandidateDisplayRow, type CandidateDisplayScope } from '../../../shared/testAiCandidateLedger';
 import { formatCandidateDisplayPrice } from '../../../shared/testAiCandidateStatus';
 import { MetadataComparisonTable, TestAiVisualComparison } from './TestAiMetadataComparisonTable';
 import { TestAiCandidateStatus, useTestAiCandidateDisplay } from './TestAiCandidateStatus';
 import { TestAiSafeImage } from './TestAiSafeImage';
+import { TestAiComicConnectCandidateImage } from './TestAiComicConnectCandidateImage';
 import { candidateFinalDecision } from './test-ai/candidateFinalDecision';
 
 function candidateImageUrl(listing: CandidateDisplayRow): string | undefined {
   const image = listing.imageUrl || listing.thumbnailUrl || listing.imageUrls?.[0] || listing.images?.[0];
   return typeof image === 'string' ? image : undefined;
 }
-function CandidateImage({ src, label, url }: { src?: string | null; label: string; url?: string }) {
-  const image = src
+function CandidateImage({ src, label, url, comicConnectListing }: { src?: string | null; label: string; url?: string; comicConnectListing?: CandidateDisplayRow }) {
+  const image = comicConnectListing
+    ? <TestAiComicConnectCandidateImage imageUrls={comicConnectListing.imageUrls} src={comicConnectListing.imageUrl} thumbnailUrl={comicConnectListing.thumbnailUrl} className="h-20 w-20 rounded-md border border-slate-700 bg-slate-950 object-contain !text-[11px]" />
+    : src
     ? <TestAiSafeImage src={src} alt={`${label} item`} loading="lazy" referrerPolicy="no-referrer" unavailableLabel={`${label} image unavailable`} className="h-20 w-20 rounded-md border border-slate-700 bg-slate-950 object-contain !text-[11px]" />
     : <span role="img" aria-label={`${label} image unavailable`} className="flex h-20 w-20 items-center justify-center rounded-md border border-dashed border-slate-700 bg-slate-950 px-1 text-center text-[11px] leading-snug text-slate-400">{label} image unavailable</span>;
   return <figure className="w-20 shrink-0">
@@ -42,7 +45,7 @@ export function TestAiCandidateMasterList({ listings, sourceLabel, targetImageUr
           <div className="flex flex-col items-start gap-3 sm:flex-row">
             <div className="flex shrink-0 gap-2" aria-label="Target and candidate images">
               <CandidateImage src={targetImageUrl} label="Target" />
-              <CandidateImage src={candidateImageUrl(listing)} label="Candidate" url={url} />
+              <CandidateImage src={candidateImageUrl(listing)} label="Candidate" url={url} comicConnectListing={candidateDisplayIdentity(listing, scope).sourceId === 'comicconnect' ? listing : undefined} />
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-start justify-between gap-2">

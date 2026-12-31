@@ -85,7 +85,7 @@ describe('ComicConnect bounded sold adapter', () => {
     expect(result.sales[0].buyerPremiumIncluded).toBeNull();
   });
 
-  it('rejects subtitle series and conflicting publication-year Star Wars issues', () => {
+  it('rejects subtitle series while ignoring candidate title publication years', () => {
     const starWars = {
       ...input,
       title: 'Star Wars #1',
@@ -96,10 +96,10 @@ describe('ComicConnect bounded sold adapter', () => {
       <div class="itempreview"><div class="titleline">STAR WARS (2015) #1</div><div class="grade">Marvel CGC NM/M: 9.8</div><div class="endednotice">Sold on Tuesday, 09/26/2026</div><div class="pricing"><span class="val prc">$380</span></div></div>
       <div class="itempreview"><div class="titleline">STAR WARS #1</div><div class="grade">Marvel CGC NM/M: 9.8</div><div class="endednotice">Sold on Tuesday, 09/26/2026</div><div class="pricing"><span class="val prc">$194</span></div></div>`;
     const result = parseComicConnectSoldHtml(mixedHtml, starWars);
-    expect(result.sales).toHaveLength(1);
-    expect(result.sales[0].title).toBe('STAR WARS #1');
+    expect(result.sales).toHaveLength(2);
+    expect(result.sales.some(record => record.title === 'STAR WARS #1')).toBe(true);
     expect(result.context.find(record => record.title.includes('KNIGHTS'))?.exclusionReason).toContain('Series conflict');
-    expect(result.context.find(record => record.title.includes('(2015)'))?.exclusionReason).toContain('Publication-year conflict');
+    expect(result.sales.some(record => record.title.includes('(2015)'))).toBe(true);
   });
 
   it('accepts a publication-year range that contains the target year', () => {
@@ -111,7 +111,17 @@ describe('ComicConnect bounded sold adapter', () => {
     const rangeHtml = '<div class="itempreview"><div class="titleline">STAR WARS (1977-1978) #1</div><div class="grade">Marvel CGC NM/M: 9.8</div><div class="endednotice">Sold on Tuesday, 09/26/2026</div><div class="pricing"><span class="val prc">$194</span></div></div>';
     const result = parseComicConnectSoldHtml(rangeHtml, starWars);
     expect(result.sales).toHaveLength(1);
-    expect(result.sales[0].publicationYears).toEqual(['1977', '1978']);
+    expect(result.sales[0].publicationYears).toEqual([]);
+  });
+
+  it('retains explicitly labeled description years with provenance and ignores short year-like tokens', () => {
+    const labeled = parseComicConnectSoldHtml(
+      '<div class="itempreview"><div class="titleline">STAR WARS (2016-17) #1</div><div class="grade">Marvel CGC NM/M: 9.8</div><div class="comments wrap">Publication year: 1977. Issue Number: 1. Catalog 17.</div><div class="endednotice">Sold on Tuesday, 09/26/2026</div><div class="pricing"><span class="val prc">$194</span></div></div>',
+      { ...input, title: 'Star Wars #1', itemDetails: JSON.stringify({ comicTitle: 'Star Wars', issueNumber: '1', year: '1977' }) },
+    );
+    expect(labeled.sales[0].itemDetails?.year).toBe('1977');
+    expect(labeled.sales[0].descriptionMetadataFields).toContain('year');
+    expect(labeled.sales[0].publicationYears).toEqual(['1977']);
   });
 
   it('accepts X-Men as a catalog alias for Uncanny X-Men when the year range contains the target year', () => {
@@ -124,7 +134,7 @@ describe('ComicConnect bounded sold adapter', () => {
     const result = parseComicConnectSoldHtml(html, uncanny);
     expect(result.sales).toHaveLength(1);
     expect(result.sales[0].targetPublicationYear).toBe('1980');
-    expect(result.sales[0].publicationYears).toEqual(['1963', '2011']);
+    expect(result.sales[0].publicationYears).toEqual([]);
   });
 
   it('matches abbreviated multi-range years such as Amazing Spider-Man 1963-98 and 2003-13', () => {
@@ -136,7 +146,7 @@ describe('ComicConnect bounded sold adapter', () => {
     const html = '<div class="itempreview"><div class="titleline">AMAZING SPIDER-MAN (1963-98; 2003-13) #238</div><div class="grade">Marvel CGC NM/M: 9.8</div><div class="endednotice">Sold on Tuesday, 09/26/2026</div><div class="pricing"><span class="val prc">$1,150</span></div></div>';
     const result = parseComicConnectSoldHtml(html, amazingSpiderMan);
     expect(result.sales).toHaveLength(1);
-    expect(result.sales[0].publicationYears).toEqual(['1963', '1998', '2003', '2013']);
+    expect(result.sales[0].publicationYears).toEqual([]);
   });
 
   it('parses records, keeps only identity-matched completed records in sales, and preserves exclusions as context', () => {

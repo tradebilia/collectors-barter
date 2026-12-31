@@ -333,8 +333,15 @@ function ownedCardHtml(card: HtmlNode, inertHtml: string): string {
   return parts.join('');
 }
 
-function offeredPhoto(root: HtmlNode, lotId: string | null, detailPage = false, pageUrl = COMICCONNECT_BASE_URL): string | null {
-  if (!lotId) return null;
+/** Rank only URLs actually present in source markup; never synthesize a path. */
+function boundedPhotoGallery(urls: string[]): string[] {
+  const size = (url: string) => Number(new URL(url).pathname.match(/\/coverimages\/gallery(\d+)\//i)?.[1] ?? 0);
+  return [...new Set(urls)].slice(0, 24).sort((left, right) => size(right) - size(left)).slice(0, 3);
+}
+
+function offeredPhotos(root: HtmlNode, lotId: string | null, detailPage = false, pageUrl = COMICCONNECT_BASE_URL): string[] {
+  if (!lotId) return [];
+  const photos: string[] = [];
   for (const node of descendants(root)) {
     if (!['img', 'source'].includes(node.tag)) continue;
     let owned = false;
@@ -372,19 +379,20 @@ function offeredPhoto(root: HtmlNode, lotId: string | null, detailPage = false, 
     }
     for (const value of urls) {
       const url = publicPhotoUrl(value, pageUrl);
-      if (url) return url;
+      if (url && !photos.includes(url)) photos.push(url);
     }
+    if (photos.length >= 24) break;
   }
-  return null;
+  return boundedPhotoGallery(photos);
 }
 
-function detailPhoto(html: string, lotId: string, pageUrl: string): string | null {
+function detailPhotos(html: string, lotId: string, pageUrl: string): string[] {
   const tree = photoHtmlTree(html);
   for (const node of descendants(tree.root)) {
-    if (node.tag === 'link' && /(?:^|\s)canonical(?:\s|$)/i.test(node.attributes.rel ?? '') && !exactLotUrl(node.attributes.href ?? '', lotId)) return null;
-    if (node.tag === 'meta' && node.attributes.property === 'og:url' && !exactLotUrl(node.attributes.content ?? '', lotId)) return null;
+    if (node.tag === 'link' && /(?:^|\s)canonical(?:\s|$)/i.test(node.attributes.rel ?? '') && !exactLotUrl(node.attributes.href ?? '', lotId)) return [];
+    if (node.tag === 'meta' && node.attributes.property === 'og:url' && !exactLotUrl(node.attributes.content ?? '', lotId)) return [];
   }
-  return offeredPhoto(tree.root, lotId, true, pageUrl);
+  return offeredPhotos(tree.root, lotId, true, pageUrl);
 }
 
 async function abortable<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -429,7 +437,7 @@ async function recoverComicConnectImages(records: ComicConnectSale[], overallDea
       const timer = setTimeout(() => controller.abort(), Math.max(1, Math.min(COMICCONNECT_IMAGE_REQUEST_TIMEOUT_MS, deadline - Date.now())));
       try {
         let url = record.url!;
-        let image: string | null = null;
+        let images: string[] = [];
         for (let hop = 0; hop <= COMICCONNECT_MAX_REDIRECTS; hop++) {
           const response = await abortable(fetch(url, { headers: { Accept: 'text/html', 'User-Agent': 'Tradebilia Sandbox Read-Only Adapter/1.0' }, credentials: 'omit', redirect: 'manual', signal: controller.signal }), controller.signal);
           if ([301, 302, 303, 307, 308].includes(response.status)) {
@@ -443,10 +451,10 @@ async function recoverComicConnectImages(records: ComicConnectSale[], overallDea
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           if (response.url && !exactLotUrl(response.url, record.lotId!)) throw new Error('resolved lot rejected');
           if (!/^(?:text\/html|application\/xhtml\+xml)(?:;|$)/i.test(response.headers.get('content-type') ?? '')) throw new Error('non-HTML detail rejected');
-          image = detailPhoto(await boundedHtml(response, controller.signal), record.lotId!, url);
+          images = detailPhotos(await boundedHtml(response, controller.signal), record.lotId!, url);
           break;
         }
-        if (image) { record.imageUrl = image; recovered++; }
+        if (images.length) { record.imageUrls = images; record.imageUrl = images[0]; recovered++; }
         else failures.push(`lot ${record.lotId}: exact offered-lot photo unavailable`);
       } catch (error) {
         const safeReason = error instanceof Error && /^(?:acquisition budget expired|HTML body exceeds limit|redirect rejected|resolved lot rejected|non-HTML detail rejected|HTTP \d+)$/.test(error.message) ? error.message : 'request failed';
@@ -512,25 +520,14 @@ function comicIdentity(input: ComicConnectLookupInput): { series: string; year: 
   return { series: normalize(series).replace(/\b(19|20)\d{2}\b/g, '').replace(/\s+/g, ' ').trim(), year };
 }
 
-function candidateComicIdentity(title: string): { series: string; years: string[]; ranges: Array<[number, number]> } {
+function candidateComicIdentity(title: string): { series: string } {
   const raw = normalize(title);
-  const years = Array.from(raw.matchAll(/\b(19|20)\d{2}\b/g), match => Number(match[0]));
-  const ranges: Array<[number, number]> = [];
-  for (const match of title.matchAll(/\b((?:19|20)\d{2})\s*[-–]\s*((?:19|20)\d{2}|\d{2})\b/g)) {
-    const start = Number(match[1]);
-    const endText = match[2];
-    const end = endText.length === 2 ? Math.floor(start / 100) * 100 + Number(endText) : Number(endText);
-    if (end >= start && end - start <= 100) {
-      ranges.push([start, end]);
-      years.push(start, end);
-    }
-  }
   const series = raw
     .replace(/\b(?:(?:19|20)\d{2}|\d{2})\b/g, '')
     .replace(/\s+\d+(?:\.\d+)?\s*$/, '')
     .replace(/\s+/g, ' ')
     .trim();
-  return { series, years: [...new Set(years)].sort((left, right) => left - right).map(String), ranges };
+  return { series };
 }
 
 function comicSeriesMatches(target: string, candidate: string): boolean {
@@ -548,7 +545,7 @@ function explicitGrade(value: string): string | null {
   return Number.isFinite(numericGrade) ? String(numericGrade) : null;
 }
 
-function matchesIdentity(input: ComicConnectLookupInput, title: string, grade: string): { matched: boolean; matchedTokens: string[]; reason?: string } {
+function matchesIdentity(input: ComicConnectLookupInput, title: string, grade: string, candidateYear: string | null = null): { matched: boolean; matchedTokens: string[]; reason?: string } {
   const details = parseDetails(input.itemDetails);
   const targetFacsimile = text(details.facsimile || details.Facsimile).toLowerCase();
   const candidateText = normalize(`${title} ${grade}`);
@@ -562,13 +559,8 @@ function matchesIdentity(input: ComicConnectLookupInput, title: string, grade: s
   if (targetIdentity.series && !comicSeriesMatches(targetIdentity.series, candidateIdentity.series)) {
     return { matched: false, matchedTokens: [], reason: `Series conflict: target “${targetIdentity.series}”, candidate “${candidateIdentity.series}”.` };
   }
-  const targetYearNumber = targetIdentity.year ? Number(targetIdentity.year) : null;
-  const yearInRange = targetYearNumber != null && candidateIdentity.ranges.some(([start, end]) => targetYearNumber >= start && targetYearNumber <= end);
-  if (targetIdentity.year && candidateIdentity.years.length && !candidateIdentity.years.includes(targetIdentity.year) && !yearInRange) {
-    return { matched: false, matchedTokens: [], reason: `Publication-year conflict: target ${targetIdentity.year}, candidate ${candidateIdentity.years.join(', ')}.` };
-  }
-  if (!targetIdentity.year && candidateIdentity.years.length) {
-    return { matched: false, matchedTokens: [], reason: `Publication year ${candidateIdentity.years.join(', ')} is not confirmed for the selected comic.` };
+  if (candidateYear && targetIdentity.year && candidateYear !== targetIdentity.year) {
+    return { matched: false, matchedTokens: [], reason: `Publication-year conflict: target ${targetIdentity.year}, candidate ${candidateYear}.` };
   }
   const candidate = normalize(`${title} ${grade}`);
   const tokens = issueTokens(input);
@@ -592,6 +584,7 @@ export type ComicConnectSale = {
   lotId: string | null;
   url: string | null;
   imageUrl: string | null;
+  imageUrls?: string[];
   description: string | null;
   itemDetails?: Record<string, string>;
   rawMetadata?: JsonRecord;
@@ -647,16 +640,26 @@ export function parseComicConnectSoldHtml(html: string, input: ComicConnectLooku
     const priceText = extract(/class=["']val\s+prc["'][^>]*>([\s\S]*?)<\/span>/i, block);
     const lotId = href?.match(/\/item\/(\d+)/i)?.[1] ?? null;
     const completed = Boolean(ended && /\bsold\s+on\b/i.test(ended) && parsePrice(priceText));
-    const identity = matchesIdentity(input, title, grade ?? '');
-    const targetPublicationYear = comicIdentity(input).year;
-    const publicationYears = candidateComicIdentity(title).years;
     const date = ended?.match(/Sold on\s+(.+)/i)?.[1] ?? null;
-    const descriptionMetadata = extractDescriptionMetadataWithSources({ title, description: parsingDescription, allowedFields: ['year', 'publisher', 'issueNumber', 'condition'] });
+    // ComicConnect title years are never issue-year evidence, but the rest of
+    // the title remains candidate-owned evidence (publisher/issue/etc.).
+    const titleWithoutYears = title.replace(/\b(?:17|18|19|20)\d{2}\b/g, '').replace(/\s+/g, ' ').trim();
+    const descriptionMetadata = extractDescriptionMetadataWithSources({ title: titleWithoutYears, description: parsingDescription, allowedFields: ['year', 'publisher', 'issueNumber', 'condition'] });
+    const labeledDescriptionYear = parsingDescription.match(/\b(?:publication|issue|release)\s*year\s*[:=-]\s*((?:17|18|19|20)\d{2})\b/i)?.[1] ?? null;
+    const explicitYear = text(descriptionMetadata.metadata.year || labeledDescriptionYear).match(/\b(?:17|18|19|20)\d{2}\b/)?.[0] ?? null;
+    if (explicitYear && !descriptionMetadata.metadata.year) {
+      descriptionMetadata.metadata.year = explicitYear;
+      if (!descriptionMetadata.descriptionMetadataFields.includes('year')) descriptionMetadata.descriptionMetadataFields.push('year');
+    }
+    const identity = matchesIdentity(input, title, grade ?? '', explicitYear);
+    const targetPublicationYear = comicIdentity(input).year;
+    const publicationYears = explicitYear ? [explicitYear] : [];
     const itemDetails = descriptionMetadata.metadata;
+    const imageUrls = offeredPhotos(card, lotId);
     return {
       sourceId: 'comicconnect', provider: 'ComicConnect Sold Archive', title,
       grade: grade ?? null, lotId, url: href ? new URL(href, COMICCONNECT_BASE_URL).toString() : null,
-      imageUrl: offeredPhoto(card, lotId),
+      imageUrl: imageUrls[0] ?? null, ...(imageUrls.length ? { imageUrls } : {}),
       description: description ?? null, saleStatus: completed ? 'completed' : 'unknown', completed,
       rawMetadata: { description: originalDescription },
       ...(Object.keys(itemDetails).length ? { itemDetails } : {}),
@@ -720,7 +723,11 @@ export async function lookupComicConnectSold(input: ComicConnectLookupInput): Pr
         const key = record.lotId ?? `${normalize(record.title)}|${record.price ?? ''}|${record.date ?? ''}`;
         const original = records.get(key);
         if (!original) records.set(key, record);
-        else if (!original.imageUrl && record.imageUrl && original.lotId && original.lotId === record.lotId && original.url === record.url) original.imageUrl = record.imageUrl;
+        else if (original.lotId && original.lotId === record.lotId && original.url === record.url) {
+          const images = boundedPhotoGallery([...(original.imageUrls ?? []), ...(original.imageUrl ? [original.imageUrl] : []),
+            ...(record.imageUrls ?? []), ...(record.imageUrl ? [record.imageUrl] : [])]);
+          if (images.length) { original.imageUrls = images; original.imageUrl = images[0]; }
+        }
       }
       if (records.size >= COMICCONNECT_MAX_RESULTS) break;
     } catch (error) {

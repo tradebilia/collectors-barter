@@ -3728,7 +3728,7 @@ export const testAIRouter = router({
       title: z.string(), category: z.string(), grade: z.string().nullish(), condition: z.string().nullish(),
       certificationCompany: z.string().nullish(), itemDetails: z.string().nullish(), itemType: z.string().nullish(),
       imageUrl: z.string().url().optional(), visualProvider: z.enum(['manus_forge', 'openai']).optional(),
-      comicConnectQueryVersion: z.literal('comicconnect-native-v1').optional(),
+      comicConnectQueryVersion: z.literal('comicconnect-native-v2-no-title-year').optional(),
     }))
     .query(async ({ ctx, input }) => {
       if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });

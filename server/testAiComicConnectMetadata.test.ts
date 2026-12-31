@@ -35,7 +35,7 @@ describe('ComicConnect candidate-owned grade metadata', () => {
     expect(prepared.grade).toBe(label); expect(prepared.gradingCompany).toBeUndefined(); expect(prepared.reportedGrade).toBe(label);
   });
   it('retains original source identity holds despite available grade metadata', () => {
-    const original = parseComicConnectSoldHtml(html('UNCANNY X-MEN (2016-17) #266'), { ...target,
+    const original = parseComicConnectSoldHtml(html('UNCANNY X-MEN (2016-17) #266', 'from 1980; White pages'), { ...target,
       itemDetails: JSON.stringify({ comicTitle: 'Uncanny X-Men', issueNumber: '266', year: '1990' }) }).context[0];
     const prepared = prepareComicConnectComparison(original);
     expect(prepared.identityMatched).toBe(false); expect(prepared.valuationEligible).toBe(false);

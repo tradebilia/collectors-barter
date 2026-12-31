@@ -71,6 +71,7 @@ import { createSportsCardComparisonResolver, type SportsCardComparisonResolution
 import { itemDescriptionForParsing, itemDescriptionEvidenceView } from '../shared/testAiItemDescription';
 import { isCertificationOnlyUnopenedProduct, isUnopenedProductNumericGradingField } from '../shared/testAiUnopenedProductCertification';
 import { assessPokemonProductType, comparePokemonProductTypes, pokemonProductTypeTitleEvidence, POKEMON_PRODUCT_TYPE_ALIASES } from '../shared/testAiPokemonProductType';
+import { comicConnectExplicitYears, COMICCONNECT_YEAR_ALIASES, isComicConnectYearField } from './comicConnectYearEvidence';
 
 /** Scope only from the actual target item type, never candidate hints or product-format fallback. */
 function certificationOnlyTarget(metadata: string): boolean {
@@ -110,10 +111,22 @@ function unopenedCompanyAssessment(metadata: string, listing: VisualSourceCandid
 /** Native material gate preserves all independent facts but excludes numeric grading for this target type. */
 function findMaterialMetadataConflicts(metadata: string, listing: VisualSourceCandidate, options: {ignoreSubjectiveConditionDifferences?: boolean} = {}) {
   const originalConflicts = sharedMaterialMetadataConflicts(metadata, listing, options);
+  const sourceCategory = normalizedChoice(metadataValue(metadata, 'category'));
+  const conflictsWithoutComicConnectTitleYear = sourceCategory === 'comics' && isComicConnectCandidate(listing)
+    ? originalConflicts.filter(conflict => !(conflict.reason === 'candidate title declares a different year'
+      && ['year', 'releaseyear', 'issueyear', 'publicationyear', 'originalreleaseyear'].includes(normalizedFieldKey(conflict.field))))
+    : originalConflicts;
+  if (sourceCategory === 'comics' && isComicConnectCandidate(listing)) {
+    const targetYears = comicConnectExplicitYears(extractTargetItemDetails(metadata)).years;
+    const candidateYears = comicConnectExplicitYears(listing).years;
+    const contrary = candidateYears.filter(year => targetYears.length > 0 && !targetYears.includes(year));
+    if (contrary.length) conflictsWithoutComicConnectTitleYear.push({ field: 'publicationYear', targetValue: targetYears.join(', '),
+      candidateValue: candidateYears.join(', '), reason: 'Publication year differs in explicit ComicConnect candidate metadata' });
+  }
   const mercariTitle = usesMercariComicTitlePolicy(listing, metadata)
     ? comicsOriginalIdentityAssessment(listing, metadata, 'comicTitle') : null;
-  const conflicts = mercariTitle ? originalConflicts.filter(conflict =>
-    !['comictitle', 'series'].includes(normalizedFieldKey(conflict.field)) || mercariTitle.status === 'different') : originalConflicts;
+  const conflicts = mercariTitle ? conflictsWithoutComicConnectTitleYear.filter(conflict =>
+    !['comictitle', 'series'].includes(normalizedFieldKey(conflict.field)) || mercariTitle.status === 'different') : conflictsWithoutComicConnectTitleYear;
   if (!certificationOnlyTarget(metadata)) return conflicts;
   const retained = conflicts.filter(conflict => !isUnopenedProductNumericGradingField(conflict.field)
     && !(pokemonTargetItemType(metadata)==='unopened_product' && POKEMON_PRODUCT_TYPE_ALIASES.some(alias=>normalizedFieldKey(alias)===normalizedFieldKey(conflict.field))
@@ -2539,6 +2552,7 @@ export function reconcileStructuredVisualReview(review: VisualSourceReview, targ
 }
 
 const FINAL_VISUAL_DECISION_INSTRUCTION = 'FINAL DECISION CONTRACT: Return exactly one review with finalDecision set to match, no_match, or inconclusive. This is the authoritative final identity decision, not a preliminary verdict. Compare the actual physical product offered in the candidate image, not just artwork or a collectible depicted on it. A sports card printed on apparel or another different object is not the physical sports card target; record the item-form difference and return no_match when visible. Title claims of matching card details or grades cannot turn a depiction into the offered collectible. Matching collectible identity, card number, issue year, grader, grade, designation, signature, printing, edition, and set are material facts; genuine conflicts mean no_match. Holder style, label layout, extra non-conflicting descriptive label text, framing, cropping, and lighting alone do not mean no_match. Unknown or contradictory required facts mean inconclusive. visualDifferences is explanation only and must be consistent with finalDecision. Include finalDecision in every initial, retry, and independent review response.';
+const COMICCONNECT_TITLE_YEAR_INSTRUCTION = ' COMICCONNECT TITLE-YEAR POLICY: Do not use any year or year range appearing in this ComicConnect candidate title as publication/issue-year evidence, including single years and ranges such as 1963-2011 or 2016-17. Preserve the original title unchanged. Use only independently candidate-owned structured or explicit description issue-year evidence; preserve genuine conflicts and never copy the target year.';
 
 function finalizeVisualIdentityReviews(reviews: VisualSourceReview[], listings: VisualSourceCandidate[], targetMetadata: string): VisualSourceReview[] {
   const accepted = (review: VisualSourceReview) => review.verdict === 'match' && (review.confidence === 'high' || review.confidence === 'medium');
@@ -2956,6 +2970,9 @@ function canonicalCandidateTitle(listing: VisualSourceCandidate): string {
   }
   return normalized.title || normalized.titleCandidates[0] || '';
 }
+function isComicConnectCandidate(listing: VisualSourceCandidate): boolean {
+  return normalizedChoice(listing.sourceId) === 'comicconnect';
+}
 function normalizedFieldKey(value: unknown): string {
   return String(value ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
 }
@@ -3062,7 +3079,18 @@ function candidatePresentationDetails(listing: VisualSourceCandidate): Record<st
   return result;
 }
 function candidateStructuredDetails(listing: VisualSourceCandidate): Record<string, unknown> {
-  return extractCandidateStructuredMetadata(listing);
+  const details = extractCandidateStructuredMetadata(listing);
+  if (isComicConnectCandidate(listing)) {
+    const explicit = comicConnectExplicitYears(listing);
+    for (const observation of explicit.observations) {
+      const alias = COMICCONNECT_YEAR_ALIASES.find(field => normalizedFieldKey(field) === observation.normalizedLookupLabel);
+      if (alias && !meaningfulMetadataText(details[alias])) details[alias] = observation.rawScalar;
+    }
+    // A comparison projection only: originals stay unchanged and opposing years
+    // remain visible together rather than selecting whichever matches the target.
+    if (explicit.years.length) details.publicationYear = explicit.years.join(', ');
+  }
+  return details;
 }
 
 function candidateHasTransportedField(listing: VisualSourceCandidate, aliases: string[]): boolean {
@@ -3415,6 +3443,7 @@ export function disneyPinsTitleDerivedPinNameEvidence(
 }
 
 function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string, targetValue: string, category = "", identityValues: readonly unknown[] = [], stampCountry?: unknown, stampPairTarget = false, itemType = ""): string {
+  if (category === 'comics' && isComicConnectCandidate(listing) && isComicConnectYearField(key)) return 'Unknown';
   if (category === "music" && /^(?:condition|mediaCondition)$/i.test(key)) {
     const condition = musicTitleMediaCondition(listing, identityValues);
     return condition ? `${condition.replace(/_/g, " ")} (inferred from title)` : "Unknown";
@@ -3497,6 +3526,7 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
 						return issue ? `${issue} (detected in title)` : "Unknown";
 					}
 					if (category === "comics" && /^(?:publicationYear|issueYear|year)$/i.test(key)) {
+						if (isComicConnectCandidate(listing)) return "Unknown";
 						const year = title.match(/\b(?:18|19|20)\d{2}\b/)?.[0];
 						return year ? `${year} (detected in title)` : "Unknown";
 					}
@@ -3570,6 +3600,7 @@ function comparisonTitleDerivedValue(listing: VisualSourceCandidate, key: string
           return comparisonValue(category === 'stamps' ? firstTitle : title);
 				}
 				if (/^(?:year|releaseYear)$/i.test(key)) {
+					if (category === 'comics' && isComicConnectCandidate(listing)) return "Unknown";
 					if (category === 'vintage_toys' && /\b(?:auction|auction\s+(?:ends?|ended|closing)|transaction|sold|sale|purchase|purchased|listed|listing|ended\s+at|end\s+date)\b/i.test(title)) return "Unknown";
 					return category === 'movies' ? movieReleaseYearFromTitle(title) || "Unknown"
 				  : category === 'stamps' || category === 'autographs' ? stampIssueYearFromTitle(title) || "Unknown"
@@ -5256,7 +5287,7 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
               : comparisonTitleDerivedValue(listing, key, targetValue, comparisonCategory,
             /^(?:isgraded|graded|gradingstatus|gradingstate)$/.test(normalizedFieldKey(key)) ? explicitScoreGradingStates(targetMetadata, listing).candidateIdentityValues
               : category === "music" && /^(?:condition|mediaCondition)$/i.test(key) ? musicTargetConditionIdentityValues(targetMetadata) : [], targetDetails.country ?? targetDetails.issuingCountry, stampPair.targetPair, targetType);
-          if (category === 'comics' && key === 'publicationYear' && titleDerivedValue === 'Unknown') {
+          if (category === 'comics' && key === 'publicationYear' && !isComicConnectCandidate(listing) && titleDerivedValue === 'Unknown') {
             const titleYear = canonicalCandidateTitle(listing).match(/\b(?:18|19|20)\d{2}\b/)?.[0];
             if (titleYear) titleDerivedValue = titleYear;
           }
@@ -5384,6 +5415,13 @@ export function buildMetadataFieldComparisons(targetMetadata: string, listing: V
 	            : category === 'music' && musicFieldHasIndependentConflict(listing, key) ? 'different'
 
 	              : structuredStatus === 'different' ? 'different' : titleDerivedStatus !== 'unknown' ? titleDerivedStatus : structuredStatus;
+            if (category === 'comics' && isComicConnectCandidate(listing) && isComicConnectYearField(key)) {
+              const explicit = comicConnectExplicitYears(listing);
+              const expected = comicConnectExplicitYears(targetDetails).years;
+              candidateValue = explicit.years.join(', ') || 'Unknown';
+              finalStatus = explicit.years.some(year => expected.length > 0 && !expected.includes(year)) ? 'different'
+                : explicit.truncated || !explicit.years.length || !expected.length ? 'unknown' : 'match';
+            }
             if (category === 'stamps' && ['format','sheetType'].includes(key)
               && meaningfulMetadataText(titleDerivedValue) && titleDerivedStatus === 'different') finalStatus = 'different';
             if (category === 'stamps' && meaningfulMetadataText(titleDerivedValue)
@@ -7311,8 +7349,10 @@ function comicPublicationYear(value: unknown): number | null {
   const year = match ? Number(match[1]) : NaN;
   return Number.isInteger(year) ? year : null;
 }
-function comicSingleEffectiveDistribution(details: Record<string, unknown>, title: string): "direct" | "newsstand" | null {
-  const year = comicPublicationYear(firstMeaningfulValue(details.publicationYear, details.year, title));
+function comicSingleEffectiveDistribution(details: Record<string, unknown>, title: string, sourceId?: unknown): "direct" | "newsstand" | null {
+  const explicitYears = normalizedChoice(sourceId) === 'comicconnect' ? comicConnectExplicitYears(details) : null;
+  const year = explicitYears ? explicitYears.years.length === 1 && !explicitYears.truncated ? Number(explicitYears.years[0]) : null
+    : comicPublicationYear(firstMeaningfulValue(details.publicationYear, details.year, title));
   if (year !== null && year < 1978) return "newsstand";
   return comicDistribution(firstMeaningfulValue(details.distributionType, details.distribution, title));
 }
@@ -8102,7 +8142,7 @@ function comicSingleIdentityConflict(targetMetadata: string, listing: VisualSour
   }
 
   const targetDistribution = comicSingleEffectiveDistribution(targetDetails, targetTitle);
-  const candidateDistribution = comicSingleEffectiveDistribution(candidateDetails, candidateTitle);
+  const candidateDistribution = comicSingleEffectiveDistribution(candidateDetails, candidateTitle, listing.sourceId);
   if (targetDistribution && candidateDistribution && targetDistribution !== candidateDistribution) {
     return `Comic distribution type differs: target is ${targetDistribution === "direct" ? "Direct" : "Newsstand"}, but the candidate explicitly declares ${candidateDistribution === "direct" ? "Direct" : "Newsstand"}.`;
   }
@@ -10414,15 +10454,17 @@ function comicSinglePrintingScoreMatch(targetDetails: Record<string, unknown>, c
     : { value: comicPrintingLabel(1) + ' (assumed)', source: 'title' as const, field: 'printing' };
   return scoreMatch(targetPrinting === candidatePrinting, evidence);
 }
-function comicSingleDistributionScoreMatch(targetDetails: Record<string, unknown>, candidate: NormalizedVisualSourceCandidate, targetTitle: string): ScorePredicate {
+function comicSingleDistributionScoreMatch(targetDetails: Record<string, unknown>, candidate: NormalizedVisualSourceCandidate, targetTitle: string, sourceId?: unknown): ScorePredicate {
   const targetDistribution = comicSingleEffectiveDistribution(targetDetails, targetTitle);
-  const candidateDistribution = comicSingleEffectiveDistribution(candidate.details, candidate.title);
+  const candidateDistribution = comicSingleEffectiveDistribution(candidate.details, candidate.title, sourceId);
   if (!targetDistribution || !candidateDistribution) return null;
   const candidateExplicit = comicDistribution(firstMeaningfulValue(candidate.details.distributionType, candidate.details.distribution));
-  const candidateYear = comicPublicationYear(firstMeaningfulValue(candidate.details.publicationYear, candidate.details.year, candidate.title));
+  const sourceYears = normalizedChoice(sourceId) === 'comicconnect' ? comicConnectExplicitYears(candidate.details) : null;
+  const candidateYear = sourceYears ? sourceYears.years.length === 1 ? Number(sourceYears.years[0]) : null
+    : comicPublicationYear(firstMeaningfulValue(candidate.details.publicationYear, candidate.details.year, candidate.title));
   const value = candidateYear !== null && candidateYear < 1978 && !candidateExplicit
     ? `${candidateDistribution === 'direct' ? 'Direct' : 'Newsstand'} (inferred from publication year)` : candidate.title;
-  return scoreMatch(targetDistribution === candidateDistribution, { value, source: candidateExplicit ? 'structured' : 'title', field: 'distributionType' });
+  return scoreMatch(targetDistribution === candidateDistribution, { value, source: candidateExplicit || sourceYears && candidateYear !== null ? 'structured' : 'title', field: 'distributionType' });
 }
 
 
@@ -10933,8 +10975,16 @@ export function comicsSingleVisualScore(listing: VisualSourceCandidate, targetMe
   add('variant', 5, comicStructuredOrTitleValue(firstMeaningfulValue(targetDetails.variantDescription, targetDetails.variantCover, targetDetails.variant), candidate, ['variantDescription','variantCover','variant'], candidateText));
   add('printing', 5, comicSinglePrintingScoreMatch(targetDetails, candidate, extractTargetTitle(targetMetadata)));
   add('publisher',10,comicsOriginalIdentityAssessment(listing,targetMetadata,'publisher').predicate);
-  add('publicationYear', 5, comicStructuredOrTitleValue(firstMeaningfulValue(targetDetails.publicationYear, targetDetails.year), candidate, ['publicationYear','year'], candidateText));
-  add('distributionType', 5, comicSingleDistributionScoreMatch(targetDetails, candidate, extractTargetTitle(targetMetadata)));
+  add('publicationYear', 5, isComicConnectCandidate(listing)
+    ? (() => {
+      const explicit = comicConnectExplicitYears(listing);
+      const expected = comicConnectExplicitYears(targetDetails).years;
+      if (explicit.truncated || !explicit.years.length || !expected.length) return null;
+      return scoreMatch(explicit.years.every(year => expected.includes(year)), {
+        value: explicit.years.join(', '), source: 'structured', field: 'publicationYear' });
+    })()
+    : comicStructuredOrTitleValue(firstMeaningfulValue(targetDetails.publicationYear, targetDetails.year), candidate, ['publicationYear','year'], candidateText));
+  add('distributionType', 5, comicSingleDistributionScoreMatch(targetDetails, candidate, extractTargetTitle(targetMetadata), listing.sourceId));
   add('facsimile', 3, comicStructuredOrTitleBoolean(firstMeaningfulValue(targetDetails.facsimile, targetDetails.original), candidate, ['facsimile','original'], candidateText, /\b(?:facsimile|facsimile\s*edition|reprint)\b/i, /\b(?:original|first\s*print)\b/i));
   add('signed', 2, comicStructuredOrTitleBoolean(targetDetails.signed, candidate, ['signed','isSigned'], candidateText, /\b(?:signed|autograph(?:ed)?)\b/i, /\b(?:unsigned|not\s*signed)\b/i));
   return contingentGradingScore(listing, targetMetadata, COMICS_SINGLE_SCORE_FIELDS, { score, matched, unknown, awards });
@@ -13342,6 +13392,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
         { type: "image_url", image_url: { url: target, detail: "high" } },
       ];
       content.push({ type: "text", text: certificationOnlyTarget(targetMetadata) ? unopenedProductCertificationInstruction(targetMetadata,candidate.item) : FINAL_VISUAL_DECISION_INSTRUCTION });
+      if (isComicConnectCandidate(candidate.item)) content.push({ type: "text", text: COMICCONNECT_TITLE_YEAR_INSTRUCTION });
       const certificationInstruction = unopenedProductCertificationInstruction(targetMetadata,candidate.item);
       if (certificationInstruction) content.push({type:"text",text:certificationInstruction});
       const pokemonRarityInstruction = normalizedChoice(metadataValue(targetMetadata, "category")) === "pokemon"
@@ -13533,6 +13584,7 @@ async function filterPreparedVisualSourceCandidates<T extends VisualSourceCandid
             ...candidate.imageUrls.slice(1).map((url) => ({ type: "image_url" as const, image_url: { url: promoteEbayImageUrl(url) ?? url, detail: "high" as const }, })),
           ];
       galleryContent.push({ type: "text", text: certificationOnlyTarget(targetMetadata) ? unopenedProductCertificationInstruction(targetMetadata,candidate.item) : FINAL_VISUAL_DECISION_INSTRUCTION });
+      if (isComicConnectCandidate(candidate.item)) galleryContent.push({ type: "text", text: COMICCONNECT_TITLE_YEAR_INSTRUCTION });
       if (certificationInstruction) galleryContent.push({type:"text",text:certificationInstruction});
       if (pokemonRarityInstruction) galleryContent.push({ type: "text", text: pokemonRarityInstruction });
       if (comicDistributionInstruction) {

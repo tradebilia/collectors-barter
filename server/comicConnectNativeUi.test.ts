@@ -19,7 +19,7 @@ describe('ComicConnect native query and image presentation contract', () => {
     const query = hook(`${side}ComicConnectQuery`);
     expect(query).toContain(`imageUrl: ${side}Item?.primaryPhotoUrl`);
     expect(query).toContain('visualProvider');
-    expect(query).toContain("comicConnectQueryVersion: 'comicconnect-native-v1'");
+    expect(query).toContain("comicConnectQueryVersion: 'comicconnect-native-v2-no-title-year'");
     expect(query).toContain(`condition: ${side}SearchItem.condition`);
     expect(query).toContain(`itemType: ${side}SearchItem.itemType`);
     expect(query).toContain(`!${side}IsCollectionLot`);
@@ -27,7 +27,7 @@ describe('ComicConnect native query and image presentation contract', () => {
   });
   it('renders the candidate photo in the source panel alongside actual comparison fields', () => {
     const panel = source.slice(source.indexOf('function ComicConnectSection('), source.indexOf('function CategoryMarketSummaryPanel('));
-    expect(panel).toContain('<TestAiSafeImage src={record.imageUrl}');
+    expect(panel).toContain('<TestAiComicConnectCandidateImage src={record.imageUrl} imageUrls={record.imageUrls}');
     expect(panel).toContain('Candidate image unavailable');
     expect(panel).toContain('<MetadataComparisonTable listing={record}');
     expect(panel).toContain('<VisualDifferenceList listing={record}');
