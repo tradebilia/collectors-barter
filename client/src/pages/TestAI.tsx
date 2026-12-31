@@ -447,6 +447,7 @@ const SOURCE_COVERAGE_CONFIRMED_MATCHES = new Set<string>([
   'comics:mercari_sold_comps',
   'comics:goldin',
   'comics:hakes',
+  'comics:comicconnect',
   'sports cards:ebay_active',
   'sports cards:sold_comps',
   'sports cards:mercari_sold_comps',
