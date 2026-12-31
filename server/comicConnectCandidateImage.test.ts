@@ -9,8 +9,10 @@ import { bindMetadataRankingPopulation, freezeMetadataRankingPopulation } from '
 import { parseComicConnectSoldHtml } from './comicConnectMarketData';
 import { prepareComicConnectComparison } from './testAiComicConnect';
 import { annotatePreVisualComparableScores, buildVisualTargetMetadata, withMetadataFieldComparisons } from './testAiVisualSourceFilter';
-import { evidenceReviewCandidates } from '../client/src/components/test-ai/TestAiEvidenceReview';
+import { TestAiEvidenceReview, evidenceReviewCandidates } from '../client/src/components/test-ai/TestAiEvidenceReview';
 import { buildItemAuditSubmission } from '../client/src/components/test-ai/TestAiItemAudit';
+import { TestAiCandidateDisplayProvider } from '../client/src/components/TestAiCandidateStatus';
+import { normalizeTestAiEvidence } from '../shared/testAiEvidenceNormalization';
 
 const external = vi.hoisted(() => ({
   http: vi.fn(() => { throw new Error('Thumbnail regressions forbid HTTP'); }),
@@ -26,6 +28,7 @@ const BACK = 'https://www.comicconnect.com/coverimages/gallery800/lot-back.jpg';
 const FOURTH = 'https://www.comicconnect.com/coverimages/gallery425/lot-back.jpg';
 const TARGET = 'https://example.test/target.jpg';
 const LOT = 'https://www.comicconnect.com/item/12345';
+const displayPhoto = (source: string) => `/api/test-ai/comicconnect-thumbnail?src=${encodeURIComponent(source)}`;
 
 const NATIVE_SOURCE_LABEL = 'ComicConnect Sold Archive';
 const ARCHIVE_TARGET = { title: 'Uncanny X-Men #266 CGC 9.8', category: 'comics', itemType: 'single_comic',
@@ -128,6 +131,44 @@ async function fail(img: HTMLImageElement) {
 // jsdom dispatches image events but does not fetch/decode these photos. This
 // proves final-card fallback behavior, not live browser/image availability.
 describe('ComicConnect final candidate master image (actual React component)', () => {
+  it('retains original same-origin galleries and fallback through actual EvidenceReview final-receipt reconciliation', async () => {
+    const { population, intake } = nativeArchiveIntake();
+    const sources = [{ id: 'comicconnect', label: NATIVE_SOURCE_LABEL, packet: { sales: population.listings } }];
+    const item = { ...ARCHIVE_TARGET, primaryPhotoUrl: TARGET };
+    const original = JSON.stringify({ sources, intake });
+    const outcome = { side: 'item_a' as const, requestRunId: 'real-archive-thumbnail-client-intake',
+      analysisRunId: 'thumbnail-display-audit', submitted: intake.submitted,
+      finalRows: intake.submitted.map((row, ordinal) => ({
+        // Final transport photos/source cannot replace the displayed originals.
+        sourceId: 'other_source', imageUrl: TARGET, imageUrls: [TARGET],
+        valuationUse: { version: 'stage5-final-use-v1',
+          auditRef: { side: 'item_a', analysisRunId: 'thumbnail-display-audit', intakeOrdinal: ordinal,
+            displayCorrelation: row.displayCorrelation,
+            sourceCorrelation: { metadataOriginOccurrenceKey: row.metadataRanking.occurrenceKey } },
+          identityAdmission: { accepted: false },
+          use: { code: 'REQUIRED_APPROVAL_MISSING', primaryMarketSales: false, reasonCodes: [] } },
+      })) };
+    const view = (final: typeof outcome | null) => createElement(TestAiCandidateDisplayProvider, {
+      side: 'item_a', outcome: final, children: createElement(TestAiEvidenceReview, {
+        item, side: 'left', sources, summary: normalizeTestAiEvidence(item, []),
+      }),
+    });
+    await act(async () => { root.render(view(null)); });
+    const cards = () => [...container.querySelectorAll('[data-candidate-card]')];
+    expect(cards()).toHaveLength(2);
+    const candidateImages = () => cards().map(card => card.querySelector('img[alt="Candidate item"]') as HTMLImageElement);
+    expect(candidateImages().map(img => img.getAttribute('src'))).toEqual(population.listings.map(row => displayPhoto(row.imageUrl)));
+    await fail(candidateImages()[0]);
+    const fallback = candidateImages()[0];
+    expect(fallback.getAttribute('src')).toBe(displayPhoto(population.listings[0].imageUrls[1]));
+    await act(async () => { root.render(view(outcome)); });
+    expect(candidateImages()[0]).toBe(fallback);
+    expect(candidateImages()[1].getAttribute('src')).toBe(displayPhoto(population.listings[1].imageUrl));
+    expect(container.querySelectorAll('[data-final-decision-code="REQUIRED_APPROVAL_MISSING"]')).toHaveLength(2);
+    expect(cards().every(card => card.querySelector('img[alt="Target item"]')?.getAttribute('src') === TARGET)).toBe(true);
+    expect(JSON.stringify({ sources, intake })).toBe(original);
+  });
+
   const realLots = [
     { lotId: '481953', price: 225, photo: 'unc16.37a.jpg', date: 'Thursday, 12/27/2012 1:11 PM' },
     { lotId: '582680', price: 363.75, photo: 'unc16.112a.jpg', date: 'Saturday, 11/15/2014 1:45 AM' },
@@ -158,13 +199,13 @@ describe('ComicConnect final candidate master image (actual React component)', (
       await render(row, { scope, sourceLabel: NATIVE_SOURCE_LABEL, reconciled });
       const first = image()!;
       const target = image('Target');
-      expect(first.getAttribute('src')).toBe(large);
+      expect(first.getAttribute('src')).toBe(displayPhoto(large));
       expect(first.classList.contains('h-20')).toBe(true);
       expect(first.classList.contains('w-20')).toBe(true);
       expect(first.classList.contains('object-contain')).toBe(true);
       expect(first.closest('a')?.getAttribute('href')).toBe(original.url);
       await fail(first);
-      expect(image()?.getAttribute('src')).toBe(small);
+      expect(image()?.getAttribute('src')).toBe(displayPhoto(small));
       expect(unavailable()).toBeNull();
       expect(image()).not.toBe(first);
       expect(image()?.className).toBe(first.className);
@@ -196,18 +237,39 @@ describe('ComicConnect final candidate master image (actual React component)', (
     expect(JSON.stringify(row)).toBe(before);
   });
 
+  it('renders only a relative same-origin request for supported CC gallery photos without mutating original evidence', async () => {
+    const row = candidate();
+    const original = JSON.stringify(row);
+    await render(row);
+    const src = image()!.getAttribute('src')!;
+    expect(src).toBe(displayPhoto(FRONT));
+    expect(src.startsWith('/api/test-ai/comicconnect-thumbnail?')).toBe(true);
+    expect(new URL(src, 'https://preview.example').origin).toBe('https://preview.example');
+    expect(new URL(src, 'https://preview.example').searchParams.get('src')).toBe(FRONT);
+    expect(image('Target')?.getAttribute('src')).toBe(TARGET);
+    expect(JSON.stringify(row)).toBe(original);
+  });
+
+  it('retains the previous direct display behavior for an unsupported original CC image host', async () => {
+    const other = 'https://images.comicconnect.com/original-lot.jpg';
+    await render(candidate({ imageUrl: other, imageUrls: [other], thumbnailUrl: undefined }));
+    expect(image()?.getAttribute('src')).toBe(other);
+    await fail(image()!);
+    expect(unavailable()).not.toBeNull();
+  });
+
   it('advances to the next original provided URL while preserving target, link, loading policy and row evidence', async () => {
     const row = candidate();
     const original = JSON.stringify(row);
     await render(row);
     const first = image()!;
     const target = image('Target');
-    expect(first.getAttribute('src')).toBe(FRONT);
+    expect(first.getAttribute('src')).toBe(displayPhoto(FRONT));
     expect(first.getAttribute('loading')).toBe('lazy');
     expect(first.getAttribute('referrerpolicy')).toBe('no-referrer');
     expect(first.closest('a')?.getAttribute('href')).toBe(LOT);
     await fail(first);
-    expect(image()?.getAttribute('src')).toBe(SMALL);
+    expect(image()?.getAttribute('src')).toBe(displayPhoto(SMALL));
     expect(image()).not.toBe(first);
     expect(image()?.getAttribute('loading')).toBe('lazy');
     expect(image()?.getAttribute('referrerpolicy')).toBe('no-referrer');
@@ -223,19 +285,20 @@ describe('ComicConnect final candidate master image (actual React component)', (
     for (const expected of [FRONT, SMALL, BACK]) {
       const current = image()!;
       attempted.push(current.getAttribute('src')!);
-      expect(current.getAttribute('src')).toBe(expected);
+      expect(current.getAttribute('src')).toBe(displayPhoto(expected));
       await fail(current);
     }
-    expect(attempted).toEqual([FRONT, SMALL, BACK]);
+    expect(attempted).toEqual([FRONT, SMALL, BACK].map(displayPhoto));
     expect(image()).toBeNull();
     expect(unavailable()?.textContent).toBe('Candidate image unavailable');
     expect(pair().innerHTML).not.toContain(FOURTH);
+    expect(pair().innerHTML).not.toContain(displayPhoto(FOURTH));
   });
 
   it('appends unique imageUrl and thumbnailUrl after a partial provided gallery without inventing variants', async () => {
     await render(candidate({ imageUrls: [FRONT], imageUrl: SMALL, thumbnailUrl: BACK }));
     for (const expected of [FRONT, SMALL, BACK]) {
-      expect(image()?.getAttribute('src')).toBe(expected);
+      expect(image()?.getAttribute('src')).toBe(displayPhoto(expected));
       await fail(image()!);
     }
     expect(image()).toBeNull();
@@ -245,9 +308,9 @@ describe('ComicConnect final candidate master image (actual React component)', (
   it('uses only unique compatibility URLs when no gallery is provided, then stays exhausted on rerender', async () => {
     const row = candidate({ imageUrls: undefined, imageUrl: FRONT, thumbnailUrl: SMALL });
     await render(row);
-    expect(image()?.getAttribute('src')).toBe(FRONT);
+    expect(image()?.getAttribute('src')).toBe(displayPhoto(FRONT));
     await fail(image()!);
-    expect(image()?.getAttribute('src')).toBe(SMALL);
+    expect(image()?.getAttribute('src')).toBe(displayPhoto(SMALL));
     await fail(image()!);
     expect(image()).toBeNull();
     expect(unavailable()?.getAttribute('data-image-unavailable')).toBe('true');
@@ -259,7 +322,7 @@ describe('ComicConnect final candidate master image (actual React component)', (
   it('does not retry duplicate URLs or blank/non-string entries', async () => {
     const row = candidate({ imageUrls: [null, '', '  ', FRONT, FRONT, 123], imageUrl: FRONT, thumbnailUrl: FRONT });
     await render(row);
-    expect(image()?.getAttribute('src')).toBe(FRONT);
+    expect(image()?.getAttribute('src')).toBe(displayPhoto(FRONT));
     await fail(image()!);
     expect(image()).toBeNull();
     await render({ ...row, imageUrls: [...row.imageUrls] });
@@ -280,9 +343,9 @@ describe('ComicConnect final candidate master image (actual React component)', (
     await fail(image()!);
     expect(image()).toBeNull();
     await render({ ...row, imageUrls: [FRONT, BACK], thumbnailUrl: BACK });
-    expect(image()?.getAttribute('src')).toBe(FRONT);
+    expect(image()?.getAttribute('src')).toBe(displayPhoto(FRONT));
     await fail(image()!);
-    expect(image()?.getAttribute('src')).toBe(BACK);
+    expect(image()?.getAttribute('src')).toBe(displayPhoto(BACK));
   });
 
   it('does not reset on a value-equivalent gallery rerender', async () => {
@@ -292,7 +355,7 @@ describe('ComicConnect final candidate master image (actual React component)', (
     const second = image();
     await render({ ...row, imageUrls: [...row.imageUrls] });
     expect(image()).toBe(second);
-    expect(image()?.getAttribute('src')).toBe(SMALL);
+    expect(image()?.getAttribute('src')).toBe(displayPhoto(SMALL));
   });
 
   it('does not let repeated batched errors on one request skip the next URL', async () => {
@@ -303,9 +366,9 @@ describe('ComicConnect final candidate master image (actual React component)', (
       first.dispatchEvent(new Event('error'));
       first.dispatchEvent(new Event('error'));
     });
-    expect(image()?.getAttribute('src')).toBe(SMALL);
+    expect(image()?.getAttribute('src')).toBe(displayPhoto(SMALL));
     await fail(image()!);
-    expect(image()?.getAttribute('src')).toBe(BACK);
+    expect(image()?.getAttribute('src')).toBe(displayPhoto(BACK));
   });
 
   it('ignores a stale error from the old DOM image after fallback', async () => {
@@ -315,9 +378,9 @@ describe('ComicConnect final candidate master image (actual React component)', (
     const second = image()!;
     await fail(first);
     expect(image()).toBe(second);
-    expect(image()?.getAttribute('src')).toBe(SMALL);
+    expect(image()?.getAttribute('src')).toBe(displayPhoto(SMALL));
     await fail(second);
-    expect(image()?.getAttribute('src')).toBe(BACK);
+    expect(image()?.getAttribute('src')).toBe(displayPhoto(BACK));
   });
 
   it('ignores stale errors after a gallery reset, including a reused first URL', async () => {
@@ -329,9 +392,9 @@ describe('ComicConnect final candidate master image (actual React component)', (
     expect(replacement).not.toBe(oldFirst);
     await fail(oldFirst);
     expect(image()).toBe(replacement);
-    expect(image()?.getAttribute('src')).toBe(FRONT);
+    expect(image()?.getAttribute('src')).toBe(displayPhoto(FRONT));
     await fail(replacement);
-    expect(image()?.getAttribute('src')).toBe(BACK);
+    expect(image()?.getAttribute('src')).toBe(displayPhoto(BACK));
   });
 
   it('keeps target errors on the unchanged single-URL path while the CC candidate can fallback', async () => {
@@ -342,7 +405,7 @@ describe('ComicConnect final candidate master image (actual React component)', (
     expect(unavailable('Target')?.textContent).toBe('Target image unavailable');
     expect(image()).toBe(firstCandidate);
     await fail(image()!);
-    expect(image()?.getAttribute('src')).toBe(SMALL);
+    expect(image()?.getAttribute('src')).toBe(displayPhoto(SMALL));
     expect(image('Target')).toBeNull();
   });
 
@@ -365,8 +428,8 @@ describe('ComicConnect final candidate master image (actual React component)', (
 
   it('uses explicit CC scope for a row without its own source ID in the reconciled final-card path', async () => {
     await render(candidate({ sourceId: undefined }), { scope: { side: 'item_a', sourceId: 'comicconnect' }, reconciled: true });
-    expect(image()?.getAttribute('src')).toBe(FRONT);
+    expect(image()?.getAttribute('src')).toBe(displayPhoto(FRONT));
     await fail(image()!);
-    expect(image()?.getAttribute('src')).toBe(SMALL);
+    expect(image()?.getAttribute('src')).toBe(displayPhoto(SMALL));
   });
 });

@@ -223,7 +223,7 @@ describe('ComicConnect native source -> JSON -> protected Item A final audit -> 
     for (const row of rows) {
       expect(intake.submitted.find(candidate => candidate.lotId === row.lotId)?.imageUrls).toEqual(row.imageUrls);
       expect(reconciled.find(candidate => candidate.lotId === row.lotId)?.imageUrls).toEqual(row.imageUrls);
-      expect(html).toContain(`src="${LARGE_IMAGE(row.lotId)}"`);
+      expect(html).toContain(`src="/api/test-ai/comicconnect-thumbnail?src=${encodeURIComponent(LARGE_IMAGE(row.lotId))}"`);
     }
     expect(html).not.toContain('Candidate image unavailable');
     expect(result.snapshot.profile.primaryValue).toBe(100);

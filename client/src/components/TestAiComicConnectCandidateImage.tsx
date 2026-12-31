@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { comicConnectThumbnailUrl } from '../../../shared/comicConnectThumbnail';
 
 type ComicConnectImageProps = {
   imageUrls?: unknown;
@@ -14,8 +15,8 @@ export function TestAiComicConnectCandidateImage({ imageUrls, src, thumbnailUrl,
   const urls = [...new Set([
     ...(Array.isArray(imageUrls) ? imageUrls : []), src, thumbnailUrl,
   ].filter((url): url is string => typeof url === 'string' && Boolean(url.trim())))].slice(0, 3);
-  // A changed gallery starts a fresh instance even if its first URL is unchanged.
-  return <ComicConnectGalleryImage key={JSON.stringify(urls)} urls={urls} {...props} />;
+  // Gallery or delivery changes reset an exhausted request; equal rerenders do not.
+  return <ComicConnectGalleryImage key={JSON.stringify(urls.map(comicConnectThumbnailUrl))} urls={urls} {...props} />;
 }
 
 function ComicConnectGalleryImage({ urls, alt = 'Candidate item', className = '', unavailableLabel = 'Candidate image unavailable' }: {
@@ -28,7 +29,7 @@ function ComicConnectGalleryImage({ urls, alt = 'Candidate item', className = ''
     return <span role="img" aria-label={alt ? `${alt} (${unavailableLabel.toLowerCase()})` : unavailableLabel} data-image-unavailable="true"
       className={`${className} flex items-center justify-center text-center leading-tight text-slate-400`}>{unavailableLabel}</span>;
   }
-  return <img key={src} ref={imageRef} src={src} alt={alt} loading="lazy" referrerPolicy="no-referrer" className={className}
+  return <img key={src} ref={imageRef} src={comicConnectThumbnailUrl(src)} alt={alt} loading="lazy" referrerPolicy="no-referrer" className={className}
     onError={(event) => {
       // A replaced DOM request must not consume the next URL. The functional
       // update also makes duplicate errors in one React batch advance only once.
