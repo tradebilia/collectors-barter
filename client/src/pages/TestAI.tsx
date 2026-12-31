@@ -268,15 +268,6 @@ const DATA_SOURCES: Record<string, DataSourceDefinition> = {
     description: 'Graded comic sale analytics and trends (scraper coming soon)',
   },
 
-  wikidata: {
-    id: 'wikidata',
-    label: 'Wikidata Metadata',
-    group: 'Reference',
-    icon: '🔎',
-    provides: ['item_details'],
-    status: 'live' as const,
-    description: 'Read-only public metadata for Movies and Autographs; no prices, certification, or stored data',
-  },
   smithsonian: {
     id: 'smithsonian',
     label: 'Smithsonian Stamp Reference',
@@ -2075,26 +2066,6 @@ function IgdbSection({ item, side }: { item: SelectedItem; side: 'left' | 'right
   </div>;
 }
 
-function WikidataSection({ item, side }: { item: SelectedItem; side: 'left' | 'right' }) {
-  const accentColor = side === 'left' ? 'text-cyan-300' : 'text-amber-300';
-  const supported = item.category === 'movies' || item.category === 'autographs';
-  const category = item.category === 'movies' ? 'movies' : 'autographs';
-  const details = item.itemDetails ? (() => { try { return JSON.parse(item.itemDetails); } catch { return {}; } })() : {};
-  const metadataQuery = category === 'autographs' ? (details.signer || item.title) : (details.title || details.movieTitle || item.title);
-  const { data, isLoading } = trpc.testAI.getWikidataMetadata.useQuery(
-    { query: metadataQuery, category },
-    { enabled: supported && !!metadataQuery },
-  );
-  if (!supported) return <div className="bg-gray-800/30 rounded-lg p-3 border border-dashed border-gray-700/40 space-y-2"><p className={`text-[11px] font-bold uppercase ${accentColor}`}>🔎 Wikidata Metadata</p><p className="text-gray-500 text-[10px]">This read-only reference source currently supports Movie titles and Autograph signer names only.</p></div>;
-  return <div className="bg-gray-800/30 rounded-lg p-3 border border-gray-700/20 space-y-3">
-    <div className="flex items-center justify-between"><p className={`text-[11px] font-bold uppercase ${accentColor}`}>🔎 Wikidata Metadata</p>{isLoading && <Spinner className="w-3 h-3" />}</div>
-    <p className="text-gray-500 text-[10px]">Read-only public metadata for Movies and Autographs · Query: {metadataQuery} · Not a price, certification, or authenticity source</p>
-    {data?.status === 'error' && <p className="rounded border border-red-700/30 bg-red-900/20 p-2 text-[10px] text-red-400">{data.message}</p>}
-    {data?.status === 'not_found' && <p className="rounded border border-amber-700/30 bg-amber-900/20 p-2 text-[10px] text-amber-300">{data.message}</p>}
-    {data?.status === 'success' && data.data && <div className="flex gap-3 rounded bg-gray-900/40 p-2">{data.data.imageUrl && <img src={data.data.imageUrl} alt="" className="h-20 w-14 rounded border border-gray-700/40 object-contain" />}<div className="min-w-0 flex-1 space-y-2"><div><a href={data.data.sourceUrl} target="_blank" rel="noopener noreferrer" className="text-[12px] font-semibold text-blue-300 hover:underline">{data.data.title}</a>{data.data.description && <p className="mt-0.5 text-[10px] text-gray-400">{data.data.description}</p>}</div>{data.data.facts.length > 0 && <div className="grid grid-cols-2 gap-1.5 text-[10px]">{data.data.facts.map((fact: any) => <div key={fact.label} className="rounded bg-gray-800/60 p-1.5"><p className="text-[8px] uppercase text-gray-500">{fact.label}</p><p className="break-words font-semibold text-white">{fact.value}</p></div>)}</div>}</div></div>}
-  </div>;
-}
-
 function SmithsonianSection({ item, side }: { item: SelectedItem; side: 'left' | 'right' }) {
   const accentColor = side === 'left' ? 'text-cyan-300' : 'text-amber-300';
   const supported = item.category === 'stamps';
@@ -2206,7 +2177,7 @@ function factValue(facts: any[], labels: string[]): string {
   return matchingFact?.value == null ? '' : String(matchingFact.value);
 }
 
-function factualFields(data: any, source: 'tcgdex' | 'rawg' | 'igdb' | 'wikidata' | 'smithsonian' | 'numista'): Record<string, unknown> {
+function factualFields(data: any, source: 'tcgdex' | 'rawg' | 'igdb' | 'smithsonian' | 'numista'): Record<string, unknown> {
   const details = data?.data;
   if (!details) return {};
   const facts = Array.isArray(details.facts) ? details.facts : [];
@@ -2221,7 +2192,6 @@ function factualFields(data: any, source: 'tcgdex' | 'rawg' | 'igdb' | 'wikidata
     platform: factValue(facts, ['Platforms', 'Platform']),
     globalReleaseYear: factValue(facts, ['First release', 'Release year', 'Release date']),
   };
-  if (source === 'wikidata') return { title: details.title };
   if (source === 'numista') return {
     title: details.title,
     country: factValue(facts, ['Issuer', 'Country']),
@@ -2297,8 +2267,6 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
     const releaseYear = parsedReleaseYear && parsedReleaseYear >= 1877 && parsedReleaseYear <= latestPlausibleYear ? String(parsedReleaseYear) : null;
     return { isMusic, releaseTitle, artist, releaseYear };
   }, [item.category, item.releaseTitle, item.artist, details.releaseTitle, details.artist, details.releaseYear]);
-  const wikidataCategory = item.category === 'movies' ? 'movies' : 'autographs';
-  const wikidataQuery = String(wikidataCategory === 'autographs' ? (details.signer || item.title) : (details.title || details.movieTitle || item.title)).trim();
   const certNumber = item.certId || '';
   const ngcLookup = useTestAiNgcCertification(item, enabledSources.has('ngc'));
 
@@ -2315,7 +2283,6 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
   const smithsonianQuery = trpc.testAI.getSmithsonianStampReference.useQuery({ query: item.title }, { enabled: enabledSources.has('smithsonian') && item.category === 'stamps' && !!item.title });
   const numistaSupported = item.category === 'coins' && !isCoinSetTarget(item.category, item.itemType);
   const numistaQuery = trpc.testAI.getNumistaCoinData.useQuery({ ...guideTargetInput(marketItem), imageUrl: item.primaryPhotoUrl ?? undefined }, { enabled: enabledSources.has('numista') && numistaSupported && !!item.title, retry: false });
-  const wikidataQueryResult = trpc.testAI.getWikidataMetadata.useQuery({ query: wikidataQuery, category: wikidataCategory }, { enabled: enabledSources.has('wikidata') && (item.category === 'movies' || item.category === 'autographs') && !!wikidataQuery });
   const pcgsQuery = trpc.testAI.getPcgsData.useQuery({ certNumber }, { enabled: enabledSources.has('pcgs') && item.gradingCompany === 'PCGS' && !!certNumber });
   const comicBookRealmQuery = trpc.testAI.getSpecialistMarketplaceData.useQuery({ sourceId: 'comic_book_realm', title: item.title, category: item.category, grade: item.grade ?? undefined, condition: item.condition ?? undefined, certificationCompany: item.certificationCompany ?? item.gradingCompany ?? undefined, itemDetails: item.itemDetails ?? undefined, sourceUrl: undefined, visualReviewVersion: VISUAL_DECISION_CONTRACT_VERSION }, { enabled: enabledSources.has('comic_book_realm') && item.category === 'comics' && !!item.title, retry: false });
   const comicBookRealmEvidenceData = useSourceOutcomeData(comicBookRealmQuery).data;
@@ -2325,7 +2292,6 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
   const igdbEvidenceData = useSourceOutcomeData(igdbQuery).data;
   const smithsonianEvidenceData = useSourceOutcomeData(smithsonianQuery).data;
   const numistaEvidenceData = useSourceOutcomeData(numistaQuery, item.category !== 'coins' ? 'The current guide lookup supports Coins only.' : isCoinSetTarget(item.category, item.itemType) ? 'Numista supports single coins only; Coin Set targets are excluded.' : undefined).data;
-  const wikidataEvidenceData = useSourceOutcomeData(wikidataQueryResult).data;
   const pcgsEvidenceData = useSourceOutcomeData(pcgsQuery).data;
   const discogsCandidates = useMemo(() => discogsQuery.data?.data?.results ?? [], [discogsQuery.data]);
 
@@ -2363,7 +2329,7 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
       comic_book_realm: comicBookRealmEvidenceData,
       comicconnect: comicConnectData, tcgdex: tcgdexEvidenceData,
       discogs: discogsEvidenceData, rawg: rawgEvidenceData, igdb: igdbEvidenceData, smithsonian: smithsonianEvidenceData,
-      numista: numistaEvidenceData, wikidata: wikidataEvidenceData,
+      numista: numistaEvidenceData,
       pcgs: pcgsEvidenceData, pcgs_auction_results: pcgsAuctionData,
     };
     const add = (observation: EvidenceSourceObservation) => {
@@ -2596,7 +2562,6 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
     if (enabledSources.has('igdb')) add({ id: 'igdb', label: 'IGDB', kind: 'reference', status: evidenceStatus(igdbEvidenceData), fields: factualFields(igdbEvidenceData, 'igdb'), message: igdbEvidenceData?.message ?? null });
     if (enabledSources.has('smithsonian')) add({ id: 'smithsonian', label: 'Smithsonian', kind: 'reference', status: evidenceStatus(smithsonianEvidenceData), fields: factualFields(smithsonianEvidenceData, 'smithsonian'), message: smithsonianEvidenceData?.message ?? null });
     if (enabledSources.has('numista') && numistaSupported) add({ id: 'numista', label: 'Numista Coin Catalog', kind: 'reference', role: numistaEvidenceData?.data?.guideValue ? 'valuation_guide' : 'reference_context', status: evidenceStatus(numistaEvidenceData), fields: { ...factualFields(numistaEvidenceData, 'numista'), guideValue: numistaEvidenceData?.data?.guideValue, guideGrade: numistaEvidenceData?.data?.guideGrade, guideSelectedGrade: numistaEvidenceData?.data?.guideSelectedGrade, guideMatchType: numistaEvidenceData?.data?.guideMatchType, guideRecordedSales: 0, guideTotalRecordedSales: 0, ...guideAnchorFields(numistaEvidenceData?.guideAnchor) }, message: numistaEvidenceData?.message ?? null });
-    if (enabledSources.has('wikidata')) add({ id: 'wikidata', label: 'Wikidata', kind: 'reference', status: evidenceStatus(wikidataEvidenceData), fields: factualFields(wikidataEvidenceData, 'wikidata'), message: wikidataEvidenceData?.message ?? null });
     if (enabledSources.has('ngc')) observations.push(ngcLookup.observation);
     if (enabledSources.has('pcgs')) {
       add({ id: 'pcgs', label: 'PCGS CoinFacts', kind: 'certification', status: evidenceStatus(pcgsEvidenceData), fields: { title: pcgsEvidenceData?.data?.name, year: pcgsEvidenceData?.data?.year, denomination: pcgsEvidenceData?.data?.denomination, variety: pcgsEvidenceData?.data?.variety, certificationCompany: 'PCGS', grade: pcgsEvidenceData?.data?.grade, guideValue: pcgsEvidenceData?.data?.priceGuideValue, guideGrade: pcgsEvidenceData?.data?.grade }, message: pcgsEvidenceData?.message ?? null });
@@ -2623,7 +2588,7 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
           ? `${source.label}: ${source.message ?? 'Not searched or not completed.'}` : text;
       }),
     };
-  }, [item, marketItem, enabledSources, ebayData, soldCompsData, mercariSoldCompsData, hipstampData, pokemonPriceTrackerData, theCardApiData, cardsightAiData, siriusSportsAuctionData, comicConnectData, pcgsAuctionData, specialistObservations, comicBookRealmEvidenceData, tcgdexEvidenceData, discogsSearchCriteria.isMusic, discogsEvidenceData, discogsCandidates, selectedDiscogsReleaseId, rawgEvidenceData, igdbEvidenceData, smithsonianEvidenceData, numistaEvidenceData, wikidataEvidenceData, pcgsEvidenceData, ngcLookup.observation, numistaQuery.isFetching, ]);
+  }, [item, marketItem, enabledSources, ebayData, soldCompsData, mercariSoldCompsData, hipstampData, pokemonPriceTrackerData, theCardApiData, cardsightAiData, siriusSportsAuctionData, comicConnectData, pcgsAuctionData, specialistObservations, comicBookRealmEvidenceData, tcgdexEvidenceData, discogsSearchCriteria.isMusic, discogsEvidenceData, discogsCandidates, selectedDiscogsReleaseId, rawgEvidenceData, igdbEvidenceData, smithsonianEvidenceData, numistaEvidenceData, pcgsEvidenceData, ngcLookup.observation, numistaQuery.isFetching, ]);
 
   useEffect(() => {
     onSummaryChange?.(summary);
@@ -2652,7 +2617,7 @@ function EvidenceNormalizationSummary({ item, marketItem, side, enabledSources, 
   const pendingSources: Record<string, boolean> = { ...sourcePending,
     [POKEMON_PRICE_TRACKER_SALES_OBSERVATION_ID]: sourcePending.pokemon_price_tracker,
     tcgdex: tcgdexQuery.isFetching, rawg: rawgQuery.isFetching, igdb: igdbQuery.isFetching,
-    wikidata: wikidataQueryResult.isFetching, smithsonian: smithsonianQuery.isFetching, numista: numistaQuery.isFetching,
+    smithsonian: smithsonianQuery.isFetching, numista: numistaQuery.isFetching,
     pcgs: pcgsQuery.isFetching,
     discogs: discogsQuery.isFetching, ngc: ngcLookup.isFetching,
 
@@ -3901,7 +3866,6 @@ export function DataColumn({ item, searchItem, pcgsTargetWaiting = false, pcgsTa
       {enabledSources.has('igdb') && <IgdbSection item={item} side={side} />}
       {enabledSources.has('rawg') && <RawgSection item={item} side={side} />}
       {enabledSources.has('discogs') && <DiscogsSection item={item} side={side} />}
-      {enabledSources.has('wikidata') && <WikidataSection item={item} side={side} />}
       {enabledSources.has('smithsonian') && <SmithsonianSection item={item} side={side} />}
       {enabledSources.has('numista') && !isCoinSetTarget(item.category, item.itemType) && <NumistaSection item={item} side={side} />}
       {enabledSources.has('cbcs') && <PlaceholderSection sourceId="cbcs" side={side} />}

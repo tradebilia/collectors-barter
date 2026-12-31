@@ -12,7 +12,11 @@ describe('internal Test AI source-category applicability policy', () => {
 
   it('uses specialist sources only for their designated category', () => {
     expect(getEligibleTestAiSources({ category: 'stamps', hasTitle: true }).map((source) => source.sourceId)).toEqual(expect.arrayContaining(['ebay_active', 'sold_comps', 'smithsonian']));
-    expect(getEligibleTestAiSources({ category: 'movies', hasTitle: true }).map((source) => source.sourceId)).toContain('wikidata');
+    for (const category of ['movies', 'autographs']) {
+      const ids = getEligibleTestAiSources({ category, hasTitle: true }).map((source) => source.sourceId);
+      expect(ids).not.toContain('wikidata');
+      expect(ids).toEqual(expect.arrayContaining(['ebay_active', 'sold_comps', 'mercari_sold_comps', 'goldin']));
+    }
     expect(getEligibleTestAiSources({ category: 'coins', gradingCompany: 'PCGS', hasTitle: true }).map((source) => source.sourceId)).toContain('pcgs');
     expect(getEligibleTestAiSources({ category: 'coins', gradingCompany: 'PCGS', hasTitle: true }).map((source) => source.sourceId)).not.toContain('pricecharting');
     const videoGameIds = getEligibleTestAiSources({ category: 'video_games', hasTitle: true }).map((source) => source.sourceId);

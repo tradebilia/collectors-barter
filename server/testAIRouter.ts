@@ -24,7 +24,6 @@ import { lookupPcgsAuctionResults, lookupPcgsCertification } from './pcgsMarketD
 import { lookupNgcCertification } from './ngcCertification';
 import { lookupNumistaCoin } from './numistaMetadata';
 import { recoverNumistaWithVisualFallback } from './testAiCoinVisualFallback';
-import { lookupWikidataMetadata } from './wikidataMetadata';
 import { lookupSmithsonianStampReference } from './smithsonianMetadata';
 import { lookupTcgDexCatalog } from './tcgdexMetadata';
 import { lookupIgdbGameMetadata } from './igdbMetadata';
@@ -5463,14 +5462,6 @@ export const testAIRouter = router({
       const result = await recoverNumistaWithVisualFallback(input, lookupNumistaCoin);
       const guide = numistaCoinGuideQuote(result, { ...input, title: input.title ?? '' });
       return { ...result, ...guide };
-    }),
-
-  // Wikidata public metadata lookup — administrator-only, read-only, and not a valuation source.
-  getWikidataMetadata: protectedProcedure
-    .input(z.object({ query: z.string().trim().min(2).max(180), category: z.enum(['movies', 'autographs']) }))
-    .query(async ({ ctx, input }) => {
-      if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
-      return lookupWikidataMetadata(input.query, input.category);
     }),
 
   getSmithsonianStampReference: protectedProcedure

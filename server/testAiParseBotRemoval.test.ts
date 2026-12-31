@@ -37,22 +37,22 @@ const without = (record: Record<string, string>, removed: string[]) => Object.fr
 afterEach(() => { expect(forbidden.db).not.toHaveBeenCalled(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Parse.bot-only API removal', () => {
-  it('removes exactly the sixteen Parse.bot procedures and keeps all 38 independent bodies byte-for-byte', () => {
-    const expected = without(baseline.procedures, baseline.removedProcedures);
-    expect(Object.keys(expected)).toHaveLength(38);
+  it('removes the sixteen Parse.bot procedures plus subsequently retired Wikidata, retaining independent bodies', () => {
+    const expected = without(baseline.procedures, [...baseline.removedProcedures, 'getWikidataMetadata']);
+    expect(Object.keys(expected)).toHaveLength(37);
     expect(objectFingerprint('server/testAIRouter.ts', 'testAIRouter', true)).toEqual(expected);
     expect(Object.keys(testAIRouter._def.procedures).sort()).toEqual(Object.keys(expected).sort());
   });
-  it('removes only the eleven Parse.bot UI definitions and preserves every other definition and spread', () => {
-    expect(objectFingerprint('client/src/pages/TestAI.tsx', 'DATA_SOURCES')).toEqual(without(baseline.uiDefinitions, baseline.removedSources));
+  it('removes the eleven Parse.bot UI definitions plus subsequently retired Wikidata, retaining other definitions', () => {
+    expect(objectFingerprint('client/src/pages/TestAI.tsx', 'DATA_SOURCES')).toEqual(without(baseline.uiDefinitions, [...baseline.removedSources, 'wikidata']));
   });
-  it('removes only the eleven eligibility definitions and preserves every independent policy byte-for-byte', () => {
+  it('removes the eleven eligibility definitions plus subsequently retired Wikidata, retaining independent policies', () => {
     const { source, initializer } = declaration('shared/testAiSourceApplicability.ts', 'TEST_AI_SOURCE_APPLICABILITY');
     const actual = Object.fromEntries((initializer as ts.ArrayLiteralExpression).elements.map(element => {
       const id = (element as ts.ObjectLiteralExpression).properties.find(property => property.name?.getText(source) === 'sourceId') as ts.PropertyAssignment;
       return [(id.initializer as ts.StringLiteral).text, digest(element.getText(source))];
     }));
-    expect(actual).toEqual(without(baseline.applicability, baseline.removedSources));
+    expect(actual).toEqual(without(baseline.applicability, [...baseline.removedSources, 'wikidata']));
   });
   it.each(baseline.removedProcedures)('rejects stale direct calls to %s without HTTP or DB access', async name => {
     const fetch = vi.fn(() => { throw new Error('No HTTP allowed for a removed API'); }); vi.stubGlobal('fetch', fetch);

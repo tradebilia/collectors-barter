@@ -4,6 +4,10 @@
 
 Preserve the existing React, Express, tRPC, database, marketplace adapters, trade flow, categories, design, and repository history. This document records the requirements affected by the current repair; it is not a replacement specification for unrelated features.
 
+## Trade AI reference-source exclusions
+
+Remove Wikidata Metadata from Movies and Autographs in Trade AI. Do not offer it in source selection or the source-coverage checklist, issue its Trade AI lookup, display its panel, or submit its reference fields/evidence to the analyzer. Preserve all remaining sources, owner confirmations, source caps, matching and valuation safeguards. Removing these two registrations decreases pending coverage, not matching coverage. The standalone generic Wikidata adapter and API-provider health utilities are outside this Trade AI removal and remain unchanged; no database or inventory edits. Save an unpublished checkpoint and synchronize the existing GitHub repository.
+
 ## Movies Goldin discovery and query reporting
 
 For Movies/Goldin automatic sold searches, use a distinct bounded ladder: movie title plus format and grading context, movie title plus format, and finally only the movie title. Prefer the structured movie title; do not append the decorated inventory title, release year, format, grader or grade to the final fallback. Preserve numbers and punctuation that belong to the movie's identity. Stop after the first response with lots; retain failed requests as failures, not successful empty searches. Show the same source-specific plan and each actually attempted query separately, including zero-result attempts; never count an arrow-joined diagnostic chain as one search or label planned-only queries executed. Preserve current acquisition/native review caps, supplied-lot behavior, candidate identity/visual/grade safeguards, valuation rules, other categories/markets and the source-coverage checklist. Save a verified unpublished checkpoint and synchronize the existing GitHub repository; no inventory/database edits.

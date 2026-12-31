@@ -2,7 +2,8 @@
 export function isRetiredTestAiSource(value: unknown): boolean {
   if (typeof value !== 'string') return false;
   const id = value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-  return /^hipstamp_(?:sold|closed)(?:_|$)/.test(id);
+  return id === 'wikidata' || id === 'wikidata_metadata'
+    || /^hipstamp_(?:sold|closed)(?:_|$)/.test(id);
 }
 
 /** Same source namespace shape used by the ranking/display occurrence ledger. */
@@ -40,5 +41,5 @@ export function excludeRetiredTestAiIdentityGate<T extends {
 /** Summary prose may name the retired source after a prefix such as “Source:”. */
 export function containsRetiredTestAiSourceReference(value: unknown): boolean {
   return typeof value === 'string'
-    && /(?:^|[^a-z0-9])hipstamp[^a-z0-9]+(?:sold|closed)(?=[^a-z0-9]|$)/i.test(value);
+    && /(?:^|[^a-z0-9])(?:wikidata|hipstamp[^a-z0-9]+(?:sold|closed))(?=[^a-z0-9]|$)/i.test(value);
 }
