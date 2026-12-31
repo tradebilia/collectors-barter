@@ -4,6 +4,10 @@
 
 Preserve the existing React, Express, tRPC, database, marketplace adapters, trade flow, categories, design, and repository history. This document records the requirements affected by the current repair; it is not a replacement specification for unrelated features.
 
+## Movies Goldin discovery and query reporting
+
+For Movies/Goldin automatic sold searches, use a distinct bounded ladder: movie title plus format and grading context, movie title plus format, and finally only the movie title. Prefer the structured movie title; do not append the decorated inventory title, release year, format, grader or grade to the final fallback. Preserve numbers and punctuation that belong to the movie's identity. Stop after the first response with lots; retain failed requests as failures, not successful empty searches. Show the same source-specific plan and each actually attempted query separately, including zero-result attempts; never count an arrow-joined diagnostic chain as one search or label planned-only queries executed. Preserve current acquisition/native review caps, supplied-lot behavior, candidate identity/visual/grade safeguards, valuation rules, other categories/markets and the source-coverage checklist. Save a verified unpublished checkpoint and synchronize the existing GitHub repository; no inventory/database edits.
+
 ## Movies inventory grading-company options
 
 Include the exact option `Beckett` in the existing Movies Grading Company dropdowns for individual movies and box sets, and in the Movies category form options. Preserve current options and their order, Other/custom-entry support, blank initialization, Is Graded visibility, grade and certification fields, and all other categories. Do not add grading fields to collection lots, rename sports-card BGS or autograph BAS, infer a new grade scale, change existing inventory data or add a certification lookup. Save the verified change as an unpublished checkpoint and synchronize the existing GitHub repository.

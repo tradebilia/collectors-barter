@@ -15,6 +15,7 @@ import { resolveTestAiGradingCompany } from '../shared/testAiCriteria';
 import { collectOriginalMetadataObservations, meaningfulMetadataText } from '../shared/testAiMetadataValues';
 import { equivalentVideoGameGrader, videoGameGradersEquivalent } from '../shared/videoGameGraderEquivalence';
 import { buildMarketplaceSearchDefinition } from '../shared/marketplaceSearchDefinition';
+import { buildMoviesGoldinSearchDefinition } from '../shared/moviesGoldinSearchDefinition';
 import { lookupHakes } from './hakesMarketData';
 import { lookupLcg, LCG_GALLERY_URL, LCG_MAX_RECORDS } from './lcgMarketData';
 import { lookupPcgsCertification } from './pcgsMarketData';
@@ -84,6 +85,10 @@ export type SpecialistMarketplaceLookupResult = {
   query: string;
   sales: SpecialistMarketplaceRecord[];
   context: SpecialistMarketplaceRecord[];
+  /** Movies Goldin automatic-search diagnostics, never admission authority. */
+  plannedFallbackQueries?: string[];
+  executedQueries?: string[];
+  retrievalCoverage?: Array<{ query: string; executed: boolean; status: 'success' | 'error'; outcome: string; received: number | null; httpStatus: number | null }>;
   /** Already-fetched window/cap omissions; retained diagnostics, not admission authority. */
   retainedListings?: SpecialistMarketplaceRecord[];
   messages: string[];
@@ -288,6 +293,9 @@ type GoldinQueryOptions = {
 export function buildGoldinSearchQuery(input: SpecialistMarketplaceLookupInput, options: GoldinQueryOptions = {}): string {
   const details = parseDetails(input.itemDetails);
   const sharedDefinition = buildMarketplaceSearchDefinition(input);
+  const moviesDefinition = buildMoviesGoldinSearchDefinition(input);
+  if (moviesDefinition) return options.includeCertification === false && options.includeGrade === false
+    ? moviesDefinition.baseQuery : moviesDefinition.query;
   const includeCertification = options.includeCertification !== false;
   const includeGrade = options.includeGrade !== false;
   const includeComicYear = options.includeComicYear !== false;
@@ -343,6 +351,8 @@ export function buildGoldinSearchQuery(input: SpecialistMarketplaceLookupInput, 
 
 export function buildGoldinSearchQueries(input: SpecialistMarketplaceLookupInput): string[] {
   const category = normalize(input.category).replace(/_/g, ' ');
+  const moviesDefinition = buildMoviesGoldinSearchDefinition(input);
+  if (moviesDefinition) return [moviesDefinition.query, ...moviesDefinition.fallbackQueries].filter(Boolean);
   if (category === 'vintage toys') return [buildGoldinSearchQuery(input)];
   const equivalentGrader = equivalentVideoGameGrader(input.category, input.certificationCompany);
   const equivalentInput = equivalentGrader
@@ -1706,6 +1716,13 @@ function parseGoldinPublicLotResponse(input: SpecialistMarketplaceLookupInput, s
 async function lookupGoldinPublicSearch(input: SpecialistMarketplaceLookupInput): Promise<SpecialistMarketplaceLookupResult> {
   const source = getSandboxSpecialistSource('goldin')!;
   const queries = buildGoldinSearchQueries(input);
+  const moviesDefinition = buildMoviesGoldinSearchDefinition(input);
+  const retrievalCoverage: NonNullable<SpecialistMarketplaceLookupResult['retrievalCoverage']> = [];
+  const diagnostics = () => moviesDefinition ? {
+    plannedFallbackQueries: queries.slice(1),
+    executedQueries: retrievalCoverage.map((receipt) => receipt.query),
+    retrievalCoverage,
+  } : {};
   const query = queries[0] ?? '';
   const empty = {
     source: 'goldin' as const,
@@ -1717,9 +1734,11 @@ async function lookupGoldinPublicSearch(input: SpecialistMarketplaceLookupInput)
     requestUrl: GOLDIN_PUBLIC_SOLD_SEARCH_ENDPOINT,
     recordCap: SOURCE_RULES.goldin!.recordCap,
   };
-  if (!query) return { ...empty, status: 'setup_required' as const, messages: ['Goldin automatic search requires an item title.'] };
+  if (!query) return { ...empty, ...diagnostics(), status: 'setup_required' as const, messages: ['Goldin automatic search requires an item title.'] };
   const errors: string[] = [];
   for (const [index, candidateQuery] of queries.entries()) {
+    const receipt: (typeof retrievalCoverage)[number] = { query: candidateQuery, executed: true, status: 'error', outcome: 'network_error', received: null, httpStatus: null };
+    if (moviesDefinition) retrievalCoverage.push(receipt);
     const body = {
       search: {
         queryType: 'Highest_Bids',
@@ -1742,33 +1761,53 @@ async function lookupGoldinPublicSearch(input: SpecialistMarketplaceLookupInput)
         redirect: 'error',
         signal: AbortSignal.timeout(SPECIALIST_MARKETPLACE_TIMEOUT_MS),
       });
+      receipt.httpStatus = response.status;
       if (!response.ok) {
+        receipt.outcome = 'http_error';
         errors.push(`${candidateQuery}: HTTP ${response.status}`);
         continue;
       }
       if (!/json/i.test(response.headers.get('content-type') ?? '')) {
+        receipt.outcome = 'unsupported_response';
         errors.push(`${candidateQuery}: unsupported response type`);
         continue;
       }
       const payload = await response.json() as GoldinPublicSearchResponse;
+      if (moviesDefinition && !Array.isArray(payload?.searchalgolia?.lots)) {
+        receipt.outcome = 'invalid_response';
+        errors.push(`${candidateQuery}: response did not provide a lots array`);
+        continue;
+      }
       const returnedLots = Array.isArray(payload.searchalgolia?.lots) ? payload.searchalgolia!.lots : [];
+      receipt.status = 'success';
+      receipt.received = returnedLots.length;
+      receipt.outcome = returnedLots.length ? 'success_records' : 'not_found';
       if (returnedLots.length === 0 && index < queries.length - 1) continue;
       const parsed = await parseGoldinPublicSearchResponse(input, payload);
       return {
         ...parsed,
+        ...diagnostics(),
         query: queries.slice(0, index + 1).join(' → '),
-        messages: [`Goldin checked ${index + 1} bounded query variant${index === 0 ? '' : 's'} and used “${candidateQuery}”${index === 0 ? '' : ' after stricter queries returned zero lots'}.`, ...parsed.messages, ...errors],
+        messages: [moviesDefinition
+          ? `Goldin attempted ${retrievalCoverage.length} bounded query variant${retrievalCoverage.length === 1 ? '' : 's'}; “${candidateQuery}” returned ${returnedLots.length} lots. Earlier failed requests, if any, are reported separately.`
+          : `Goldin checked ${index + 1} bounded query variant${index === 0 ? '' : 's'} and used “${candidateQuery}”${index === 0 ? '' : ' after stricter queries returned zero lots'}.`, ...parsed.messages, ...errors],
       };
     } catch (error) {
       const timedOut = error instanceof Error && error.name === 'TimeoutError';
+      receipt.status = 'error';
+      receipt.received = null;
+      receipt.outcome = timedOut ? 'timeout' : error instanceof SyntaxError ? 'invalid_response' : 'network_error';
       errors.push(`${candidateQuery}: ${timedOut ? 'timed out' : 'request failed'}`);
     }
   }
   return {
     ...empty,
+    ...diagnostics(),
     query: queries.join(' → '),
     status: 'error' as const,
-    messages: [`Goldin checked ${queries.length} bounded query variants but returned no lots. No pagination, account access, or workaround was attempted.`, ...errors],
+    messages: [moviesDefinition
+      ? `Goldin attempted ${retrievalCoverage.length} bounded query variants without a usable final response. Failed requests are not zero-result searches. No pagination, account access, or workaround was attempted.`
+      : `Goldin checked ${queries.length} bounded query variants but returned no lots. No pagination, account access, or workaround was attempted.`, ...errors],
   };
 }
 

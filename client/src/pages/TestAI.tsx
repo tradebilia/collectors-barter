@@ -34,6 +34,7 @@ import { numistaRawConditionReference } from '@/lib/numistaRawConditionReference
 import { toast } from 'sonner';
 import { buildComicsOriginalArtQueries, buildStructuredItemQuery, isComicsOriginalArt, normalizeTestAiGrade, parseTestAiDetails, resolveTestAiGradingCompany, resolveTestAiManufacturer } from '@shared/testAiCriteria';
 import { buildMarketplaceSearchDefinition, buildMercariPokemonIdentityFallback } from '@shared/marketplaceSearchDefinition';
+import { buildMoviesGoldinSearchDefinition } from '@shared/moviesGoldinSearchDefinition';
 import { getEligibleTestAiSources, TEST_AI_SOURCE_APPLICABILITY, type TestAiSourceId } from '@shared/testAiSourceApplicability';
 import { TEST_AI_VALUE_UNAVAILABLE_MESSAGE, nullableTestAiPrice, guideAnchorFields, normalizeTestAiEvidence, selectPreferredGuideAnchor, type AnalyzerRecordDetail, type EvidenceSourceObservation, type NormalizedEvidenceSummary } from '@shared/testAiEvidenceNormalization';
 import { bucketPcgsAuctionRows } from '@shared/testAiPcgsAuctionBuckets';
@@ -3125,14 +3126,15 @@ export function QueryTrace({ item, sources }: { item: SelectedItem; sources: Que
   const rows = sources.map((source) => {
     const searchInput = { title: item.title, category: item.category, itemType: item.itemType, grade: item.grade, condition: item.condition, certificationCompany: item.certificationCompany ?? item.gradingCompany, itemDetails: item.itemDetails };
     const standardDefinition = buildMarketplaceSearchDefinition(searchInput);
-    const definition = standardDefinition;
+    const moviesGoldinDefinition = source.id === 'goldin' ? buildMoviesGoldinSearchDefinition(searchInput) : null;
+    const definition = moviesGoldinDefinition ?? standardDefinition;
     const data = source.data;
     const allReceipts = sourceRetrievalRows(data);
     const receipts = allReceipts.filter((receipt: any) => receipt.executed !== false);
     const executed = [...new Set((allReceipts.length
       ? receipts.map((receipt: any) => String(receipt.query ?? '').trim())
       : [...queryTraceStrings(data?.executedQueries), ...queryTraceStrings(data?.metrics?.executedQueries), ...queryTraceStrings(data?.searchMetrics?.executedQueries),
-        ...(source.id !== 'mercari_sold_comps' && typeof data?.query === 'string' ? [data.query.trim()] : [])]).filter(Boolean))];
+        ...(source.id !== 'mercari_sold_comps' && !(moviesGoldinDefinition && [data?.executedQueries, data?.metrics?.executedQueries, data?.searchMetrics?.executedQueries].some(Array.isArray)) && typeof data?.query === 'string' ? [data.query.trim()] : [])]).filter(Boolean))];
     const suppliedFallbacks = queryTraceStrings(data?.plannedFallbackQueries ?? data?.searchDefinition?.fallbackQueries ?? data?.fallbackQueries);
     const mercariIdentityPlan = source.id === 'mercari_sold_comps' ? buildMercariPokemonIdentityFallback(searchInput) : null;
     const planned = [...new Set(Array.isArray(data?.plannedFallbackQueries) ? suppliedFallbacks
