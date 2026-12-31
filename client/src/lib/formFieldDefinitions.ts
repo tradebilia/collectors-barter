@@ -186,7 +186,7 @@ export const GRADING_COMPANIES_BY_CATEGORY: Record<CollectibleCategory, string[]
   coins: ['PCGS', 'NGC', 'ANACS', 'ICG', 'SEGS', 'SGS'],
   stamps: ['PSE', 'ASG', 'PSAG'],
   video_games: ['WATA', 'PSA', 'CGC Video Games', 'VGA', 'CGC Home Video', 'IGS'],
-  movies: ['CGC Home Video', 'VHS Grading', 'IGS'],
+  movies: ['CGC Home Video', 'VHS Grading', 'IGS', 'Beckett'],
   music: ['Audio Media Grading', 'Vintage Media Grading'],
   autographs: [], // Autographs don't have grading companies for Signed Item
   vintage_toys: ['AFA', 'CAS', 'UKG'],

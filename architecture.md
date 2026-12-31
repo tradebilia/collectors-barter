@@ -4,6 +4,10 @@
 
 The application uses React 19 and Vite in `client`, Express and tRPC in `server`, TypeScript domain helpers in `shared`, Vitest regression tests, and the existing Drizzle database integration. Preserve framework, dependencies, design, serving, and storage behavior. The isolated development project serves the current working tree; publication uses a saved canonical-main checkpoint and is a separate user action.
 
+## Movies inventory grading options
+
+`MOVIES_INDIVIDUAL_MOVIE_FIELDS` and `MOVIES_BOX_SET_FIELDS` in `client/src/lib/fieldDefinitionsGenerated.ts` supply the effective Movies selects through both `ALL_FIELD_DEFINITIONS` and `CATEGORY_ITEM_TYPES`. Add the exact label/value `Beckett` immediately before Other in those existing dropdowns and include it in `GRADING_COMPANIES_BY_CATEGORY.movies` in `formFieldDefinitions.ts`. Preserve the existing DynamicFieldRenderer, grade text input, conditional visibility and submission mapping. Collection lots and all non-Movies definitions remain unchanged. Shared numeric-grade configurations and category-page grading filters are separate owners and require no invented Beckett grade scale or change for this inventory-dropdown request. Persistent tests verify both effective registries, category form choices, no default, custom-entry support and non-Movies isolation.
+
 ## Manual source coverage tracker
 
 `SourceCoverageTracker` in `client/src/pages/TestAI.tsx` combines the existing source registries, historical `SOURCE_TEST_RESULTS` and owner-approved `SOURCE_COVERAGE_CONFIRMED_MATCHES`. Record only `comics:comicconnect` as a new current-run confirmation after the owner's successful test and explicit approval. Existing rendering derives matching/pending membership and totals; no tracker algorithm, registry, adapter, native comparison, approval, visual, thumbnail, pricing or database change is required. Real-registry rendered tests must prove ComicConnect appears once as Matched under Comics, never also Pending, and other categories and pending sources remain unchanged.

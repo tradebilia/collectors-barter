@@ -4,6 +4,10 @@
 
 Preserve the existing React, Express, tRPC, database, marketplace adapters, trade flow, categories, design, and repository history. This document records the requirements affected by the current repair; it is not a replacement specification for unrelated features.
 
+## Movies inventory grading-company options
+
+Include the exact option `Beckett` in the existing Movies Grading Company dropdowns for individual movies and box sets, and in the Movies category form options. Preserve current options and their order, Other/custom-entry support, blank initialization, Is Graded visibility, grade and certification fields, and all other categories. Do not add grading fields to collection lots, rename sports-card BGS or autograph BAS, infer a new grade scale, change existing inventory data or add a certification lookup. Save the verified change as an unpublished checkpoint and synchronize the existing GitHub repository.
+
 ## Manual source coverage confirmation
 
 Following the owner's successful ComicConnect item test and explicit approval, show ComicConnect Sold Archive under Current matching sources for Comics, not Pending sources to check. Preserve all previously confirmed category/source pairs, leave other pending sources unchanged, and derive both counts from the existing registries. This checklist approval does not alter source access, retrieval, matching, visual decisions, review caps, pricing authority or database data. Save an unpublished checkpoint and synchronize the identical existing GitHub repository.
