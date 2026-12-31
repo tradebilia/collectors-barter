@@ -4,6 +4,21 @@ import React, { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { TestAiCandidateMasterList } from '../client/src/components/TestAiCandidateMasterList';
 import type { CandidateDisplayRow, CandidateDisplayScope } from '../shared/testAiCandidateLedger';
+import { candidateDisplayIdentity } from '../shared/testAiCandidateLedger';
+import { bindMetadataRankingPopulation, freezeMetadataRankingPopulation } from '../shared/testAiRankingPopulation';
+import { parseComicConnectSoldHtml } from './comicConnectMarketData';
+import { prepareComicConnectComparison } from './testAiComicConnect';
+import { annotatePreVisualComparableScores, buildVisualTargetMetadata, withMetadataFieldComparisons } from './testAiVisualSourceFilter';
+import { evidenceReviewCandidates } from '../client/src/components/test-ai/TestAiEvidenceReview';
+import { buildItemAuditSubmission } from '../client/src/components/test-ai/TestAiItemAudit';
+
+const external = vi.hoisted(() => ({
+  http: vi.fn(() => { throw new Error('Thumbnail regressions forbid HTTP'); }),
+  model: vi.fn(() => { throw new Error('Thumbnail regressions forbid model calls'); }),
+  db: vi.fn(() => { throw new Error('Thumbnail regressions forbid database access'); }),
+}));
+vi.mock('./_core/llm', () => ({ invokeLLM: external.model }));
+vi.mock('./db', () => ({ getDb: external.db, requireDb: external.db }));
 
 const FRONT = 'https://www.comicconnect.com/coverimages/gallery800/lot-front.jpg';
 const SMALL = 'https://www.comicconnect.com/coverimages/gallery425/lot-front.jpg';
@@ -12,9 +27,66 @@ const FOURTH = 'https://www.comicconnect.com/coverimages/gallery425/lot-back.jpg
 const TARGET = 'https://example.test/target.jpg';
 const LOT = 'https://www.comicconnect.com/item/12345';
 
+const NATIVE_SOURCE_LABEL = 'ComicConnect Sold Archive';
+const ARCHIVE_TARGET = { title: 'Uncanny X-Men #266 CGC 9.8', category: 'comics', itemType: 'single_comic',
+  grade: '9.8', certificationCompany: 'CGC', itemDetails: JSON.stringify({ comicTitle: 'Uncanny X-Men',
+    issueNumber: '266', publicationYear: '1990', gradingCompany: 'CGC', grade: '9.8' }) };
+// Minimal excerpts of the actual captured public archive cards, not generated
+// gallery variants. Keep both original photo attributes, sale facts and comments
+// inline so these persistent regressions need neither private /tmp captures nor HTTP.
+const REAL_ARCHIVE_HTML = `
+<div class="itempreview details listingbox " data-type="fixed" bp="true" data-context="168fa9fae2fac455e3d4cbb8856fdfc009c60073">
+  <div class="inner">
+    <div class="loader"><img src="/img/loader.svg"></div>
+    <div class="mainimg hoverbox"><a href="/item/481953"><img src="/coverimages/gallery425/unc16.37a.jpg" alt="Front cover of UNCANNY X-MEN (2016-17) #266" border="0" /></a></div>
+    <div class="preview"><img src="/coverimages/gallery800/unc16.37a.jpg" alt="Front cover of UNCANNY X-MEN (2016-17) #266" /></div>
+    <div class="listviewright"><div class="details">
+      <a href="/item/481953"><div class="titleline ">UNCANNY X-MEN (2016-17) #266</div></a>
+      <div class="grade">Marvel CGC NM/M: 9.8</div>
+      <div class="comments wrap">CGC #1098651009, Census Rank 2nd Highest Graded,  White pages <br>1st full app of Gambit<div class="ctip">CGC #1098651009, Census Rank 2nd Highest Graded,  White pages <br>1st full app of Gambit</div></div>
+    </div><div class="rightside"><div class="endednotice">Sold on Thursday, 12/27/2012 1:11 PM</div><div class="pricing"><span class="lbl">Sold For</span><span>: </span><span class="val prc">$225</span><br><span class="reserve"></span></div></div></div>
+  </div>
+</div>
+<div class="itempreview details listingbox " data-type="fixed" bp="true" data-context="cf34d33f0b6e7ae41935f9e8964b28b78631479c">
+  <div class="inner">
+    <div class="loader"><img src="/img/loader.svg"></div>
+    <div class="mainimg hoverbox"><a href="/item/582680"><img src="/coverimages/gallery425/unc16.112a.jpg" alt="Front cover of UNCANNY X-MEN (2016-17) #266" border="0" /></a></div>
+    <div class="preview"><img src="/coverimages/gallery800/unc16.112a.jpg" alt="Front cover of UNCANNY X-MEN (2016-17) #266" /></div>
+    <div class="listviewright"><div class="details">
+      <a href="/item/582680"><div class="titleline ">UNCANNY X-MEN (2016-17) #266</div></a>
+      <div class="grade">Marvel CGC NM/M: 9.8</div>
+      <div class="comments wrap">CGC #1241209006, Signature Series Holder, White pages, Signed Stan Lee. 1st full appearance of Gambit. Mystique appearance. <br>1st full app of Gambit<div class="ctip">CGC #1241209006, Signature Series Holder, White pages, Signed Stan Lee. 1st full appearance of Gambit. Mystique appearance. <br>1st full app of Gambit</div></div>
+    </div><div class="rightside"><div class="endednotice">Sold on Saturday, 11/15/2014 1:45 AM</div><div class="pricing"><span class="lbl">Sold For</span><span>: </span><span class="val prc">$363.75</span><br><span class="reserve"></span></div></div></div>
+  </div>
+</div>`;
+
+function nativeArchiveIntake() {
+  const parsed = parseComicConnectSoldHtml(REAL_ARCHIVE_HTML, ARCHIVE_TARGET);
+  expect(parsed.sales).toHaveLength(2);
+  const targetMetadata = buildVisualTargetMetadata(ARCHIVE_TARGET);
+  // Exactly the native filterVisualSourceCandidates freeze/score/bind path:
+  // sourceLabel, not canonical row.sourceId, owns the immutable occurrence.
+  const frozen = freezeMetadataRankingPopulation(parsed.sales.map(prepareComicConnectComparison), {
+    populationId: 'real-archive-thumbnail-regression', sourceId: NATIVE_SOURCE_LABEL, scorerRole: 'exact_comparable',
+  });
+  const population = bindMetadataRankingPopulation(frozen,
+    annotatePreVisualComparableScores(frozen.listings, targetMetadata)
+      .map(row => withMetadataFieldComparisons(targetMetadata, row)));
+  const source = { id: 'comicconnect', label: NATIVE_SOURCE_LABEL, kind: 'market_completed', status: 'success',
+    packet: JSON.parse(JSON.stringify({ ...parsed, sales: population.listings })) };
+  const display = evidenceReviewCandidates(source);
+  const intake = buildItemAuditSubmission([source], 'real-archive-thumbnail-client-intake');
+  expect(display).toHaveLength(2);
+  expect(intake.submitted).toHaveLength(2);
+  expect(intake.omitted).toBe(0);
+  return { parsed, population, display, intake };
+}
+
 let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
+  vi.clearAllMocks();
+  vi.stubGlobal('fetch', external.http);
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -23,6 +95,9 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => { root.unmount(); });
   container.remove();
+  expect(external.http).not.toHaveBeenCalled();
+  expect(external.model).not.toHaveBeenCalled();
+  expect(external.db).not.toHaveBeenCalled();
   vi.unstubAllGlobals();
 });
 
@@ -53,6 +128,74 @@ async function fail(img: HTMLImageElement) {
 // jsdom dispatches image events but does not fetch/decode these photos. This
 // proves final-card fallback behavior, not live browser/image availability.
 describe('ComicConnect final candidate master image (actual React component)', () => {
+  const realLots = [
+    { lotId: '481953', price: 225, photo: 'unc16.37a.jpg', date: 'Thursday, 12/27/2012 1:11 PM' },
+    { lotId: '582680', price: 363.75, photo: 'unc16.112a.jpg', date: 'Saturday, 11/15/2014 1:45 AM' },
+  ];
+  for (const reconciled of [false, true]) {
+    it.each(realLots)(`uses the original 425 photo after the real $price lot $lotId 800 error with native label ranking (reconciled=${reconciled})`, async ({ lotId, price, photo, date }) => {
+      const { parsed, population, display, intake } = nativeArchiveIntake();
+      const row = intake.submitted.find(candidate => candidate.lotId === lotId)!;
+      const original = parsed.sales.find(candidate => candidate.lotId === lotId)!;
+      const binding = population.bindings.find(binding => binding.occurrenceKey === row.metadataRanking.occurrenceKey)!;
+      const scope = { side: 'item_a' as const, sourceId: 'comicconnect' };
+      const large = `https://www.comicconnect.com/coverimages/gallery800/${photo}`;
+      const small = `https://www.comicconnect.com/coverimages/gallery425/${photo}`;
+      expect(original).toMatchObject({ sourceId: 'comicconnect', provider: NATIVE_SOURCE_LABEL, lotId, price, date,
+        title: 'UNCANNY X-MEN (2016-17) #266', imageUrl: large, imageUrls: [large, small] });
+      expect(binding.sourceId).toBe(NATIVE_SOURCE_LABEL);
+      expect(binding.occurrenceKey).toMatch(/^ComicConnect%20Sold%20Archive:/);
+      expect(binding.score).toBeGreaterThan(0);
+      expect(binding.rank).toBeGreaterThan(0);
+      expect(row.metadataRanking).toEqual(binding);
+      expect(display.find(candidate => candidate.lotId === lotId)?.metadataRanking).toEqual(binding);
+      expect(row.displayCorrelation.sourceId).toBe(NATIVE_SOURCE_LABEL);
+      expect(candidateDisplayIdentity(row, scope).sourceId).toBe(NATIVE_SOURCE_LABEL);
+      expect(row.sourceId).toBe('comicconnect');
+      expect(row.imageUrls).toEqual(original.imageUrls);
+      const evidenceBefore = JSON.stringify({ parsed, rows: population.listings, display, intake });
+      const identityBefore = candidateDisplayIdentity(row, scope);
+      await render(row, { scope, sourceLabel: NATIVE_SOURCE_LABEL, reconciled });
+      const first = image()!;
+      const target = image('Target');
+      expect(first.getAttribute('src')).toBe(large);
+      expect(first.classList.contains('h-20')).toBe(true);
+      expect(first.classList.contains('w-20')).toBe(true);
+      expect(first.classList.contains('object-contain')).toBe(true);
+      expect(first.closest('a')?.getAttribute('href')).toBe(original.url);
+      await fail(first);
+      expect(image()?.getAttribute('src')).toBe(small);
+      expect(unavailable()).toBeNull();
+      expect(image()).not.toBe(first);
+      expect(image()?.className).toBe(first.className);
+      expect(image()?.getAttribute('loading')).toBe('lazy');
+      expect(image()?.getAttribute('referrerpolicy')).toBe('no-referrer');
+      expect(image()?.closest('a')?.getAttribute('href')).toBe(original.url);
+      expect(image('Target')).toBe(target);
+      expect(image('Target')?.getAttribute('src')).toBe(TARGET);
+      expect(container.textContent).toContain(`Rank #${binding.rank}`);
+      expect(container.textContent).toContain(`Score ${binding.score}/100`);
+      expect(candidateDisplayIdentity(row, scope)).toEqual(identityBefore);
+      expect(JSON.stringify({ parsed, rows: population.listings, display, intake })).toBe(evidenceBefore);
+    });
+  }
+
+  it.each(['ComicConnect Sold Archive', 'comicconnect'])('keeps an explicit non-CC row on SafeImage under CC scope and %s ranking namespace', async rankingSource => {
+    const frozen = freezeMetadataRankingPopulation([candidate({ sourceId: 'sold_comps' })], {
+      populationId: 'explicit-non-cc-thumbnail-control', sourceId: rankingSource,
+    });
+    const row = frozen.listings[0];
+    const before = JSON.stringify(row);
+    await render(row, { scope: { side: 'item_a', sourceId: 'comicconnect' }, sourceLabel: NATIVE_SOURCE_LABEL });
+    expect(candidateDisplayIdentity(row).sourceId).toBe(rankingSource);
+    expect(image()?.getAttribute('src')).toBe(FRONT);
+    await fail(image()!);
+    expect(image()).toBeNull();
+    expect(unavailable()?.textContent).toBe('Candidate image unavailable');
+    expect(image('Target')?.getAttribute('src')).toBe(TARGET);
+    expect(JSON.stringify(row)).toBe(before);
+  });
+
   it('advances to the next original provided URL while preserving target, link, loading policy and row evidence', async () => {
     const row = candidate();
     const original = JSON.stringify(row);

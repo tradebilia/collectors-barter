@@ -41,11 +41,14 @@ export function TestAiCandidateMasterList({ listings, sourceLabel, targetImageUr
         const decision = candidateFinalDecision(listing);
         const url = typeof listing.itemUrl === 'string' && listing.itemUrl ? listing.itemUrl : typeof listing.url === 'string' ? listing.url : undefined;
         const title = typeof listing.title === 'string' && listing.title ? listing.title : 'Untitled candidate';
+        // Ranking occurrences may use a display label; the original source owns its image renderer.
+        const imageSourceId = typeof listing.sourceId === 'string' && listing.sourceId.trim()
+          ? listing.sourceId.trim() : candidateDisplayIdentity(listing, scope).sourceId;
         return <li key={candidateDisplayKey(listing, scope, String(index))} className="rounded-lg border border-slate-700/60 bg-slate-900/40 p-3 hover:border-slate-500/70" data-candidate-card="true">
           <div className="flex flex-col items-start gap-3 sm:flex-row">
             <div className="flex shrink-0 gap-2" aria-label="Target and candidate images">
               <CandidateImage src={targetImageUrl} label="Target" />
-              <CandidateImage src={candidateImageUrl(listing)} label="Candidate" url={url} comicConnectListing={candidateDisplayIdentity(listing, scope).sourceId === 'comicconnect' ? listing : undefined} />
+              <CandidateImage src={candidateImageUrl(listing)} label="Candidate" url={url} comicConnectListing={imageSourceId === 'comicconnect' ? listing : undefined} />
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-start justify-between gap-2">
