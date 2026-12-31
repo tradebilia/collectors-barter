@@ -14,7 +14,7 @@ Include the exact option `Beckett` in the existing Movies Grading Company dropdo
 
 ## Manual source coverage confirmation
 
-Following the owner's successful ComicConnect item test and explicit approval, show ComicConnect Sold Archive under Current matching sources for Comics, not Pending sources to check. Preserve all previously confirmed category/source pairs, leave other pending sources unchanged, and derive both counts from the existing registries. This checklist approval does not alter source access, retrieval, matching, visual decisions, review caps, pricing authority or database data. Save an unpublished checkpoint and synchronize the identical existing GitHub repository.
+Show the owner's approved ComicConnect Sold Archive under Current matching sources for Comics and Goldin Auction Results under Current matching sources for Movies, not Pending sources to check. Preserve all previously confirmed category/source pairs, leave other pending sources unchanged, and derive both counts from the existing registries. These explicit checklist approvals do not alter source access, retrieval, matching, visual decisions, review caps, pricing authority or database data. Save an unpublished checkpoint and synchronize the identical existing GitHub repository.
 
 ## ComicConnect sold-archive integration
 

@@ -14,7 +14,7 @@ A shared Movies-only Goldin search definition supplies both `buildGoldinSearchQu
 
 ## Manual source coverage tracker
 
-`SourceCoverageTracker` in `client/src/pages/TestAI.tsx` combines the existing source registries, historical `SOURCE_TEST_RESULTS` and owner-approved `SOURCE_COVERAGE_CONFIRMED_MATCHES`. Record only `comics:comicconnect` as a new current-run confirmation after the owner's successful test and explicit approval. Existing rendering derives matching/pending membership and totals; no tracker algorithm, registry, adapter, native comparison, approval, visual, thumbnail, pricing or database change is required. Real-registry rendered tests must prove ComicConnect appears once as Matched under Comics, never also Pending, and other categories and pending sources remain unchanged.
+`SourceCoverageTracker` in `client/src/pages/TestAI.tsx` combines the existing source registries, historical `SOURCE_TEST_RESULTS` and owner-approved `SOURCE_COVERAGE_CONFIRMED_MATCHES`. Preserve the approved `comics:comicconnect` confirmation and add only `movies:goldin` following the owner's explicit Movies approval, recording its matching outcome in `SOURCE_TEST_RESULTS` and its current confirmation in the set. Both owners are required by the existing tracker and selector badge. Existing rendering derives matching/pending membership and totals; no tracker algorithm, registry, adapter, native comparison, approval, visual, thumbnail, pricing or database change is required. Real-registry rendered tests must prove Goldin appears once as Matched under Movies, never also Pending, all prior confirmations remain, and other category sections and pending sources remain unchanged.
 
 ## ComicConnect retrieval and native comparison
 

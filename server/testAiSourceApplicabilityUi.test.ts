@@ -172,7 +172,7 @@ describe('manual Test AI selector boundary', () => {
       'vintage toys:ebay_active', 'vintage toys:sold_comps',
       'stamps:ebay_active', 'stamps:sold_comps',
       'video games:ebay_active', 'video games:sold_comps', 'video games:mercari_sold_comps',
-      'movies:ebay_active', 'movies:sold_comps', 'movies:mercari_sold_comps',
+      'movies:ebay_active', 'movies:sold_comps', 'movies:mercari_sold_comps', 'movies:goldin',
       'autographs:ebay_active', 'autographs:sold_comps', 'autographs:mercari_sold_comps', 'autographs:goldin',
       'disney pins:ebay_active', 'disney pins:sold_comps', 'disney pins:mercari_sold_comps',
       'music:ebay_active', 'music:sold_comps', 'music:mercari_sold_comps',
@@ -269,8 +269,8 @@ describe('manual Test AI selector boundary', () => {
     expect(comicsPending.match(/>Pending<\/span>/g)).toHaveLength(2);
     expect(comicsMatching.match(/Goldin Auction Results/g)).toHaveLength(1);
     expect(comicsMatching.match(/Hake&#x27;s Auction Results/g)).toHaveLength(1);
-    expect(markup).toContain('39 matched');
-    expect(markup).toContain('48 pending');
+    expect(markup).toContain('40 matched');
+    expect(markup).toContain('47 pending');
   });
 
   it('moves only owner-confirmed Comics ComicConnect from pending to matching in the real tracker', () => {
@@ -290,13 +290,40 @@ describe('manual Test AI selector boundary', () => {
     runtime.SOURCE_COVERAGE_CONFIRMED_MATCHES.delete('comics:comicconnect');
     const previous = renderToStaticMarkup(React.createElement(runtime.SourceCoverageTracker));
     const [oldMatching, oldPending] = previous.split('Pending sources to check');
-    expect(previous).toContain('38 matched');
-    expect(previous).toContain('49 pending');
-    expect(approved).toContain('39 matched');
-    expect(approved).toContain('48 pending');
+    expect(previous).toContain('39 matched');
+    expect(previous).toContain('48 pending');
+    expect(approved).toContain('40 matched');
+    expect(approved).toContain('47 pending');
     expect(section(oldMatching, 'Comics')).not.toContain('ComicConnect Sold Archive');
     expect(section(oldPending, 'Comics').match(/ComicConnect Sold Archive/g)).toHaveLength(1);
     for (const category of ['Sports Cards', 'Vintage Toys', 'Video Games', 'Stamps', 'Coins', 'Pokemon', 'Movies', 'Music', 'Autographs', 'Disney Pins']) {
+      expect(section(matching, category)).not.toBe('');
+      expect(section(matching, category)).toBe(section(oldMatching, category));
+      expect(section(pending, category)).toBe(section(oldPending, category));
+    }
+  });
+
+  it('moves only owner-approved Movies Goldin from pending to matching with real registries', () => {
+    const runtime = extractCoverageRuntime(source, true);
+    expect(runtime.SOURCE_TEST_RESULTS['movies:goldin']).toBe('match');
+    expect([...runtime.SOURCE_COVERAGE_CONFIRMED_MATCHES].filter(key => key.startsWith('movies:')))
+      .toEqual(['movies:ebay_active', 'movies:sold_comps', 'movies:mercari_sold_comps', 'movies:goldin']);
+    const approved = renderToStaticMarkup(React.createElement(runtime.SourceCoverageTracker));
+    const [matching, pending] = approved.split('Pending sources to check');
+    const section = (html: string, category: string) => html.match(new RegExp(`<h4[^>]*>${category}<\\/h4>([\\s\\S]*?)(?=<h4\\b|$)`))?.[1] ?? '';
+    expect(section(matching, 'Movies').match(/Goldin Auction Results/g)).toHaveLength(1);
+    expect(section(pending, 'Movies')).not.toContain('Goldin Auction Results');
+    expect(section(matching, 'Movies').match(/>Matched<\/span>/g)).toHaveLength(4);
+    expect(section(pending, 'Movies').match(/>Pending<\/span>/g)).toHaveLength(4);
+    for (const id of ['wikidata', 'poster_auctions', 'weiss', 'hakes']) expect(runtime.SOURCE_COVERAGE_CONFIRMED_MATCHES.has(`movies:${id}`)).toBe(false);
+    expect(approved).toContain('40 matched'); expect(approved).toContain('47 pending');
+    runtime.SOURCE_COVERAGE_CONFIRMED_MATCHES.delete('movies:goldin');
+    const previous = renderToStaticMarkup(React.createElement(runtime.SourceCoverageTracker));
+    const [oldMatching, oldPending] = previous.split('Pending sources to check');
+    expect(previous).toContain('39 matched'); expect(previous).toContain('48 pending');
+    expect(section(oldMatching, 'Movies')).not.toContain('Goldin Auction Results');
+    expect(section(oldPending, 'Movies').match(/Goldin Auction Results/g)).toHaveLength(1);
+    for (const category of ['Comics', 'Sports Cards', 'Vintage Toys', 'Video Games', 'Stamps', 'Coins', 'Pokemon', 'Music', 'Autographs', 'Disney Pins']) {
       expect(section(matching, category)).not.toBe('');
       expect(section(matching, category)).toBe(section(oldMatching, category));
       expect(section(pending, category)).toBe(section(oldPending, category));
@@ -324,8 +351,8 @@ describe('manual Test AI selector boundary', () => {
     expect(sportsMatching.match(/>Matched<\/span>/g)).toHaveLength(4);
     expect(sportsPending.match(/>Pending<\/span>/g)).toHaveLength(5);
     expect(sportsMatching).not.toContain('No confirmed matching source yet.');
-    expect(markup).toContain('39 matched');
-    expect(markup).toContain('48 pending');
+    expect(markup).toContain('40 matched');
+    expect(markup).toContain('47 pending');
   });
 
   it('moves exactly the five owner-confirmed Pokemon sources into matching with real registries', () => {
@@ -349,8 +376,8 @@ describe('manual Test AI selector boundary', () => {
     expect(pokemonPending.match(/>Pending<\/span>/g)).toHaveLength(7);
     expect(pokemonPending).toContain('Mercari Sold');
     expect(pokemonMatching).not.toContain('No confirmed matching source yet.');
-    expect(markup).toContain('39 matched');
-    expect(markup).toContain('48 pending');
+    expect(markup).toContain('40 matched');
+    expect(markup).toContain('47 pending');
   });
 
   it('gates selector coverage results on the current-run confirmation set so historical matches cannot leak green state', () => {
