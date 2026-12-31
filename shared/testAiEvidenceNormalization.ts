@@ -13,7 +13,7 @@ import { comparePokemonCardNumberComponents } from './testAiPokemonCardNumber';
 import { pokemonPriceTrackerReferenceNameMatches, pokemonPriceTrackerSetMatches } from './testAiPokemonPriceTracker';
 import { hasMercariUndatedSoldAdmission } from './testAiMercariTransport';
 import { normalizeStampDenomination } from './testAiStampDenomination';
-import { containsRetiredTestAiSourceReference, isRetiredTestAiObservation, isRetiredTestAiSource } from './testAiRetiredSources';
+import { containsRetiredTestAiSourceReference, isRetiredTestAiObservation, isTestAiSourceExcludedForCategory } from './testAiRetiredSources';
 
 export const TEST_AI_VALUE_UNAVAILABLE_MESSAGE = 'Value cannot be established from the available data';
 
@@ -745,7 +745,7 @@ export function summarizeTestAiSourceRunOutcomes(decisions: EvidenceSourceDecisi
 }
 
 export function normalizeTestAiEvidence(input: EvidenceListingInput, sources: EvidenceSourceObservation[]): NormalizedEvidenceSummary {
-  sources = sources.filter(source => !isRetiredTestAiSource(source.id) && !isRetiredTestAiSource(source.label));
+  sources = sources.filter(source => !isTestAiSourceExcludedForCategory(source.id, input.category) && !isTestAiSourceExcludedForCategory(source.label, input.category));
   const category = normalizeCategory(input.category);
   const listingValues = getListingValues(input);
   const identityReadiness = buildTestAiP0Identity(input);
@@ -950,22 +950,22 @@ export function normalizeTestAiEvidence(input: EvidenceListingInput, sources: Ev
  * This does not delete stored data or establish financial authority.
  */
 export function excludeRetiredTestAiEvidence(summary: NormalizedEvidenceSummary): NormalizedEvidenceSummary {
-  const supportedSource = (source: { id: string; label: string }) => !isRetiredTestAiSource(source.id) && !isRetiredTestAiSource(source.label);
-  const supportedObservation = (row: unknown) => !isRetiredTestAiObservation(row);
+  const supportedSource = (source: { id: string; label: string }) => !isTestAiSourceExcludedForCategory(source.id, summary.category) && !isTestAiSourceExcludedForCategory(source.label, summary.category);
+  const supportedObservation = (row: unknown) => !isRetiredTestAiObservation(row, summary.category);
   const sources = summary.sources.filter(supportedSource);
   const alignedSources = summary.alignedSources.filter(supportedSource);
-  const reviewFlags = summary.reviewFlags.filter(flag => supportedObservation(flag) && !containsRetiredTestAiSourceReference(flag.message));
+  const reviewFlags = summary.reviewFlags.filter(flag => supportedObservation(flag) && !containsRetiredTestAiSourceReference(flag.message, summary.category));
   const guideAnchors = summary.guideAnchors.filter(supportedObservation);
   const sourceDecisions = summary.sourceDecisions?.filter(supportedSource);
-  const marketEvidence = summary.marketEvidence.filter(text => !containsRetiredTestAiSourceReference(text));
-  const marketEvidencePriceSummaries = summary.marketEvidencePriceSummaries?.filter(text => !containsRetiredTestAiSourceReference(text));
-  const selectedSourceSummaries = summary.selectedSourceSummaries?.filter(text => !containsRetiredTestAiSourceReference(text));
+  const marketEvidence = summary.marketEvidence.filter(text => !containsRetiredTestAiSourceReference(text, summary.category));
+  const marketEvidencePriceSummaries = summary.marketEvidencePriceSummaries?.filter(text => !containsRetiredTestAiSourceReference(text, summary.category));
+  const selectedSourceSummaries = summary.selectedSourceSummaries?.filter(text => !containsRetiredTestAiSourceReference(text, summary.category));
   const unchanged = sources.length === summary.sources.length && alignedSources.length === summary.alignedSources.length
     && reviewFlags.length === summary.reviewFlags.length && guideAnchors.length === summary.guideAnchors.length
     && sourceDecisions?.length === summary.sourceDecisions?.length && marketEvidence.length === summary.marketEvidence.length
     && marketEvidencePriceSummaries?.length === summary.marketEvidencePriceSummaries?.length
     && selectedSourceSummaries?.length === summary.selectedSourceSummaries?.length
-    && !containsRetiredTestAiSourceReference(summary.evidenceSufficiency.message);
+    && !containsRetiredTestAiSourceReference(summary.evidenceSufficiency.message, summary.category);
   if (unchanged) return summary;
   const evidenceSufficiency = buildP0EvidenceSufficiency({ completedSaleCount: 0, askingListingCount: 0,
     historicalRecordCount: 0, unavailableSourceCount: 0 });

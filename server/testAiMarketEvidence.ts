@@ -134,7 +134,7 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
   const verification = verifyCanonicalObservation(input, { now, signingKey: options?.signingKey });
   const trustedInput = verification.verified ? verification.sale : input;
   const sourceId = sourceKey(trustedInput.sourceId || trustedInput.marketplace);
-  const retiredSource = isRetiredTestAiObservation(input) || isRetiredTestAiObservation(trustedInput);
+  const retiredSource = isRetiredTestAiObservation(input, options?.category) || isRetiredTestAiObservation(trustedInput, options?.category);
   const mercariSourceIdentityMissing = sourceId === 'mercari_sold_comps'
     && !hasMeaningfulTransactionIdentity(trustedInput);
   const sourceDefault = COMPLETED_SALE_SOURCE_DEFAULTS[sourceId];
@@ -500,9 +500,9 @@ export function normalizeAnalysisMarketSale(input: MarketSale, now = new Date(),
 
 export function normalizeAnalysisMarketSales(inputs: MarketSale[] | null | undefined, now = new Date(), options?: Omit<MarketNormalizationOptions, 'allowIlliquidExtension' | 'intakeOrdinal'>): MarketSale[] {
   const analysisRunId = options?.analysisRunId ?? randomUUID();
-  const supportedInputs = (inputs ?? []).filter(input => !isRetiredTestAiObservation(input));
+  const supportedInputs = (inputs ?? []).filter(input => !isRetiredTestAiObservation(input, options?.category));
   const strict = supportedInputs.map((input, intakeOrdinal) => normalizeAnalysisMarketSale(input, now, { ...options, analysisRunId, intakeOrdinal }).sale)
-    .filter(sale => !isRetiredTestAiObservation(sale));
+    .filter(sale => !isRetiredTestAiObservation(sale, options?.category));
   // Reuse actual final admission: a recent wrong-target observation must not
   // suppress a permitted older exact comparable. Without a target, preserve
   // the existing conservative financial-only behavior for legacy callers.
@@ -518,5 +518,5 @@ export function normalizeAnalysisMarketSales(inputs: MarketSale[] | null | undef
     analysisRunId,
     intakeOrdinal,
     allowIlliquidExtension: true,
-  }).sale).filter(sale => !isRetiredTestAiObservation(sale));
+  }).sale).filter(sale => !isRetiredTestAiObservation(sale, options?.category));
 }

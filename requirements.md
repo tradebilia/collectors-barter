@@ -4,6 +4,10 @@
 
 Preserve the existing React, Express, tRPC, database, marketplace adapters, trade flow, categories, design, and repository history. This document records the requirements affected by the current repair; it is not a replacement specification for unrelated features.
 
+## Movies marketplace exclusions
+
+Exclude Hake’s and Weiss from Movies only: remove Movies source selection and checklist membership, prevent Movies lookups and exclude stale Movies source evidence. Preserve these providers for their other supported categories, including Autographs and Comics, and preserve Movies Goldin’s Matching status and title-only fallback. Do not change adapters, source caps, visual/identity/valuation safeguards, inventory or database data. Save a verified unpublished checkpoint and synchronize the existing GitHub repository.
+
 ## Trade AI reference-source exclusions
 
 Remove Wikidata Metadata from Movies and Autographs in Trade AI. Do not offer it in source selection or the source-coverage checklist, issue its Trade AI lookup, display its panel, or submit its reference fields/evidence to the analyzer. Preserve all remaining sources, owner confirmations, source caps, matching and valuation safeguards. Removing these two registrations decreases pending coverage, not matching coverage. The standalone generic Wikidata adapter and API-provider health utilities are outside this Trade AI removal and remain unchanged; no database or inventory edits. Save an unpublished checkpoint and synchronize the existing GitHub repository.

@@ -43,6 +43,7 @@ import { guideTargetInput } from '@shared/testAiGuideTarget';
 import { PERMISSION_PENDING_MARKET_SOURCES } from '@shared/permissionPendingMarketSources';
 import { isSandboxSpecialistSourceApplicable, SANDBOX_SPECIALIST_SOURCES, type SandboxSpecialistSource } from '@shared/sandboxSpecialistSources';
 import { isSandboxSiteBlockedSource } from '@shared/sandboxBlockedSources';
+import { isTestAiSourceExcludedForCategory } from '@shared/testAiRetiredSources';
 import { HIGH_VALUE_SOLD_COMP_MAX_RATIO, HIGH_VALUE_SOLD_COMP_MIN_RATIO, HIGH_VALUE_SOLD_COMP_TRADE_VALUE_THRESHOLD } from '@shared/testAiSoldCompSafety';
 import { buildApprovalTargetImageInput, buildSoldCompsAnalysisSales, buildSoldCompsApprovalInput } from '@shared/testAiSoldCompsTransport';
 import { buildMercariAnalysisSales, hasMercariUndatedSoldAdmission, mercariMeasuredPopulation, mercariPriceContextLabel } from '@shared/testAiMercariTransport';
@@ -587,7 +588,7 @@ function SourceSelector({ enabled, onChange, side, item }: {
           <p className="text-gray-500 text-[9px] uppercase font-semibold mb-1.5">{group}</p>
           <div className="flex flex-wrap gap-1.5">
             {Object.values(DATA_SOURCES)
-              .filter(s => s.group === group)
+              .filter(s => s.group === group && !isTestAiSourceExcludedForCategory(s.id, item?.category))
               .map(source => {
                 const isEnabled = enabled.has(source.id as SourceId);
                 const isLive = source.status === 'live';
@@ -3894,9 +3895,9 @@ export default function TestAI() {
   const leftIsCollectionLot = isCollectionLotItemType(leftItem?.itemType);
   const rightIsCollectionLot = isCollectionLotItemType(rightItem?.itemType);
   const leftSourcesEnabled = useMemo(() => leftIsCollectionLot ? new Set<SourceId>()
-    : new Set(Array.from(leftSources).filter(sourceId => Object.prototype.hasOwnProperty.call(DATA_SOURCES, sourceId))), [leftIsCollectionLot, leftSources]);
+    : new Set(Array.from(leftSources).filter(sourceId => Object.prototype.hasOwnProperty.call(DATA_SOURCES, sourceId) && !isTestAiSourceExcludedForCategory(sourceId, leftItem?.category))), [leftIsCollectionLot, leftSources, leftItem?.category]);
   const rightSourcesEnabled = useMemo(() => rightIsCollectionLot ? new Set<SourceId>()
-    : new Set(Array.from(rightSources).filter(sourceId => Object.prototype.hasOwnProperty.call(DATA_SOURCES, sourceId))), [rightIsCollectionLot, rightSources]);
+    : new Set(Array.from(rightSources).filter(sourceId => Object.prototype.hasOwnProperty.call(DATA_SOURCES, sourceId) && !isTestAiSourceExcludedForCategory(sourceId, rightItem?.category))), [rightIsCollectionLot, rightSources, rightItem?.category]);
   const leftSourceKey = useMemo(() => Array.from(leftSources).sort().join('|'), [leftSources]);
   const rightSourceKey = useMemo(() => Array.from(rightSources).sort().join('|'), [rightSources]);
   const leftEvidenceScope = useMemo(() => JSON.stringify(['left', leftItem, leftSourceKey, visualProvider]), [leftItem, leftSourceKey, visualProvider]);

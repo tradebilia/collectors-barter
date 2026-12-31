@@ -86,7 +86,8 @@ describe('internal Test AI source-category applicability policy', () => {
     for (const category of ['comics', 'sports_cards', 'vintage_toys', 'coins', 'pokemon', 'movies', 'autographs']) {
       const sourceIds = getEligibleTestAiSources({ category, hasTitle: true }).map((source) => source.sourceId);
       expect(sourceIds, `Goldin should be eligible for ${category}`).toContain('goldin');
-      expect(sourceIds, `Weiss should be eligible for ${category}`).toContain('weiss');
+      if (category === 'movies') { expect(sourceIds).not.toContain('weiss'); expect(sourceIds).not.toContain('hakes'); }
+      else expect(sourceIds, `Weiss should be eligible for ${category}`).toContain('weiss');
     }
   });
 

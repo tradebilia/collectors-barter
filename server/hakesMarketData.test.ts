@@ -39,9 +39,10 @@ describe('Hake’s full public catalog adapter', () => {
   it('maps every applicable pop-culture Tradebilia category and exposes the completed-sale valuation gate', () => {
     const source = getSandboxSpecialistSource('hakes');
     expect(source?.searchContract).toBe('automatic_title_search');
-    for (const category of ['comics', 'sports cards', 'vintage toys', 'movies', 'music', 'autographs', 'disney pins', 'pokemon']) {
+    for (const category of ['comics', 'sports cards', 'vintage toys', 'music', 'autographs', 'disney pins', 'pokemon']) {
       expect(isSandboxSpecialistSourceApplicable('hakes', category), category).toBe(true);
     }
+    expect(isSandboxSpecialistSourceApplicable('hakes', 'movies')).toBe(false);
     expect(isSandboxSpecialistSourceApplicable('hakes', 'video games')).toBe(false);
     expect(isSandboxSpecialistSourceApplicable('hakes', 'coins')).toBe(false);
     expect(source?.evidenceMode).toBe('valuation_candidate');

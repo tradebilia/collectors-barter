@@ -5620,6 +5620,7 @@ export const testAIRouter = router({
     }).strict())
     .mutation(({ ctx, input }) => {
       if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
+      if (input.evidenceSummary) input.evidenceSummary = excludeRetiredTestAiEvidence({ ...input.evidenceSummary, category: input.item.category });
       // Counts and server run ID only: never log images, provider tokens or payloads.
       console.info(`[Item A audit] started candidates=${input.sales.length}`);
       const result = auditItemValuation({ item: input.item, sales: input.sales as MarketSale[], evidenceSummary: input.evidenceSummary }, { signingKey: ENV.jwtSecret });
@@ -5664,8 +5665,8 @@ export const testAIRouter = router({
       rightSoldCompsMetrics: z.any().optional(),
       leftHistoricalTrendSales: z.array(analysisMarketSaleTransportSchema).max(120).optional(),
       rightHistoricalTrendSales: z.array(analysisMarketSaleTransportSchema).max(120).optional(),
-      leftIdentityGate: z.object({ materialReviewRequired: z.boolean().optional(), materialFlags: z.array(z.string()).max(20).optional(), sourceAlignmentStatus: z.enum(['aligned', 'conflicted', 'unavailable']).optional() }).transform(excludeRetiredTestAiIdentityGate).optional(),
-      rightIdentityGate: z.object({ materialReviewRequired: z.boolean().optional(), materialFlags: z.array(z.string()).max(20).optional(), sourceAlignmentStatus: z.enum(['aligned', 'conflicted', 'unavailable']).optional() }).transform(excludeRetiredTestAiIdentityGate).optional(),
+      leftIdentityGate: z.object({ materialReviewRequired: z.boolean().optional(), materialFlags: z.array(z.string()).max(20).optional(), sourceAlignmentStatus: z.enum(['aligned', 'conflicted', 'unavailable']).optional() }).transform(gate => excludeRetiredTestAiIdentityGate(gate)).optional(),
+      rightIdentityGate: z.object({ materialReviewRequired: z.boolean().optional(), materialFlags: z.array(z.string()).max(20).optional(), sourceAlignmentStatus: z.enum(['aligned', 'conflicted', 'unavailable']).optional() }).transform(gate => excludeRetiredTestAiIdentityGate(gate)).optional(),
       cashAdjustment: z.object({ amount: z.number().finite().positive().max(1_000_000), paidBy: z.enum(['item_a', 'item_b']) }).nullable().optional(),
       leftEvidenceSummary: testAiEvidenceSummarySchema.optional(),
       rightEvidenceSummary: testAiEvidenceSummarySchema.optional(),
@@ -5678,6 +5679,10 @@ export const testAIRouter = router({
     .mutation(async ({ ctx, input }) => {
       if (ctx.user.role !== 'admin') throw new TRPCError({ code: 'FORBIDDEN' });
       if (isCollectionLotItemType(input.leftItem.itemType) || isCollectionLotItemType(input.rightItem?.itemType)) return collectionLotNotComparable();
+      if (input.leftEvidenceSummary) input.leftEvidenceSummary = excludeRetiredTestAiEvidence({ ...input.leftEvidenceSummary, category: input.leftItem.category });
+      if (input.rightEvidenceSummary) input.rightEvidenceSummary = excludeRetiredTestAiEvidence({ ...input.rightEvidenceSummary, category: input.rightItem.category });
+      if (input.leftIdentityGate) input.leftIdentityGate = excludeRetiredTestAiIdentityGate(input.leftIdentityGate, input.leftItem.category);
+      if (input.rightIdentityGate) input.rightIdentityGate = excludeRetiredTestAiIdentityGate(input.rightIdentityGate, input.rightItem.category);
 
       const { leftItem, rightItem, leftEbayMetrics, rightEbayMetrics, leftHipstampMetrics, rightHipstampMetrics, leftSoldCompsMetrics, rightSoldCompsMetrics, leftHistoricalTrendSales, rightHistoricalTrendSales, leftEvidenceSummary, rightEvidenceSummary, leftIdentityGate, rightIdentityGate, cashAdjustment, marketNews, useImageAnalyzer, useVisualFieldCompletion } = input;
 

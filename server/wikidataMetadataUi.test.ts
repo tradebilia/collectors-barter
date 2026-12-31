@@ -9,7 +9,7 @@ import { PERMISSION_PENDING_MARKET_SOURCES } from '../shared/permissionPendingMa
 import { isSandboxSiteBlockedSource } from '../shared/sandboxBlockedSources';
 import { COLLECTION_LOT_NOT_COMPARABLE_MESSAGE, isCollectionLotItemType, isCoinSetTarget } from '../shared/testAiItemType';
 import { normalizeTestAiEvidence } from '../shared/testAiEvidenceNormalization';
-import { containsRetiredTestAiSourceReference, excludeRetiredTestAiIdentityGate, isRetiredTestAiSource } from '../shared/testAiRetiredSources';
+import { containsRetiredTestAiSourceReference, excludeRetiredTestAiIdentityGate, isRetiredTestAiSource, isTestAiSourceExcludedForCategory } from '../shared/testAiRetiredSources';
 
 const forbidden = vi.hoisted(() => ({ db: vi.fn(() => { throw new Error('Wikidata removal tests prohibit database access'); }) }));
 vi.mock('./db', () => ({ getDb: forbidden.db, requireDb: forbidden.db }));
@@ -37,13 +37,14 @@ function actualSourceRuntime() {
   const extracted = definitions.map(statement => statement.getText(file)).join('\n')
     + `\nfunction registeredSelections(leftSources, rightSources) {
       const leftIsCollectionLot = false, rightIsCollectionLot = false;
+      const leftItem = { category: 'movies' }, rightItem = { category: 'autographs' };
       const useMemo = calculate => calculate();
       ${enabledMemoOwners.join('\n')}
       return [leftSourcesEnabled, rightSourcesEnabled];
     }\nreturn { DATA_SOURCES, SourceSelector, registeredSelections };`;
   const javascript = ts.transpileModule(extracted, { compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 } }).outputText;
   const dependencies = { React, PERMISSION_PENDING_MARKET_SOURCES, SANDBOX_SPECIALIST_SOURCES, isSandboxSiteBlockedSource,
-    getEligibleTestAiSources, isCollectionLotItemType, isCoinSetTarget, COLLECTION_LOT_NOT_COMPARABLE_MESSAGE };
+    getEligibleTestAiSources, isCollectionLotItemType, isCoinSetTarget, COLLECTION_LOT_NOT_COMPARABLE_MESSAGE, isTestAiSourceExcludedForCategory };
   return new Function(...Object.keys(dependencies), javascript)(...Object.values(dependencies)) as {
     DATA_SOURCES: Record<string, { label: string }>;
     SourceSelector: React.ComponentType<any>;
@@ -61,7 +62,7 @@ describe('Wikidata removal from Movies and Autographs Trade AI', () => {
   it.each(['movies', 'Movies', ' autographs ', 'Autographs'])('removes source eligibility for %s, preserving its marketplaces', category => {
     const ids = getEligibleTestAiSources({ category, hasTitle: true }).map(row => row.sourceId);
     expect(ids).not.toContain('wikidata');
-    expect(ids).toEqual(expect.arrayContaining(['ebay_active', 'sold_comps', 'mercari_sold_comps', 'goldin', 'weiss', 'hakes']));
+    expect(ids).toEqual(expect.arrayContaining(['ebay_active', 'sold_comps', 'mercari_sold_comps', 'goldin']));
   });
 
   it.each(['movies', 'autographs'])('renders the actual %s selector without Wikidata even if an old tab selected it', category => {

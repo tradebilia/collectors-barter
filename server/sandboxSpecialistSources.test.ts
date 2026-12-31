@@ -26,8 +26,10 @@ describe('sandbox specialist source activation', () => {
     expect(isSandboxSpecialistSourceApplicable('goldin', 'stamps')).toBe(false);
     expect(isSandboxSpecialistSourceApplicable('goldin', 'music')).toBe(false);
     expect(isSandboxSpecialistSourceApplicable('goldin', 'disney_pins')).toBe(false);
-    for (const category of allTradebiliaCategories.filter((category) => category !== 'video_games')) expect(isSandboxSpecialistSourceApplicable('weiss', category), `Weiss should be available for ${category}`).toBe(true);
+    for (const category of allTradebiliaCategories.filter((category) => !['video_games', 'movies'].includes(category))) expect(isSandboxSpecialistSourceApplicable('weiss', category), `Weiss should be available for ${category}`).toBe(true);
     expect(isSandboxSpecialistSourceApplicable('weiss', 'video_games')).toBe(false);
+    expect(isSandboxSpecialistSourceApplicable('weiss', 'movies')).toBe(false);
+    expect(isSandboxSpecialistSourceApplicable('hakes', 'movies')).toBe(false);
     expect(isSandboxSpecialistSourceApplicable('rr_auction', 'music')).toBe(false);
     expect(isSandboxSpecialistSourceApplicable('rr_auction', 'coins')).toBe(false);
   });

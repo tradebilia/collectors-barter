@@ -473,7 +473,7 @@ describe('bounded specialist marketplace adapters', () => {
     expect(result.context).toHaveLength(0);
   });
 
-  it('holds out explicit Weiss title-year conflicts while retaining candidates with no title year for review', async () => {
+  it('does not acquire legacy Weiss Movies candidates after owner removes that source from Movies', async () => {
     const response = new Response(JSON.stringify({
       total_count: 2,
       data: [{
@@ -506,11 +506,10 @@ describe('bounded specialist marketplace adapters', () => {
       itemDetails: JSON.stringify({ year: '1990' }),
     });
 
-    expect(result.sales).toHaveLength(1);
-    expect(result.sales[0]).toMatchObject({ title: 'Star Wars VHS CGC 9.4 A+ Sealed', identityMatched: true, valuationEligible: true });
-    expect(result.context).toHaveLength(1);
-    expect(result.context[0]).toMatchObject({ title: 'Star Wars (1982) VHS CGC 9.4 A+ Sealed', identityMatched: false, valuationEligible: false });
-    expect(result.context[0]?.exclusionReason).toMatch(/Year conflicts with the selected item \(1982 vs 1990\)/i);
+    expect(result.status).not.toBe('success');
+    expect(result.sales).toEqual([]);
+    expect(result.context).toEqual([]);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
   it('keeps a Weiss signed photo out of a signed-baseball valuation', async () => {
