@@ -4,7 +4,7 @@ import { transactionIdentity } from './testAiEconomicIntegrity';
 /** Mapping policy only. This version is diagnostic, not a new signing domain. */
 export const NAMED_SOURCE_MAPPING_POLICY = 'stage6-named-source-mapping-v1' as const;
 export type NamedSourceAdapter = 'sold_comps' | 'the_card_api' | 'cardsight_ai' | 'pokemon_price_tracker' | 'lelands'
-  | 'pristine_auction' | 'comicconnect' | 'weiss' | 'goldin' | 'hakes' | 'theriaults';
+  | 'pristine_auction' | 'comicconnect' | 'weiss' | 'goldin' | 'hakes' | 'theriaults' | 'iconic_auctions';
 export type NamedSourceRole = 'signed_item_relevance' | 'original_art_relevance' | 'source_observation';
 export type NamedSourceMappingOptions = {
   partition?: 'sales' | 'context';
@@ -119,9 +119,15 @@ export function mapNamedSourceEconomics<T extends SourceRow>(
   // shortcut. Preserve the raw decision in sourceRelevance above; the actual
   // sale facts still face all Goldin checks below and final normalization.
   const goldinAutographGateApproved = adapterId === 'goldin' && eligibleAutographSale;
+  const iconicAutographGateApproved = adapterId === 'iconic_auctions' && observedCompleted
+    && role === 'signed_item_relevance' && options?.partition === 'sales'
+    && row.sourceId === 'iconic_auctions' && row.evidenceDisposition === 'valuation_eligible'
+    && row.hardException !== true && row.visualExecution?.hardExclusion !== true
+    && !row.marketUseHoldReasons?.length
+    && String(row.visualRequirement ?? '').startsWith('not_required_autograph');
   const goldinVisualValuationApproved = adapterId === 'goldin' && row.evidenceDisposition === 'valuation_eligible';
   let hold = options?.partition === 'context' || restrictive.has(row.evidenceDisposition)
-    || !goldinAutographGateApproved && !goldinVisualValuationApproved
+    || !goldinAutographGateApproved && !goldinVisualValuationApproved && !iconicAutographGateApproved
       && (row.valuationEligible === false || Boolean(text(row.exclusionReason)));
   switch (adapterId) {
     case 'sold_comps':
@@ -307,6 +313,24 @@ export function mapNamedSourceEconomics<T extends SourceRow>(
         caveats.push('Goldin reported a hammer-only price rather than a price including the buyer premium.');
       }
       break;
+    case 'iconic_auctions': {
+      mapped.originMarketplace = 'iconic_auctions';
+      mapped.saleStatus = observedCompleted ? 'completed' : 'unknown';
+      mapped.completedStatusBasis = observedCompleted
+        ? 'Iconic exact-lot closed bidding with actual ended date, positive bids and inclusive final price' : null;
+      mapped.priceBasis = row.priceBasis === 'closed' || row.priceBasis === 'realized' ? 'closed' : 'unknown';
+      mapped.buyerPremium = inclusion(row.buyerPremiumIncluded);
+      convention = mapped.buyerPremium === 'included' ? 'reported_included_total' : 'premium_unresolved';
+      const date = text(mapped.date);
+      if (!iconicAutographGateApproved || mapped.priceBasis !== 'closed'
+        || mapped.buyerPremium !== 'included' || positiveScalar(row.price) === null || row.currency !== 'USD'
+        || !date || !Number.isFinite(Date.parse(date)) || Date.parse(date) > Date.now()
+        || reportedHammerOrExcluded(row)) {
+        hold = true;
+        caveats.push('Iconic requires native Autographs admission and a confirmed dated, positive, premium-inclusive USD exact-lot sale; unresolved facts remain context.');
+      }
+      break;
+    }
     case 'hakes':
       mapped.originMarketplace = 'hakes';
       mapped.saleStatus = observedCompleted ? 'completed' : row.saleStatus ?? 'unknown';
@@ -367,7 +391,7 @@ export function mapNamedSourceEconomics<T extends SourceRow>(
         && String(row.currency ?? '').toUpperCase() === 'USD' && row.identityMatched === true) hold = false;
       break;
   }
-  if (role !== 'source_observation' && !eligibleAutographSale && !eligibleOriginalArtSale) hold = true;
+  if (role !== 'source_observation' && !eligibleAutographSale && !eligibleOriginalArtSale && !iconicAutographGateApproved) hold = true;
   if (adapterId !== 'sold_comps' && adapterId !== 'the_card_api' && row.completed === false) {
     hold = true;
     if (adapterId !== 'cardsight_ai') mapped.saleStatus = row.saleStatus === 'active' ? 'active' : 'unknown';
@@ -412,7 +436,7 @@ export function mapNamedSourceEconomics<T extends SourceRow>(
     hold = true;
     caveats.push('Required final image approval is not issued by this source mapping.');
   }
-  if (!hold && (goldinAutographGateApproved || adapterId === 'hakes' || goldinVisualApproval || cardApiFinalVisualApproval || cardsightFinalVisualApproval || pokemonFinalVisualApproval || comicConnectFinalVisualApproval)) {
+  if (!hold && (iconicAutographGateApproved || goldinAutographGateApproved || adapterId === 'hakes' || goldinVisualApproval || cardApiFinalVisualApproval || cardsightFinalVisualApproval || pokemonFinalVisualApproval || comicConnectFinalVisualApproval)) {
     mapped.valuationEligible = true;
     mapped.exclusionReason = null;
   }

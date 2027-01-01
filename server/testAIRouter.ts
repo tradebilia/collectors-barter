@@ -3744,7 +3744,7 @@ export const testAIRouter = router({
   // context-only until source-specific price-basis and signed-admission work is complete.
   getSpecialistMarketplaceData: protectedProcedure
     .input(z.object({
-      sourceId: z.enum(['ngc', 'rumsey', 'cherrystone', 'raritan', 'theriaults', 'poster_auctions', 'university_archives', 'swann', 'rr_auction', 'alexander_historical', 'goldin', 'weiss', 'heritage', 'hakes', 'lcg', 'nate_sanders', 'tcgplayer_reef', 'comic_book_realm']),
+      sourceId: z.enum(['ngc', 'rumsey', 'cherrystone', 'raritan', 'theriaults', 'poster_auctions', 'university_archives', 'swann', 'rr_auction', 'alexander_historical', 'goldin', 'weiss', 'heritage', 'hakes', 'lcg', 'nate_sanders', 'iconic_auctions', 'tcgplayer_reef', 'comic_book_realm']),
       title: z.string(), category: z.string(), grade: z.string().nullish(), condition: z.string().nullish(),
       certificationCompany: z.string().nullish(), itemDetails: z.string().nullish(), itemType: z.string().nullish(), imageUrl: z.string().url().nullish(), sourceUrl: z.string().url().nullish(),
       historyWindow: z.enum(['recent_12_months', 'historical', 'all']).optional(),
@@ -3791,6 +3791,28 @@ export const testAIRouter = router({
           };
         })()
         : result;
+      if (input.sourceId === 'iconic_auctions' && resultWithComparisons.status === 'success') {
+        const candidates = [...resultWithComparisons.sales, ...resultWithComparisons.context];
+        // Only the existing Signed Item workflow may use nonvisual admission.
+        // Other Autographs item types remain visible context, without model work.
+        if (!isAutographSignedItemTarget(targetMetadata)) return { ...resultWithComparisons,
+          sales: [], context: candidates.map(record => ({ ...record, valuationEligible: false })) };
+        const population = sourceMetadataRankingPopulation(candidates, 'iconic_auctions', targetMetadata);
+        const visualFilter = await filterVisualSourceCandidates({ sourceRole: 'marketplace',
+          sourceLabel: 'Iconic Auctions Autographs records', targetMetadata,
+          targetImageUrl: input.imageUrl, visualProvider: input.visualProvider,
+          listings: population.listings, rankingPopulation: population });
+        const reviewed = [...visualFilter.listings, ...(visualFilter.contextListings ?? [])];
+        const mapped = reviewed.map(record => mapNamedSourceEconomics('iconic_auctions', record, {
+          role: 'signed_item_relevance',
+          partition: record.evidenceDisposition === 'valuation_eligible' ? 'sales' : 'context',
+        }));
+        const sealed = attachCanonicalProvenance('iconic_auctions', mapped, { query: result.query });
+        return { ...resultWithComparisons,
+          sales: sealed.filter(record => record.valuationEligible === true && record.evidenceDisposition === 'valuation_eligible'),
+          context: sealed.filter(record => record.valuationEligible !== true || record.evidenceDisposition !== 'valuation_eligible'),
+          visualReviewListings: sealed, visualFilter };
+      }
       if (input.sourceId === 'weiss' && resultWithComparisons.status === 'success') {
         // Preserve the existing no-image-dispatch handoff; this is relevance only.
         const role = isAutographSignedItemTarget(targetMetadata) ? 'signed_item_relevance' as const : undefined;

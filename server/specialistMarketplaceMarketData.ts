@@ -23,6 +23,7 @@ import { autographReplicaReasonFromText } from '../shared/testAiAutographEvidenc
 import { autographMarketExclusionReason, buildVisualTargetMetadata } from './testAiVisualSourceFilter';
 import { extractDescriptionMetadata, extractDescriptionMetadataWithSources } from './specialistDescriptionMetadata';
 import { itemDescriptionEvidenceView, itemDescriptionForParsing } from '../shared/testAiItemDescription';
+import { lookupIconicAuctions, ICONIC_ARCHIVE_URL, ICONIC_MAX_RECORDS } from './iconicAuctionsMarketData';
 
 export type SpecialistMarketplaceLookupInput = {
   sourceId: SandboxSpecialistSourceId;
@@ -141,6 +142,7 @@ const SOURCE_RULES: Partial<Record<SandboxSpecialistSourceId, SourceRule>> = {
   goldin: { hosts: ['goldin.co', 'www.goldin.co'], linkPattern: /\/item\//i, recordCap: 50 },
   weiss: { hosts: ['api-frontend.nextlot.net'], linkPattern: /\/api\/frontend\/v1\/sites\/2218285\/search\/lots/i, recordCap: 12 },
   nate_sanders: { hosts: ['natedsanders.com', 'www.natedsanders.com'], linkPattern: /\/(?:catalog\.aspx|[^/]+-LOT\d+\.aspx)/i, recordCap: 12 },
+  iconic_auctions: { hosts: ['iconicauctions.com', 'www.iconicauctions.com'], linkPattern: /^\/(?:auctionresults\.aspx|[^/]+-LOT\d+\.aspx)$/i, recordCap: ICONIC_MAX_RECORDS },
   tcgplayer_reef: { hosts: ['api.reefapi.com', 'www.tcgplayer.com'], linkPattern: /(?:api\.reefapi\.com\/tcgplayer\/v1|www\.tcgplayer\.com\/product\/\d+)/i, recordCap: 12 },
   comic_book_realm: { hosts: ['comicbookrealm.com', 'www.comicbookrealm.com'], linkPattern: /\/cgc-analyzer\/(?:search-results\/[^/?#]+|comic\/id\/\d+(?:\/[^/?#]+)?)\/?/i, recordCap: 30 },
   hakes: { hosts: ['hakes.com', 'www.hakes.com'], linkPattern: /\/auctions(?:\/past|\/hakes-auctions\/[^/?#]+(?:\/catalog)?|\/)?|\/online-auctions\/hakes-auctions\/[^/?#]+/i, recordCap: 24 },
@@ -1069,6 +1071,7 @@ export function buildSpecialistMarketplaceRequest(input: SpecialistMarketplaceLo
   const rule = SOURCE_RULES[input.sourceId];
   if (source.searchContract === 'public_contract_unverified') return { url: null, error: `${source.label} has no verified public completed-sale request contract. Remote lookup is deliberately disabled.` };
   if (source.searchContract === 'price_table_locator_required') return { url: null, error: `${source.label} only exposes a price table/PDF without title-level matching. An exact source lot locator is required before a record can be safely normalized.` };
+  if (input.sourceId === 'iconic_auctions') return { url: ICONIC_ARCHIVE_URL, error: null };
   if (input.sourceId === 'goldin' && source.searchContract === 'automatic_title_search') {
     const sourceUrl = text(input.sourceUrl);
     if (!sourceUrl) return { url: GOLDIN_PUBLIC_SOLD_SEARCH_ENDPOINT, error: null };
@@ -2024,6 +2027,7 @@ export async function lookupSpecialistMarketplace(input: SpecialistMarketplaceLo
   if (!source) return { ...empty, status: 'error', messages: ['This specialist marketplace source is not registered.'] };
   if (!isSandboxSpecialistSourceApplicable(input.sourceId, input.category, input.itemType)) return { ...empty, status: 'not_applicable', messages: [input.sourceId === 'theriaults' ? `${source.label} is limited to the Vintage Toys Action Figure / Doll item type.` : `${source.label} is not mapped to this item category.`] };
   if (!request.url) return { ...empty, status: source.searchContract === 'public_contract_unverified' ? 'unsupported' : 'setup_required', messages: [request.error ?? source.searchInstruction] };
+  if (input.sourceId === 'iconic_auctions') return lookupIconicAuctions(input);
   if (input.sourceId === 'goldin') return text(input.sourceUrl) ? lookupGoldinPublicLot(input, request.url) : lookupGoldinPublicSearch(input);
   if (input.sourceId === 'weiss') return lookupWeissPublicCompletedLots(input);
   if (input.sourceId === 'hakes') return lookupHakes(input);

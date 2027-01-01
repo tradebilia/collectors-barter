@@ -2815,6 +2815,8 @@ function SandboxSpecialistSection({ source, item, side, visualProvider, onEviden
   const blocked = source.searchContract === 'public_contract_unverified' || source.searchContract === 'price_table_locator_required';
   const normalizedCategory = item.category.trim().toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
   const goldinAutographMarket = source.id === 'goldin' && normalizedCategory === 'autographs';
+  const iconicAutographMarket = source.id === 'iconic_auctions' && normalizedCategory === 'autographs';
+  const autographMarket = goldinAutographMarket || iconicAutographMarket;
   const omitGradingCriteria = source.id === 'goldin' && /^video games?$/.test(normalizedCategory);
   const refreshOnMount = source.id === 'goldin';
   const gradeFreeGoldinQuery = omitGradingCriteria ? buildGoldinVideoGameDisplayQuery(item) : '';
@@ -2901,13 +2903,16 @@ function SandboxSpecialistSection({ source, item, side, visualProvider, onEviden
           : !enabled ? 'A complete public HTTPS locator is required before lookup.' : undefined }),
     });
   }, [authoritativeSales, data, records, source.id, source.label, onEvidenceObservation, lookup.isFetching, blocked, enabled]);
-  const formatPrice = (value: number | null | undefined) => value == null ? 'No realized price' : `$${Math.round(value).toLocaleString()}`;
+  const formatPrice = (value: number | null | undefined) => value == null ? 'No realized price' : iconicAutographMarket
+    ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)
+    : `$${Math.round(value).toLocaleString()}`;
   return (
     <div className="bg-sky-950/20 rounded-lg p-3 border border-sky-700/40 space-y-2">
-      <div className="flex items-center justify-between gap-2"><p className={`flex flex-wrap items-center gap-1.5 text-[11px] font-bold uppercase ${accentColor}`}>🧪 {source.label}{source.id === 'lcg' && <span className="rounded border border-red-500/60 bg-red-950/50 px-1.5 py-0.5 text-[8px] font-semibold tracking-wide text-red-200">403 error</span>}</p><span className="rounded border border-sky-700/40 bg-sky-950/40 px-1.5 py-0.5 text-[8px] uppercase text-sky-200">{goldinAutographMarket ? 'market source' : 'context only'}</span></div>
+      <div className="flex items-center justify-between gap-2"><p className={`flex flex-wrap items-center gap-1.5 text-[11px] font-bold uppercase ${accentColor}`}>🧪 {source.label}{source.id === 'lcg' && <span className="rounded border border-red-500/60 bg-red-950/50 px-1.5 py-0.5 text-[8px] font-semibold tracking-wide text-red-200">403 error</span>}</p><span className="rounded border border-sky-700/40 bg-sky-950/40 px-1.5 py-0.5 text-[8px] uppercase text-sky-200">{iconicAutographMarket ? 'experimental market source' : goldinAutographMarket ? 'market source' : 'context only'}</span></div>
       <MarketplaceQueryBanner item={item} query={visibleQuery} isLoading={lookup.isFetching} omitGradingCriteria={omitGradingCriteria} sourceId={source.id} /><p className="text-gray-400 text-[10px]">Data type: bounded public completed-auction context</p>
-      <p className="text-[9px] text-sky-200/80">Transport: {source.id.endsWith('_reef') ? 'ReefAPI server-side read-only adapter' : 'direct public source adapter'} · valuation eligibility: {goldinAutographMarket ? 'shared Autographs signer/object/score gate' : 'context-only'}</p>
+      <p className="text-[9px] text-sky-200/80">Transport: {source.id.endsWith('_reef') ? 'ReefAPI server-side read-only adapter' : 'direct public source adapter'} · valuation eligibility: {autographMarket ? 'shared Autographs signer/object/score gate' : 'context-only'}</p>
       {goldinAutographMarket && <p className="rounded border border-emerald-700/30 bg-emerald-950/20 px-2 py-1.5 text-[9px] text-emerald-200">No image review is required for Autographs. Completed records that pass the shared signer, signed-object, authentication, replica, and 70-point score rules can enter valuation; other records remain context only.</p>}
+      {iconicAutographMarket && <p className="rounded border border-amber-700/30 bg-amber-950/20 px-2 py-1.5 text-[9px] text-amber-200">Experimental, not owner-confirmed Matching. Search prices are rounded; verified exact-lot prices include buyer premium. Older than 365 days is historical context, not current valuation. Production access remains to be arranged.</p>}
       <div className="bg-sky-900/20 border border-sky-700/30 rounded p-2 space-y-1">
         <p className={`text-[10px] font-semibold ${blocked ? 'text-amber-300' : 'text-sky-300'}`}>{blocked ? 'Public contract not sufficient for automated lookup' : automatic ? 'Bounded automatic public lookup' : 'Bounded public locator lookup'}</p>
         <p className="text-gray-300 text-[10px]">{source.searchInstruction}</p>
@@ -2929,7 +2934,7 @@ function SandboxSpecialistSection({ source, item, side, visualProvider, onEviden
         <p className="text-[9px] text-gray-400">✓ {data?.sales?.length ?? 0} identity-matched completed context record{(data?.sales?.length ?? 0) === 1 ? '' : 's'} · ✕ {data?.context?.length ?? 0} retained mismatch/incomplete record{(data?.context?.length ?? 0) === 1 ? '' : 's'}</p>
         {records.map((record: any, index: number) => <div key={`${record.lotId ?? record.url ?? record.title}-${index}`} className="rounded border border-slate-700/50 bg-slate-950/40 p-2"><div className="flex items-start justify-between gap-2"><div className="flex min-w-0 items-start gap-2"><TestAiSafeImage src={record.imageUrl} alt="" className="h-52 w-52 shrink-0 rounded border border-slate-700/70 bg-slate-950 object-contain p-1" /><div className="min-w-0"><p className="truncate text-[10px] font-medium text-slate-100">{record.title}</p><MetadataMatchLine listing={record} /><MetadataComparisonTable listing={record} /><TestAiCandidateStatus listing={record} /><VisualDifferenceList listing={record} /></div></div><span className="shrink-0 text-[10px] text-emerald-300">{formatPrice(record.price)}</span></div><p className="mt-0.5 text-[9px] text-slate-500">{record.lotId ? `Lot ${record.lotId} · ` : ''}{record.date ? new Date(record.date).toLocaleDateString() : 'Date unavailable'} · {record.priceBasis.replace(/_/g, ' ')}</p>{record.winningBid != null && <p className="mt-0.5 text-[9px] text-slate-400">Winning bid {formatPrice(record.winningBid)}{record.buyerPremiumPercentage != null ? ` + ${record.buyerPremiumPercentage}% buyer premium = all-in context` : ''}</p>}<p className={`mt-0.5 text-[9px] ${record.identityMatched ? 'text-emerald-300/80' : 'text-rose-300/90'}`}>{record.identityMatched && record.completed ? '✓ Identity matched — retained for admission review' : `✕ ${record.exclusionReason ?? 'Identity or completed-sale state not confirmed'}`}</p>{record.url && <a className="mt-1 inline-block text-[9px] text-sky-400 underline" href={record.url} target="_blank" rel="noreferrer">Open public record</a>}</div>)}
       </div>}
-      <p className="text-[9px] text-amber-200/80">{source.id === 'goldin' ? 'Only records marked as valuation candidates affect valuation, recommended trade terms, or the final AI conclusion; mismatches and incomplete records remain context-only.' : 'No specialist record from this panel affects valuation, recommended trade terms, or the final AI conclusion.'}</p>
+      <p className="text-[9px] text-amber-200/80">{iconicAutographMarket ? 'No image review is required for Autographs Signed Item. Only native signer/object/authentication/70-point approved completed records accepted by the final date and financial audit affect valuation; other records remain context.' : source.id === 'goldin' ? 'Only records marked as valuation candidates affect valuation, recommended trade terms, or the final AI conclusion; mismatches and incomplete records remain context-only.' : 'No specialist record from this panel affects valuation, recommended trade terms, or the final AI conclusion.'}</p>
     </div>
   );
 }
@@ -3104,6 +3109,9 @@ export function QueryTrace({ item, sources }: { item: SelectedItem; sources: Que
       : [...queryTraceStrings(data?.executedQueries), ...queryTraceStrings(data?.metrics?.executedQueries), ...queryTraceStrings(data?.searchMetrics?.executedQueries),
         ...(source.id !== 'mercari_sold_comps' && !(moviesGoldinDefinition && [data?.executedQueries, data?.metrics?.executedQueries, data?.searchMetrics?.executedQueries].some(Array.isArray)) && typeof data?.query === 'string' ? [data.query.trim()] : [])]).filter(Boolean))];
     const suppliedFallbacks = queryTraceStrings(data?.plannedFallbackQueries ?? data?.searchDefinition?.fallbackQueries ?? data?.fallbackQueries);
+    if (source.id === 'iconic_auctions') return { ...source,
+      primary: allReceipts[0]?.query || queryTraceStrings(data?.executedQueries)[0] || data?.query || 'Pending Iconic archive search',
+      planned: suppliedFallbacks, executed };
     const mercariIdentityPlan = source.id === 'mercari_sold_comps' ? buildMercariPokemonIdentityFallback(searchInput) : null;
     const planned = [...new Set(Array.isArray(data?.plannedFallbackQueries) ? suppliedFallbacks
       : mercariIdentityPlan ? [mercariIdentityPlan]
@@ -3123,7 +3131,7 @@ export function QueryTrace({ item, sources }: { item: SelectedItem; sources: Que
   </section>;
 }
 // ─── AI Analysis Section ─────────────────────────────────────────────────────
-function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysisItem, leftEbayData, rightEbayData, leftSources, rightSources, leftSoldCompsData, rightSoldCompsData, leftMercariSoldCompsData, rightMercariSoldCompsData, leftHipstampData, rightHipstampData, leftPokemonPriceTrackerData, rightPokemonPriceTrackerData, leftTheCardApiData, rightTheCardApiData, leftCardsightAiData, rightCardsightAiData, leftSiriusSportsAuctionData, rightSiriusSportsAuctionData, leftPcgsAuctionData, rightPcgsAuctionData, leftComicConnectData, rightComicConnectData, leftGoldinSales, rightGoldinSales, leftHakesSales, rightHakesSales, leftEvidenceSummary, rightEvidenceSummary, onFinalDisplayOutcome }: {
+function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysisItem, leftEbayData, rightEbayData, leftSources, rightSources, leftSoldCompsData, rightSoldCompsData, leftMercariSoldCompsData, rightMercariSoldCompsData, leftHipstampData, rightHipstampData, leftPokemonPriceTrackerData, rightPokemonPriceTrackerData, leftTheCardApiData, rightTheCardApiData, leftCardsightAiData, rightCardsightAiData, leftSiriusSportsAuctionData, rightSiriusSportsAuctionData, leftPcgsAuctionData, rightPcgsAuctionData, leftComicConnectData, rightComicConnectData, leftGoldinSales, rightGoldinSales, leftHakesSales, rightHakesSales, leftIconicSales, rightIconicSales, leftEvidenceSummary, rightEvidenceSummary, onFinalDisplayOutcome }: {
   leftItem: SelectedItem;
   rightItem: SelectedItem;
   leftAnalysisItem?: SelectedItem | null;
@@ -3154,6 +3162,8 @@ function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysi
   rightGoldinSales: any[];
   leftHakesSales: any[];
   rightHakesSales: any[];
+  leftIconicSales: any[];
+  rightIconicSales: any[];
   leftEvidenceSummary?: NormalizedEvidenceSummary | null;
   rightEvidenceSummary?: NormalizedEvidenceSummary | null;
   onFinalDisplayOutcome?: (outcome: { left: CandidateFinalDisplayOutcome; right: CandidateFinalDisplayOutcome } | null) => void;
@@ -3184,8 +3194,8 @@ function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysi
     leftTarget: { selected: leftItem, effective: effectiveLeftItem },
     rightTarget: { selected: rightItem, effective: effectiveRightItem },
     leftSources, rightSources,
-    leftSourceInputs: { ebay_active: leftEbayData, hipstamp: leftHipstampData, sold_comps: leftSoldCompsData, mercari_sold_comps: leftMercariSoldCompsData, pokemon_price_tracker: leftPokemonPriceTrackerData, the_card_api: leftTheCardApiData, cardsight_ai: leftCardsightAiData, sirius_sports_auctions: leftSiriusSportsAuctionData, pcgs: leftPcgsAuctionData, comicconnect: leftComicConnectData, goldin: leftGoldinSales, hakes: leftHakesSales },
-    rightSourceInputs: { ebay_active: rightEbayData, hipstamp: rightHipstampData, sold_comps: rightSoldCompsData, mercari_sold_comps: rightMercariSoldCompsData, pokemon_price_tracker: rightPokemonPriceTrackerData, the_card_api: rightTheCardApiData, cardsight_ai: rightCardsightAiData, sirius_sports_auctions: rightSiriusSportsAuctionData, pcgs: rightPcgsAuctionData, comicconnect: rightComicConnectData, goldin: rightGoldinSales, hakes: rightHakesSales },
+    leftSourceInputs: { ebay_active: leftEbayData, hipstamp: leftHipstampData, sold_comps: leftSoldCompsData, mercari_sold_comps: leftMercariSoldCompsData, pokemon_price_tracker: leftPokemonPriceTrackerData, the_card_api: leftTheCardApiData, cardsight_ai: leftCardsightAiData, sirius_sports_auctions: leftSiriusSportsAuctionData, pcgs: leftPcgsAuctionData, comicconnect: leftComicConnectData, goldin: leftGoldinSales, hakes: leftHakesSales, iconic_auctions: leftIconicSales },
+    rightSourceInputs: { ebay_active: rightEbayData, hipstamp: rightHipstampData, sold_comps: rightSoldCompsData, mercari_sold_comps: rightMercariSoldCompsData, pokemon_price_tracker: rightPokemonPriceTrackerData, the_card_api: rightTheCardApiData, cardsight_ai: rightCardsightAiData, sirius_sports_auctions: rightSiriusSportsAuctionData, pcgs: rightPcgsAuctionData, comicconnect: rightComicConnectData, goldin: rightGoldinSales, hakes: rightHakesSales, iconic_auctions: rightIconicSales },
     leftEvidenceSummary, rightEvidenceSummary, useImageAnalyzer, useVisualFieldCompletion, cashAmount, cashPaidBy,
     marketNews: marketNewsQuery.data ? { itemA: marketNewsQuery.data.itemA, itemB: marketNewsQuery.data.itemB, categorySummaries: marketNewsQuery.data.categorySummaries } : null,
   });
@@ -3292,6 +3302,7 @@ function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysi
       leftHasComicConnect ? (leftComicConnectData?.sales ?? []).map((sale: any) => normalizeComparableSale(sale, { sourceId: 'comicconnect', sourceLabel: 'ComicConnect Sold Archive', marketplace: 'ComicConnect', priceBasis: 'sold' })) : [],
       leftGoldinSales.map((sale: any) => normalizeComparableSale(sale, { sourceId: 'goldin', sourceLabel: 'Goldin Auction Results', marketplace: 'Goldin', priceBasis: 'sold' })),
       leftHakesSales,
+      leftSources.has('iconic_auctions') ? leftIconicSales : [],
       buildSoldCompsAnalysisSales(leftSoldCompsData, leftHasSoldComps),
       buildMercariAnalysisSales(leftMercariSoldCompsData, leftHasMercari),
     ]);
@@ -3304,6 +3315,7 @@ function AIAnalysisSection({ leftItem, rightItem, leftAnalysisItem, rightAnalysi
       rightHasComicConnect ? (rightComicConnectData?.sales ?? []).map((sale: any) => normalizeComparableSale(sale, { sourceId: 'comicconnect', sourceLabel: 'ComicConnect Sold Archive', marketplace: 'ComicConnect', priceBasis: 'sold' })) : [],
       rightGoldinSales.map((sale: any) => normalizeComparableSale(sale, { sourceId: 'goldin', sourceLabel: 'Goldin Auction Results', marketplace: 'Goldin', priceBasis: 'sold' })),
       rightHakesSales,
+      rightSources.has('iconic_auctions') ? rightIconicSales : [],
       buildSoldCompsAnalysisSales(rightSoldCompsData, rightHasSoldComps),
       buildMercariAnalysisSales(rightMercariSoldCompsData, rightHasMercari),
     ]);
@@ -3910,14 +3922,18 @@ export default function TestAI() {
   const [rightGoldinSales, setRightGoldinSales] = useTestAiContentState<any[]>([], rightEvidenceScope);
   const [leftHakesSales, setLeftHakesSales] = useTestAiContentState<any[]>([], leftEvidenceScope);
   const [rightHakesSales, setRightHakesSales] = useTestAiContentState<any[]>([], rightEvidenceScope);
+  const [leftIconicSales, setLeftIconicSales] = useTestAiContentState<any[]>([], leftEvidenceScope);
+  const [rightIconicSales, setRightIconicSales] = useTestAiContentState<any[]>([], rightEvidenceScope);
   const onLeftSpecialistSales = useCallback((sourceId: string, sales: any[]) => {
     if (sourceId === 'goldin') setLeftGoldinSales(sales);
     if (sourceId === 'hakes') setLeftHakesSales(sales);
-  }, [setLeftGoldinSales, setLeftHakesSales]);
+    if (sourceId === 'iconic_auctions') setLeftIconicSales(sales);
+  }, [setLeftGoldinSales, setLeftHakesSales, setLeftIconicSales]);
   const onRightSpecialistSales = useCallback((sourceId: string, sales: any[]) => {
     if (sourceId === 'goldin') setRightGoldinSales(sales);
     if (sourceId === 'hakes') setRightHakesSales(sales);
-  }, [setRightGoldinSales, setRightHakesSales]);
+    if (sourceId === 'iconic_auctions') setRightIconicSales(sales);
+  }, [setRightGoldinSales, setRightHakesSales, setRightIconicSales]);
 
   useEffect(() => {
     if (!leftItem || leftSourcesEnabled.size === 0) setLeftEvidenceSummary(null);
@@ -4234,6 +4250,8 @@ export default function TestAI() {
              rightGoldinSales={rightGoldinSales}
              leftHakesSales={leftHakesSales}
              rightHakesSales={rightHakesSales}
+             leftIconicSales={leftIconicSales}
+             rightIconicSales={rightIconicSales}
              leftEvidenceSummary={leftEvidenceSummary}
              rightEvidenceSummary={rightEvidenceSummary}
           />

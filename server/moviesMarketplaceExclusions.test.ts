@@ -101,7 +101,7 @@ describe('Movies-only Hake’s and Weiss exclusions', () => {
     const app = runtime(), before = runtime(true);
     const markup = renderToStaticMarkup(React.createElement(app.SourceCoverageTracker));
     const previous = renderToStaticMarkup(React.createElement(before.SourceCoverageTracker));
-    expect(markup).toContain('40 matched'); expect(markup).toContain('43 pending'); expect(previous).toContain('45 pending');
+    expect(markup).toContain('40 matched'); expect(markup).toContain('44 pending'); expect(previous).toContain('46 pending');
     const [matching, pending] = markup.split('Pending sources to check'); const [oldMatching, oldPending] = previous.split('Pending sources to check');
     expect(matching).toBe(oldMatching);
     const section = (html: string, category: string) => html.match(new RegExp(`<h4[^>]*>${category}<\\/h4>([\\s\\S]*?)(?=<h4\\b|$)`))?.[1] ?? '';
