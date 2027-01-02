@@ -531,7 +531,7 @@ function autographCandidateValue(listing: VisualSourceCandidate, aliases: string
 
 function autographSignerFromTitle(title: string, targetSigner = ""): string {
   // An explicit named signer outranks a subject name mentioned in the title.
-  const explicit = title.match(/\b(?:signed|autographed)\s+(?:(?:baseball|basketball|football|ball|boxing\s+glove|glove|jersey|helmet|puck|photo(?:graph)?|paper|cut|document|poster|book|card|guitar)\s+)?by\s+([^,|;()]+?)(?=\s+(?:on|a|an|the)\s+|[,|;()]|$)/i);
+  const explicit = title.match(/\b(?:signed|autographed)\s+(?:(?:baseball|basketball|football|ball|boxing\s+glove|glove|jersey|helmet|puck|photo(?:graph)?|paper|slips?|cut|document|poster|book|card|guitar)\s+)?by\s+([^,|;()]+?)(?=\s+(?:on|a|an|the)\s+|[,|;()]|$)/i);
   if (explicit?.[1]) return autographMarketValue(explicit[1]);
   const normalizedTarget = autographMarketValue(targetSigner);
   // A title may mention a famous person without being signed by that person.
@@ -635,6 +635,9 @@ function autographObjectType(value: unknown): string {
   if (/\bhelmet\b/.test(text)) return "helmet";
   if (/\bbat\b/.test(text)) return "bat";
   if (/\bglove\b/.test(text)) return "glove";
+  // A signed slip is Paper. Stronger physical-object nouns above still win;
+  // slipcase/slipper and an authentication slip accompanying a book are not it.
+  if (/\bslips?\b/.test(text)) return "paper";
   return "";
 }
 

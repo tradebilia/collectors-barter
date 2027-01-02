@@ -1,6 +1,6 @@
 import React from 'react';
 import { mergeCandidateDisplayGroups, reconcileCandidateFinalUse, candidateDisplayIdentity, candidateDisplayKey, type CandidateDisplayRow, type CandidateDisplayScope } from '../../../shared/testAiCandidateLedger';
-import { formatCandidateDisplayPrice } from '../../../shared/testAiCandidateStatus';
+import { formatIconicCandidateDisplayPrice } from '../../../shared/testAiIconicDetailDisplay';
 import { MetadataComparisonTable, TestAiVisualComparison } from './TestAiMetadataComparisonTable';
 import { TestAiCandidateStatus, useTestAiCandidateDisplay } from './TestAiCandidateStatus';
 import { TestAiSafeImage } from './TestAiSafeImage';
@@ -53,7 +53,7 @@ export function TestAiCandidateMasterList({ listings, sourceLabel, targetImageUr
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <h4 className="min-w-0 flex-1 break-words text-[12px] font-semibold leading-relaxed text-slate-100">{url ? <a href={url} target="_blank" rel="noopener noreferrer" title="Open original candidate listing" className="rounded-sm text-sky-300 hover:text-sky-200 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400">{title}</a> : title}</h4>
-                <p className="shrink-0 text-[12px] font-semibold tabular-nums text-slate-100">{formatCandidateDisplayPrice(listing)}</p>
+                <p className="max-w-64 shrink-0 text-right text-[12px] font-semibold tabular-nums text-slate-100">{formatIconicCandidateDisplayPrice(listing)}</p>
               </div>
               <p className="mt-1 text-[11px] leading-relaxed text-slate-400">{listing.sourceLabel || listing.sourceId || sourceLabel} · {listing.metadataMatchRank ? `Rank #${listing.metadataMatchRank}` : 'Unranked'} · {listing.metadataMatchScore !== undefined && listing.metadataMatchScore !== null ? `Score ${listing.metadataMatchScore}/100` : 'Score unavailable'}{listing.metadataMatchLabel ? ` · ${listing.metadataMatchLabel}` : ''}</p>
               <div className="mt-2" data-final-decision-code={decision.code}>

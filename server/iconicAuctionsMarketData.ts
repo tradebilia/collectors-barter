@@ -52,6 +52,7 @@ export type IconicRecord = Omit<SpecialistMarketplaceRecord, 'sourceId'> & {
   sourceId: 'iconic_auctions'; auctionId: string | null; lotNumber: string;
   archivePrice: number | null; archiveStatus: string; numberOfBids: number | null;
   signatureGrade: string | null;
+  iconicDetailDiagnostic?: IconicDetailDiagnostic;
 };
 type Receipt = NonNullable<SpecialistMarketplaceLookupResult['retrievalCoverage']>[number];
 
@@ -84,6 +85,8 @@ export function buildIconicSearchQueries(input: Input): string[] {
   if (normal(input.category) !== 'autographs') return [];
   const { signer, object } = targetFields(input);
   if (!signer || signer.length > 180) return [];
+  // Generic Paper text misses signed slips in this archive; one signer-only query is the primary.
+  if (/\b(?:paper|slips?)\b/.test(normal(object)) && offeredObject(object) === 'Paper') return [signer];
   const objectQuery = object.replace(/[_-]+/g, ' ').replace(/\bphotos?\b/gi, 'photograph').replace(/\bphotographs\b/gi, 'photograph');
   const primary = text([signer, objectQuery].filter(Boolean).join(' '));
   if (primary.length > 240) return [];
@@ -190,19 +193,21 @@ function explicitDate(value: string): string | null {
   return year >= 1900 && year <= 2100 && date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? date.toISOString() : null;
 }
 function offeredObject(title: string): string | null {
+  if (title.length > 1_000) return null;
   const value = normal(title);
-  if (/\benvelope\b|\bcut(?: signature| autograph)?\b|\bpaper\b/.test(value)) return 'Paper';
+  // Strong offered nouns precede paper/slip wording (e.g. paper loss on a photo or a slipcase book).
   if (/\b(?:photographs?|photos?|pictures?)\b|\b8 x 10\b/.test(value)) return 'Photo';
-  if (/\b(?:check|cheque|document)\b/.test(value)) return 'Document';
-  if (/\bplaybill\b|\bprogram\b/.test(value)) return 'Program';
-  if (/\bbook\b|\bnovel\b/.test(value)) return 'Book';
+  if (/\b(?:checks?|cheques?|documents?)\b/.test(value)) return 'Document';
+  if (/\b(?:playbills?|programs?)\b/.test(value)) return 'Program';
+  if (/\b(?:books?|novels?)\b/.test(value)) return 'Book';
   if (/\b(?:baseball|softball) bat\b/.test(value)) return 'Baseball Bat';
   if (/\b(?:baseball|softball) (?:jersey|uniform)\b/.test(value)) return 'Baseball Jersey';
-  if (/\b(?:trading|sports|baseball) card\b/.test(value)) return 'Card';
+  if (/\bcards?\b/.test(value)) return 'Card';
   if (/\bposter\b/.test(value)) return 'Poster';
   if (/\bbaseball\b/.test(value)) return 'Baseball';
   if (/\bfootball\b/.test(value)) return 'Football';
   if (/\bbasketball\b/.test(value)) return 'Basketball';
+  if (/\benvelopes?\b|\bcut(?: signature| autograph)?\b|\bpaper\b|\bslips?\b/.test(value)) return 'Paper';
   return null;
 }
 
@@ -414,7 +419,17 @@ function relevance(row: IconicArchiveRow, fields: ReturnType<typeof targetFields
   const object = offeredObject(row.title);
   const targetObject = offeredObject(fields.object);
   const signed = /\bsigned\b|\bautograph\b/i.test(row.title) && !/\bunsigned\b/i.test(row.title);
-  return (signer ? 4 : 0) + (signer && signed ? 2 : 0) + (signer && object && targetObject && object === targetObject ? 2 : 0);
+  // Unknown object targets keep the original stable signer/signed ranking.
+  if (!targetObject) return (signer ? 4 : 0) + (signer && signed ? 2 : 0);
+  const genuine = signer && !autographReplicaReasonFromText(row.title) && !/\bunsigned\b/i.test(row.title);
+  const title = ` ${normal(row.title)} `;
+  const signerPosition = title.indexOf(` ${normal(fields.signer)} `);
+  const signedPosition = title.search(/\b(?:signed|autograph)\b/);
+  // "Other Signer Signed Photo w/ Target Signer" is still a discovery hit, not matching-object priority.
+  const explicitSlipBySigner = new RegExp(`(?:^| )(?:signed|autographed) slips? by ${normal(fields.signer)}(?! (?:jr|sr|ii|iii|iv)(?: |$))(?= |$)`).test(title);
+  const offeredBySigner = genuine && signed && ((signerPosition >= 0 && signerPosition < signedPosition) || explicitSlipBySigner);
+  return (signer ? 4 : 0) + (genuine && signed ? 2 : 0)
+    + (offeredBySigner && object === targetObject ? 4 : 0);
 }
 type Acquisition = {
   archives: IconicArchiveResult[]; receipts: Receipt[]; details: Map<string, IconicLotDetail>;
@@ -521,7 +536,7 @@ async function acquisition(queries: string[], fields: ReturnType<typeof targetFi
   } finally { session.clear(); if (slot) release(); }
   return result;
 }
-function record(row: IconicArchiveRow, detail?: IconicLotDetail): IconicRecord {
+function record(row: IconicArchiveRow, detail?: IconicLotDetail, diagnostic?: IconicDetailDiagnostic): IconicRecord {
   const completed = detail?.completed ?? false;
   const details: Record<string, string> = {};
   if (detail?.signedItemType) details.signedItemType = detail.signedItemType;
@@ -536,7 +551,9 @@ function record(row: IconicArchiveRow, detail?: IconicLotDetail): IconicRecord {
     auctionId: row.auctionId, auctionName: row.auctionName, lotNumber: row.lotNumber, url: row.url,
     description: detail?.description ?? null, imageUrl: detail?.imageUrl ?? null,
     itemDetails: details, descriptionMetadataFields: [],
-    rawMetadata: { archive: { ...row }, ...(detail ? { detail: structuredClone(detail) } : {}) },
+    ...(diagnostic ? { iconicDetailDiagnostic: { ...diagnostic } } : {}),
+    rawMetadata: { archive: { ...row }, ...(detail ? { detail: structuredClone(detail) } : {}),
+      ...(diagnostic ? { iconicDetailDiagnostic: { ...diagnostic } } : {}) },
     archivePrice: row.archivePrice, archiveStatus: row.archiveStatus,
     saleStatus: completed ? 'completed' : 'unknown', completed,
     // Failed details never borrow rounded archive amounts or an auction marketing date.
@@ -572,7 +589,8 @@ export async function lookupIconicAuctions(input: Input): Promise<IconicLookupRe
   }
   let acquired: Acquisition;
   try { acquired = await pending; } finally { if (inflight.get(key) === pending) inflight.delete(key); }
-  const records = acquired.rows.map(row => record(row, acquired.details.get(row.lotId)));
+  const diagnostics = new Map(acquired.diagnostics.map(diagnostic => [diagnostic.lotId, diagnostic]));
+  const records = acquired.rows.map(row => record(row, acquired.details.get(row.lotId), diagnostics.get(row.lotId)));
   return {
     ...base, status: acquired.error ? 'error' : 'success',
     query: acquired.archives.at(-1)?.query ?? queries[0],

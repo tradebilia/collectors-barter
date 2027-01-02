@@ -1,5 +1,6 @@
 import React, { createContext, useContext, type ReactNode } from 'react';
-import { candidateExecutionAttemptFacts, candidateExecutionFact, candidateExecutionReceipt, candidateIdentityFact, candidatePricingFact, formatCandidateDisplayPrice, hasActualVisualDispatch, hasActualVisualResponse, isHardCandidateDisplayException } from '../../../shared/testAiCandidateStatus';
+import { candidateExecutionAttemptFacts, candidateExecutionFact, candidateExecutionReceipt, candidateIdentityFact, candidatePricingFact, hasActualVisualDispatch, hasActualVisualResponse, isHardCandidateDisplayException } from '../../../shared/testAiCandidateStatus';
+import { formatIconicCandidateDisplayPrice as formatCandidateDisplayPrice } from '../../../shared/testAiIconicDetailDisplay';
 import { candidateDisplayKey, mergeCandidateDisplayGroups, reconcileCandidateFinalUse, type CandidateDisplayRow, type CandidateDisplayScope, type CandidateFinalDisplayOutcome } from '../../../shared/testAiCandidateLedger';
 import { MetadataComparisonTable } from './TestAiMetadataComparisonTable';
 import { TestAiSafeImage } from './TestAiSafeImage';

@@ -15,6 +15,7 @@ import { verifyCanonicalObservation } from './testAiCanonicalObservation';
 import { buildMarketplaceSearchDefinition, buildMercariPokemonIdentityFallback } from '../shared/marketplaceSearchDefinition';
 import { buildMoviesGoldinSearchDefinition } from '../shared/moviesGoldinSearchDefinition';
 import { sourceRetrievalRows } from '../shared/testAiSourceDisplay';
+import { TestAiCandidateMasterList } from '../client/src/components/TestAiCandidateMasterList';
 
 const boundary = vi.hoisted(() => ({
   iconic: vi.fn(), db: vi.fn(() => { throw new Error('Iconic integration forbids database access'); }),
@@ -147,6 +148,41 @@ describe('Iconic Autographs-only source integration', () => {
     const record: any = [...result.sales, ...result.context][0];
     const normalized = normalizeAnalysisMarketSale(wire(record), NOW, { signingKey: KEY, target, category: 'autographs' });
     expect(normalized.valuationEligible).toBe(false); expect(normalized.sale.price).toBe(6377.55);
+  });
+  it('admits Signed Slip as Paper at seventy points but keeps the exact 2013 sale historical through final audit', async () => {
+    const paperTarget = { ...target, title: 'Marlon Brando Signed Paper', certificationCompany: 'East Coast Authenticators',
+      itemDetails: JSON.stringify({ signer: 'Marlon Brando', signedItemType: 'Paper', autographCategory: 'Entertainment', authenticationIncluded: 'Yes', authenticationCompany: 'East Coast Authenticators', inscription: 'No', quantity: 1 }) };
+    boundary.iconic.mockResolvedValue(response([row({ title: 'Marlon Brando Signed Slip (PSA/DNA Encapsulated)', lotId: '31525',
+      url: 'https://www.iconicauctions.com/Marlon_Brando_Signed_Slip__PSA_DNA_Encapsulated_-LOT31525.aspx',
+      itemDetails: { signedItemType: 'Paper', authenticationCompany: 'PSA/DNA', authenticationIncluded: 'Yes' },
+      description: 'Marlon Brando signed a 1 x 2 inch slip, authenticated and encapsulated by PSA/DNA.',
+      certificationCompany: 'PSA/DNA', price: 711.73, date: '2013-10-27T00:00:00.000Z' })]));
+    const result = await caller().getSpecialistMarketplaceData({ ...paperTarget, sourceId: 'iconic_auctions' as any });
+    expect(result.sales).toHaveLength(1);
+    const sale: any = wire(result.sales[0]);
+    expect(sale.metadataMatchScore).toBe(70);
+    expect(sale.metadataFieldComparisons.find((r: any) => r.fieldKey === 'signedItemType')).toMatchObject({ status: 'match', rankingContribution: { awardedPoints: 25 } });
+    expect(verifyCanonicalObservation(sale, { now: NOW, signingKey: KEY }).verified).toBe(true);
+    const normalized = normalizeAnalysisMarketSale(sale, NOW, { signingKey: KEY, target: paperTarget, category: 'autographs' });
+    expect(normalized.sale.recency).toBe('historical'); expect(normalized.valuationEligible).toBe(false);
+    expect(normalized.sale.price).toBe(711.73);
+    const audited = await caller().auditItemValuation({ item: paperTarget, sales: [sale] });
+    expect(audited.snapshot.profile).toMatchObject({ primaryValue: null, currentWindowSaleCount: 0 });
+    expect(audited.snapshot.profile.comparables[0].price).toBe(711.73);
+  });
+  it('preserves an exact lot cap diagnostic through native RPC and the actual master card without an invented sale price', async () => {
+    const diagnostic = { lotId: '31525', executed: false, status: 'skipped', outcome: 'detail_cap', httpStatus: null };
+    boundary.iconic.mockResolvedValue(response([row({ title: 'Marlon Brando Signed Slip (PSA/DNA Encapsulated)', lotId: '31525',
+      price: null, currency: null, completed: false, date: null, saleStatus: 'unknown', priceBasis: 'unknown',
+      buyerPremiumIncluded: null, archivePrice: 712, iconicDetailDiagnostic: diagnostic })]));
+    const paperTarget = { ...target, itemDetails: JSON.stringify({ signer: 'Marlon Brando', signedItemType: 'Paper', authenticationIncluded: 'Yes' }) };
+    const result = await caller().getSpecialistMarketplaceData({ ...paperTarget, sourceId: 'iconic_auctions' as any });
+    expect(result.sales).toEqual([]);
+    const retained: any = result.context[0];
+    expect(retained.iconicDetailDiagnostic).toEqual(diagnostic);
+    expect(retained.price).toBeNull(); expect(retained.completed).toBe(false);
+    const html = renderToStaticMarkup(React.createElement(TestAiCandidateMasterList, { listings: [retained], sourceLabel: 'Iconic Auctions', reconciled: true }));
+    expect(html).toContain('Detail not fetched—cap reached'); expect(html).not.toContain('USD 712');
   });
   it.each([
     { date: '2026-12-17T00:00:00Z', current: 1, primary: Math.round(6377.55) },
